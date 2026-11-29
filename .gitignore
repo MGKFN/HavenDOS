@@ -30,3 +30,4 @@ include/retro_images.h
 
 # v0.9.10: MicroPython's objects, built by third_party/micropython/Makefile
 third_party/micropython/build/
+third_party/monocypher/build/

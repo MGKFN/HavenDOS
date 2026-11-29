@@ -99,6 +99,12 @@ typedef struct {
     int      product, build, revision, level, channel;
     char     release[8];             /* "27H1"                               */
     char     codename[24];           /* "Brandaris"                          */
+    /* v0.9.11: sig=<128 hex digits>, an Ed25519 signature by Tech Haven
+       Studios (fs/upd_sig.c says over what). have_sig: 1 read, 0 absent,
+       -1 present but not 128 hex digits -- treated as a BAD signature,
+       never as "unsigned", so a damaged line cannot downgrade the check. */
+    uint8_t  sig[64];
+    int      have_sig;
 } upd_manifest_t;
 
 /* Parser return codes.  Each refusal is its own code because the failure

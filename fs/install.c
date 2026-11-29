@@ -424,14 +424,24 @@ static void build_part_entry(uint8_t *e, uint8_t status, uint8_t type,
  * every disk with a dry run and each would otherwise read it again. */
 #include "sysvol.h"
 #define IMG_PATH     "/boot/havendos.elf"
-#define IMG_MAX      (8u * 1024u * 1024u)
-#define IMG_BLOCKS   (IMG_MAX / 4096u)
+/* v0.9.11: 32 MB, as fs/update.c -- the buffer is as big as memory
+   allows (32, 16, then 8 MB), and s_img_cap says which */
+#define IMG_MAX      (32u * 1024u * 1024u)
+#define IMG_MIN      (8u * 1024u * 1024u)
 
 extern void *pmm_alloc_contig(uint32_t nblocks);
 extern void  pmm_free_contig(void *p, uint32_t nblocks);
 
 static const uint8_t *s_img      = 0;
 static uint32_t       s_img_size = 0;
+static uint32_t       s_img_cap  = 0;
+static uint8_t *img_alloc(void){
+    for(uint32_t cap = IMG_MAX; cap >= IMG_MIN; cap /= 2){
+        uint8_t *p = (uint8_t *)pmm_alloc_contig(cap / 4096u);
+        if(p){ s_img_cap = cap; return p; }
+    }
+    return 0;
+}
 static uint8_t       *s_img_heap = 0;      /* ours to free, when IMG_SYSTEM */
 
 static int elf_magic(const uint8_t *d, uint32_t n){
@@ -466,7 +476,7 @@ static int embedded_ok(void){
 }
 
 void havendos_install_image_release(void){
-    if(s_img_heap) pmm_free_contig(s_img_heap, IMG_BLOCKS);
+    if(s_img_heap) pmm_free_contig(s_img_heap, s_img_cap / 4096u);
     s_img_heap = 0; s_img = 0; s_img_size = 0;
 }
 
@@ -478,9 +488,9 @@ static int image_acquire(void){
 #if EMBED_Z
         if(s_img_heap && s_img) return 1;      /* already inflated this session */
         havendos_install_image_release();
-        s_img_heap = (uint8_t *)pmm_alloc_contig(IMG_BLOCKS);
+        s_img_heap = img_alloc();
         if(!s_img_heap) return 0;
-        n = png_inflate_zlib(kernel_elf_data, kernel_elf_zsize, s_img_heap, IMG_MAX);
+        n = png_inflate_zlib(kernel_elf_data, kernel_elf_zsize, s_img_heap, s_img_cap);
         if(n != (int)kernel_elf_size || !elf_magic(s_img_heap, (uint32_t)n)){
             havendos_install_image_release();
             return 0;
@@ -497,11 +507,11 @@ static int image_acquire(void){
     if(s_img_heap && s_img) return 1;          /* already read this session */
     if(sysvol_kind() == SYSVOL_NONE) return 0;
     if(!sysvol_exists(IMG_PATH)) return 0;
-    s_img_heap = (uint8_t *)pmm_alloc_contig(IMG_BLOCKS);
+    s_img_heap = img_alloc();
     if(!s_img_heap) return 0;
-    n = sysvol_read(IMG_PATH, (char *)s_img_heap, IMG_MAX);
-    /* == IMG_MAX could be a truncation: refused rather than installed. */
-    if(n <= 0 || (uint32_t)n >= IMG_MAX || !elf_magic(s_img_heap, (uint32_t)n)){
+    n = sysvol_read(IMG_PATH, (char *)s_img_heap, s_img_cap);
+    /* == the buffer could be a truncation: refused rather than installed. */
+    if(n <= 0 || (uint32_t)n >= s_img_cap || !elf_magic(s_img_heap, (uint32_t)n)){
         havendos_install_image_release();
         return 0;
     }

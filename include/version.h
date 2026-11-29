@@ -34,7 +34,7 @@
 
 #define HAVENDOS_VER_MAJOR  0
 #define HAVENDOS_VER_MINOR  9
-#define HAVENDOS_VER_PATCH  10
+#define HAVENDOS_VER_PATCH  11
 /* A fourth number, for a patch release that fixes the release before it
    without adding a feature.  ver_cmp() in fs/update.c already parses four
    components, so 0.8.5.1 compares as newer than 0.8.5 and `update`
@@ -102,7 +102,9 @@
    v0.9.10: pixel building blocks (shell/pxui.c) and the first app drawn
    only in pixels (Images); screenshots (PrtSc -> PNG); a picture
    wallpaper; Best performance; the right-click menu in pixels; pinning
-   from the Start menu; Python (MicroPython) as `python` and an app. */
+   from the Start menu; Python (MicroPython) as `python` and an app.
+   v0.9.11: the updater -- updates up to 32 MB (0.9.11 is the bridge from
+   the old 8 MB limit), signed updates (Ed25519), the Updates app. */
 #define HAVENDOS_VER_BUILD  0
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
@@ -110,7 +112,7 @@
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.10"
+#define HAVENDOS_VER_NUM    "0.9.11"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"
@@ -135,7 +137,9 @@
    release where every window is its own pixels, of any size. */
 /* "Athena", v0.9.10: the goddess of crafts and of reason -- the release
    that gives HavenDOS its own building blocks to draw with, and Python. */
-#define HAVENDOS_CODENAME   "Athena"
+/* "Aegis", v0.9.11: the shield -- the release where an update has to
+   prove it came from Tech Haven Studios before it is installed. */
+#define HAVENDOS_CODENAME   "Aegis"
 #define HAVENDOS_FULL       HAVENDOS_NAME " " HAVENDOS_VER " " HAVENDOS_CHANNEL \
                             " \"" HAVENDOS_CODENAME "\""
 

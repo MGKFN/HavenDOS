@@ -1,0 +1,36 @@
+#pragma once
+#include "types.h"
+
+/* v0.9.11 -- the updater without the console. fs/update.c runs the same
+   steps for the `update` command and for the Updates app; the app hands in
+   these four functions and the words, questions and progress come to it. */
+typedef struct {
+    void (*text)(const char *s);              /* a piece of a line; '\n' ends one */
+    void (*color)(uint8_t vga_fg);            /* the colour of what follows (VGA_*) */
+    int  (*confirm)(const char *question);    /* 1 = yes */
+    void (*progress)(uint32_t done, uint32_t total);
+} upd_ui_t;
+
+/* rollback 0: update, 1: restore /boot/havendos.bak. 1 when it completed. */
+int upd_run_ui(const upd_ui_t *ui, int rollback);
+int upd_have_backup(void);
+
+#define UPDC_NOT_INSTALLED 0   /* running live: nothing to update */
+#define UPDC_NONE          1   /* no update on a stick, the ESP or a CD */
+#define UPDC_BAD           2   /* one is there, its manifest is not readable (why) */
+#define UPDC_NEWER         3
+#define UPDC_SAME          4
+#define UPDC_OLDER         5
+#define UPDC_CHANNEL       6   /* on a less stable channel than this system follows */
+
+typedef struct {
+    int      state;
+    char     source[48];
+    char     version[32];
+    char     codename[24];
+    char     why[80];
+    uint32_t size;
+    int      cmp, channel_ok;
+    int      signed_;          /* the manifest's have_sig: 1, 0, -1 */
+} upd_check_t;
+int upd_check(upd_check_t *out);

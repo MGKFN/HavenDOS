@@ -139,6 +139,7 @@ extern void appx_music(void);
 extern void appx_calendar(void);
 extern void app_system(void);       /* shell/sysapp.c, v0.9.5 */
 extern void app_images(void);       /* shell/images.c, v0.9.10 */
+extern void app_updates(void);      /* shell/updates.c, v0.9.11 */
 static void app_python(void){ extern int python_main(const char *); vga_clear(); python_main(0); }  /* v0.9.10 */
 /* v0.9.5.1: new games (shell/games2.c) and apps (shell/apps2.c) */
 extern void app_2048(void);
@@ -250,6 +251,8 @@ static const appreg_t appreg[]={
        Dashboard, System Monitor). Old ids in DESKTOP.CFG and
        FAVORITE.CFG are mapped to this one by pin_load(). */
     {"system",    "System",           "Sy", app_system,         CAT_SYSTEM, 1},
+    /* v0.9.11: the updater in a window (the `update` command's steps) */
+    {"updates",   "Updates",          "Up", app_updates,        CAT_SYSTEM, 1},
     {"clock",     "Clock",            "Cl", app_clock,          CAT_SYSTEM},
     {"neofetch",  "Neofetch",         "Nf", appx_neofetch,      CAT_SYSTEM},
     {"notif",     "Notifications",    "Nt", notif_center,       CAT_SYSTEM},
@@ -3905,7 +3908,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         int cf = 0;
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
         if(fn == app_settings_v2 || fn == app_system) cf |= CHF_RESIZE_KEY;
-        if(fn == app_images) cf |= CHF_PIXEL;                     /* v0.9.10 */
+        if(fn == app_images || fn == app_updates) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
         if(chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
             boxed = vga_viewport_active() && want_box;

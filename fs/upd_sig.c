@@ -1,0 +1,28 @@
+/* fs/upd_sig.c -- v0.9.11: checking an update's signature (include/upd_sig.h) */
+#include "../include/upd_sig.h"
+#include "../include/update_key.h"
+#include "../third_party/monocypher/monocypher-ed25519.h"
+
+const char *upd_sig_key_id(void){ return UPD_KEY_ID; }
+
+int upd_sig_check(const uint8_t *img, uint32_t n, const char *version,
+                  int have_sig, const uint8_t sig[64])
+{
+    if (have_sig == 0) return UPD_SIG_NONE;
+    if (have_sig != 1 || !img || !version) return UPD_SIG_BAD;
+
+    /* "havendos-update-v1\n" version "\n" size "\n" sha512 */
+    uint8_t msg[19 + 32 + 1 + 10 + 1 + 64];
+    uint32_t k = 0;
+    const char *head = "havendos-update-v1\n";
+    while (*head) msg[k++] = (uint8_t)*head++;
+    for (uint32_t i = 0; version[i] && i < 32; i++) msg[k++] = (uint8_t)version[i];
+    msg[k++] = '\n';
+    char num[12]; int d = 0; uint32_t v = n;
+    do { num[d++] = (char)('0' + v % 10); v /= 10; } while (v);
+    while (d) msg[k++] = (uint8_t)num[--d];
+    msg[k++] = '\n';
+    crypto_sha512(msg + k, img, n);
+    k += 64;
+    return crypto_ed25519_check(sig, upd_pubkey, msg, k) == 0 ? UPD_SIG_GOOD : UPD_SIG_BAD;
+}

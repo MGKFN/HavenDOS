@@ -82,12 +82,17 @@ jobs:
       # mount, and that is how every release so far has been verified.
       - name: Build
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
+        # v0.9.11: the update-signing key (tools/make_iso_manifest.py signs
+        # update.inf with it). Without the secret the release is unsigned
+        # and HavenDOS asks before installing it -- it still works.
+        env:
+          HAVENDOS_SIGN_KEY: ${{ secrets.HAVENDOS_SIGN_KEY }}
         run: |
           # Serially after the two kernels: -j lets version-sync run its
           # checks before havendos.elf exists.
           sudo make havendos_pass1.elf -j"$(nproc)"
           sudo make havendos.elf -j"$(nproc)"
-          sudo make all
+          sudo --preserve-env=HAVENDOS_SIGN_KEY make all
 
       - name: Test
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'

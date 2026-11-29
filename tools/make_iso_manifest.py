@@ -61,11 +61,25 @@ def main():
     if f["product"] >= 1:
         text += ("product=%d\nrelease=%s\ncodename=%s\nbuild=%d\nrevision=%d\n"
                  % (f["product"], f["release"], f["codename"], f["build"], f["revision"]))
+    # v0.9.11: the signature (include/upd_sig.h). Only where the release
+    # key is: the release workflow's secret HAVENDOS_SIGN_KEY (64 hex
+    # digits), or a file named by HAVENDOS_SIGN_KEY_FILE. Anywhere else the
+    # manifest is unsigned, and HavenDOS asks before installing it.
+    seed = os.environ.get("HAVENDOS_SIGN_KEY", "").strip()
+    kf = os.environ.get("HAVENDOS_SIGN_KEY_FILE", "")
+    if not seed and kf and os.path.exists(kf):
+        seed = open(kf).read().strip()
+    signed = ""
+    if seed:
+        import ed25519_sign
+        sig = ed25519_sign.sign(seed, ed25519_sign.update_message(ver, data))
+        text += "sig=%s\n" % sig.hex()
+        signed = ", signed"
     with open(out, "w", encoding="ascii", newline="\n") as f:
         f.write(text)
 
-    print("make_iso_manifest: %s -> v%s, %u bytes, crc32=%08x"
-          % (out, ver, len(data), crc))
+    print("make_iso_manifest: %s -> v%s, %u bytes, crc32=%08x%s"
+          % (out, ver, len(data), crc, signed))
 
 
 if __name__ == "__main__":

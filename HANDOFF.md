@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 25 November 2026
 
-Current release: **v0.9.10** (Beta, a GitHub pre-release) (codename "Athena"),
+Current release: **v0.9.11** (Beta, a GitHub pre-release) (codename "Aegis"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -51,7 +51,34 @@ file into a new chat, with the bundle zip, to pick up where this left off.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
 
-## LATEST: 0.9.10 Beta "Athena" (25–26 Nov) — BUILDING BLOCKS, SCREENSHOTS, PYTHON
+## LATEST: 0.9.11 Beta "Aegis" (29 Nov) — THE UPDATER
+
+Kyan chose: raise the 8 MB limit, signed updates, an Updates page; and HTTPS
+moved earlier (0.9.12 = HTTPS + online updates from GitHub releases).
+
+- fs/update.c: MAX_ELF_SIZE 32 MB (buffer 32/16/8 MB, g_elf_cap). Kernels
+  <= 0.9.10 take 8 MB at most (BRIDGE_ELF_SIZE): **0.9.11 is the bridge and
+  must stay under 8 MB**; check_update_size prints a NOTE near/over 8 MB.
+  fs/install.c IMG_MAX 32 MB the same way (s_img_cap).
+- Signed updates: manifest `sig=` (128 hex) = Ed25519 over
+  "havendos-update-v1\n" version "\n" size "\n" SHA-512(kernel)
+  (include/upd_sig.h, fs/upd_sig.c). Public key include/update_key.h (id
+  3414b175). Monocypher in third_party/monocypher, pre-linked with
+  `ld -r --gc-sections` (17 KB). Policy: GOOD -> say so; BAD (incl. a sig=
+  that won't parse) -> refuse; NONE -> confirm.
+  Signing: tools/make_iso_manifest.py with env HAVENDOS_SIGN_KEY (64 hex
+  seed) or HAVENDOS_SIGN_KEY_FILE; tools/ed25519_sign.py (cryptography or
+  RFC 8032 reference). Release workflow passes secret HAVENDOS_SIGN_KEY --
+  **Kyan must add that secret himself** (the session could not); until then
+  releases are unsigned and HavenDOS asks.
+- fs/update.c output goes through upd_ui_t (include/upd_ui.h): text, color,
+  confirm, progress. upd_run_ui(ui, rollback), upd_check(), upd_have_backup().
+- shell/updates.c: the Updates app (CHF_PIXEL, CAT_SYSTEM, icon "updates").
+- Tests: test_updsig 9 (Python-signed vectors, test key seed 01..20);
+  test_update sig= parsing; harness/esp_update.py plain / --signed / --badsig
+  all pass. The app's Update-now path is not yet driven in QEMU.
+
+## 0.9.10 Beta "Athena" (25–26 Nov) — BUILDING BLOCKS, SCREENSHOTS, PYTHON
 
 **Kyan's asks, 25 Nov evening:** image + screenshot support, "still a bit
 sluggish", the trackpad still not working (waiting on his `i2chid` photo),

@@ -28,6 +28,7 @@
 #include "../include/fat16.h"
 #include "../include/io.h"
 #include "../include/update_src.h"
+#include "../include/upd_sig.h"
 #include "../include/sysvol.h"
 extern uint32_t upd_image_crc(const uint8_t *buf, uint32_t len);
 extern int fat16_detected(void);  /* v0.7.5: was implicit */
@@ -76,7 +77,14 @@ extern int fat16_detected(void);  /* v0.7.5: was implicit */
    allocator only while `update` or `rollback` is running.
    tools/check_update_size.py fails the build if the kernel ever passes it
    again. */
-#define MAX_ELF_SIZE   (8 * 1024 * 1024)
+#define MAX_ELF_SIZE   (32 * 1024 * 1024)
+/* v0.9.11: 32 MB (was 8). Kernels up to 0.9.10 still refuse anything over
+   8 MB -- that is their own copy of this line -- so 0.9.11 is the bridge:
+   a system on 0.9.10 or older takes 0.9.11 (which is under 8 MB) first, and
+   from then on a kernel of up to 32 MB arrives. tools/check_update_size.py
+   says when a kernel grows past what the old updaters take. The buffer is
+   only as big as memory allows: 32, then 16, then 8 MB (g_elf_cap). */
+#define BRIDGE_ELF_SIZE (8 * 1024 * 1024)
 
 /* v0.7.18 — this was `static uint8_t g_elf_buf[MAX_ELF_SIZE]`: two megabytes
    of BSS reserved at every boot for a buffer only the update and rollback
@@ -87,8 +95,8 @@ extern int fat16_detected(void);  /* v0.7.5: was implicit */
    each needing their own release. */
 extern void *pmm_alloc_contig(uint32_t nblocks);
 extern void  pmm_free_contig(void *p, uint32_t nblocks);
-#define ELF_BUF_BLOCKS (MAX_ELF_SIZE / 4096)
 static uint8_t *g_elf_buf = 0;
+static uint32_t g_elf_cap = 0;     /* bytes g_elf_buf holds */
 
 /* Version string buffer */
 static char g_iso_version[64];
@@ -97,9 +105,24 @@ static char g_iso_version[64];
 extern int  keyboard_getchar(void);
 extern void sleep_ms(uint32_t ms);
 
+/* ── v0.9.11: where the words go ─────────────────────────────────
+   The `update` command writes to the console. The Updates app (shell/
+   updates.c) runs the SAME steps -- one updater, two faces -- and hands
+   in its own text, colour, question and progress functions. Everything
+   below writes through these. */
+#include "../include/upd_ui.h"
+static const upd_ui_t *g_ui = 0;
+static int g_last_ok = 0;            /* the last run ended in "complete" */
+
+static void u_puts(const char *s) {
+    if (g_ui && g_ui->text) g_ui->text(s); else vga_puts(s);
+}
+#define vga_puts(s) u_puts(s)
+
 /* ── Internal helpers ───────────────────────────────────────── */
 
 static void update_color(uint8_t fg, uint8_t bg) {
+    if (g_ui && g_ui->color) { g_ui->color(fg); return; }
     vga_set_color((vga_color_t)fg, (vga_color_t)bg);
 }
 
@@ -125,6 +148,11 @@ static void err(const char *msg) {
 
 /* Wait for Y/N key, return 1 for Y, 0 for N */
 static int confirm(const char *prompt) {
+    if (g_ui && g_ui->confirm) {
+        int r = g_ui->confirm(prompt);
+        vga_puts(prompt); vga_puts(r ? ": yes\n" : ": no\n");
+        return r;
+    }
     UC_WARN; vga_puts(prompt); vga_puts(" [Y/N]: "); UC_NORM;
     for (;;) {
         int c = keyboard_getchar();
@@ -204,6 +232,7 @@ static void strip_nl(char *s) {
 
 /* Progress bar: filled / total, width 40 */
 static void draw_progress(uint32_t done, uint32_t total) {
+    if (g_ui && g_ui->progress) { g_ui->progress(done, total); return; }
     int w = 38;
     int fill = 0;
     if (total > 0) {
@@ -237,7 +266,7 @@ static int do_restore(void) {
     step("Restoring /boot/havendos.bak to /boot/havendos.elf ...");
 
     /* Read backup into our buffer */
-    int bak_sz = sysvol_read("/boot/havendos.bak", (char *)g_elf_buf, MAX_ELF_SIZE);
+    int bak_sz = sysvol_read("/boot/havendos.bak", (char *)g_elf_buf, g_elf_cap);
     if (bak_sz < 4) {
         err("Backup read failed or too small.");
         return 0;
@@ -461,7 +490,7 @@ static void cmd_update_inner(void) {
 
     vga_puts("\n");
 
-    if (man.size > MAX_ELF_SIZE) {
+    if (man.size > g_elf_cap) {
         /* Say both numbers. The 0.8.3.1 lesson: a refusal that names a
            limit without naming what was measured against it sends the
            reader to check the wrong thing. */
@@ -470,7 +499,7 @@ static void cmd_update_inner(void) {
         vga_puts("  offered ");
         { char b[16]; utoa(man.size / 1024u, b, 10); vga_puts(b); }
         vga_puts(" KB, buffer holds ");
-        { char b[16]; utoa((uint32_t)MAX_ELF_SIZE / 1024u, b, 10); vga_puts(b); }
+        { char b[16]; utoa(g_elf_cap / 1024u, b, 10); vga_puts(b); }
         vga_puts(" KB\n\n");
         UC_NORM;
         goto done;
@@ -483,7 +512,7 @@ static void cmd_update_inner(void) {
     step("Backing up current kernel to /boot/havendos.bak ...");
 
     if (sysvol_exists("/boot/havendos.elf")) {
-        int cur_sz = sysvol_read("/boot/havendos.elf", (char *)g_elf_buf, MAX_ELF_SIZE);
+        int cur_sz = sysvol_read("/boot/havendos.elf", (char *)g_elf_buf, g_elf_cap);
         if (cur_sz < 4) {
             warn("Could not read current kernel for backup - continuing anyway.");
         } else {
@@ -519,7 +548,7 @@ static void cmd_update_inner(void) {
 
     memset(g_elf_buf, 0, man.size);
 
-    if (!src->read_image(&man, g_elf_buf, MAX_ELF_SIZE, draw_progress)) {
+    if (!src->read_image(&man, g_elf_buf, g_elf_cap, draw_progress)) {
         vga_puts("\n");
         err("Read error while fetching the new kernel.");
         UC_DIM;
@@ -564,6 +593,36 @@ static void cmd_update_inner(void) {
         ok("Checksum matches the manifest.");
     } else {
         warn("This source carries no checksum - ELF magic only.");
+    }
+
+    /* ── Step 6b (v0.9.11): the signature ──
+       The checksum says the bytes are the ones the manifest describes; the
+       signature says Tech Haven Studios made the manifest. A bad signature
+       is refused outright. No signature at all is a build that did not go
+       through the release workflow -- Kyan's own, or the bundle zip -- so
+       it is allowed, but only after a question that says what it means. */
+    {
+        int sv = upd_sig_check(g_elf_buf, man.size, man.version, man.have_sig, man.sig);
+        step("Checking the signature...");
+        if (sv == UPD_SIG_GOOD) {
+            UC_OK; vga_puts("  OK   "); UC_NORM;
+            vga_puts("Signed by Tech Haven Studios (key ");
+            vga_puts(upd_sig_key_id()); vga_puts(").\n");
+        } else if (sv == UPD_SIG_BAD) {
+            err("The signature does NOT match. This update was changed after");
+            err("it was signed, or was not signed by Tech Haven Studios.");
+            UC_DIM;
+            vga_puts("  Nothing has been written. The running kernel is untouched.\n\n");
+            UC_NORM;
+            goto done;
+        } else {
+            warn("This update is not signed. Builds from GitHub releases are;");
+            warn("one you built yourself, or got from someone else, is not.");
+            if (!confirm("  Install it anyway")) {
+                vga_puts("  Update cancelled. Nothing has been written.\n\n");
+                goto done;
+            }
+        }
     }
 
     /* ── Step 7: Write the new kernel to the system volume ── */
@@ -612,6 +671,7 @@ static void cmd_update_inner(void) {
     vga_puts("  Backup kept at /boot/havendos.bak for rollback.\n");
     vga_puts("  Run 'reboot' when ready.\n\n");
     UC_NORM;
+    g_last_ok = 1;
     goto done;
 
 rollback:
@@ -667,6 +727,7 @@ static void cmd_rollback_inner(void) {
         vga_puts("\n");
         UC_OK; vga_puts("  Rollback complete. Run 'reboot' to boot previous version.\n\n");
         UC_NORM;
+        g_last_ok = 1;
     } else {
         vga_puts("\n");
         UC_ERR;
@@ -681,13 +742,16 @@ static void cmd_rollback_inner(void) {
    command bodies is covered without threading cleanup through all of them. */
 static int elf_buf_acquire(void) {
     if (g_elf_buf) return 1;
-    g_elf_buf = (uint8_t *)pmm_alloc_contig(ELF_BUF_BLOCKS);
-    return g_elf_buf != 0;
+    for (uint32_t cap = MAX_ELF_SIZE; cap >= BRIDGE_ELF_SIZE; cap /= 2) {
+        g_elf_buf = (uint8_t *)pmm_alloc_contig(cap / 4096u);
+        if (g_elf_buf) { g_elf_cap = cap; return 1; }
+    }
+    return 0;
 }
 static void elf_buf_release(void) {
     if (!g_elf_buf) return;
-    pmm_free_contig(g_elf_buf, ELF_BUF_BLOCKS);
-    g_elf_buf = 0;
+    pmm_free_contig(g_elf_buf, g_elf_cap / 4096u);
+    g_elf_buf = 0; g_elf_cap = 0;
 }
 
 void cmd_update(void) {
@@ -710,4 +774,56 @@ void cmd_rollback(void) {
     }
     cmd_rollback_inner();
     elf_buf_release();
+}
+
+
+/* ── v0.9.11: for the Updates app (include/upd_ui.h) ──────────────── */
+
+int upd_run_ui(const upd_ui_t *ui, int rollback)
+{
+    g_ui = ui; g_last_ok = 0;
+    if (!elf_buf_acquire()) {
+        err("Not enough free memory to stage a kernel image.");
+        g_ui = 0;
+        return 0;
+    }
+    if (rollback) cmd_rollback_inner(); else cmd_update_inner();
+    elf_buf_release();
+    g_ui = 0;
+    return g_last_ok;
+}
+
+int upd_have_backup(void)
+{
+    return sysvol_kind() != SYSVOL_NONE && sysvol_exists("/boot/havendos.bak");
+}
+
+/* Looks, writes nothing: where an update would come from, what it is. */
+int upd_check(upd_check_t *out)
+{
+    upd_manifest_t man;
+    const upd_source_t *src;
+    memset(out, 0, sizeof *out);
+    if (sysvol_kind() == SYSVOL_NONE) { out->state = UPDC_NOT_INSTALLED; return out->state; }
+    src = upd_source_select();
+    if (!src) { out->state = UPDC_NONE; return out->state; }
+    strncpy(out->source, upd_source_label(src), sizeof out->source - 1);
+    int mc = src->manifest(&man);
+    if (mc != UPDM_OK) {
+        strncpy(out->why, upd_manifest_strerror(mc), sizeof out->why - 1);
+        out->state = UPDC_BAD;
+    } else {
+        extern int ver_subscription(void), ver_channel_accepts(int, int);
+        strncpy(out->version, man.version, sizeof out->version - 1);
+        strip_nl(out->version);
+        strncpy(out->codename, man.codename, sizeof out->codename - 1);
+        out->size = man.size;
+        out->signed_ = man.have_sig;
+        out->cmp = ver_cmp(out->version, HAVENDOS_VERSION);
+        out->channel_ok = ver_channel_accepts(ver_subscription(), man.channel);
+        out->state = !out->channel_ok ? UPDC_CHANNEL : out->cmp > 0 ? UPDC_NEWER
+                   : out->cmp == 0 ? UPDC_SAME : UPDC_OLDER;
+    }
+    if (src->release) src->release();
+    return out->state;
 }

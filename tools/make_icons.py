@@ -114,6 +114,7 @@ ICONS = [
     ("_desktop",  "desktop_windows",     "settings"),
     ("images",    "image",               "media"),       # v0.9.10
     ("python",    "code_blocks",         "graphite"),    # v0.9.10
+    ("updates",   "restart_alt",         "oxide"),       # v0.9.11
 ]
 
 def codepoints(font_path):

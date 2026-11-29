@@ -55,6 +55,12 @@ _args = sys.argv[1:]
 DISK_GB = 8
 if "--gb" in _args:
     _i = _args.index("--gb"); DISK_GB = int(_args[_i + 1]); del _args[_i:_i + 2]
+# v0.9.11: --signed signs the staged update with the release key
+# (HAVENDOS_SIGN_KEY_FILE, default ~/.havendos-keys/sign.key); --badsig signs
+# it and then breaks one bit of the signature, which must be refused.
+SIGN = "--signed" in _args or "--badsig" in _args
+BADSIG = "--badsig" in _args
+_args = [a for a in _args if a not in ("--signed", "--badsig")]
 ISO = _args[0] if _args else "havendos.iso"
 IMG = "/tmp/hd_espupd.img"
 MACHINE = "pc"
@@ -269,6 +275,14 @@ def main():
            "size=%u\r\n"
            "crc32=%08x\r\n"
            "kernel=havendos.elf\r\n" % (ver, len(kernel), crc))
+    if SIGN:
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "tools"))
+        import ed25519_sign
+        kf = os.environ.get("HAVENDOS_SIGN_KEY_FILE", os.path.expanduser("~/.havendos-keys/sign.key"))
+        sig = bytearray(ed25519_sign.sign(open(kf).read(), ed25519_sign.update_message(ver, kernel)))
+        if BADSIG:
+            sig[10] ^= 0x01
+        man += "sig=%s\r\n" % sig.hex()
 
     env = "MTOOLS_SKIP_CHECK=1 "
     sh(env + "mmd -i %s ::EFI/HAVENDOS" % sub)
@@ -323,13 +337,27 @@ def main():
                   "No HavenDOS partition" not in txt
                   and "No FAT16 partition" not in txt, txt[-400:])
             q.key("y")
-            txt = q.wait_for("Update complete", timeout=120) or q.screen()
+            # v0.9.11: the signature step. Unsigned asks; signed says so;
+            # a broken signature is refused before anything is written.
+            if BADSIG:
+                txt = q.wait_for("does NOT match", timeout=120) or q.screen()
+                check("a broken signature is refused", "does NOT match" in txt, txt[-600:])
+                check("  ... and nothing was written", "Update complete" not in txt, txt[-300:])
+            elif SIGN:
+                txt = q.wait_for("Signed by Tech Haven", timeout=120) or q.screen()
+                check("a signed update says who signed it", "Signed by Tech Haven Studios" in txt, txt[-600:])
+            else:
+                txt = q.wait_for("Install it anyway", timeout=120) or q.screen()
+                check("an unsigned update asks first", "not signed" in txt, txt[-600:])
+                q.key("y")
+            txt = q.wait_for("Update complete", timeout=120 if not BADSIG else 5) or q.screen()
             q.shot("/tmp/hd_espupd_04_verify.png")
             saw_crc = "Checksum matches" in txt
             check("the checksum is verified against the manifest", saw_crc,
                   txt[-600:])
             saw_done = "Update complete" in txt
-            check("the update completes", saw_done, txt[-600:])
+            if not BADSIG:
+                check("the update completes", saw_done, txt[-600:])
 
     # ── 3b. the kernel really is on the HavenDOS volume ─────────────
     vol = "/tmp/hd_espupd_vol.img"
@@ -340,8 +368,9 @@ def main():
           r.returncode == 0, (r.stdout or r.stderr)[-300:])
     r = sh("mcopy -n -i %s ::/boot/havendos.elf /tmp/hd_espupd_kout.elf "
            "&& cmp -s /tmp/hd_espupd_kout.elf /tmp/hd_espupd_k.elf" % vol)
-    check("/boot/havendos.elf on it is byte-for-byte the staged kernel",
-          r.returncode == 0)
+    if not BADSIG:
+        check("/boot/havendos.elf on it is byte-for-byte the staged kernel",
+              r.returncode == 0)
     check("and the previous kernel was kept as /boot/havendos.bak",
           sh("mdir -i %s ::/boot/havendos.bak" % vol).returncode == 0)
 

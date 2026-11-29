@@ -1038,6 +1038,25 @@ int main(void){
            ver_channel_accepts(CH_STABLE, m.channel), 0);
     }
 
+    /* ── v0.9.11: sig= ──────────────────────────────────────────── */
+    {
+        upd_manifest_t m;
+        char t[400];
+        static const char H[] = "HAVENDOS-UPDATE 1\nversion=0.9.11\nsize=9\nkernel=k\n";
+        ck("v0.9.11: a manifest without sig= is unsigned (have_sig 0)",
+           parse(H, &m) == UPDM_OK && m.have_sig == 0, m.have_sig);
+        snprintf(t, sizeof t, "%ssig=00ff%0124d\r\n", H, 0);
+        ck("  sig= with 128 hex digits is read (CRLF too)",
+           parse(t, &m) == UPDM_OK && m.have_sig == 1 && m.sig[0] == 0x00 && m.sig[1] == 0xFF && m.sig[63] == 0, m.have_sig);
+        snprintf(t, sizeof t, "%ssig=ABCDEF%0122d\n", H, 7);
+        ck("  ... upper case hex too", parse(t, &m) == UPDM_OK && m.have_sig == 1 && m.sig[0] == 0xAB && m.sig[63] == 0x07, m.sig[0]);
+        snprintf(t, sizeof t, "%ssig=00ff\n", H);
+        ck("  a short sig= is -1 (a BAD signature, never \"unsigned\")",
+           parse(t, &m) == UPDM_OK && m.have_sig == -1, m.have_sig);
+        snprintf(t, sizeof t, "%ssig=zz%0126d\n", H, 0);
+        ck("  a sig= that is not hex is -1 too", parse(t, &m) == UPDM_OK && m.have_sig == -1, m.have_sig);
+    }
+
     if(g_img){ fclose(g_img); g_img=NULL; }
     free(g_iso_kernel);
     snprintf(cmd,sizeof cmd,"rm -f %s",scratch);

@@ -67,6 +67,16 @@ def main():
                              head / 1048576.0))
     if head < 1048576:
         print("check_update_size: WARNING -- under 1 MB of headroom left")
+    # v0.9.11: kernels up to 0.9.10 take at most 8 MB (their own
+    # MAX_ELF_SIZE). Past that a system on 0.9.10 or older has to take
+    # 0.9.11 first -- allowed, but the changelog has to say so.
+    bridge = 8 * 1048576
+    if size > bridge:
+        print("check_update_size: NOTE -- over 8 MB: systems on 0.9.10 or older "
+              "must update to 0.9.11 first (say so in the changelog)")
+    elif bridge - size < 512 * 1024:
+        print("check_update_size: NOTE -- %.2f MB under the 8 MB that 0.9.10 and "
+              "older can take" % ((bridge - size) / 1048576.0))
     return 0
 
 

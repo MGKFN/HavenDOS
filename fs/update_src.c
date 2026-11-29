@@ -79,6 +79,8 @@ int upd_manifest_parse(const char *text, uint32_t len, upd_manifest_t *out)
         out->product = out->build = out->revision = out->level = out->channel = -1;
         for(z = 0; z < sizeof out->release;  z++) out->release[z]  = 0;
         for(z = 0; z < sizeof out->codename; z++) out->codename[z] = 0;
+        for(z = 0; z < sizeof out->sig; z++) out->sig[z] = 0;
+        out->have_sig = 0;
     }
     if(!text || len == 0) return UPDM_E_MAGIC;
 
@@ -246,6 +248,25 @@ int upd_manifest_parse(const char *text, uint32_t len, upd_manifest_t *out)
                 if(n >= cap) n = cap - 1;
                 for(z = 0; z < n; z++) dst[z] = text[vs + z];
                 dst[n] = 0;
+                continue;
+            }
+            /* v0.9.11: the signature, 128 hex digits */
+            if(key_is(text, ks, ke, "sig")){
+                uint32_t n = ve - vs, z;
+                out->have_sig = -1;
+                if(n == 128){
+                    int bad = 0;
+                    for(z = 0; z < 128; z++){
+                        char c = text[vs + z]; int v;
+                        if(c >= '0' && c <= '9') v = c - '0';
+                        else if(c >= 'a' && c <= 'f') v = c - 'a' + 10;
+                        else if(c >= 'A' && c <= 'F') v = c - 'A' + 10;
+                        else { bad = 1; break; }
+                        if(z & 1) out->sig[z / 2] |= (uint8_t)v;
+                        else      out->sig[z / 2]  = (uint8_t)(v << 4);
+                    }
+                    if(!bad) out->have_sig = 1;
+                }
                 continue;
             }
             /* Any other key is ignored, so a manifest written by a later

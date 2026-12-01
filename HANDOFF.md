@@ -51,6 +51,14 @@ file into a new chat, with the bundle zip, to pick up where this left off.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
 
+## 0.9.11.1 (1 Dec): Kyan's HP photos -- the Updates app's Roll back dialog left
+pointer copies / grey blocks / a ghost dialog and answered "no" to Yes. Cause: pxui_dialog
+ran with no canvas begun (drew on screen), left one begun across pxui_wait, and
+px_canvas_end restored a stale clip + wm_fast=1. Fix: px_canvas_begin saves the screen
+state only when none is active, px_canvas_end is a no-op when none is, pxui_wait ends the
+canvas while it waits, pxui_dialog/pxui_menu begin one themselves. RULE: never wait with a
+canvas active.
+
 ## LATEST: 0.9.11 Beta "Aegis" (29 Nov) — THE UPDATER
 
 Kyan chose: raise the 8 MB limit, signed updates, an Updates page; and HTTPS

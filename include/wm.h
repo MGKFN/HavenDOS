@@ -133,6 +133,7 @@ uint32_t *vga_fb_pixels(int *w, int *h, int *pitch);   /* v0.9.10 */
 void px_canvas_begin(uint32_t *buf, int w, int h);
 void px_canvas_clip(int x0, int y0, int x1, int y1);
 void px_canvas_end(void);
+int  px_canvas_active(void);   /* v0.9.11 */
 /* v0.9.10: the current task's window drawn by the app, in pixels */
 uint32_t *vga_wm_canvas(int *w, int *h);
 void vga_wm_present(int x, int y, int w, int h);

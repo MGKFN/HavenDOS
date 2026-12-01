@@ -105,14 +105,17 @@
    from the Start menu; Python (MicroPython) as `python` and an app.
    v0.9.11: the updater -- updates up to 32 MB (0.9.11 is the bridge from
    the old 8 MB limit), signed updates (Ed25519), the Updates app. */
-#define HAVENDOS_VER_BUILD  0
+/* v0.9.11.1: what the Updates app did on the HP (1 Dec) -- its question
+   left pointer copies and grey blocks over the desktop and answered "no"
+   to a Yes. A canvas was left on across a wait (px_canvas_*). */
+#define HAVENDOS_VER_BUILD  1
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.11"
+#define HAVENDOS_VER_NUM    "0.9.11.1"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

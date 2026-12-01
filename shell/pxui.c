@@ -81,8 +81,10 @@ int pxui_begin(void)
 int  pxui_w(void){ return g_w; }
 int  pxui_h(void){ return g_h; }
 void pxui_end(void){ px_canvas_end(); }
-void pxui_present(void){ px_canvas_end(); vga_wm_present(0, 0, g_w, g_h); px_canvas_begin(g_cv, g_w, g_h); }
-void pxui_present_rect(prect_t r){ px_canvas_end(); vga_wm_present(r.x, r.y, r.w, r.h); px_canvas_begin(g_cv, g_w, g_h); }
+/* v0.9.11: present keeps the canvas as it was -- it used to begin one
+   whether or not one had been begun */
+void pxui_present(void){ int a = px_canvas_active(); px_canvas_end(); vga_wm_present(0, 0, g_w, g_h); if (a) px_canvas_begin(g_cv, g_w, g_h); }
+void pxui_present_rect(prect_t r){ int a = px_canvas_active(); px_canvas_end(); vga_wm_present(r.x, r.y, r.w, r.h); if (a) px_canvas_begin(g_cv, g_w, g_h); }
 
 /* ── input ── */
 static int g_was_down, g_last_mx, g_last_my;
@@ -111,6 +113,11 @@ void pxui_poll(pxui_in_t *in)
 }
 int pxui_wait(pxui_in_t *in)
 {
+    /* v0.9.11: never wait with a canvas active. While this waits the
+       kernel draws the pointer and repaints windows, and with the canvas
+       on, all of that went into this app's buffer instead of the screen. */
+    int a = px_canvas_active();
+    px_canvas_end();
     for (;;) {
         pxui_poll(in);
         if (in->key >= 0 || in->pressed || in->released || (in->down && (in->mx != g_last_mx || in->my != g_last_my))) break;
@@ -118,6 +125,7 @@ int pxui_wait(pxui_in_t *in)
         kpoll_sleep_ms(8);
     }
     g_last_mx = in->mx; g_last_my = in->my;
+    if (a) px_canvas_begin(g_cv, g_w, g_h);
     return in->key;
 }
 int pxui_hit(prect_t r, const pxui_in_t *in)
@@ -315,7 +323,7 @@ void pxui_tooltip(int x, int y, const char *text)
 }
 
 /* ── modal: they run their own loop and return ── */
-int pxui_menu(int x, int y, const char *const *items, int n)
+static int pxui_menu_(int x, int y, const char *const *items, int n)
 {
     int lh = pxui_line_h() + 12, w = 0;
     for (int i = 0; i < n; i++) { int t = pxui_text_w(items[i]); if (t > w) w = t; }
@@ -353,6 +361,17 @@ int pxui_menu(int x, int y, const char *const *items, int n)
     }
 }
 
+/* v0.9.11: as pxui_dialog, drawn into the window's canvas whether or not
+   the caller had one begun */
+int pxui_menu(int x, int y, const char *const *items, int n)
+{
+    int was = px_canvas_active();
+    if (!was && !pxui_begin()) return -1;
+    int r = pxui_menu_(x, y, items, n);
+    if (!was) pxui_end();
+    return r;
+}
+
 int pxui_dialog(const char *title, const char *msg, const char *const *buttons, int n)
 {
     int px = g_th.px, w = px_text_w(msg, px, 0) + 64, bw = 0, lh = pxui_line_h();
@@ -362,22 +381,28 @@ int pxui_dialog(const char *title, const char *msg, const char *const *buttons, 
     if (w > g_w - 16) w = g_w - 16;
     int h = lh * 5 + 48, x = (g_w - w) / 2, y = (g_h - h) / 2, sel = 0;
     pxui_in_t in; memset(&in, 0, sizeof in);
+    /* v0.9.11: drawn into the window's canvas whether or not the caller
+       had one begun (the Updates app asks from inside the updater, with
+       none); the caller gets the canvas back as it had it */
+    int was = px_canvas_active(), r = -1;
+    if (!was && !pxui_begin()) return -1;
     for (;;) {
         prect_t box = { x, y, w, h };
         boxed(box, g_th.raised, g_th.accent, g_th.bg);
         px_text(x + 24, y + 18, title, px + 3, 1, g_th.text, g_th.raised, w - 48);
         px_text(x + 24, y + 26 + lh * 3 / 2, msg, px, 0, g_th.muted, g_th.raised, w - 48);
-        int r = -1;
         for (int i = 0; i < n; i++) {
             prect_t b = { x + w - 24 - (n - i) * (bw + 12) + 12, y + h - lh - 34, bw, lh + 14 };
             if (pxui_button(b, buttons[i], i == sel, 1, &in)) r = i;
         }
         pxui_present_rect(box);
-        if (r >= 0) return r;
+        if (r >= 0) break;
         pxui_wait(&in);
-        if (in.key == 0x1B) return -1;
-        if (in.key == '\n' || in.key == '\r') return sel;
+        if (in.key == 0x1B) { r = -1; break; }
+        if (in.key == '\n' || in.key == '\r') { r = sel; break; }
         if (in.key == KEY_LEFT && sel > 0) sel--;
         if ((in.key == KEY_RIGHT || in.key == '\t') && sel < n - 1) sel++;
     }
+    if (!was) pxui_end();
+    return r;
 }

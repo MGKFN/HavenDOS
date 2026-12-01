@@ -1781,19 +1781,22 @@ uint32_t *vga_fb_pixels(int *w, int *h, int *pitch)
 static int cv_sx0, cv_sy0, cv_sx1, cv_sy1, cv_sf;
 void px_canvas_begin(uint32_t *buf, int w, int h)
 {
-    cv_sx0 = wm_cx0; cv_sy0 = wm_cy0; cv_sx1 = wm_cx1; cv_sy1 = wm_cy1; cv_sf = wm_fast;
+    /* v0.9.11: the screen's clip is saved only when no canvas is active.
+       Begin twice and the second save stored the CANVAS's clip as "the
+       screen's", and the end after it put that back on the screen --
+       with wm_fast 1, which skips asking whose pixel is whose. On the HP
+       (1 Dec) the Updates app's dialog did that: pointer copies and grey
+       blocks over the whole desktop. */
+    if (!wm_cv) {
+        cv_sx0 = wm_cx0; cv_sy0 = wm_cy0; cv_sx1 = wm_cx1; cv_sy1 = wm_cy1; cv_sf = wm_fast;
+    }
     wm_cv = buf; wm_cvw = w; wm_cvh = h;
     wm_cx0 = 0; wm_cy0 = 0; wm_cx1 = w; wm_cy1 = h; wm_fast = 1;
 }
-/* drawing limited to this rectangle of the canvas (a list's inside) */
-void px_canvas_clip(int x0, int y0, int x1, int y1)
-{
-    if (!wm_cv) return;
-    wm_cx0 = x0 < 0 ? 0 : x0; wm_cy0 = y0 < 0 ? 0 : y0;
-    wm_cx1 = x1 > wm_cvw ? wm_cvw : x1; wm_cy1 = y1 > wm_cvh ? wm_cvh : y1;
-}
+int px_canvas_active(void) { return wm_cv != 0; }
 void px_canvas_end(void)
 {
+    if (!wm_cv) return;          /* v0.9.11: an end without a begin restores nothing */
     wm_cv = 0;
     wm_cx0 = cv_sx0; wm_cy0 = cv_sy0; wm_cx1 = cv_sx1; wm_cy1 = cv_sy1; wm_fast = cv_sf;
 }

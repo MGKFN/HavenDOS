@@ -111,14 +111,17 @@
 /* v0.9.11.1: what the Updates app did on the HP (1 Dec) -- its question
    left pointer copies and grey blocks over the desktop and answered "no"
    to a Yes. A canvas was left on across a wait (px_canvas_*). */
-#define HAVENDOS_VER_BUILD  0
+/* v0.9.12.1: the online updater takes the highest version among the
+   newest releases, not the first listed (GitHub's list left 0.9.12 out
+   for a while after it was published). */
+#define HAVENDOS_VER_BUILD  1
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.12"
+#define HAVENDOS_VER_NUM    "0.9.12.1"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

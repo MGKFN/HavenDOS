@@ -116,7 +116,10 @@ def serve_update(manifest, kernel, ver, port=8443):
     s.bind(("0.0.0.0", port)); s.listen(5)
     sig = "X-Amz-Signature=" + "ab" * 400
     files = {"/signed/update.inf": manifest, "/signed/havendos.elf": kernel}
-    api = ('[{"url":"https://api.github.com/x","tag_name":"v%s","name":"HavenDOS %s",'
+    # an OLDER release listed first: HavenDOS must take the highest version,
+    # not the first entry (GitHub's list order is not to be trusted)
+    api = ('[{"url":"https://api.github.com/y","tag_name":"v0.0.1","name":"old","prerelease":true,"body":"x"},'
+           '{"url":"https://api.github.com/x","tag_name":"v%s","name":"HavenDOS %s",'
            '"prerelease":true,"body":"%s"}]' % (ver, ver, "notes " * 200)).encode()
 
     def handle(c):

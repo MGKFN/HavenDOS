@@ -30,14 +30,14 @@
 #  endif
 #endif
 #ifndef API_URL
-#define API_URL   "https://api.github.com/repos/" REPO "/releases?per_page=1"
+#define API_URL   "https://api.github.com/repos/" REPO "/releases?per_page=5"
 #endif
 #ifndef DL_PREFIX
 #define DL_PREFIX "https://github.com/" REPO "/releases/download/"
 #endif
 
 static char     g_tag[40];
-static uint8_t  g_json[48 * 1024];
+static uint8_t  g_json[160 * 1024];   /* five releases, notes included */
 static int      g_last_http;          /* the last status or HTTP_ERR_* */
 
 int upd_net_last_error(void) { return g_last_http; }
@@ -48,29 +48,42 @@ static int net_probe(void)
     return net_ready() && net_get_ip() != 0;
 }
 
-/* "tag_name": "v<a version>" -- the first one in the answer is the newest */
+/* "tag_name": "v<a version>" -- the HIGHEST version among the newest few.
+   Not simply the first: GitHub's list was seen (2 Dec) leaving a release
+   out for minutes after it was published, and a release republished later
+   would sort above newer ones. */
+extern int ver_cmp(const char *a, const char *b);
 static int find_tag(const char *j, int n)
 {
     static const char key[] = "\"tag_name\"";
+    char cand[sizeof g_tag];
+    int found = 0;
+    g_tag[0] = 0;
     for (int i = 0; i + 10 < n; i++) {
         if (memcmp(j + i, key, 10) != 0) continue;
         i += 10;
         while (i < n && (j[i] == ' ' || j[i] == ':')) i++;
-        if (i >= n || j[i] != '"') return 0;
+        if (i >= n || j[i] != '"') continue;
         i++;
-        int k = 0;
-        while (i < n && j[i] != '"' && k < (int)sizeof g_tag - 1) {
+        int k = 0, bad = 0;
+        while (i < n && j[i] != '"' && k < (int)sizeof cand - 1) {
             char c = j[i++];
             /* a tag is a version: letters, digits, dots and dashes only --
                it goes into a URL */
             if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
-                  (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == '_')) return 0;
-            g_tag[k++] = c;
+                  (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == '_')) { bad = 1; break; }
+            cand[k++] = c;
         }
-        g_tag[k] = 0;
-        return k > 0;
+        cand[k] = 0;
+        if (bad || k == 0) continue;
+        /* compare without the leading "v" */
+        if (!found || ver_cmp(cand[0] == 'v' ? cand + 1 : cand,
+                              g_tag[0] == 'v' ? g_tag + 1 : g_tag) > 0) {
+            memcpy(g_tag, cand, (size_t)k + 1);
+            found = 1;
+        }
     }
-    return 0;
+    return found;
 }
 
 static int get(const char *url, uint8_t *buf, int cap, int *len,

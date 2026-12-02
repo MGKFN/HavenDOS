@@ -140,6 +140,7 @@ typedef struct {
     uint32_t         mmio;        /* mapped, usable address            */
     uint32_t         khz;
     uint32_t         txfifo;
+    uint32_t         rxfifo;      /* v0.9.12: reads are streamed through it */
     int              ready;
     int              stuck;       /* v0.9.6.7: timed out once; left alone */
 } i2c_bus_t;
@@ -323,50 +324,71 @@ static int x_i2c_write(int bus, uint8_t addr, const uint8_t *buf, uint32_t len)
     return finish(b);
 }
 
+/* v0.9.12: THE READ, STREAMED. A read used to queue one READ command
+   per byte up front, so it could be no longer than the transmit FIFO --
+   and the HP's touchpad (Synaptics 06cb:cee7) has a 665-byte report
+   descriptor: ETOOLONG, shown by `i2chid` as "the bus refused the
+   transfer" (Kyan's photo, 28 Nov). Now the commands go in as the FIFOs
+   have room: never more outstanding than the receive FIFO holds, so
+   nothing can overflow it, and the bytes are taken out as they arrive.
+   When the transmit FIFO runs dry mid-read the core holds the clock
+   (there is no STOP until the last command carries one), so the pauses
+   are invisible to the device. first_restart: a write came before. */
+static int read_stream(i2c_bus_t *b, uint8_t *buf, uint32_t len, int first_restart)
+{
+    uint32_t issued = 0, got = 0, window = b->rxfifo ? b->rxfifo : 8u;
+    uint32_t idle = 0;
+    while(got < len){
+        int moved = 0;
+        while(issued < len && issued - got < window &&
+              (rd(b, IC_STATUS) & ST_TFNF)){
+            uint32_t cmd = CMD_READ;
+            if(issued == 0 && first_restart) cmd |= CMD_RESTART;
+            if(issued == len - 1u) cmd |= CMD_STOP;
+            wr(b, IC_DATA_CMD, cmd);
+            issued++; moved = 1;
+        }
+        if(rd(b, IC_RAW_INTR_STAT) & INTR_TX_ABRT){
+            int why = abort_reason(b);
+            return why == I2C_OK ? I2C_ETIMEOUT : why;
+        }
+        while(got < issued && (rd(b, IC_STATUS) & ST_RFNE)){
+            buf[got++] = (uint8_t)(rd(b, IC_DATA_CMD) & 0xFFu);
+            moved = 1;
+        }
+        if(moved){ idle = 0; continue; }
+        /* nothing moved: wait for a byte the way every other wait here does */
+        if(!wait_bit(b, IC_STATUS, ST_RFNE, 1)){
+            int why = abort_reason(b);
+            return why == I2C_OK ? I2C_ETIMEOUT : why;
+        }
+        if(++idle > 1000000u) return I2C_ETIMEOUT;
+    }
+    return I2C_OK;
+}
+
 static int x_i2c_read(int bus, uint8_t addr, uint8_t *buf, uint32_t len)
 {
     i2c_bus_t *b;
-    uint32_t i, got = 0;
     int r;
 
     if(bus < 0 || bus >= g_nbus) return I2C_ENOBUS;
     b = &g_bus[bus];
     if(!b->ready) return I2C_ENOTREADY;
-    if(len > b->txfifo) return I2C_ETOOLONG;
 
     r = set_target(b, addr);
     if(r != I2C_OK) return r;
     (void)rd(b, IC_CLR_INTR);
 
-    /* One READ command per byte wanted. The core turns each into a
-       clock burst and puts the result in the receive FIFO. */
-    for(i = 0; i < len; i++){
-        uint32_t cmd = CMD_READ;
-        if(i == len - 1u) cmd |= CMD_STOP;
-        if(!wait_bit(b, IC_STATUS, ST_TFNF, 1)) return I2C_ETIMEOUT;
-        wr(b, IC_DATA_CMD, cmd);
-    }
     if(len == 0){
         /* THE PROBE. Address the device, no data, stop -- and the
            only thing that comes back is whether it acknowledged. */
         if(!wait_bit(b, IC_STATUS, ST_TFNF, 1)) return I2C_ETIMEOUT;
         wr(b, IC_DATA_CMD, CMD_READ | CMD_STOP);
+        return finish(b);
     }
-
-    while(got < len){
-        if(rd(b, IC_RAW_INTR_STAT) & INTR_TX_ABRT){
-            int why = abort_reason(b);
-            return why == I2C_OK ? I2C_ETIMEOUT : why;
-        }
-        if(rd(b, IC_STATUS) & ST_RFNE){
-            buf[got++] = (uint8_t)(rd(b, IC_DATA_CMD) & 0xFFu);
-            continue;
-        }
-        if(!wait_bit(b, IC_STATUS, ST_RFNE, 1)){
-            int why = abort_reason(b);
-            return why == I2C_OK ? I2C_ETIMEOUT : why;
-        }
-    }
+    r = read_stream(b, buf, len, 0);
+    if(r != I2C_OK) return r;
     return finish(b);
 }
 
@@ -375,13 +397,14 @@ static int x_i2c_write_read(int bus, uint8_t addr,
                    uint8_t *rbuf, uint32_t rlen)
 {
     i2c_bus_t *b;
-    uint32_t i, got = 0;
+    uint32_t i;
     int r;
 
     if(bus < 0 || bus >= g_nbus) return I2C_ENOBUS;
     b = &g_bus[bus];
     if(!b->ready) return I2C_ENOTREADY;
-    if(wlen + rlen > b->txfifo) return I2C_ETOOLONG;
+    /* the write part still has to fit; the read part is streamed */
+    if(wlen > b->txfifo) return I2C_ETOOLONG;
 
     r = set_target(b, addr);
     if(r != I2C_OK) return r;
@@ -396,28 +419,8 @@ static int x_i2c_write_read(int bus, uint8_t addr,
         if(!wait_bit(b, IC_STATUS, ST_TFNF, 1)) return I2C_ETIMEOUT;
         wr(b, IC_DATA_CMD, wbuf[i]);
     }
-    for(i = 0; i < rlen; i++){
-        uint32_t cmd = CMD_READ;
-        if(i == 0) cmd |= CMD_RESTART;
-        if(i == rlen - 1u) cmd |= CMD_STOP;
-        if(!wait_bit(b, IC_STATUS, ST_TFNF, 1)) return I2C_ETIMEOUT;
-        wr(b, IC_DATA_CMD, cmd);
-    }
-
-    while(got < rlen){
-        if(rd(b, IC_RAW_INTR_STAT) & INTR_TX_ABRT){
-            int why = abort_reason(b);
-            return why == I2C_OK ? I2C_ETIMEOUT : why;
-        }
-        if(rd(b, IC_STATUS) & ST_RFNE){
-            rbuf[got++] = (uint8_t)(rd(b, IC_DATA_CMD) & 0xFFu);
-            continue;
-        }
-        if(!wait_bit(b, IC_STATUS, ST_RFNE, 1)){
-            int why = abort_reason(b);
-            return why == I2C_OK ? I2C_ETIMEOUT : why;
-        }
-    }
+    r = read_stream(b, rbuf, rlen, 1);
+    if(r != I2C_OK) return r;
     return finish(b);
 }
 
@@ -505,6 +508,8 @@ static int bring_up(i2c_bus_t *b)
     param = rd(b, IC_COMP_PARAM_1);
     b->txfifo = ((param >> 16) & 0xFFu) + 1u;
     if(b->txfifo == 0 || b->txfifo > 256u) b->txfifo = 32u;
+    b->rxfifo = ((param >> 8) & 0xFFu) + 1u;
+    if(b->rxfifo == 0 || b->rxfifo > 256u) b->rxfifo = 32u;
 
     wr(b, IC_CON, CON_MASTER | CON_SLAVE_DISABLE | CON_RESTART_EN
                 | CON_SPEED_FAST);

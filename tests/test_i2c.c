@@ -68,7 +68,7 @@ static uint8_t  rxq[64]; static int rxn = 0, rxi = 0;
 static uint8_t  wire[64]; static int wire_n = 0;
 static int      saw_restart = 0, saw_stop = 0;
 /* What the device will answer with, set by the test. */
-static uint8_t  dev_reply[64]; static int dev_reply_n = 0;
+static uint8_t  dev_reply[1024]; static int dev_reply_n = 0;   /* v0.9.12: 1024 for the long read */
 
 #define SIM_IC_CON              0x00
 #define SIM_IC_TAR              0x04
@@ -100,6 +100,7 @@ static uint32_t abrt_src = 0;
 static uint32_t raw_intr = 0;
 
 /* Run whatever is queued, as the core would when the FIFO drains. */
+static int rx_over;
 static void sim_execute(void)
 {
     int i;
@@ -114,14 +115,20 @@ static void sim_execute(void)
         if(c & SIM_CMD_RESTART) saw_restart = 1;
         if(c & SIM_CMD_STOP)    saw_stop = 1;
         if(c & SIM_CMD_READ){
-            if(rxn < (int)sizeof rxq)
+            /* v0.9.12: the receive FIFO is fifo_depth deep, as on the
+               core; a byte that arrives with it full is lost (RX_OVER) */
+            if(rxn >= fifo_depth) rx_over++;
+            else if(rxn < (int)sizeof rxq)
                 rxq[rxn++] = (rxi < dev_reply_n) ? dev_reply[rxi++] : 0xFF;
         } else {
             if(wire_n < (int)sizeof wire) wire[wire_n++] = (uint8_t)(c & 0xFF);
         }
     }
-    txn = 0;
-    raw_intr |= SIM_INTR_STOP_DET;
+    {
+        int stop = txn > 0 && (txq[txn - 1] & SIM_CMD_STOP);
+        txn = 0;
+        if(stop) raw_intr |= SIM_INTR_STOP_DET;
+    }
 }
 
 static uint32_t sim_read(uint32_t off)
@@ -129,7 +136,7 @@ static uint32_t sim_read(uint32_t off)
     if(in_reset && off != SIM_LPSS_RESET) return 0;
     switch(off){
     case SIM_IC_COMP_TYPE:     return comp_type;
-    case SIM_IC_COMP_PARAM_1:  return (uint32_t)((fifo_depth - 1) << 16);
+    case SIM_IC_COMP_PARAM_1:  return (uint32_t)((fifo_depth - 1) << 16) | (uint32_t)((fifo_depth - 1) << 8);
     case SIM_IC_ENABLE_STATUS: return enabled ? 1u : 0u;
     case SIM_IC_STATUS: {
         uint32_t v = SIM_ST_TFNF;
@@ -176,7 +183,11 @@ static void sim_write(uint32_t off, uint32_t v)
         break;
     case SIM_IC_DATA_CMD:
         if(txn < (int)(sizeof txq / sizeof txq[0])) txq[txn++] = v;
-        if(v & SIM_CMD_STOP) sim_execute();
+        /* v0.9.12: a READ command is carried out as it is queued, as the
+           core does (the bytes appear in the receive FIFO while the rest
+           are still being queued) -- a simulation that waited for the
+           STOP could not see a read longer than the FIFO streamed */
+        if(v & (SIM_CMD_STOP | SIM_CMD_READ)) sim_execute();
         break;
     default:
         sim[off/4] = v;
@@ -520,6 +531,33 @@ int main(void)
            they left it at. */
         ck("  ... and a RESTART was used, not a stop-then-start",
            saw_restart == 1, saw_restart);
+    }
+
+    /* ── v0.9.12: a read longer than the FIFO, streamed ───────────── */
+    head("v0.9.12: a 665-byte read through a 16-deep FIFO (the HP's touchpad)");
+    reset_sim(16);
+    i2c_init();
+    dev_present[0x2c] = 1;
+    {
+        static uint8_t got[665];
+        uint8_t reg[2] = { 0x21, 0x00 };
+        int k, same = 1;
+        for(k = 0; k < 665; k++) dev_reply[k] = (uint8_t)(k * 13 + 7);
+        dev_reply_n = 665; rx_over = 0;
+        ck("it succeeds (it used to be ETOOLONG, \"the bus refused\")",
+           i2c_write_read(0, 0x2c, reg, 2, got, 665) == I2C_OK, 0);
+        for(k = 0; k < 665; k++) if(got[k] != (uint8_t)(k * 13 + 7)) { same = 0; break; }
+        ck("  ... all 665 bytes are the device's, in order", same, k);
+        ck("  ... the receive FIFO never overflowed", rx_over == 0, rx_over);
+        ck("  ... with a RESTART after the register and a STOP at the end",
+           saw_restart == 1 && saw_stop == 1, saw_restart * 10 + saw_stop);
+        rxi = 0; rx_over = 0;
+        ck("a plain read of 665 works the same way",
+           i2c_read(0, 0x2c, got, 665) == I2C_OK && got[664] == (uint8_t)(664 * 13 + 7) && rx_over == 0, rx_over);
+        uint8_t big[40];
+        memset(big, 0, sizeof big);
+        ck("a WRITE longer than the FIFO is still ETOOLONG (no half-written register)",
+           i2c_write_read(0, 0x2c, big, 40, got, 2) == I2C_ETOOLONG, 0);
     }
 
     /* ── the scan, which is what this release is for ─────────────── */

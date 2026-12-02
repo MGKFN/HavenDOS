@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 25 November 2026
 
-Current release: **v0.9.11** (Beta, a GitHub pre-release) (codename "Aegis"),
+Current release: **v0.9.12** (Beta, a GitHub pre-release) (codename "Pegasus"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -59,7 +59,34 @@ state only when none is active, px_canvas_end is a no-op when none is, pxui_wait
 canvas while it waits, pxui_dialog/pxui_menu begin one themselves. RULE: never wait with a
 canvas active.
 
-## LATEST: 0.9.11 Beta "Aegis" (29 Nov) — THE UPDATER
+## LATEST: 0.9.12 Beta "Pegasus" (2 Dec) — HTTPS, ONLINE UPDATES, THE TOUCHPAD
+
+- **HTTPS = BearSSL** (third_party/bearssl, upstream 79b1a99 via a mirror;
+  our own Makefile, BR_USE_* off). net/tls_bear.c: tlsb_connect/send/recv/
+  eof/close/last_error/strerror over net/tcp.c with br_sslio; entropy =
+  RDRAND + rdtsc jitter -> SHA-256 -> inject; date from RTC (refuses before
+  2024). Trust anchors include/ca_roots.h from tools/assets/ca-roots.pem
+  (certifi/Mozilla, 113) by tools/make_ca_roots.py (`--check`; `--extra
+  pem` for TEST builds only). net/http.c uses tlsb_*; paths 2 KB
+  (HTTP_PATH_MAX). net/tls.c is still used by usb/lockdown.c (iPhone).
+- **Online updates**: fs/update_net.c = UPD_SRC_NET (4), last in
+  upd_source_select(); also used when the chosen local source's version is
+  not newer (fs/update.c, both cmd_update_inner and upd_check). API
+  .../releases?per_page=1 -> tag_name -> releases/download/<tag>/update.inf
+  and havendos.elf (release workflow now uploads both). TEST builds:
+  include/update_net_test.h (gitignored; `harness/https_0912.py
+  --test-header`) points API_URL/DL_PREFIX at 10.0.2.2:8443.
+- **Touchpad**: drivers/i2c.c reads stream through the RX FIFO (read_stream;
+  b->rxfifo from COMP_PARAM_1 bits 8-15) -- the 665-byte descriptor was
+  ETOOLONG. drivers/i2c_hid.c prefer_relative_mouse(): a PTP lists fingers
+  (absolute) first and a relative mouse after; the mouse report is used.
+  HRD_MAX_FIELDS 160. NOT confirmed on the HP yet.
+- Kernel 8.10 MB: 0.9.10-and-older need 0.9.11 first.
+- Tests: test_i2c 68, test_i2c_hid 95; harness/https_0912.py 3/3 (build with
+  `make_ca_roots.py --extra /tmp/hd_https/ca.pem`, certs via --make-certs);
+  harness/esp_update.py --online 14/14 (also needs --test-header build).
+
+## 0.9.11 Beta "Aegis" (29 Nov) — THE UPDATER
 
 Kyan chose: raise the 8 MB limit, signed updates, an Updates page; and HTTPS
 moved earlier (0.9.12 = HTTPS + online updates from GitHub releases).

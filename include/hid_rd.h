@@ -69,7 +69,9 @@
        real uses: it is refused rather than half-skipped
    ════════════════════════════════════════════════════════════════════ */
 
-#define HRD_MAX_FIELDS   48
+/* v0.9.12: 160 (was 48). A Precision Touchpad's descriptor -- the HP's is
+   665 bytes -- declares five fingers of fields plus a mouse and features. */
+#define HRD_MAX_FIELDS  160
 #define HRD_MAX_PUSH      4
 #define HRD_MAX_DEPTH    16
 /* A HID report cannot exceed 65535 bytes; nothing here needs more

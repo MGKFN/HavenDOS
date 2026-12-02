@@ -34,7 +34,7 @@
 
 #define HAVENDOS_VER_MAJOR  0
 #define HAVENDOS_VER_MINOR  9
-#define HAVENDOS_VER_PATCH  11
+#define HAVENDOS_VER_PATCH  12
 /* A fourth number, for a patch release that fixes the release before it
    without adding a feature.  ver_cmp() in fs/update.c already parses four
    components, so 0.8.5.1 compares as newer than 0.8.5 and `update`
@@ -104,18 +104,21 @@
    wallpaper; Best performance; the right-click menu in pixels; pinning
    from the Start menu; Python (MicroPython) as `python` and an app.
    v0.9.11: the updater -- updates up to 32 MB (0.9.11 is the bridge from
-   the old 8 MB limit), signed updates (Ed25519), the Updates app. */
+   the old 8 MB limit), signed updates (Ed25519), the Updates app.
+   v0.9.12: HTTPS that real websites accept (BearSSL: ECDHE, AES-GCM,
+   ChaCha20, certificates checked against Mozilla's roots); updates
+   straight from the GitHub releases; the HP's touchpad descriptor read. */
 /* v0.9.11.1: what the Updates app did on the HP (1 Dec) -- its question
    left pointer copies and grey blocks over the desktop and answered "no"
    to a Yes. A canvas was left on across a wait (px_canvas_*). */
-#define HAVENDOS_VER_BUILD  1
+#define HAVENDOS_VER_BUILD  0
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.11.1"
+#define HAVENDOS_VER_NUM    "0.9.12"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"
@@ -140,9 +143,9 @@
    release where every window is its own pixels, of any size. */
 /* "Athena", v0.9.10: the goddess of crafts and of reason -- the release
    that gives HavenDOS its own building blocks to draw with, and Python. */
-/* "Aegis", v0.9.11: the shield -- the release where an update has to
-   prove it came from Tech Haven Studios before it is installed. */
-#define HAVENDOS_CODENAME   "Aegis"
+/* "Pegasus", v0.9.12: the winged horse -- the release that reaches out
+   to the real internet, and brings updates home by itself. */
+#define HAVENDOS_CODENAME   "Pegasus"
 #define HAVENDOS_FULL       HAVENDOS_NAME " " HAVENDOS_VER " " HAVENDOS_CHANNEL \
                             " \"" HAVENDOS_CODENAME "\""
 

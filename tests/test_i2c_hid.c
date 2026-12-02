@@ -413,6 +413,41 @@ int main(void)
            strstr(ihid_strerror(r), "not a pointer") != 0, 0);
     }
 
+    /* ── v0.9.12: a Precision Touchpad -- fingers first, a mouse after ── */
+    head("v0.9.12: a touchpad that lists its fingers first and a mouse after");
+    {
+        /* RD_TOUCH (report 4: absolute fingers) then RD_MOUSE as report 2.
+           Until a driver switches it to touchpad mode, a Precision
+           Touchpad sends ONLY the mouse report -- the HP's did nothing
+           because report 4 was the one listened to. */
+        static uint8_t RD_PTP[sizeof RD_TOUCH + sizeof RD_MOUSE + 2];
+        uint32_t n = 0;
+        memcpy(RD_PTP, RD_TOUCH, sizeof RD_TOUCH); n = sizeof RD_TOUCH;
+        memcpy(RD_PTP + n, RD_MOUSE, 6); n += 6;            /* page, usage, collection */
+        RD_PTP[n++] = 0x85; RD_PTP[n++] = 0x02;              /* report id 2 */
+        memcpy(RD_PTP + n, RD_MOUSE + 6, sizeof RD_MOUSE - 6); n += sizeof RD_MOUSE - 6;
+        dev_reset(RD_PTP, n);
+        ihid_find(&OPS, 0, 0, found, IHID_MAX_DEV);
+        r = ihid_bring_up(&OPS, 0, &found[0], rdbuf, sizeof rdbuf);
+        ck("it is a pointer", r == IHID_OK && found[0].is_pointer, r);
+        ck("  ... driven by the MOUSE report (id 2), not the fingers' (id 4)",
+           found[0].rd.pointer_report_id == 2, found[0].rd.pointer_report_id);
+        ck("  ... X and Y are the mouse's relative ones",
+           found[0].rd.field[found[0].rd.i_x].relative &&
+           found[0].rd.field[found[0].rd.i_y].relative &&
+           found[0].rd.field[found[0].rd.i_y].report_id == 2, 0);
+        ck("  ... with the mouse's three buttons", found[0].rd.nbuttons == 3, found[0].rd.nbuttons);
+    }
+    head("a touchpad with only fingers keeps them (nothing better to use)");
+    {
+        dev_reset(RD_TOUCH, sizeof RD_TOUCH);
+        ihid_find(&OPS, 0, 0, found, IHID_MAX_DEV);
+        r = ihid_bring_up(&OPS, 0, &found[0], rdbuf, sizeof rdbuf);
+        ck("report 4, absolute, as before",
+           r == IHID_OK && found[0].rd.pointer_report_id == 4 &&
+           !found[0].rd.field[found[0].rd.i_x].relative, found[0].rd.pointer_report_id);
+    }
+
     /* ── reading reports ─────────────────────────────────────────── */
     head("a report descriptor that will not parse is a different refusal");
     {

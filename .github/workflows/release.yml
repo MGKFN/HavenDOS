@@ -123,12 +123,17 @@ jobs:
             echo "| \`$iso\` | Booting or installing -- BIOS and UEFI, Secure Boot off |"
             echo "| \`HavenDOS-$ver-bundle.zip\` | Updating an installed system: the kernel, \`update.inf\` and the Windows/Linux staging scripts, plus the ISO, handoff and hardware-test docs |"
             echo "| \`HavenDOS-$ver-source.zip\` | Building it yourself -- \`make && make test\` |"
+            echo "| \`update.inf\`, \`havendos.elf\` | What HavenDOS's Updates app downloads by itself (0.9.12+). Signed. |"
             echo ""
             echo "---"
             echo ""
             cat "changelogs/CHANGELOG-v$ver.md"
           } > "$notes"
-          files=("$iso" "$stage/HavenDOS-$ver-source.zip" "dist/HavenDOS-$ver-bundle.zip")
+          # v0.9.12: the manifest and kernel on their own, for the updater's
+          # online source (fs/update_net.c) -- it cannot open a zip
+          cp -f isodir/update.inf update.inf
+          cp -f isodir/boot/havendos.elf havendos.elf
+          files=("$iso" "$stage/HavenDOS-$ver-source.zip" "dist/HavenDOS-$ver-bundle.zip" "update.inf" "havendos.elf")
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }; done
           preflag=(); [ "$pre" = "true" ] && preflag=(--prerelease)
           if gh release view "$tag" >/dev/null 2>&1; then

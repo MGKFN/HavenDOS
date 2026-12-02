@@ -31,3 +31,6 @@ include/retro_images.h
 # v0.9.10: MicroPython's objects, built by third_party/micropython/Makefile
 third_party/micropython/build/
 third_party/monocypher/build/
+third_party/bearssl/build/
+# v0.9.12: a test build's update server (harness/esp_update.py --online)
+include/update_net_test.h

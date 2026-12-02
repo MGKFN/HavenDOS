@@ -17,6 +17,7 @@
 
 #include "../include/http.h"
 #include "../include/tls.h"
+#include "../include/tls_bear.h"   /* v0.9.12: HTTPS is BearSSL now */
 #include "../include/tcp.h"
 #include "../include/dns.h"
 #include "../include/net.h"
@@ -51,7 +52,7 @@ const char *http_strerror(int err)
         case HTTP_ERR_URL:      return "bad URL";
         case HTTP_ERR_DNS:      return "DNS lookup failed";
         case HTTP_ERR_CONNECT:  return "TCP connect failed";
-        case HTTP_ERR_TLS:      return "TLS handshake failed";
+        case HTTP_ERR_TLS:      return tlsb_strerror(tlsb_last_error());   /* v0.9.12: why */
         case HTTP_ERR_SEND:     return "send failed";
         case HTTP_ERR_RECV:     return "receive timeout";
         case HTTP_ERR_REDIRECT: return "too many redirects";
@@ -61,9 +62,12 @@ const char *http_strerror(int err)
 }
 
 /* ── URL parser ─────────────────────────────────────────────────── */
+/* v0.9.12: a path of up to 2 KB -- GitHub sends a download to a signed
+   address of 700-900 characters, which used to be cut at 255 */
+#define HTTP_PATH_MAX 2048
 typedef struct {
     char host[128];
-    char path[256];
+    char path[HTTP_PATH_MAX];
     uint16_t port;
     int is_https;
 } parsed_url_t;
@@ -95,7 +99,7 @@ static int parse_url(const char *url, parsed_url_t *out)
     /* path */
     if(*p=='/'){
         int pi=0;
-        while(*p && pi<255) out->path[pi++]=*p++;
+        while(*p && pi<HTTP_PATH_MAX-1) out->path[pi++]=*p++;
         out->path[pi]=0;
     }
     return 0;
@@ -107,15 +111,23 @@ static int send_request(int fd, const char *host, const char *path)
     /* v0.7.5: 640 bytes with explicit bounds.  The old 512-byte buffer had
        ~59 bytes of headroom over the worst-case path(255)+host(127) and no
        bounds check at all. */
-    char req[640];
+    static char req[HTTP_PATH_MAX + 384];      /* v0.9.12: long paths */
     const int cap = (int)sizeof(req);
     int len=0;
     #define PUT(str) for(const char *_q=(str);*_q&&len<cap-1;_q++) req[len++]=*_q
     /* GET line */
     PUT("GET "); PUT(path); PUT(" HTTP/1.1\r\nHost: "); PUT(host);
-    PUT("\r\nConnection: close\r\nUser-Agent: HavenDOS/0.7.11\r\n\r\n");
+    PUT("\r\nConnection: close\r\nUser-Agent: HavenDOS\r\n\r\n");
     #undef PUT
-    return tcp_send(fd, req, (uint16_t)len);
+    /* tcp_send takes up to 64 KB at a time, but one segment's worth is what
+       a server is guaranteed to read before the request line ends */
+    int off = 0;
+    while(off < len){
+        int n = len - off > 1400 ? 1400 : len - off;
+        if(tcp_send(fd, req + off, (uint16_t)n) < 0) return -1;
+        off += n;
+    }
+    return len;
 }
 
 /* ── Parse response headers ─────────────────────────────────────── */
@@ -176,11 +188,11 @@ static int parse_headers(char *hbuf, int hlen,
 
 /* HTTPS-aware receive — calls tls_recv or tcp_recv based on g_use_tls */
 static int http_recv(int fd, uint8_t *buf, uint16_t len, uint32_t timeout){
-    return g_use_tls ? tls_recv(fd, buf, len, timeout)
+    return g_use_tls ? tlsb_recv(fd, buf, len, timeout)
                      : tcp_recv(fd, buf, len, timeout);
 }
 static int http_eof(int fd){
-    return g_use_tls ? tls_eof(fd) : tcp_eof(fd);
+    return g_use_tls ? tlsb_eof(fd) : tcp_eof(fd);
 }
 
 /* ── Read chunked body ───────────────────────────────────────────── */
@@ -348,12 +360,9 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
     /* TLS handshake for HTTPS */
     g_use_tls = pu.is_https;
     if(pu.is_https){
-        /* Use millisecond counter as seed — no RTC needed */
-        static uint32_t tls_seed = 0xA1B2C3D4u;
-        tls_seed ^= (tls_seed<<7)^(tls_seed>>5)^(uint32_t)(size_t)pu.host;
-        int tls_err = tls_connect(fd, pu.host, tls_seed);
-        if(tls_err < 0){
-            tls_close(fd);
+        /* v0.9.12: BearSSL -- ECDHE, and the certificate is checked */
+        if(tlsb_connect(fd, pu.host) < 0){
+            tlsb_close(fd);
             return HTTP_ERR_TLS;
         }
     }
@@ -361,13 +370,13 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
     /* Send request */
     if(pu.is_https){
         /* Build request string then send via TLS */
-        char req[640]; const int cap=(int)sizeof(req); int len=0;
+        static char req[HTTP_PATH_MAX + 384]; const int cap=(int)sizeof(req); int len=0;
         #define PUT(str) for(const char *_q=(str);*_q&&len<cap-1;_q++) req[len++]=*_q
         PUT("GET "); PUT(pu.path); PUT(" HTTP/1.1\r\nHost: "); PUT(pu.host);
-        PUT("\r\nConnection: close\r\nUser-Agent: HavenDOS/0.7.11\r\n\r\n");
+        PUT("\r\nConnection: close\r\nUser-Agent: HavenDOS\r\nAccept: */*\r\n\r\n");
         #undef PUT
-        if(tls_send(fd,(const uint8_t*)req,(uint16_t)len)<0){
-            tls_close(fd); return HTTP_ERR_SEND;
+        if(tlsb_send(fd,(const uint8_t*)req,(uint32_t)len)<0){
+            tlsb_close(fd); return HTTP_ERR_SEND;
         }
     } else if(send_request(fd, pu.host, pu.path) < 0){
         tcp_close(fd); return HTTP_ERR_SEND;
@@ -380,7 +389,7 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
     static uint8_t tbuf[1];
     int prev3=0, prev2=0, prev1=0;
     while(hlen < HTTP_MAX_HEADER-1){
-        int r=pu.is_https ? tls_recv(fd,tbuf,1,10000)
+        int r=pu.is_https ? tlsb_recv(fd,tbuf,1,10000)
                            : tcp_recv(fd,tbuf,1,10000);
         if(r<=0) break;
         hbuf[hlen++]=(char)tbuf[0];
@@ -407,19 +416,20 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
         while(*loc){
             if(hdr_is(loc,"location:")){
                 loc+=9; while(*loc==' ')loc++;
-                char newurl[256]; int ui=0;
+                static char newurl[HTTP_PATH_MAX + 160]; int ui=0;
+                const int UMAX = (int)sizeof newurl - 1;
                 /* v0.7.5 FIX: relative Location values ("/path") used to be
                    handed straight to parse_url(), which requires a host and
                    returned HTTP_ERR_URL.  Rebuild an absolute URL first. */
                 if(*loc=='/'){
                     const char *sch = pu.is_https ? "https://" : "http://";
-                    for(const char *q=sch;*q&&ui<255;q++) newurl[ui++]=*q;
-                    for(const char *q=pu.host;*q&&ui<255;q++) newurl[ui++]=*q;
+                    for(const char *q=sch;*q&&ui<UMAX;q++) newurl[ui++]=*q;
+                    for(const char *q=pu.host;*q&&ui<UMAX;q++) newurl[ui++]=*q;
                 }
-                while(*loc&&*loc!='\r'&&*loc!='\n'&&ui<255)
+                while(*loc&&*loc!='\r'&&*loc!='\n'&&ui<UMAX)
                     newurl[ui++]=*loc++;
                 newurl[ui]=0;
-                if(pu.is_https) tls_close(fd); else tcp_close(fd);
+                if(pu.is_https) tlsb_close(fd); else tcp_close(fd);
                 /* Cap redirect depth to prevent stack overflow / loops */
                 if(depth >= 4) return HTTP_ERR_REDIRECT;
                 if(!newurl[0])  return HTTP_ERR_URL;
@@ -444,7 +454,7 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
     if(resp->body && body_len >= 0 && body_len < resp->body_max)
         resp->body[body_len] = 0;   /* null-terminate */
 
-    if(pu.is_https) tls_close(fd);
+    if(pu.is_https) tlsb_close(fd);
     else            tcp_close(fd);
     return status;
 }

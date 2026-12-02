@@ -406,6 +406,38 @@ static void cmd_update_inner(void) {
         goto done;
     }
 
+    /* ── v0.9.12: a local update that is not newer does not block the
+       internet. Kyan's ESP still holds the last update he staged, and the
+       ISO's CD carries its own version: either would otherwise be "the
+       source" forever, and GitHub would never be asked. */
+    {
+        char v[64];
+        strncpy(v, man.version, 63); v[63] = 0; strip_nl(v);
+        extern const upd_source_t UPD_SRC_NET_DESC __attribute__((weak));
+        if (src->kind != UPD_SRC_NET && ver_cmp(v, HAVENDOS_VERSION) <= 0 &&
+            &UPD_SRC_NET_DESC && UPD_SRC_NET_DESC.probe()) {
+            UC_DIM;
+            vga_puts("  That one is not newer -- asking GitHub instead.\n");
+            UC_NORM;
+            if (src->release) src->release();
+            src = &UPD_SRC_NET_DESC;
+            UC_NORM; vga_puts("  Source  : ");
+            update_color(VGA_LIGHT_CYAN, VGA_BLACK);
+            vga_puts(upd_source_label(src)); vga_puts("\n"); UC_NORM;
+            mc = src->manifest(&man);
+            if (mc != UPDM_OK) {
+                extern const char *http_strerror(int);
+                int e = upd_net_last_error();
+                err("GitHub could not be reached:");
+                UC_DIM; vga_puts("  ");
+                if (e < 0) vga_puts(http_strerror(e));
+                else { char b[12]; utoa((uint32_t)e, b, 10); vga_puts("HTTP "); vga_puts(b); }
+                vga_puts("\n\n"); UC_NORM;
+                goto done;
+            }
+        }
+    }
+
     strncpy(g_iso_version, man.version, 63);
     g_iso_version[63] = 0;
     strip_nl(g_iso_version);
@@ -811,9 +843,39 @@ int upd_check(upd_check_t *out)
     int mc = src->manifest(&man);
     if (mc != UPDM_OK) {
         strncpy(out->why, upd_manifest_strerror(mc), sizeof out->why - 1);
+        if (src->kind == UPD_SRC_NET) {
+            /* v0.9.12: say what the internet said */
+            extern const char *http_strerror(int);
+            int e = upd_net_last_error();
+            strcpy(out->why, "GitHub could not be reached: ");
+            if (e < 0) strncat(out->why, http_strerror(e), sizeof out->why - 32);
+            else { char b[12]; utoa((uint32_t)e, b, 10); strcat(out->why, "HTTP "); strcat(out->why, b); }
+        }
         out->state = UPDC_BAD;
     } else {
         extern int ver_subscription(void), ver_channel_accepts(int, int);
+        /* v0.9.12: as in the update itself -- not newer here, ask GitHub */
+        {
+            char v[32]; strncpy(v, man.version, 31); v[31] = 0; strip_nl(v);
+            extern const upd_source_t UPD_SRC_NET_DESC __attribute__((weak));
+            if (src->kind != UPD_SRC_NET && ver_cmp(v, HAVENDOS_VERSION) <= 0 &&
+                &UPD_SRC_NET_DESC && UPD_SRC_NET_DESC.probe()) {
+                upd_manifest_t nm;
+                if (src->release) src->release();
+                src = &UPD_SRC_NET_DESC;
+                strncpy(out->source, upd_source_label(src), sizeof out->source - 1);
+                if (src->manifest(&nm) == UPDM_OK) man = nm;
+                else {
+                    extern const char *http_strerror(int);
+                    int e = upd_net_last_error();
+                    strcpy(out->why, "GitHub could not be reached: ");
+                    if (e < 0) strncat(out->why, http_strerror(e), sizeof out->why - 32);
+                    else { char b[12]; utoa((uint32_t)e, b, 10); strcat(out->why, "HTTP "); strcat(out->why, b); }
+                    out->state = UPDC_BAD;
+                    return out->state;
+                }
+            }
+        }
         strncpy(out->version, man.version, sizeof out->version - 1);
         strip_nl(out->version);
         strncpy(out->codename, man.codename, sizeof out->codename - 1);

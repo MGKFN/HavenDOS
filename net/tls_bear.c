@@ -1,0 +1,199 @@
+/* net/tls_bear.c -- v0.9.12: HTTPS that real websites accept.
+
+   net/tls.c (v0.6.8) speaks TLS 1.2 with ONE cipher suite, static-RSA key
+   exchange with AES-128-CBC, and checks no certificate. Nearly every
+   website has turned static RSA off -- GitHub among them -- so `wget
+   https://...` failed, and where it worked anyone in between could have
+   answered instead.
+
+   This is BearSSL (third_party/bearssl, MIT): TLS 1.2 with ECDHE (X25519,
+   P-256, P-384), AES-GCM and ChaCha20-Poly1305, and the certificate
+   checked -- the chain up to one of Mozilla's root authorities
+   (include/ca_roots.h), the name against the host asked for, and the
+   dates against the clock. net/tls.c stays for the iPhone (lockdown pairs
+   with a client certificate of its own); http.c uses this.
+
+   One connection at a time: the engine and its 33 KB buffer are static. */
+#include "../include/tls_bear.h"
+#include "../include/tcp.h"
+#include "../include/string.h"
+#include "../include/rtc.h"
+#include "pit.h"
+#include "../third_party/bearssl/inc/bearssl.h"
+#include "../include/ca_roots.h"
+
+extern void net_poll(void);
+
+static br_ssl_client_context  g_sc;
+static br_x509_minimal_context g_xc;
+static unsigned char          g_iobuf[BR_SSL_BUFSIZE_BIDI];
+static br_sslio_context       g_io;
+static int                    g_fd = -1;
+static int                    g_err;          /* BearSSL's last error, or ours */
+static uint32_t               g_timeout_ms = 15000;
+
+/* ── the transport: net/tcp.c ─────────────────────────────────────── */
+
+static int low_read(void *ctx, unsigned char *buf, size_t len)
+{
+    int fd = *(int *)ctx;
+    uint32_t start = boot_ms();
+    if (len > 4096) len = 4096;
+    for (;;) {
+        int r = tcp_recv(fd, buf, (uint16_t)len, 200);
+        if (r > 0) return r;
+        if (r < 0 || tcp_eof(fd)) return -1;
+        if (boot_ms() - start > g_timeout_ms) return -1;
+    }
+}
+
+static int low_write(void *ctx, const unsigned char *buf, size_t len)
+{
+    int fd = *(int *)ctx;
+    if (len > 1400) len = 1400;
+    int r = tcp_send(fd, buf, (uint16_t)len);
+    return r < 0 ? -1 : (int)len;
+}
+
+/* ── entropy and the date ─────────────────────────────────────────── */
+
+static int has_rdrand(void)
+{
+    uint32_t a = 1, b, c, d;
+    __asm__ volatile("cpuid" : "+a"(a), "=b"(b), "=c"(c), "=d"(d));
+    return (c >> 30) & 1;
+}
+
+static void seed(void)
+{
+    /* RDRAND when the CPU has it (the HP's does), plus the cycle counter
+       sampled across PIT ticks -- timing jitter -- all through SHA-256.
+       BearSSL refuses to run without being seeded (BR_ERR_NO_RANDOM), so
+       a missing seed is a refusal, never a predictable key. */
+    br_sha256_context h;
+    unsigned char out[32];
+    br_sha256_init(&h);
+    if (has_rdrand()) {
+        for (int i = 0; i < 16; i++) {
+            uint32_t v = 0; unsigned char ok = 0;
+            for (int t = 0; t < 10 && !ok; t++)
+                __asm__ volatile("rdrand %0; setc %1" : "=r"(v), "=qm"(ok));
+            br_sha256_update(&h, &v, sizeof v);
+        }
+    }
+    for (int i = 0; i < 64; i++) {
+        uint32_t lo, hi, t0 = boot_ms();
+        while (boot_ms() == t0 && i < 8) { }    /* a few on a tick edge */
+        __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi));
+        br_sha256_update(&h, &lo, sizeof lo);
+        br_sha256_update(&h, &hi, sizeof hi);
+    }
+    br_sha256_out(&h, out);
+    br_ssl_engine_inject_entropy(&g_sc.eng, out, sizeof out);
+}
+
+/* Days since 1 January of year 0 (proleptic Gregorian), as BearSSL counts */
+static uint32_t days_since_0(uint32_t y, uint32_t m, uint32_t d)
+{
+    static const uint16_t cum[12] = {0,31,59,90,120,151,181,212,243,273,304,334};
+    uint32_t yy = y;      /* years 0 .. y-1 */
+    uint32_t days = yy * 365u + (yy + 3u) / 4u - (yy + 99u) / 100u + (yy + 399u) / 400u;
+    days += cum[(m >= 1 && m <= 12) ? m - 1 : 0];
+    int leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    if (leap && m > 2) days++;
+    return days + (d ? d - 1 : 0);
+}
+
+/* ── the API ──────────────────────────────────────────────────────── */
+
+int tlsb_connect(int fd, const char *host)
+{
+    g_err = 0;
+    g_fd = fd;
+    br_ssl_client_init_full(&g_sc, &g_xc, CA_ROOTS, CA_ROOTS_NUM);
+    br_ssl_engine_set_buffer(&g_sc.eng, g_iobuf, sizeof g_iobuf, 1);
+
+    /* The clock, for "not yet valid" and "expired". The RTC says local
+       time; a few hours either way does not matter to a check in days. */
+    {
+        uint8_t h, mi, s, d, mo; uint16_t y;
+        rtc_get_time(&h, &mi, &s); rtc_get_date(&d, &mo, &y);
+        if (y < 2024) { g_err = TLSB_E_CLOCK; return -1; }
+        br_x509_minimal_set_time(&g_xc, days_since_0(y, mo, d), (uint32_t)h * 3600u + mi * 60u + s);
+    }
+    seed();
+    if (!br_ssl_client_reset(&g_sc, host, 0)) {
+        g_err = br_ssl_engine_last_error(&g_sc.eng);
+        return -1;
+    }
+    br_sslio_init(&g_io, &g_sc.eng, low_read, &g_fd, low_write, &g_fd);
+    /* The handshake happens on the first flush: push it now, so a refused
+       certificate is an error here and not on the first read. */
+    if (br_sslio_flush(&g_io) < 0) {
+        g_err = br_ssl_engine_last_error(&g_sc.eng);
+        if (!g_err) g_err = TLSB_E_IO;
+        return -1;
+    }
+    return 0;
+}
+
+int tlsb_send(int fd, const void *data, uint32_t len)
+{
+    (void)fd;
+    if (br_sslio_write_all(&g_io, data, len) < 0 || br_sslio_flush(&g_io) < 0) {
+        g_err = br_ssl_engine_last_error(&g_sc.eng);
+        return -1;
+    }
+    return (int)len;
+}
+
+/* Bytes read; -1 when the connection is over (closed or failed). */
+int tlsb_recv(int fd, void *buf, uint32_t len, uint32_t timeout_ms)
+{
+    (void)fd;
+    g_timeout_ms = timeout_ms ? timeout_ms : 15000;
+    int r = br_sslio_read(&g_io, buf, len);
+    if (r < 0) {
+        int e = br_ssl_engine_last_error(&g_sc.eng);
+        if (e) g_err = e;
+        return -1;
+    }
+    return r;
+}
+
+int tlsb_eof(int fd)
+{
+    (void)fd;
+    unsigned st = br_ssl_engine_current_state(&g_sc.eng);
+    return (st & BR_SSL_CLOSED) && !(st & BR_SSL_RECVAPP);
+}
+
+void tlsb_close(int fd)
+{
+    if (br_ssl_engine_current_state(&g_sc.eng) != BR_SSL_CLOSED)
+        br_sslio_close(&g_io);
+    tcp_close(fd);
+    g_fd = -1;
+}
+
+int tlsb_last_error(void) { return g_err; }
+
+const char *tlsb_strerror(int e)
+{
+    switch (e) {
+    case 0:                          return "no error";
+    case TLSB_E_CLOCK:               return "the clock is wrong (before 2024): certificates can't be checked";
+    case TLSB_E_IO:                  return "the connection closed during the handshake";
+    case BR_ERR_X509_EXPIRED:        return "the site's certificate has expired (or the clock is wrong)";
+    case BR_ERR_X509_NOT_TRUSTED:    return "the site's certificate is not from a trusted authority";
+    case BR_ERR_X509_BAD_SERVER_NAME:return "the certificate is for a different site";
+    case BR_ERR_X509_BAD_SIGNATURE:  return "the certificate's signature is wrong";
+    case BR_ERR_BAD_VERSION:
+    case BR_ERR_BAD_CIPHER_SUITE:    return "the site wants a TLS version or cipher HavenDOS doesn't speak";
+    case BR_ERR_NO_RANDOM:           return "no randomness to make keys with";
+    }
+    if (e >= BR_ERR_RECV_FATAL_ALERT) return "the site ended the handshake (an alert)";
+    if (e >= BR_ERR_SEND_FATAL_ALERT) return "HavenDOS ended the handshake (an alert)";
+    if (e >= 32 && e < 64)            return "the site's certificate could not be checked";
+    return "the secure connection failed";
+}

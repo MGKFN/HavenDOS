@@ -58,9 +58,13 @@ if "--gb" in _args:
 # v0.9.11: --signed signs the staged update with the release key
 # (HAVENDOS_SIGN_KEY_FILE, default ~/.havendos-keys/sign.key); --badsig signs
 # it and then breaks one bit of the signature, which must be refused.
-SIGN = "--signed" in _args or "--badsig" in _args
+SIGN = "--signed" in _args or "--badsig" in _args or "--online" in _args
 BADSIG = "--badsig" in _args
-_args = [a for a in _args if a not in ("--signed", "--badsig")]
+# v0.9.12: --online stages NOTHING on the ESP: the update comes over HTTPS
+# from a server here (10.0.2.2:8443 as GitHub). Needs an ISO built with the
+# test CA trusted and include/update_net_test.h -- see harness/https_0912.py.
+ONLINE = "--online" in _args
+_args = [a for a in _args if a not in ("--signed", "--badsig", "--online")]
 ISO = _args[0] if _args else "havendos.iso"
 IMG = "/tmp/hd_espupd.img"
 MACHINE = "pc"
@@ -284,19 +288,27 @@ def main():
             sig[10] ^= 0x01
         man += "sig=%s\r\n" % sig.hex()
 
-    env = "MTOOLS_SKIP_CHECK=1 "
-    sh(env + "mmd -i %s ::EFI/HAVENDOS" % sub)
-    sh(env + "mmd -i %s ::EFI/HAVENDOS/update" % sub)
     open("/tmp/hd_espupd_k.elf", "wb").write(kernel)
-    open("/tmp/hd_espupd_m.inf", "w", newline="").write(man)
-    r1 = sh(env + "mcopy -i %s -o /tmp/hd_espupd_k.elf "
-            "::EFI/HAVENDOS/update/havendos.elf" % sub)
-    r2 = sh(env + "mcopy -i %s -o /tmp/hd_espupd_m.inf "
-            "::EFI/HAVENDOS/update/update.inf" % sub)
-    check("the kernel is staged on the ESP", r1.returncode == 0, r1.stderr)
-    check("the manifest is staged beside it", r2.returncode == 0, r2.stderr)
-    print("      %u bytes, crc32=%08x, version %s" % (len(kernel), crc, ver))
-    esp_push(sub, esp_first)
+    if ONLINE:
+        import https_0912 as H
+        H.serve_update(man.encode(), kernel, ver)
+        print("      serving v%s over HTTPS at 10.0.2.2:8443 (as GitHub)" % ver)
+    env = "MTOOLS_SKIP_CHECK=1 "
+    if ONLINE:
+        pass
+    else:
+     sh(env + "mmd -i %s ::EFI/HAVENDOS" % sub)
+     sh(env + "mmd -i %s ::EFI/HAVENDOS/update" % sub)
+     open("/tmp/hd_espupd_k.elf", "wb").write(kernel)
+     open("/tmp/hd_espupd_m.inf", "w", newline="").write(man)
+     r1 = sh(env + "mcopy -i %s -o /tmp/hd_espupd_k.elf "
+             "::EFI/HAVENDOS/update/havendos.elf" % sub)
+     r2 = sh(env + "mcopy -i %s -o /tmp/hd_espupd_m.inf "
+             "::EFI/HAVENDOS/update/update.inf" % sub)
+     check("the kernel is staged on the ESP", r1.returncode == 0, r1.stderr)
+     check("the manifest is staged beside it", r2.returncode == 0, r2.stderr)
+     print("      %u bytes, crc32=%08x, version %s" % (len(kernel), crc, ver))
+     esp_push(sub, esp_first)
 
     # ── 3. boot and run `update` ──────────────────────────────────────
     # The documented route: the ISO's "Update installed system from the
@@ -312,6 +324,7 @@ def main():
     with Q.Qemu(iso=ISO, mem=512, boot="d", gfx=True, machine=MACHINE,
                 extra=["-drive",
                        "file=%s,format=raw,if=ide,index=0,media=disk" % IMG]
+                      + (["-nic", "user,model=e1000"] if ONLINE else [])
                 ) as q:
         booted = None
         for wait in (8, 14, 20):
@@ -326,13 +339,20 @@ def main():
         check("the update entry reaches a shell", booted is not None,
               "see /tmp/hd_espupd_02_booted.png")
 
+        if booted and ONLINE:
+            q.line("ifconfig dhcp"); time.sleep(8)
         if booted:
-            q.line("update"); time.sleep(6)
+            q.line("update"); time.sleep(6 if not ONLINE else 40)
             txt = q.screen()
             q.shot("/tmp/hd_espupd_03_update.png")
-            saw_source = "EFI System Partition" in txt
-            check("`update` names the EFI System Partition as its source",
-                  saw_source, txt[-600:])
+            if ONLINE:
+                saw_source = "GitHub releases" in txt and "9.9.9" in txt
+                check("`update` goes to GitHub (the CD's update is not newer)",
+                      saw_source, txt[-700:])
+            else:
+                saw_source = "EFI System Partition" in txt
+                check("`update` names the EFI System Partition as its source",
+                      saw_source, txt[-600:])
             check("and does not refuse the FAT%d system volume" % fat,
                   "No HavenDOS partition" not in txt
                   and "No FAT16 partition" not in txt, txt[-400:])

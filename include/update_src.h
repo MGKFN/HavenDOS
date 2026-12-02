@@ -139,6 +139,9 @@ const char *upd_manifest_strerror(int code);
    upd_source_select() in fs/update_src.c for why a stick wins against a
    staged update that was never cleaned up. */
 #define UPD_SRC_USB    3
+/* v0.9.12: the GitHub releases, over HTTPS (fs/update_net.c). Chosen only
+   when no stick, ESP or CD has an update -- something in your hand wins. */
+#define UPD_SRC_NET    4
 
 /* ── what the USB probe saw, v0.8.6.5 ─────────────────────────────────
  * "update only found the ESP" is four different failures wearing one
@@ -210,6 +213,11 @@ const upd_source_t *upd_source_select(void);
  * and is what every screen prints.  Four screens each deciding this for
  * themselves is the bug 0.8.3.1 shipped. */
 const char *upd_source_label(const upd_source_t *s);
+
+/* v0.9.12: the network source (fs/update_net.c) */
+extern const upd_source_t UPD_SRC_NET_DESC;
+int         upd_net_last_error(void);    /* HTTP status, or HTTP_ERR_*  */
+const char *upd_net_tag(void);           /* the release found: its tag */
 
 /* Where the ESP source looks, exported so the installer, the rescue
    script and the failure screens all name the same path. */

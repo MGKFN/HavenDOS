@@ -1,0 +1,130 @@
+/* fs/update_net.c -- v0.9.12: updates straight from the GitHub releases.
+
+   The fourth update source (include/update_src.h), after a USB stick, the
+   EFI System Partition and a CD -- and only when none of those has an
+   update, so a stick still wins. It needs the network up with an address.
+
+     1. https://api.github.com/repos/MGKFN/HavenDOS/releases?per_page=1
+        -- the newest release, pre-releases included (every Beta is one;
+        /releases/latest skips them), for its tag.
+     2. .../releases/download/<tag>/update.inf -- the manifest, which the
+        release workflow signs. Parsed by the same upd_manifest_parse().
+     3. .../releases/download/<tag>/havendos.elf -- the kernel, straight
+        into the updater's buffer.
+
+   Over HTTPS with the certificate checked (net/tls_bear.c), and the
+   manifest's signature checked by fs/update.c like any other source's --
+   a download is trusted no more than a stick. */
+#include "../include/update_src.h"
+#include "../include/http.h"
+#include "../include/net.h"
+#include "../include/string.h"
+
+#define REPO      "MGKFN/HavenDOS"
+/* A TEST build (harness/esp_update.py --online) points these at a server
+   on the build machine with include/update_net_test.h, which is never
+   committed (.gitignore). */
+#if defined(__has_include)
+#  if __has_include("../include/update_net_test.h")
+#    include "../include/update_net_test.h"
+#  endif
+#endif
+#ifndef API_URL
+#define API_URL   "https://api.github.com/repos/" REPO "/releases?per_page=1"
+#endif
+#ifndef DL_PREFIX
+#define DL_PREFIX "https://github.com/" REPO "/releases/download/"
+#endif
+
+static char     g_tag[40];
+static uint8_t  g_json[48 * 1024];
+static int      g_last_http;          /* the last status or HTTP_ERR_* */
+
+int upd_net_last_error(void) { return g_last_http; }
+const char *upd_net_tag(void) { return g_tag; }
+
+static int net_probe(void)
+{
+    return net_ready() && net_get_ip() != 0;
+}
+
+/* "tag_name": "v<a version>" -- the first one in the answer is the newest */
+static int find_tag(const char *j, int n)
+{
+    static const char key[] = "\"tag_name\"";
+    for (int i = 0; i + 10 < n; i++) {
+        if (memcmp(j + i, key, 10) != 0) continue;
+        i += 10;
+        while (i < n && (j[i] == ' ' || j[i] == ':')) i++;
+        if (i >= n || j[i] != '"') return 0;
+        i++;
+        int k = 0;
+        while (i < n && j[i] != '"' && k < (int)sizeof g_tag - 1) {
+            char c = j[i++];
+            /* a tag is a version: letters, digits, dots and dashes only --
+               it goes into a URL */
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
+                  (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == '_')) return 0;
+            g_tag[k++] = c;
+        }
+        g_tag[k] = 0;
+        return k > 0;
+    }
+    return 0;
+}
+
+static int get(const char *url, uint8_t *buf, int cap, int *len,
+               void (*progress)(int, int))
+{
+    http_resp_t r;
+    memset(&r, 0, sizeof r);
+    r.body = buf; r.body_max = cap;
+    r.follow_redirect = 1;
+    r.progress = progress;
+    int st = http_get(url, &r);
+    g_last_http = st;
+    if (st != 200) return 0;
+    *len = r.body_len;
+    return 1;
+}
+
+static int net_manifest(upd_manifest_t *m)
+{
+    char url[256];
+    int n = 0;
+    g_tag[0] = 0;
+    if (!get(API_URL, g_json, (int)sizeof g_json - 1, &n, 0)) return UPDM_E_READ;
+    g_json[n] = 0;
+    if (!find_tag((const char *)g_json, n)) return UPDM_E_READ;
+    strcpy(url, DL_PREFIX); strcat(url, g_tag); strcat(url, "/update.inf");
+    if (!get(url, g_json, (int)sizeof g_json - 1, &n, 0)) return UPDM_E_READ;
+    g_json[n] = 0;
+    return upd_manifest_parse((const char *)g_json, (uint32_t)n, m);
+}
+
+static void (*g_prog)(uint32_t, uint32_t);
+static void prog_adapt(int cur, int total)
+{
+    if (g_prog) g_prog((uint32_t)cur, (uint32_t)(total > 0 ? total : cur));
+}
+
+static int net_read(const upd_manifest_t *m, uint8_t *buf, uint32_t bufsz,
+                    void (*progress)(uint32_t, uint32_t))
+{
+    char url[256];
+    int n = 0;
+    if (!g_tag[0] || m->size > bufsz) return 0;
+    strcpy(url, DL_PREFIX); strcat(url, g_tag); strcat(url, "/havendos.elf");
+    g_prog = progress;
+    /* one byte more than the manifest says, so a longer file shows up as
+       a size that does not match instead of being cut to fit */
+    int ok = get(url, buf, (int)(m->size + 1 <= bufsz ? m->size + 1 : bufsz), &n, prog_adapt);
+    g_prog = 0;
+    return ok && (uint32_t)n == m->size;
+}
+
+static void net_release(void) { }
+
+const upd_source_t UPD_SRC_NET_DESC = {
+    UPD_SRC_NET, net_probe, net_manifest, net_read, net_release
+};

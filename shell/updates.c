@@ -82,7 +82,7 @@ static void describe(void) {
         break;
     case UPDC_NONE:
         strcpy(g_status, "No update found.");
-        strcpy(g_detail, "Put update.inf and havendos.elf in EFI\\HAVENDOS\\update on a USB stick.");
+        strcpy(g_detail, "No USB stick, EFI partition or CD update, and no network to ask GitHub.");
         break;
     case UPDC_BAD:
         strcpy(g_status, "An update is there, but it cannot be read.");
@@ -149,7 +149,7 @@ static void render(void) {
     prect_t card = { pad, cy, W - 2 * pad, 2 * lh + bh + 46 };
     pxui_panel(card, t->panel);
     pxui_text_px(card.x + 16, card.y + 14, g_checked ? g_status : "Not checked yet.", 18, 1, t->text, t->panel, card.w - 32);
-    pxui_text(card.x + 16, card.y + 18 + 24, g_checked ? g_detail : "Check looks on a USB stick, the EFI partition and a CD.",
+    pxui_text(card.x + 16, card.y + 18 + 24, g_checked ? g_detail : "Check looks on a USB stick, the EFI partition, a CD, then GitHub.",
               t->muted, t->panel, card.w - 32);
     {
         int x = card.x + 16, y = card.y + card.h - bh - 14;

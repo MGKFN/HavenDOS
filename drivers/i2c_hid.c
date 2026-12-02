@@ -107,6 +107,49 @@ int ihid_find(const ihid_ops_t *ops, void *ctx, int bus,
     return found;
 }
 
+/* v0.9.12: A PRECISION TOUCHPAD'S MOUSE. A Windows Precision Touchpad
+   (the HP's Synaptics 06cb:cee7) declares its fingers first -- absolute X
+   and Y per contact -- and a plain mouse collection after. Until a driver
+   switches it to touchpad mode with a feature report it sends ONLY the
+   mouse reports. "First X wins" picked the fingers' report, so every
+   report that came was for another report id and was dropped: the pointer
+   never moved. When the first X is absolute and a relative X and Y pair
+   is declared in a report of its own, that report is the one used, with
+   its own buttons. */
+static void prefer_relative_mouse(hrd_t *rd)
+{
+    int k, j, rx = -1, ry = -1;
+    if (rd->i_x < 0 || rd->field[rd->i_x].relative) return;
+    for (k = 0; k < rd->nfields && rx < 0; k++) {
+        const hrd_field_t *f = &rd->field[k];
+        if (f->usage_page != HRD_PAGE_DESKTOP || f->usage != HRD_USAGE_X || !f->relative) continue;
+        for (j = 0; j < rd->nfields; j++) {
+            const hrd_field_t *g = &rd->field[j];
+            if (g->usage_page == HRD_PAGE_DESKTOP && g->usage == HRD_USAGE_Y &&
+                g->relative && g->report_id == f->report_id) { rx = k; ry = j; break; }
+        }
+    }
+    if (rx < 0) return;
+    uint8_t id = rd->field[rx].report_id;
+    rd->i_x = rx; rd->i_y = ry;
+    rd->i_wheel = -1; rd->i_contacts = -1; rd->i_tip = -1;
+    for (k = 0; k < 5; k++) rd->i_button[k] = -1;
+    rd->nbuttons = 0;
+    for (k = 0; k < rd->nfields; k++) {
+        const hrd_field_t *f = &rd->field[k];
+        if (f->report_id != id) continue;
+        if (f->usage_page == HRD_PAGE_DESKTOP && f->usage == HRD_USAGE_WHEEL && rd->i_wheel < 0) rd->i_wheel = k;
+        if (f->usage_page == HRD_PAGE_BUTTON && f->usage >= 1 && f->usage <= 5 &&
+            rd->i_button[f->usage - 1] < 0) { rd->i_button[f->usage - 1] = k; rd->nbuttons++; }
+    }
+    rd->pointer_report_id = id;
+    rd->input_bits = rd->field[rx].bit_offset + rd->field[rx].bit_size;   /* lower bound */
+    for (k = 0; k < rd->nfields; k++)
+        if (rd->field[k].report_id == id &&
+            rd->field[k].bit_offset + rd->field[k].bit_size > rd->input_bits)
+            rd->input_bits = rd->field[k].bit_offset + rd->field[k].bit_size;
+}
+
 int ihid_bring_up(const ihid_ops_t *ops, void *ctx, ihid_dev_t *d,
                   uint8_t *buf, uint32_t cap)
 {
@@ -120,6 +163,7 @@ int ihid_bring_up(const ihid_ops_t *ops, void *ctx, ihid_dev_t *d,
 
     r = hrd_parse(buf, d->report_desc_len, &d->rd);
     if (r != HRD_OK) return IHID_E_DESC;
+    prefer_relative_mouse(&d->rd);
 
     d->is_pointer = (d->rd.i_x >= 0 && d->rd.i_y >= 0);
     return d->is_pointer ? IHID_OK : IHID_E_NOPTR;

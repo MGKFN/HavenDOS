@@ -787,6 +787,14 @@ const upd_source_t *upd_source_select(void)
     if(SRC_USB.probe()) return &SRC_USB;
     if(SRC_ESP.probe()) return &SRC_ESP;
     if(SRC_CD.probe())  return &SRC_CD;
+    /* v0.9.12: the internet last. A source that is probed but carries no
+       manifest is still chosen (and says why), so the network is only
+       tried when there is no stick, ESP update or CD at all. */
+    {
+        /* weak: a build without fs/update_net.c (a test) has no network source */
+        extern const upd_source_t UPD_SRC_NET_DESC __attribute__((weak));
+        if(&UPD_SRC_NET_DESC && UPD_SRC_NET_DESC.probe()) return &UPD_SRC_NET_DESC;
+    }
     return 0;
 }
 
@@ -800,6 +808,7 @@ const char *upd_source_label(const upd_source_t *s)
     case UPD_SRC_USB:   return "USB stick";
     case UPD_SRC_ESP:   return "EFI System Partition";
     case UPD_SRC_CDROM: return "CD-ROM";
+    case UPD_SRC_NET:   return "GitHub releases (internet)";
     default:            return "unknown source";
     }
 }

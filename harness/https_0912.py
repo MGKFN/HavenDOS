@@ -139,11 +139,33 @@ def serve_update(manifest, kernel, ver, port=8443):
             elif path.startswith("/dl/v%s/" % ver):
                 name = path.rsplit("/", 1)[1]
                 loc = "https://10.0.2.2:%d/signed/%s?%s" % (port, name, sig)
-                t.sendall(("HTTP/1.1 302 Found\r\nLocation: %s\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" % loc).encode())
+                # as github.com: ~4.5 KB of headers BEFORE the Location line
+                # (Content-Security-Policy, cookies) -- 0.9.12 cut headers at 4 KB
+                csp = "Content-Security-Policy: default-src 'none'; " + "x" * 4000 + "\r\n"
+                cookie = "Set-Cookie: _gh_sess=" + "y" * 800 + "; path=/\r\n"
+                t.sendall(("HTTP/1.1 302 Found\r\n" + csp + "Location: %s\r\n" % loc + cookie +
+                           "Content-Length: 0\r\nConnection: close\r\n\r\n").encode())
             elif path.split("?")[0] in files:
                 body = files[path.split("?")[0]]
-                t.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body))
-                t.sendall(body)
+                rng = None
+                for line in req.split(b"\r\n"):
+                    if line.lower().startswith(b"range: bytes="):
+                        rng = int(line.split(b"=")[1].split(b"-")[0])
+                if rng is not None:
+                    part = body[rng:]
+                    print("   (as GitHub: resumed at %d)" % rng)
+                    t.sendall(b"HTTP/1.1 206 Partial Content\r\nContent-Length: %d\r\nContent-Range: bytes %d-%d/%d\r\nConnection: close\r\n\r\n"
+                              % (len(part), rng, len(body) - 1, len(body)))
+                    t.sendall(part)
+                elif len(body) > 1000000:
+                    # the kernel: the connection drops a third of the way in,
+                    # as a phone's might -- HavenDOS has to resume it
+                    t.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body))
+                    t.sendall(body[:len(body) // 3])
+                    print("   (as GitHub: dropped the connection at %d)" % (len(body) // 3))
+                else:
+                    t.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % len(body))
+                    t.sendall(body)
             else:
                 t.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
             t.close()

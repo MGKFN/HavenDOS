@@ -583,6 +583,12 @@ static void cmd_update_inner(void) {
     if (!src->read_image(&man, g_elf_buf, g_elf_cap, draw_progress)) {
         vga_puts("\n");
         err("Read error while fetching the new kernel.");
+        if (src->kind == UPD_SRC_NET) {
+            /* v0.9.12.2: say what the download got */
+            char d[96];
+            upd_net_describe(d, sizeof d, man.size);
+            UC_DIM; vga_puts("  "); vga_puts(d); vga_puts("\n"); UC_NORM;
+        }
         UC_DIM;
         vga_puts("  Nothing has been written. The running kernel is untouched.\n\n");
         UC_NORM;

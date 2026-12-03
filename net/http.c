@@ -30,7 +30,11 @@ extern uint32_t rtc_read_seconds_approx(void);
 
 #define HTTP_RECV_CHUNK  1024
 static int g_use_tls = 0;   /* set per-request */
-#define HTTP_MAX_HEADER  4096
+/* v0.9.12.2: 16 KB (was 4). github.com's redirect to a download carries
+   ~6 KB of headers (a long Content-Security-Policy and session cookies),
+   with the Location line past byte 4096 -- cut off, so the redirect was
+   never followed and the download came back empty (Kyan's HP, 3 Dec). */
+#define HTTP_MAX_HEADER  16384
 #define HTTP_BODY_MAX    (512*1024)   /* 512KB max in-memory body */
 
 /* v0.7.6: read_chunked() and read_body() each carried their own private
@@ -248,7 +252,7 @@ static int read_chunked(int fd, uint8_t *body, int maxlen,
         int rem=csz;
         while(rem>0){
             int want=rem<HTTP_RECV_CHUNK?rem:HTTP_RECV_CHUNK;
-            int got=http_recv(fd,rbuf,(uint16_t)want,5000);
+            int got=http_recv(fd,rbuf,(uint16_t)want,15000);   /* v0.9.12.2: 15 s, a phone stalls */
             if(got<=0){ rem=0; guard=70000; break; }   /* force outer break */
             if(filepath&&filepath[0]){
                 if(filelen+got<HTTP_BODY_MAX){
@@ -344,60 +348,71 @@ int http_get(const char *url, http_resp_t *resp)
     return r;
 }
 
-static int http_get_internal(const char *url, http_resp_t *resp, int depth)
+/* v0.9.12.2: connect, TLS, and send one GET -- with an extra header line
+   (a Range, for a resumed download) or none. *fd_out on success. */
+static int open_request(const parsed_url_t *pu, const char *extra, int *fd_out)
 {
-    parsed_url_t pu;
-    if(parse_url(url, &pu) < 0) return HTTP_ERR_URL;
-
-    /* DNS resolve */
-    uint32_t ip = dns_resolve(pu.host);
+    uint32_t ip = dns_resolve(pu->host);
     if(!ip) return HTTP_ERR_DNS;
-
-    /* TCP connect */
-    int fd = tcp_connect(ip, pu.port);
+    int fd = tcp_connect(ip, pu->port);
     if(fd < 0) return HTTP_ERR_CONNECT;
-
-    /* TLS handshake for HTTPS */
-    g_use_tls = pu.is_https;
-    if(pu.is_https){
+    g_use_tls = pu->is_https;
+    if(pu->is_https){
         /* v0.9.12: BearSSL -- ECDHE, and the certificate is checked */
-        if(tlsb_connect(fd, pu.host) < 0){
+        if(tlsb_connect(fd, pu->host) < 0){
             tlsb_close(fd);
             return HTTP_ERR_TLS;
         }
-    }
-
-    /* Send request */
-    if(pu.is_https){
-        /* Build request string then send via TLS */
-        static char req[HTTP_PATH_MAX + 384]; const int cap=(int)sizeof(req); int len=0;
+        static char req[HTTP_PATH_MAX + 448]; const int cap=(int)sizeof(req); int len=0;
         #define PUT(str) for(const char *_q=(str);*_q&&len<cap-1;_q++) req[len++]=*_q
-        PUT("GET "); PUT(pu.path); PUT(" HTTP/1.1\r\nHost: "); PUT(pu.host);
-        PUT("\r\nConnection: close\r\nUser-Agent: HavenDOS\r\nAccept: */*\r\n\r\n");
+        PUT("GET "); PUT(pu->path); PUT(" HTTP/1.1\r\nHost: "); PUT(pu->host);
+        PUT("\r\nConnection: close\r\nUser-Agent: HavenDOS\r\nAccept: */*\r\n");
+        if(extra) PUT(extra);
+        PUT("\r\n");
         #undef PUT
         if(tlsb_send(fd,(const uint8_t*)req,(uint32_t)len)<0){
             tlsb_close(fd); return HTTP_ERR_SEND;
         }
-    } else if(send_request(fd, pu.host, pu.path) < 0){
+    } else if(send_request(fd, pu->host, pu->path) < 0){
         tcp_close(fd); return HTTP_ERR_SEND;
     }
+    *fd_out = fd;
+    return 0;
+}
 
-    /* Read response headers into buffer */
-    static char hbuf[HTTP_MAX_HEADER];
+/* Headers up to the blank line. What does not fit in hbuf is read and
+   dropped, so the body still starts where it should. */
+static int read_headers(int fd, int https, char *hbuf, int cap)
+{
     int hlen=0;
-    /* Read until we see \r\n\r\n */
     static uint8_t tbuf[1];
     int prev3=0, prev2=0, prev1=0;
-    while(hlen < HTTP_MAX_HEADER-1){
-        int r=pu.is_https ? tlsb_recv(fd,tbuf,1,10000)
-                           : tcp_recv(fd,tbuf,1,10000);
+    for(;;){
+        int r=https ? tlsb_recv(fd,tbuf,1,15000) : tcp_recv(fd,tbuf,1,15000);
         if(r<=0) break;
-        hbuf[hlen++]=(char)tbuf[0];
-        /* Detect end of headers */
+        if(hlen < cap-1) hbuf[hlen++]=(char)tbuf[0];
         if(prev3=='\r'&&prev2=='\n'&&prev1=='\r'&&tbuf[0]=='\n') break;
         prev3=prev2; prev2=prev1; prev1=tbuf[0];
     }
     hbuf[hlen]=0;
+    return hlen;
+}
+
+static int g_resumes;                  /* how many times the last get resumed */
+int http_last_resumes(void){ return g_resumes; }
+
+static int http_get_internal(const char *url, http_resp_t *resp, int depth)
+{
+    static parsed_url_t pu;            /* static: it is 2 KB, and nothing uses it after a redirect */
+    if(parse_url(url, &pu) < 0) return HTTP_ERR_URL;
+
+    int fd = -1;
+    int oe = open_request(&pu, 0, &fd);
+    if(oe < 0) return oe;
+
+    /* Read response headers into buffer */
+    static char hbuf[HTTP_MAX_HEADER];
+    int hlen = read_headers(fd, pu.is_https, hbuf, HTTP_MAX_HEADER);
 
     int status=0, content_len=-1, chunked=0;
     parse_headers(hbuf, hlen, &status, &content_len, &chunked);
@@ -449,6 +464,38 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
         body_len=read_body(fd, content_len,
                            resp->body, resp->body_max,
                            resp->file_path, resp->progress);
+
+    /* v0.9.12.2: A DOWNLOAD THAT STOPS HALFWAY IS PICKED UP AGAIN. Over a
+       phone the connection can stall or drop in the middle of 8 MB; the
+       rest is asked for with a Range from where it stopped, up to eight
+       times, on the same (already redirected) address. Only for a body in
+       memory with a known length and a 200: anything else is as before. */
+    g_resumes = 0;
+    if(!chunked && status==200 && content_len>0 && resp->body &&
+       !(resp->file_path && resp->file_path[0]) &&
+       body_len >= 0 && body_len < content_len && content_len < resp->body_max){
+        for(int tries = 0; tries < 8 && body_len < content_len; tries++){
+            if(fd >= 0){ if(pu.is_https) tlsb_close(fd); else tcp_close(fd); }
+            char range[48], num[12]; int d = 0; uint32_t v = (uint32_t)body_len;
+            do { num[d++] = (char)('0' + v % 10); v /= 10; } while(v);
+            int k = 0; const char *h = "Range: bytes=";
+            while(*h) range[k++] = *h++;
+            while(d) range[k++] = num[--d];
+            range[k++] = '-'; range[k++] = '\r'; range[k++] = '\n'; range[k] = 0;
+            if(open_request(&pu, range, &fd) < 0){ fd = -1; continue; }
+            read_headers(fd, pu.is_https, hbuf, HTTP_MAX_HEADER);
+            int st2=0, cl2=-1, ch2=0;
+            parse_headers(hbuf, (int)strlen(hbuf), &st2, &cl2, &ch2);
+            if(st2 != 206 || ch2 || cl2 <= 0) break;   /* the server will not resume */
+            g_resumes++;
+            int more = read_body(fd, cl2, resp->body + body_len,
+                                 resp->body_max - body_len, 0, 0);
+            if(more <= 0) continue;
+            body_len += more;
+            if(resp->progress) resp->progress(body_len, content_len);
+        }
+        if(fd < 0){ resp->body_len = body_len; resp->status = status; return status; }
+    }
 
     resp->body_len = body_len;
     if(resp->body && body_len >= 0 && body_len < resp->body_max)

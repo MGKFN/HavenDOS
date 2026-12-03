@@ -39,6 +39,7 @@
 static char     g_tag[40];
 static uint8_t  g_json[160 * 1024];   /* five releases, notes included */
 static int      g_last_http;          /* the last status or HTTP_ERR_* */
+static int      g_last_len;           /* bytes that last request brought */
 
 int upd_net_last_error(void) { return g_last_http; }
 const char *upd_net_tag(void) { return g_tag; }
@@ -96,6 +97,7 @@ static int get(const char *url, uint8_t *buf, int cap, int *len,
     r.progress = progress;
     int st = http_get(url, &r);
     g_last_http = st;
+    g_last_len = r.body_len;
     if (st != 200) return 0;
     *len = r.body_len;
     return 1;
@@ -137,6 +139,31 @@ static int net_read(const upd_manifest_t *m, uint8_t *buf, uint32_t bufsz,
 }
 
 static void net_release(void) { }
+
+/* v0.9.12.2: what a failed download got, for the updater to print */
+void upd_net_describe(char *out, int cap, uint32_t want)
+{
+    extern const char *http_strerror(int);
+    char n[12];
+    out[0] = 0;
+    if (g_last_http < 0) {
+        strncpy(out, http_strerror(g_last_http), (size_t)cap - 1);
+        out[cap - 1] = 0;
+        return;
+    }
+    strcpy(out, "HTTP ");
+    utoa((uint32_t)g_last_http, n, 10); strcat(out, n);
+    strcat(out, ", ");
+    utoa((uint32_t)(g_last_len > 0 ? g_last_len : 0) / 1024u, n, 10); strcat(out, n);
+    strcat(out, " of ");
+    utoa(want / 1024u, n, 10); strcat(out, n);
+    strcat(out, " KB arrived");
+    if (http_last_resumes()) {
+        strcat(out, " (resumed ");
+        utoa((uint32_t)http_last_resumes(), n, 10); strcat(out, n);
+        strcat(out, "x)");
+    }
+}
 
 const upd_source_t UPD_SRC_NET_DESC = {
     UPD_SRC_NET, net_probe, net_manifest, net_read, net_release

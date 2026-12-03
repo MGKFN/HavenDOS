@@ -52,3 +52,6 @@ int http_get(const char *url, http_resp_t *resp);
 
 /* Human-readable text for a negative http_get() return value. */
 const char *http_strerror(int err);
+
+/* v0.9.12.2: how many times the last http_get() resumed a stalled download */
+int http_last_resumes(void);

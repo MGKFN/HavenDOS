@@ -114,14 +114,17 @@
 /* v0.9.12.1: the online updater takes the highest version among the
    newest releases, not the first listed (GitHub's list left 0.9.12 out
    for a while after it was published). */
-#define HAVENDOS_VER_BUILD  1
+/* v0.9.12.2: the first real online update on the HP failed fetching the
+   kernel: github.com's redirect headers (~6 KB) were cut at 4 KB, past
+   the Location line. Headers to 16 KB; a stalled download resumes. */
+#define HAVENDOS_VER_BUILD  2
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.12.1"
+#define HAVENDOS_VER_NUM    "0.9.12.2"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

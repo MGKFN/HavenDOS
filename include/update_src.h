@@ -217,7 +217,8 @@ const char *upd_source_label(const upd_source_t *s);
 /* v0.9.12: the network source (fs/update_net.c) */
 extern const upd_source_t UPD_SRC_NET_DESC;
 int         upd_net_last_error(void);    /* HTTP status, or HTTP_ERR_*  */
-const char *upd_net_tag(void);           /* the release found: its tag */
+const char *upd_net_tag(void);
+void        upd_net_describe(char *out, int cap, uint32_t want);   /* v0.9.12.2 */           /* the release found: its tag */
 
 /* Where the ESP source looks, exported so the installer, the rescue
    script and the failure screens all name the same path. */

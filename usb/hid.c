@@ -120,6 +120,8 @@ static int usage_to_key(uint8_t u, uint8_t mods)
     case 0x3B: return 0x13C;   /* F2        */
     case 0x3C: return 0x13D;   /* F3        */
     case 0x3D: return 0x13E;   /* F4        */
+    case 0x3E: case 0x3F: case 0x40: case 0x41: case 0x42: case 0x43:
+        return 0x101 + u;      /* F5-F10, v0.9.13: 0x13F-0x144, as PS/2 */
     case 0x46: return 0x1F3;   /* PrtSc (KEY_PRTSC), v0.9.10 */
     case 0x49: return 0x152;   /* Insert    */
     case 0x4A: return 0x147;   /* Home      */

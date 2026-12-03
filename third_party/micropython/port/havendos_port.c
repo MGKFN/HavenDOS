@@ -47,8 +47,14 @@ const char havendos_help_text[] =
 
 /* ── the console ───────────────────────────────────────────────── */
 
+/* v0.9.13: Haven Code runs a file with its output in a panel of its own:
+   it hands in where the text goes. Raw bytes, escape sequences included. */
+static void (*g_out_hook)(const char *s, int n);
+void python_set_output(void (*fn)(const char *s, int n)) { g_out_hook = fn; }
+
 mp_uint_t mp_hal_stdout_tx_strn(const char *str, size_t len) {
     mp_uint_t total = len;
+    if (g_out_hook) { g_out_hook(str, (int)len); return total; }
     while (len--) {
         char c = *str++;
         if (c == '\r') continue;          /* the console's newline is \n alone */
@@ -80,7 +86,7 @@ static int npend;
 
 int mp_hal_stdin_rx_chr(void) {
     if (npend) { int c = (unsigned char)pend[0]; memmove(pend, pend + 1, --npend); return c; }
-    vga_flush();
+    if (!g_out_hook) vga_flush();
     for (;;) {
         int c = keyboard_waitchar();
         const char *seq = 0;

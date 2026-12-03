@@ -28,6 +28,7 @@
 #define KEY_EXT(sc)   (0x100 | (sc))
 
 #define KEY_F1        0x13B
+#define KEY_F5        0x13F   /* v0.9.13: F5-F10 are 0x13F-0x144 */
 #define KEY_F2        0x13C
 #define KEY_F3        0x13D
 #define KEY_F4        0x13E
@@ -80,3 +81,8 @@
 #define KEY_TASKSW      0x1E0
 #define KEY_TASKSW_BACK 0x1E1
 
+/* v0.9.13: keyboard_mods() -- what is held now */
+#define KMOD_SHIFT 1
+#define KMOD_CTRL  2
+#define KMOD_ALT   4
+int keyboard_mods(void);

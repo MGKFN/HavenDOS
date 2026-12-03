@@ -145,9 +145,18 @@ const cmddoc_t cmddb[] = {
     { "rm", "del", CDB_FILES,
       "rm <file>",
       "Delete a file",
-      "Deletes a file. There is no recycle bin: it is gone.",
+      "Deletes a file at once: it does not go to the Trash (use trash for that).",
       NULL,
-      "mv chmod" },
+      "mv chmod trash" },
+
+    { "trash", NULL, CDB_FILES,
+      "trash [file]",
+      "Move a file to the Trash",
+      "Moves a file into the Trash (the folder TRASH), where the Trash "
+      "window on the desktop can put it back or delete it for good. With "
+      "no file, says how many files are in it. rm deletes at once.",
+      NULL,
+      "rm" },
 
     { "mv", "rename", CDB_FILES,
       "mv <old> <new>",

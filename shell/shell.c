@@ -413,7 +413,7 @@ static const char *shell_cmds[]={
     "screensaver","screenshot","script","selftest","perf","py","python","seq","set","settings","shutdown","snake","sort",
     "source","stars","stat","sysinfo","sysinfo-plus","sysmon","system","tail","tcpsend","tcptest",
     "tee","theme","font","time","timer","tls","tlsinfo","todo","touch",
-    "tree","type","udpsend","unalias","uniq","unset","unzip","update",
+    "trash","tree","type","udpsend","unalias","uniq","unset","unzip","update",
     "lockdown","uptime","usb","users","ver","version","watch","wc","wget",
     "which","whoami","write","yes","zip",
     NULL
@@ -2762,6 +2762,21 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         if(!arg1[0]){vga_puts("Usage: del <file>\n");return;}
         char fp[64]; make_path(fp,arg1);
         vfs_delete(fp)<0?vga_printf("Not found: %s\n",fp):vga_printf("Deleted: %s\n",fp);
+    }
+
+    /* v0.9.13: the Trash from the Shell. `rm` stays final. */
+    else if(!strcmp(cmd,"trash")){
+        extern int trash_move(const char*, const char**); extern int trash_count(void);
+        if(!arg1[0]){
+            int n=trash_count();
+            vga_printf("The Trash holds %d file%s. `trash <file>` moves one there; the Trash\n"
+                       "window (desktop) restores them or deletes them for good.\n", n, n==1?"":"s");
+            return;
+        }
+        char fp[64]; make_path(fp,arg1);
+        const char *why="";
+        if(trash_move(fp,&why)){ extern void desktop_unpin_file(const char*); desktop_unpin_file(fp); vga_printf("Moved to the Trash: %s\n",fp); }
+        else vga_printf("Not moved to the Trash: %s\n",why);
     }
 
     else if(!strcmp(cmd,"rename")||!strcmp(cmd,"mv")){

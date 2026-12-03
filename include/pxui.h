@@ -24,7 +24,12 @@ typedef struct {
     int down, pressed, released;    /* held; went down this frame; came up */
     int dbl;                        /* the press was a double click */
     int focus_next;                 /* Tab: the app moves focus */
+    int wheel;                      /* v0.9.13: notches, + away from the user (pxui_take_wheel) */
+    int right;                      /* v0.9.13: the right button went down this frame */
 } pxui_in_t;
+/* v0.9.13: 1 -- this app reads the wheel itself (in->wheel) instead of
+   getting it as arrow keys. Set by the app, cleared by pxui_end_app(). */
+void pxui_take_wheel(int on);
 
 /* The current task's window as the canvas; 0 when there is none (not on
    the desktop, or no memory for its pixels). */

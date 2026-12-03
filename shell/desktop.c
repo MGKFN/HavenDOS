@@ -140,6 +140,10 @@ extern void appx_calendar(void);
 extern void app_system(void);       /* shell/sysapp.c, v0.9.5 */
 extern void app_images(void);       /* shell/images.c, v0.9.10 */
 extern void app_updates(void);      /* shell/updates.c, v0.9.11 */
+extern void app_hcode(void);        /* shell/hcode.c, v0.9.13 */
+#include "../include/trash.h"        /* v0.9.13: app_trash, trash_move */
+extern void hcode_set_open(const char *path);
+extern void images_set_open(const char *path);
 static void app_python(void){ extern int python_main(const char *); vga_clear(); python_main(0); }  /* v0.9.10 */
 /* v0.9.5.1: new games (shell/games2.c) and apps (shell/apps2.c) */
 extern void app_2048(void);
@@ -229,7 +233,10 @@ static const appreg_t appreg[]={
     {"calc",      "Calculator",       "c=", app_calculator,     CAT_APPS},
     {"files",     "File Manager",     "FM", app_filemanager,    CAT_APPS},
     {"todo",      "Reminders",        "Rm", app_todo,           CAT_APPS},
-    {"havencode", "HavenCode",        "Hc", app_boot_ide,       CAT_APPS},
+    /* v0.9.13: the BOOT language IDE was called HavenCode; Haven Code is
+       now the code editor (shell/hcode.c), so this one says what it is.
+       Its id stays, so pins keep working. */
+    {"havencode", "BOOT IDE",         "Bi", app_boot_ide,       CAT_APPS},
     {"hex",       "Hex Viewer",       "Hx", app_hexviewer,      CAT_APPS},
     {"paint",     "Paint",            "Pt", appx_paint,         CAT_APPS},
     {"calendar",  "Calendar",         "Ca", appx_calendar,      CAT_APPS},
@@ -243,6 +250,7 @@ static const appreg_t appreg[]={
     {"retro",     "Retro PC",         "Rp", app_retro,          CAT_APPS},
     /* v0.9.10: the first app drawn only in pixels (shell/pxui.c) */
     {"images",    "Images",           "Im", app_images,         CAT_APPS, 1},
+    {"code",      "Haven Code",       "Hc", app_hcode,          CAT_APPS, 1},
     /* v0.9.10: MicroPython's prompt in a window (the `python` command) */
     {"python",    "Python",           "Py", app_python,         CAT_APPS, 1},
 
@@ -253,6 +261,8 @@ static const appreg_t appreg[]={
     {"system",    "System",           "Sy", app_system,         CAT_SYSTEM, 1},
     /* v0.9.11: the updater in a window (the `update` command's steps) */
     {"updates",   "Updates",          "Up", app_updates,        CAT_SYSTEM, 1},
+    /* v0.9.13: deleted files wait here (shell/trash.c) */
+    {"trash",     "Trash",            "Tr", app_trash,          CAT_SYSTEM, 1},
     {"clock",     "Clock",            "Cl", app_clock,          CAT_SYSTEM},
     {"neofetch",  "Neofetch",         "Nf", appx_neofetch,      CAT_SYSTEM},
     {"notif",     "Notifications",    "Nt", notif_center,       CAT_SYSTEM},
@@ -361,9 +371,16 @@ static void pin_load(const char *path, char ids[][PIN_IDLEN], int *n,
     *n=0;
     int r=vfs_read(path,buf,sizeof buf-1);
     if(r<=0){
-        /* First boot, or the file was deleted: seed the default. */
-        if(dflt&&dflt[0]&&reg_find(dflt)>=0){
-            strncpy(ids[0],dflt,PIN_IDLEN-1); ids[0][PIN_IDLEN-1]=0; *n=1;
+        /* First boot, or the file was deleted: seed the default.
+           v0.9.13: a comma-separated list. */
+        const char *d=dflt;
+        while(d&&*d&&*n<PIN_MAX){
+            char one[PIN_IDLEN]; int k=0;
+            while(*d&&*d!=','){ if(k<PIN_IDLEN-1) one[k++]=*d; d++; }
+            one[k]=0; if(*d==',') d++;
+            if(one[0]&&reg_find(one)>=0&&pin_index(ids,*n,one)<0){
+                strcpy(ids[*n],one); (*n)++;
+            }
         }
         return;
     }
@@ -438,9 +455,33 @@ static int pin_toggle(const char *path, char ids[][PIN_IDLEN], int *n,
 #define PIN_FILE_DESK  "DESKTOP.CFG"
 #define PIN_FILE_TB    "TASKBAR.CFG"     /* v0.9.7 (E-4) */
 
+/* v0.9.13: the desktop a new install starts with -- the apps most people
+   reach for, and the Trash (Kyan: "we need some built-in apps, a selection
+   that's necessary, on the Home Screen"). An install that already has a
+   DESKTOP.CFG gets the ones it lacks ONCE (DESK0913.CFG marks that it
+   happened), so anything removed afterwards stays removed. */
+#define DESK_STARTER "files,shell,code,images,settings,updates,trash"
+#define DESK_SEEDED  "DESK0913.CFG"
+static void desk_seed_once(void){
+    if(vfs_exists(DESK_SEEDED)) return;
+    const char *d=DESK_STARTER; int changed=0;
+    while(*d&&desk_n<PIN_MAX){
+        char one[PIN_IDLEN]; int k=0;
+        while(*d&&*d!=','){ if(k<PIN_IDLEN-1) one[k++]=*d; d++; }
+        one[k]=0; if(*d==',') d++;
+        if(one[0]&&reg_find(one)>=0&&pin_index(desk_ids,desk_n,one)<0){
+            strcpy(desk_ids[desk_n++],one); changed=1;
+        }
+    }
+    if(changed) pin_save("DESKTOP.CFG",desk_ids,desk_n);
+    vfs_write(DESK_SEEDED,"1\n",2);
+}
+static void deskf_load(void);
 static void pins_load(void){
     pin_load(PIN_FILE_FAV, fav_ids, &fav_n, "shell");
-    pin_load(PIN_FILE_DESK,desk_ids,&desk_n,"shell");
+    pin_load(PIN_FILE_DESK,desk_ids,&desk_n,DESK_STARTER);
+    desk_seed_once();
+    deskf_load();
     pin_load(PIN_FILE_TB,  tb_ids,  &tb_n,  "files");
     if(tb_n>TB_PIN_MAX) tb_n=TB_PIN_MAX;
     tb_loaded=1;
@@ -554,14 +595,189 @@ static int reg_fill(int top, int *out){
     return n;
 }
 
-/* Desktop icon grid: whatever the user pinned, nothing more. */
+/* ── v0.9.13: FILES ON THE DESKTOP ──────────────────────────────────
+   Kyan: "the file pinning and dragging to desktop I still miss". A file
+   or folder pinned from Files (right-click > Pin to desktop) or from
+   Haven Code is a SHORTCUT: DESKFILE.CFG holds its path, one a line, and
+   the file stays where it is. Its tile shows the icon for its type and
+   opens it in the app for its type. In the grid it is DESKF_BASE + k,
+   after the apps; drag it onto the Trash and the FILE goes to the Trash,
+   unpin it and only the shortcut goes. */
+#define DESKF_FILE "DESKFILE.CFG"
+#define DESKF_MAX  24
+#define DESKF_BASE 1000
+extern int vfs_is_dir(const char *name);
+static char deskf[DESKF_MAX][128];
+static int  deskf_n;
+static void deskf_load(void){
+    static char buf[DESKF_MAX*130];
+    deskf_n=0;
+    int r=vfs_read(DESKF_FILE,buf,sizeof buf-1);
+    if(r<=0) return;
+    buf[r]=0;
+    char *p=buf;
+    while(*p&&deskf_n<DESKF_MAX){
+        char *e=p; while(*e&&*e!='\n'&&*e!='\r') e++;
+        int l=(int)(e-p);
+        if(l>0&&l<128){ memcpy(deskf[deskf_n],p,(size_t)l); deskf[deskf_n][l]=0; deskf_n++; }
+        p=e; while(*p=='\n'||*p=='\r') p++;
+    }
+}
+static void deskf_save(void){
+    static char buf[DESKF_MAX*130];
+    int o=0;
+    for(int i=0;i<deskf_n;i++){
+        int l=(int)strlen(deskf[i]);
+        memcpy(buf+o,deskf[i],(size_t)l); o+=l; buf[o++]='\n';
+    }
+    vfs_write(DESKF_FILE,buf,(uint32_t)o);
+}
+/* 1 pinned, 0 already there, -1 the desktop is full */
+int desktop_pin_file(const char *path){
+    if(!path||!path[0]) return -1;
+    if(path[0]=='/'&&strncmp(path,"/usb",4)) path++;
+    for(int i=0;i<deskf_n;i++) if(!strcmp(deskf[i],path)) return 0;
+    if(deskf_n>=DESKF_MAX) return -1;
+    strncpy(deskf[deskf_n],path,127); deskf[deskf_n][127]=0; deskf_n++;
+    deskf_save();
+    g_icons_changed=1;
+    return 1;
+}
+int desktop_file_pinned(const char *path){
+    if(path&&path[0]=='/'&&strncmp(path,"/usb",4)) path++;
+    for(int i=0;i<deskf_n;i++) if(!strcmp(deskf[i],path)) return 1;
+    return 0;
+}
+static void deskf_remove(int k);
+void desktop_unpin_file(const char *path){
+    if(path&&path[0]=='/'&&strncmp(path,"/usb",4)) path++;
+    for(int i=0;i<deskf_n;i++) if(!strcmp(deskf[i],path)){ deskf_remove(i); g_icons_changed=1; return; }
+}
+static void deskf_remove(int k){
+    if(k<0||k>=deskf_n) return;
+    memmove(deskf[k],deskf[k+1],(size_t)(deskf_n-k-1)*sizeof deskf[0]);
+    deskf_n--;
+    deskf_save();
+}
+static const char *deskf_base_of(const char *path){
+    const char *b=path;
+    for(const char *p=path;*p;p++) if(*p=='/'&&p[1]) b=p+1;
+    return b;
+}
+static const char *deskf_base(int k){ return deskf_base_of(deskf[k]); }
+static int ext_is(const char *name, const char *list){   /* list: "c,h,py" */
+    const char *dot=0;
+    for(const char *p=name;*p;p++) if(*p=='.') dot=p;
+    if(!dot) return 0;
+    dot++;
+    while(*list){
+        const char *a=dot; const char *b=list;
+        while(*a&&*b&&*b!=','&&((*a>='A'&&*a<='Z')?*a+32:*a)==*b){ a++; b++; }
+        if(!*a&&(!*b||*b==',')) return 1;
+        while(*list&&*list!=',') list++;
+        if(*list==',') list++;
+    }
+    return 0;
+}
+#define EXT_CODE  "c,h,py,asm,s,json,md,mk,js,css,html,htm,xml,yml,yaml,sh,bsh,inc,nasm"
+#define EXT_IMAGE "png,bmp"
+static const char *deskf_icon(int k){
+    const char *b=deskf_base(k);
+    if(vfs_is_dir(deskf[k])) return "_folder";
+    if(ext_is(b,EXT_IMAGE)) return "images";
+    if(ext_is(b,EXT_CODE)||!strcmp(b,"Makefile")) return "code";
+    return "_file";
+}
+static char g_fm_start[64];
+static void deskf_open(int k){
+    if(k<0||k>=deskf_n) return;
+    if(!vfs_exists(deskf[k])){
+        toast_warning("That file is gone -- its shortcut was removed");
+        deskf_remove(k); g_icons_changed=1; return;
+    }
+    if(vfs_is_dir(deskf[k])){
+        strncpy(g_fm_start,deskf[k],63); g_fm_start[63]=0;
+        desktop_open_app("files"); return;
+    }
+    fm_open_file(deskf[k]);
+}
+
+/* Desktop icon grid: whatever the user pinned, nothing more -- the apps,
+   then (v0.9.13) the files. */
 static int desk_fill(int *out){
     int n=0;
     for(int i=0;i<desk_n;i++){
         int r=reg_find(desk_ids[i]);
         if(r>=0) out[n++]=r;
     }
+    for(int i=0;i<deskf_n;i++) out[n++]=DESKF_BASE+i;
     return n;
+}
+/* one grid item as an app entry: a file gets a stand-in */
+static const appreg_t *desk_item(int it){
+    static appreg_t tmp;
+    if(it<DESKF_BASE) return &appreg[it];
+    memset(&tmp,0,sizeof tmp);
+    int k=it-DESKF_BASE;
+    tmp.id=deskf_icon(k); tmp.name=deskf_base(k); tmp.icon="  "; tmp.cat=CAT_APPS;
+    return &tmp;
+}
+static void desk_item_open(int it){
+    if(it>=DESKF_BASE){ deskf_open(it-DESKF_BASE); return; }
+    desktop_run_app(appreg[it].fn, appreg[it].name, appreg[it].fits);
+}
+/* v0.9.13: an icon dropped on another (the desktop's drag, desktop_run).
+   On the Trash: a file goes to the Trash, an app's shortcut comes off.
+   On another tile of the same kind: it moves to that place. */
+static void desk_trash_file(int k);
+static int  icon_items[PIN_MAX+DESKF_MAX];    /* (the grid; defined with icon_count below) */
+static void desk_drop(int src, int dst){
+    int a=icon_items[src], b=icon_items[dst];
+    if(b<DESKF_BASE && !strcmp(appreg[b].id,"trash")){
+        if(a>=DESKF_BASE){
+            int k=a-DESKF_BASE;
+            if(vfs_is_dir(deskf[k])){ deskf_remove(k); toast_info("Folders are not trashed -- its shortcut was removed"); }
+            else desk_trash_file(k);
+        } else if(strcmp(appreg[a].id,"trash")){
+            pin_toggle(PIN_FILE_DESK,desk_ids,&desk_n,appreg[a].id);
+            toast_info("Removed from desktop -- it is still in the Start menu");
+        }
+        return;
+    }
+    if(a>=DESKF_BASE && b>=DESKF_BASE){
+        int i=a-DESKF_BASE, j=b-DESKF_BASE; char t[128];
+        strcpy(t,deskf[i]);
+        if(i<j) memmove(deskf[i],deskf[i+1],(size_t)(j-i)*sizeof deskf[0]);
+        else    memmove(deskf[j+1],deskf[j],(size_t)(i-j)*sizeof deskf[0]);
+        strcpy(deskf[j],t);
+        deskf_save();
+        return;
+    }
+    if(a<DESKF_BASE && b<DESKF_BASE){
+        int i=pin_index(desk_ids,desk_n,appreg[a].id), j=pin_index(desk_ids,desk_n,appreg[b].id);
+        if(i<0||j<0) return;
+        char t[PIN_IDLEN]; strcpy(t,desk_ids[i]);
+        if(i<j) memmove(desk_ids[i],desk_ids[i+1],(size_t)(j-i)*PIN_IDLEN);
+        else    memmove(desk_ids[j+1],desk_ids[j],(size_t)(i-j)*PIN_IDLEN);
+        strcpy(desk_ids[j],t);
+        pin_save(PIN_FILE_DESK,desk_ids,desk_n);
+        return;
+    }
+    toast_info("Apps come first on the desktop, then files");
+}
+/* the FILE behind a shortcut goes to the Trash, and the shortcut with it */
+static void desk_trash_file(int k){
+    const char *why="";
+    char path[128];
+    if(k<0||k>=deskf_n) return;
+    strcpy(path,deskf[k]);
+    if(trash_move(path,&why)){
+        deskf_remove(k);
+        char m[160]; strcpy(m,"Moved to the Trash: "); strncat(m,deskf_base_of(path),100); toast_info(m);
+    } else {
+        char m[160]; strcpy(m,"Not moved to the Trash: "); strncat(m,why,120); toast_warning(m);
+    }
+    g_icons_changed=1;
 }
 
 /* ================================================================
@@ -648,7 +864,6 @@ static int icon_scroll_row = 0; /* file-scope so hit-test can read it */
    pins from the start menu after that.  An empty grid says so and
    says where the apps are, because a blank left half of the screen
    otherwise looks like a failed draw. */
-static int  icon_items[PIN_MAX];
 static int  icon_count=0;
 
 static void icons_refresh(void){ icon_count=desk_fill(icon_items); }
@@ -712,7 +927,7 @@ static void draw_icons(int sel, int menu_open){
         int vis_row = approw - icon_scroll_row;
         if(vis_row >= rows_vis) break;
 
-        const appreg_t *a=&appreg[icon_items[i]];
+        const appreg_t *a=desk_item(icon_items[i]);
         int x = 1 + col * ICON_PITCH;
         int y = 2 + vis_row * ICON_TILE_STEP;
 
@@ -1041,6 +1256,10 @@ static void draw_submenu(void){
 #define CTXA_FAVORITE  4
 #define CTXA_TASKBAR   5    /* v0.9.7 (E-4) */
 #define CTXA_ICONSIZE  6    /* v0.9.7 (E-4) */
+#define CTXA_F_UNPIN   7    /* v0.9.13: a file on the desktop */
+#define CTXA_F_TRASH   8
+#define CTXA_F_CODE    9
+#define CTXA_TRASHAPP 10    /* v0.9.13: the Trash icon */
 
 static void desktop_run_app(void (*fn)(void), const char *name, int fits);  /* with the main loop */
 
@@ -1054,6 +1273,31 @@ static int         ctx_nitems = 0;
 static void ctx_build(int app){
     ctx_app   = app;
     ctx_nitems = 0;
+    if(app >= DESKF_BASE){                       /* v0.9.13: a file's shortcut */
+        int k=app-DESKF_BASE;
+        ctx_labels[ctx_nitems]="Open";
+        ctx_action[ctx_nitems++]=CTXA_OPEN;
+        if(k<deskf_n && !vfs_is_dir(deskf[k]) && !ext_is(deskf_base(k),EXT_IMAGE)){
+            ctx_labels[ctx_nitems]="Open in Haven Code";
+            ctx_action[ctx_nitems++]=CTXA_F_CODE;
+        }
+        ctx_labels[ctx_nitems]="Remove from desktop";
+        ctx_action[ctx_nitems++]=CTXA_F_UNPIN;
+        if(k<deskf_n && !vfs_is_dir(deskf[k])){
+            ctx_labels[ctx_nitems]="Move to Trash";
+            ctx_action[ctx_nitems++]=CTXA_F_TRASH;
+        }
+        return;
+    }
+    if(app >= 0 && app < NREG && !strcmp(appreg[app].id,"trash")){
+        ctx_labels[ctx_nitems]="Open";
+        ctx_action[ctx_nitems++]=CTXA_OPEN;
+        ctx_labels[ctx_nitems]="Empty Trash...";
+        ctx_action[ctx_nitems++]=CTXA_TRASHAPP;
+        ctx_labels[ctx_nitems]= pin_index(desk_ids,desk_n,"trash") >= 0 ? "Remove shortcut" : "Add to desktop";
+        ctx_action[ctx_nitems++]=CTXA_DESKTOP;
+        return;
+    }
     if(app >= 0 && app < NREG){
         int on_desk = pin_index(desk_ids,desk_n,appreg[app].id) >= 0;
         int is_fav  = pin_index(fav_ids, fav_n, appreg[app].id) >= 0;
@@ -1097,7 +1341,20 @@ static int ctx_menu_activate(int sel){
         return 0;
     }
     case CTXA_OPEN:
-        if(ctx_app>=0) desktop_run_app(appreg[ctx_app].fn, appreg[ctx_app].name, appreg[ctx_app].fits);
+        if(ctx_app>=0) desk_item_open(ctx_app);
+        return 0;
+    case CTXA_F_UNPIN:
+        if(ctx_app>=DESKF_BASE){ deskf_remove(ctx_app-DESKF_BASE); icons_refresh(); toast_info("Removed from desktop -- the file is still there"); }
+        return 0;
+    case CTXA_F_CODE:
+        if(ctx_app>=DESKF_BASE){ hcode_set_open(deskf[ctx_app-DESKF_BASE]); desktop_open_app("code"); }
+        return 0;
+    case CTXA_F_TRASH:
+        if(ctx_app>=DESKF_BASE) desk_trash_file(ctx_app-DESKF_BASE);
+        return 0;
+    case CTXA_TRASHAPP:
+        /* the Trash window has Empty Trash, with its question */
+        desktop_open_app("trash");
         return 0;
     case CTXA_DESKTOP: {
         if(ctx_app<0) return 0;
@@ -1145,7 +1402,8 @@ static int ctx_menu_activate(int sel){
 static void ctx_run_pixel(int px, int py){
     extern int pxmenu_run(int x, int y, const char *title, const char *const *items, int n);
     for(;;){
-        const char *title = ctx_app>=0 ? appreg[ctx_app].name : "Desktop";
+        const char *title = ctx_app>=DESKF_BASE ? deskf_base(ctx_app-DESKF_BASE)
+                          : ctx_app>=0 ? appreg[ctx_app].name : "Desktop";
         int sel = pxmenu_run(px, py, title, ctx_labels, ctx_nitems);
         if(sel<0) break;
         if(!ctx_menu_activate(sel)) break;
@@ -1160,7 +1418,8 @@ static void draw_contextmenu(void){
     /* 0.9.5.1: a header band naming what was clicked, then the rows. */
     for(int i=0;i<CTXM_W;i++) vga_putchar_at(' ',x+i,y,sf,sb);
     {
-        const char *t = (ctx_app>=0 && ctx_app<NREG) ? appreg[ctx_app].name : "Desktop";
+        const char *t = ctx_app>=DESKF_BASE ? deskf_base(ctx_app-DESKF_BASE)
+                      : (ctx_app>=0 && ctx_app<NREG) ? appreg[ctx_app].name : "Desktop";
         int j=0; while(t[j] && j<CTXM_W-2){ vga_putchar_at(t[j],x+1+j,y,sf,sb); j++; }
     }
     for(int i=0;i<ctx_nitems;i++){
@@ -2599,13 +2858,14 @@ static int fm_copy_file(const char *from, const char *to, uint32_t size, const c
    Returns 1 if something changed. */
 static int fm_menu(int idx)
 {
-    static const char *const FILE_ITEMS[]={"Open","Rename","Copy","Move","Delete","New folder"};
+    /* v0.9.13: Delete -> Move to Trash; Pin to desktop; Open in Haven Code */
+    static const char *const FILE_ITEMS[]={"Open","Rename","Copy","Move","Move to Trash","New folder","Pin to desktop","Open in Haven Code"};
     static const char *const DIR_ONLY[]={"New folder"};
     char full[64], dest[64], name[40];
     const char *why="";
     int pick, isdir = idx>=0 && fm_dirs[idx];
     if(idx>=0) fm_path(full,sizeof full,fm_cwd,fm_names[idx]);
-    pick = idx>=0 ? popup_menu(g_fm_menu_x,g_fm_menu_y,FILE_ITEMS,6)
+    pick = idx>=0 ? popup_menu(g_fm_menu_x,g_fm_menu_y,FILE_ITEMS,isdir?7:8)
                   : (popup_menu(g_fm_menu_x,g_fm_menu_y,DIR_ONLY,1) ? 6 : 0);
     switch(pick){
     case 1:                                             /* Open */
@@ -2649,9 +2909,14 @@ static int fm_menu(int idx)
             if(vfs_exists(full)){ fm_say("Moved a copy -- the original would not delete",1); return 1; }
             fm_say("Moved",0); return 1;
         }
-    case 5:                                             /* Delete */
+    case 5:                                             /* Move to Trash (a folder: delete) */
+        if(!isdir){
+            if(!trash_move(full,&why)){ char m[80]; strcpy(m,"Not moved to the Trash: "); strncat(m,why,50); fm_say(m,1); return 0; }
+            if(desktop_file_pinned(full)) desktop_unpin_file(full);
+            fm_say("Moved to the Trash -- open the Trash to get it back",0); return 1;
+        }
         for(int x=2;x<78;x++) vga_putchar_at(' ',x,21,VGA_BLACK,VGA_LIGHT_RED);
-        vga_puts_at(isdir?"  Delete this folder (it must be empty)? Y/N":"  Delete this file? Y/N",2,21,VGA_BLACK,VGA_LIGHT_RED);
+        vga_puts_at("  Delete this folder (it must be empty)? Y/N",2,21,VGA_BLACK,VGA_LIGHT_RED);
         vga_flush();
         { int k=keyboard_waitchar(); if(k!='y'&&k!='Y') return 0; }
         vfs_delete(full);
@@ -2666,6 +2931,12 @@ static int fm_menu(int idx)
         vfs_mkdir(dest);
         if(!vfs_exists(dest)){ fm_say("New folder failed: the file system refused it",1); return 0; }
         fm_say("Folder made",0); return 1;
+    case 7: {                                           /* Pin to desktop */
+        int r=desktop_pin_file(full);
+        fm_say(r>0?"On the desktop now":r==0?"It is already on the desktop":"The desktop holds 24 files -- remove one first",r<0);
+        return 0; }
+    case 8:                                             /* Open in Haven Code */
+        hcode_set_open(full); desktop_open_app("code"); return 1;
     }
     return 0;
 }
@@ -2680,6 +2951,10 @@ static void fm_open_file(const char *path){
         for(int i = 0; i < n; i++) if(b[i] == 0){ bin = 1; break; }
         how = bin ? 'h' : 'e';
     }
+    /* v0.9.13: code opens in Haven Code, pictures in Images */
+    { const char *b=path; for(const char *p=path;*p;p++) if(*p=='/') b=p+1;
+      if(ext_is(b,EXT_CODE) || !strcmp(b,"Makefile")){ hcode_set_open(path); desktop_open_app("code"); return; }
+      if(ext_is(b,EXT_IMAGE)){ images_set_open(path); desktop_open_app("images"); return; } }
     switch(how){
     case 'e': app_texteditor_load(path); return;
     case 'r': { extern void retro_set_next(const char *); retro_set_next(path); desktop_open_app("retro"); return; }
@@ -2695,6 +2970,7 @@ static void app_filemanager(void){
     um_set_mode(0);   /* v0.9.6.3: Files reads the mouse itself */
     int sel=0, scroll=0;
     fm_cwd[0]=0;   /* always start at root */
+    if(g_fm_start[0]){ strncpy(fm_cwd,g_fm_start,63); fm_cwd[63]=0; g_fm_start[0]=0; }   /* v0.9.13: a folder on the desktop */
     const int VISIBLE=14;
 
 reload:
@@ -2818,9 +3094,10 @@ reload:
             continue;
         }
 
-        /* Delete — files only, not dirs */
+        /* Delete — files only, not dirs. v0.9.13: into the Trash, which
+           gives it back (the Trash window deletes for good). */
         if((c==127||c=='d'||c=='D') && fm_count>0 && !fm_dirs[sel]){
-            vga_puts_at("  Delete this file? Y/N  ",20,21,VGA_BLACK,VGA_LIGHT_RED);
+            vga_puts_at("  Move this file to the Trash? Y/N  ",20,21,VGA_BLACK,VGA_LIGHT_RED);
             int k=keyboard_waitchar();
             if(k=='y'||k=='Y'){
                 char fullpath[64];
@@ -2831,11 +3108,12 @@ reload:
                 } else {
                     strncpy(fullpath,fm_names[sel],63);
                 }
-                int del_rc = vfs_delete(fullpath);
-                if(del_rc<0){
-                    vga_puts_at("  DELETE FAILED - file still present  ",20,21,VGA_WHITE,VGA_RED);
-                    sleep_ms(1600);
+                const char *why="";
+                if(!trash_move(fullpath,&why)){
+                    char m[80]; strcpy(m,"Not moved to the Trash: "); strncat(m,why,50);
+                    fm_say(m,1);
                 } else {
+                    if(desktop_file_pinned(fullpath)){ extern void desktop_unpin_file(const char*); desktop_unpin_file(fullpath); }
                     if(sel>=fm_count-1 && sel>0) sel--;
                 }
             }
@@ -3908,7 +4186,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         int cf = 0;
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
         if(fn == app_settings_v2 || fn == app_system) cf |= CHF_RESIZE_KEY;
-        if(fn == app_images || fn == app_updates) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
+        if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
         if(chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
             boxed = vga_viewport_active() && want_box;
@@ -4402,6 +4680,7 @@ void desktop_run(void){
 
     int icon_sel=0, needs_draw=1;
     int last_mouse_x=-1, last_mouse_y=-1;
+    int drag_src=-1, drag_moved=0, drag_x0=0, drag_y0=0;   /* v0.9.13 */
     menu_state=0; top_sel=0; sub_sel=0; sub_scroll=0;
     /* 0.8.1: the icon grid and Favorites are the user's lists now, read
        from .desktop and .favorites.  Loaded before the first draw, since
@@ -4466,7 +4745,7 @@ void desktop_run(void){
            is no next frame unless the user moves the mouse.  An expired toast
            left a blank stripe across the desktop until then. */
         if(toast_tick_expired()) needs_draw=1;
-        if(g_icons_changed){ g_icons_changed=0; needs_draw=1; }    /* v0.9.10: a pin from the Start menu */
+        if(g_icons_changed){ g_icons_changed=0; icons_refresh(); if(icon_sel>=icon_count) icon_sel=icon_count?icon_count-1:0; needs_draw=1; }    /* v0.9.10: a pin from the Start menu */
 
         screensaver_check();
 
@@ -4497,6 +4776,39 @@ void desktop_run(void){
                 ui_draw_cursor();
                 vga_end_frame();
                 last_mouse_x=mx; last_mouse_y=my;
+            }
+
+            /* ── v0.9.13: DRAGGING AN ICON ───────────────────────────
+               Held: once the pointer leaves the cell it was pressed in,
+               it is a drag (the tile under the pointer lights up).
+               Let go: still in place -> open it, as a click always did;
+               on the Trash -> a file goes to the Trash, an app's
+               shortcut comes off the desktop; on another tile -> it
+               takes that place. Clicks are judged on the release so a
+               drag never opens what it carries. */
+            if(drag_src>=0 && menu_state==0){
+                if(!drag_moved && (mx!=drag_x0 || my!=drag_y0)){ drag_moved=1; needs_draw=1; }
+                if(drag_moved){
+                    int over=icon_hit(mx,my);
+                    if(over>=0 && over!=icon_sel){ icon_sel=over; needs_draw=1; }
+                }
+                if(!(mb&1) && !(mb_click&1)){
+                    int src=drag_src; drag_src=-1; needs_draw=1;
+                    if(src<icon_count){
+                        int item=icon_items[src];
+                        if(!drag_moved){
+                            icon_sel=src;
+                            desk_item_open(item);
+                            icons_refresh();
+                        } else {
+                            int dst=icon_hit(mx,my);
+                            if(dst>=0 && dst!=src) desk_drop(src,dst);
+                            else icon_sel=src;
+                            icons_refresh();
+                            if(icon_sel>=icon_count) icon_sel=icon_count?icon_count-1:0;
+                        }
+                    }
+                }
             }
 
             /* ── Hover highlighting ────────────────────────────────── */
@@ -4536,9 +4848,11 @@ void desktop_run(void){
                     /* Icon hit test — one implementation, see icon_hit() */
                     int clicked=icon_hit(mx,my);
                     if(clicked>=0){
+                        /* v0.9.13: the press picks it up; the release opens
+                           it if the pointer stayed, or drops it if it moved
+                           (see "drag" below) */
                         icon_sel=clicked;
-                        desktop_run_app(appreg[icon_items[icon_sel]].fn, appreg[icon_items[icon_sel]].name,
-                                        appreg[icon_items[icon_sel]].fits);
+                        drag_src=clicked; drag_moved=0; drag_x0=mx; drag_y0=my;
                         needs_draw=1;
                     }
                     /* v0.9.7 (E-4): a pinned app on the bar */
@@ -4609,6 +4923,7 @@ void desktop_run(void){
                     if(menu_state==0){
                         int hit=icon_hit(mx,my);
                         if(hit>=0){ app=icon_items[hit]; icon_sel=hit; }
+                        drag_src=-1;
                     } else if(mx>=SUB_X&&mx<SUB_X+SUB_W&&
                               my>=SUB_ITEM_Y&&my<SUB_ITEM_Y+SUB_VIS){
                         int h=sub_scroll+(my-SUB_ITEM_Y);
@@ -4717,16 +5032,17 @@ void desktop_run(void){
                 /* Unpin the selected shortcut.  The app itself is never
                    removed -- it is still in the start menu, which is the
                    whole point of the grid being a shortlist. */
-                const char *id=appreg[icon_items[icon_sel]].id;
-                pin_toggle(PIN_FILE_DESK,desk_ids,&desk_n,id);
+                int it=icon_items[icon_sel];
+                if(it>=DESKF_BASE) deskf_remove(it-DESKF_BASE);    /* v0.9.13: the shortcut, not the file */
+                else pin_toggle(PIN_FILE_DESK,desk_ids,&desk_n,appreg[it].id);
                 icons_refresh();
                 if(icon_sel>=icon_count) icon_sel=icon_count?icon_count-1:0;
                 toast_info("Removed from desktop");
             }
             else if(c=='\n'||c=='\r'){
                 if(icon_count>0){
-                    desktop_run_app(appreg[icon_items[icon_sel]].fn, appreg[icon_items[icon_sel]].name,
-                                        appreg[icon_items[icon_sel]].fits);
+                    desk_item_open(icon_items[icon_sel]);
+                    icons_refresh();
                     needs_draw=1;
                 }
             }

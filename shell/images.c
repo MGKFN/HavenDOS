@@ -82,6 +82,27 @@ static void scan(void)
     }
 }
 
+/* v0.9.13: a picture to open first -- Files and the desktop ask for one */
+static char g_open_next[96];
+void images_set_open(const char *path) { strncpy(g_open_next, path ? path : "", sizeof g_open_next - 1); }
+static int open_next_index(void)
+{
+    if (!g_open_next[0]) return 0;
+    const char *p = g_open_next[0] == '/' && strncmp(g_open_next, "/usb", 4) ? g_open_next + 1 : g_open_next;
+    int i;
+    for (i = 0; i < g_n; i++) if (!strcmp(g_path[i], p)) break;
+    if (i == g_n && g_n < IM_MAX) {
+        const char *base = p;
+        for (const char *q = p; *q; q++) if (*q == '/') base = q + 1;
+        strncpy(g_path[g_n], p, 95); g_path[g_n][95] = 0;
+        strncpy(g_name[g_n], base, 47); g_name[g_n][47] = 0;
+        g_size[g_n] = 0; g_label[g_n] = g_name[g_n];
+        i = g_n++;
+    }
+    g_open_next[0] = 0;
+    return i < g_n ? i : 0;
+}
+
 /* the picture */
 static uint32_t *g_img; static int g_iw, g_ih, g_cur = -1;
 static char g_err[96];
@@ -182,8 +203,9 @@ void app_images(void)
     }
     pxui_end();
     scan();
-    int sel = 0, top = 0, focus = 0 /* 0 list, 1 picture */, dragging = 0, dx0 = 0, dy0 = 0, px0 = 0, py0 = 0;
-    if (g_n) load(0);
+    int first = open_next_index();
+    int sel = first, top = 0, focus = 0 /* 0 list, 1 picture */, dragging = 0, dx0 = 0, dy0 = 0, px0 = 0, py0 = 0;
+    if (g_n) load(first);
     for (;;) {
         if (!pxui_begin()) break;
         const pxui_theme_t *t = pxui_theme();

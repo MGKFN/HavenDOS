@@ -89,10 +89,13 @@ void pxui_present_rect(prect_t r){ int a = px_canvas_active(); px_canvas_end(); 
 /* ── input ── */
 static int g_was_down, g_last_mx, g_last_my;
 static uint32_t g_last_press_t; static int g_last_px, g_last_py;
+static int g_take_wheel, g_was_right;
+void pxui_take_wheel(int on){ g_take_wheel = on; }
 void pxui_poll(pxui_in_t *in)
 {
     int sx, sy, x, y, w, h, s, part;
     memset(in, 0, sizeof *in);
+    if (g_take_wheel) { extern int mouse_get_wheel(void); in->wheel = mouse_get_wheel(); }
     in->key = keyboard_getchar();
     if (in->key == '\t') in->focus_next = kbd_shift() ? -1 : 1;
     mouse_get_px(&sx, &sy);
@@ -103,6 +106,11 @@ void pxui_poll(pxui_in_t *in)
     in->down = (mouse_buttons_raw() & 1) != 0;
     in->pressed = in->down && !g_was_down && in->in;
     in->released = !in->down && g_was_down;
+    {
+        int r = (mouse_buttons_raw() & 2) != 0;
+        in->right = r && !g_was_right && in->in;
+        g_was_right = r;
+    }
     if (in->pressed) {
         uint32_t now = get_ticks();
         int dx = in->mx - g_last_px, dy = in->my - g_last_py;
@@ -120,7 +128,7 @@ int pxui_wait(pxui_in_t *in)
     px_canvas_end();
     for (;;) {
         pxui_poll(in);
-        if (in->key >= 0 || in->pressed || in->released || (in->down && (in->mx != g_last_mx || in->my != g_last_my))) break;
+        if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_last_mx || in->my != g_last_my))) break;
         if (in->in && (in->mx != g_last_mx || in->my != g_last_my)) break;     /* hover */
         kpoll_sleep_ms(8);
     }

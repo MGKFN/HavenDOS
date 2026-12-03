@@ -34,7 +34,7 @@
 
 #define HAVENDOS_VER_MAJOR  0
 #define HAVENDOS_VER_MINOR  9
-#define HAVENDOS_VER_PATCH  12
+#define HAVENDOS_VER_PATCH  13
 /* A fourth number, for a patch release that fixes the release before it
    without adding a feature.  ver_cmp() in fs/update.c already parses four
    components, so 0.8.5.1 compares as newer than 0.8.5 and `update`
@@ -117,14 +117,16 @@
 /* v0.9.12.2: the first real online update on the HP failed fetching the
    kernel: github.com's redirect headers (~6 KB) were cut at 4 KB, past
    the Location line. Headers to 16 KB; a stalled download resumes. */
-#define HAVENDOS_VER_BUILD  2
+/* v0.9.13: Haven Code, the code editor; the Trash; files on the desktop,
+   dragged and pinned; a starter set of icons on a new desktop. */
+#define HAVENDOS_VER_BUILD  0
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.12.2"
+#define HAVENDOS_VER_NUM    "0.9.13"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"
@@ -151,7 +153,9 @@
    that gives HavenDOS its own building blocks to draw with, and Python. */
 /* "Pegasus", v0.9.12: the winged horse -- the release that reaches out
    to the real internet, and brings updates home by itself. */
-#define HAVENDOS_CODENAME   "Pegasus"
+/* "Metis", v0.9.13: the titaness of wisdom and of craft -- the release
+   that gives HavenDOS a place to write code (Haven Code). */
+#define HAVENDOS_CODENAME   "Metis"
 #define HAVENDOS_FULL       HAVENDOS_NAME " " HAVENDOS_VER " " HAVENDOS_CHANNEL \
                             " \"" HAVENDOS_CODENAME "\""
 

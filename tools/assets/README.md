@@ -11,3 +11,7 @@
 The generated headers (include/font_ui.h, include/icons.h) are committed,
 so a build does not need these files; they are here so the headers can be
 made again.
+- `msr-icons-extra2.ttf` (v0.9.13) -- `delete` and `push_pin` from the
+  same material-symbols 0.49.0 Rounded font, instanced FILL 1, weight 500,
+  opsz 24. A separate file so the icons drawn from `msr-icons-extra.ttf`
+  stay exactly as they were.

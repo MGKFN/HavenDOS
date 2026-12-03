@@ -1,6 +1,6 @@
-# HavenDOS — handoff, 25 November 2026
+# HavenDOS — handoff, 3 December 2026
 
-Current release: **v0.9.12** (Beta, a GitHub pre-release) (codename "Pegasus"),
+Current release: **v0.9.13** (Beta, a GitHub pre-release) (codename "Metis"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -51,6 +51,40 @@ file into a new chat, with the bundle zip, to pick up where this left off.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
 
+## LATEST: 0.9.13 Beta "Metis" (3 Dec) — HAVEN CODE, THE TRASH, FILES ON THE DESKTOP
+
+- **Haven Code** (`shell/hcode.c`, app id `code`, CHF_PIXEL): Kyan's "VS Code
+  port", named by him. Tree, tabs, line numbers, minimap, syntax colours
+  (C/Python/asm/JSON/Markdown/Makefile), undo/redo, find/replace, Ctrl+P
+  (ranked: same-case prefix > prefix > contains > fuzzy), Ctrl+Shift+P palette
+  (CMDS[] table, run_command(i) by index -- append only), F5 runs .py through
+  `python_set_output` into the bottom panel, Dark/Light/HC themes. Code is drawn
+  from font_aa (vga_font_aa) scaled to the cell and cached. `hcode_set_open(path)`
+  opens a file (consumed at start and on every loop, so it works when already open).
+  Python is handed "/"+path: make_path treats a bare path as the Terminal's cwd.
+- The old BOOT IDE (id `havencode`) is labelled "BOOT IDE" now.
+- **Trash** (`shell/trash.c`, `include/trash.h`, app id `trash`): files move to
+  `TRASH/` (8.3 names, `TRSHnnnn.EXT` on a clash), `TRASH.CFG` = `name\tpath`
+  lines. Files' Delete and right-click "Move to Trash" use it; `trash` command.
+  Permanent delete only in the Trash window, each with a question.
+- **Desktop files** (desktop.c, "FILES ON THE DESKTOP"): `DESKFILE.CFG` paths;
+  grid items >= DESKF_BASE (1000) are files; `desk_item()` / `desk_item_open()`
+  wrap both kinds. Press-drag-release: release in place opens, onto the Trash
+  trashes (file) or unpins (app), onto another tile reorders within its kind.
+  `desktop_pin_file()`, `desktop_unpin_file()`, `desktop_file_pinned()` are public.
+- **Starter desktop:** `DESK_STARTER` seeds a new DESKTOP.CFG; an existing one
+  gets the missing ones once (marker `DESK0913.CFG`).
+- **Keyboard:** F5–F10 = 0x13F–0x144 (PS/2 and USB); PS/2 Ctrl+Shift+letter is a
+  control code like USB. `keyboard_mods()` (KMOD_*) tells Ctrl+H from Backspace.
+- **Icons:** `code`, `trash`, `_pin` appended. `delete` and `push_pin` come from
+  `tools/assets/msr-icons-extra2.ttf` so the older extra icons stay byte-identical.
+- **Tests:** `harness/hcode_0913.py` 10/10 (Ctrl+P, edit, save, F5 output, palette
+  theme + pin, drag onto Trash, restore, `trash`). `make test` all pass.
+- **Not done / next:** 0.9.14 SDK (app loader first, then C compiler, assembler,
+  make; ISOs later). Offered and not yet answered: compress the embedded kernel
+  copy and drop GRUB's unicode.pf2 to shrink the kernel/ISO -- ASK before doing it.
+  Haven Code on /usb paths with F5 is untested.
+
 ## 0.9.11.1 (1 Dec): Kyan's HP photos -- the Updates app's Roll back dialog left
 pointer copies / grey blocks / a ghost dialog and answered "no" to Yes. Cause: pxui_dialog
 ran with no canvas begun (drew on screen), left one begun across pxui_wait, and
@@ -59,7 +93,7 @@ state only when none is active, px_canvas_end is a no-op when none is, pxui_wait
 canvas while it waits, pxui_dialog/pxui_menu begin one themselves. RULE: never wait with a
 canvas active.
 
-## LATEST: 0.9.12 Beta "Pegasus" (2 Dec) — HTTPS, ONLINE UPDATES, THE TOUCHPAD
+## 0.9.12 Beta "Pegasus" (2 Dec) — HTTPS, ONLINE UPDATES, THE TOUCHPAD
 
 - **HTTPS = BearSSL** (third_party/bearssl, upstream 79b1a99 via a mirror;
   our own Makefile, BR_USE_* off). net/tls_bear.c: tlsb_connect/send/recv/

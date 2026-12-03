@@ -132,6 +132,9 @@ static void process_sc(uint8_t sc){
             case 0x3C: push_key(0x13C); return;
             case 0x3D: push_key(0x13D); return;
             case 0x3E: push_key(0x13E); return;
+            /* v0.9.13: F5-F10 (Haven Code runs on F5); the same codes, scan | 0x100 */
+            case 0x3F: case 0x40: case 0x41: case 0x42: case 0x43: case 0x44:
+                push_key(0x100|sc); return;
             case 0x57: push_key(KEY_FULLSCREEN); return;   /* F11, v0.9.6.5 */
             case 0x1C: if(alt_l||alt_r){ push_key(KEY_FULLSCREEN); return; } break;
             case 0x48: push_key(0x148); return; /* Up    */
@@ -152,6 +155,7 @@ static void process_sc(uint8_t sc){
     char c=us?sc_hi[sc]:sc_lo[sc];
     if(!c)return;
     if(ctrl&&c>='a'&&c<='z')c=c-'a'+1;
+    if(ctrl&&c>='A'&&c<='Z')c=c-'A'+1;   /* v0.9.13: Ctrl+Shift+letter too, as USB does */
     push_key((int)(unsigned char)c);
 }
 
@@ -409,7 +413,20 @@ void keyboard_set_task_hooks(int (*gate)(void), void (*sw)(int)){
     g_gate = gate; g_switch = sw;
 }
 int kbd_alt(void){ return alt_l || alt_r || alt_usb; }
-void keyboard_usb_mods(uint8_t mods){ alt_usb = (mods & 0x44) ? 1 : 0; }
+/* v0.9.13: Shift and Ctrl from a USB keyboard too, for keyboard_mods() */
+static int shift_usb, ctrl_usb;
+void keyboard_usb_mods(uint8_t mods){
+    alt_usb   = (mods & 0x44) ? 1 : 0;
+    shift_usb = (mods & 0x22) ? 1 : 0;
+    ctrl_usb  = (mods & 0x11) ? 1 : 0;
+}
+/* v0.9.13: the modifiers held NOW -- an editor's Shift+arrow selects,
+   Ctrl+arrow jumps a word. KMOD_* in include/keys.h. */
+int keyboard_mods(void){
+    return ((shift || shift_l || shift_r || shift_usb) ? 1 : 0) |
+           ((ctrl || ctrl_usb) ? 2 : 0) |
+           (kbd_alt() ? 4 : 0);
+}
 
 static int kbd_getchar_raw(void);
 /* v0.9.6.3: the mouse in every app. shell/uimouse.c turns clicks, the

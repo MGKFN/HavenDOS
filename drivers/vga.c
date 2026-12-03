@@ -5,6 +5,8 @@
 #include "../include/font8x8_ext.h"
 #include "../include/font8x16.h"
 #include "../include/font_aa.h"     /* v0.9.7.10: the smooth font's master */
+/* v0.9.13: Haven Code draws its own code text from the same master */
+const unsigned char *vga_font_aa(void){ return font_aa; }
 #include "../include/wm.h"          /* v0.9.8: the window manager */
 
 /* ── THE FRAMEBUFFER CELL IS 8 WIDE AND 16 TALL, v0.8.8.2 ────────────

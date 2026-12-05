@@ -119,14 +119,18 @@
    the Location line. Headers to 16 KB; a stalled download resumes. */
 /* v0.9.13: Haven Code, the code editor; the Trash; files on the desktop,
    dragged and pinned; a starter set of icons on a new desktop. */
-#define HAVENDOS_VER_BUILD  0
+/* v0.9.13.1: the online update stalled on Kyan's hotspot (1581 of 8431 KB
+   after 8 resumes). TCP: a 32 KB window, 16 out-of-order slots, overlapping
+   resends trimmed, a quiet line re-ACKed every second; resuming goes on
+   while each try brings something. */
+#define HAVENDOS_VER_BUILD  1
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.13"
+#define HAVENDOS_VER_NUM    "0.9.13.1"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

@@ -33,6 +33,11 @@
 #include "../include/types.h"
 #include "../include/netstat.h"
 #include "pit.h"   /* v0.8.8.8: was a hand-copied extern */
+#if defined(__has_include)
+#if __has_include("../include/net_test.h")
+#include "../include/net_test.h"   /* test builds only; gitignored */
+#endif
+#endif
 
 extern int      ip_send(uint32_t dst, uint8_t proto, const void *payload, uint16_t len);
 extern uint16_t ip_checksum(const void *data, uint16_t len);
@@ -40,11 +45,17 @@ extern void     net_poll(void);
 extern uint32_t get_ticks(void);    /* 10 ms units, PIT-polled */
 
 /* ── Sizing ──────────────────────────────────────────────────────── */
-#define TCP_RX_BUF      8192
+/* v0.9.13.1: 8 KB -> 32 KB. Over the iPhone's hotspot (Kyan's HP, 5 Dec)
+   an 8.4 MB update stalled every ~200 KB: an 8 KB window is five
+   segments, so one lost segment rarely brings the three duplicate ACKs a
+   sender needs to resend at once, and the download waits for its
+   retransmission timer instead. 32 KB is ~22 segments in flight. */
+#define TCP_RX_BUF      32768
 #define TCP_TX_BUF      4096
 #define TCP_MSS_MAX     1460
 #define TCP_MSS         1460
-#define TCP_OOO_SLOTS   4       /* held out-of-order segments per socket */
+#define TCP_OOO_SLOTS   16      /* held out-of-order segments per socket (v0.9.13.1: 4 -> 16) */
+#define TCP_NUDGE_MS    1000    /* v0.9.13.1: a quiet download re-ACKs this often */
 
 #define RTX_MAX_TRIES   5
 #define RTX_RTO_TICKS   40      /* ~400 ms initial, doubled per retry */
@@ -80,6 +91,7 @@ typedef struct {
     /* receive ring */
     uint8_t     rxbuf[TCP_RX_BUF];
     uint16_t    rxhead, rxtail;   /* head=write, tail=read */
+    uint32_t    rx_tick, nudge_tick;  /* v0.9.13.1: last data in, last nudge (10 ms ticks) */
 
     int         fin_recv;
 
@@ -402,6 +414,14 @@ void tcp_handle(uint32_t src_ip, const uint8_t *payload, uint16_t len)
     }
     NS_INC(tcp_seg_rx);
 
+#ifdef NET_TEST_DROP_EVERY
+    /* a test build (include/net_test.h, never committed) loses every Nth
+       segment that carries data, to prove a lossy line still finishes */
+    {   static uint32_t n;
+        uint8_t hl = (h->data_off >> 4) * 4;
+        if(len > hl && ++n % NET_TEST_DROP_EVERY == 0) return; }
+#endif
+
     uint8_t  flags   = h->flags;
     uint32_t seg_seq = ntohl(h->seq);
     uint32_t seg_ack = ntohl(h->ack_num);
@@ -501,6 +521,16 @@ void tcp_handle(uint32_t src_ip, const uint8_t *payload, uint16_t len)
             }
         }
 
+        /* v0.9.13.1: a resent segment that starts before what we have but
+           runs past it (the sender repacketised) carries new bytes: keep
+           those instead of throwing the whole segment away. */
+        if(data_len > 0 && s->state == TCP_ESTABLISHED &&
+           (int32_t)(seg_seq - s->ack) < 0 &&
+           (int32_t)(seg_seq + data_len - s->ack) > 0){
+            uint32_t skip = s->ack - seg_seq;
+            data += skip; data_len = (uint16_t)(data_len - skip); seg_seq = s->ack;
+        }
+
         /* Data payload */
         if(data_len > 0 && s->state == TCP_ESTABLISHED){
             if(seg_seq == s->ack){
@@ -511,6 +541,7 @@ void tcp_handle(uint32_t src_ip, const uint8_t *payload, uint16_t len)
                    loss and stream desync. */
                 uint16_t stored = rx_push(s, data, data_len);
                 if(stored < data_len) NS_INC(tcp_rx_drop);
+                s->rx_tick = get_ticks();
                 s->ack += stored;
                 /* v0.7.13: a held segment may now be contiguous. */
                 if(s->ooo_used) ooo_drain(s);
@@ -747,7 +778,22 @@ int tcp_recv(int fd, void *buf, uint16_t maxlen, uint32_t timeout_ms)
         if(!s->in_use) return -1;
         if(s->fin_recv && !rx_available(s)) return 0;   /* EOF */
         if(s->state == TCP_CLOSED) return -1;
-        if(!rx_available(s)){ sleep_ms(2); elapsed+=2; }
+        if(!rx_available(s)){
+            sleep_ms(2); elapsed+=2;
+            /* v0.9.13.1: NUDGE A QUIET LINE. A window update or an ACK lost
+               on a phone's hotspot can leave both ends waiting (the sender
+               for room, us for data) until the sender's timers expire,
+               which back off to many seconds. Once a second of silence, ACK
+               again: it re-announces the window, and repeated it reads as
+               duplicate ACKs, which make the sender resend what is missing. */
+            uint32_t now = get_ticks();
+            if(s->state == TCP_ESTABLISHED &&
+               now - s->rx_tick >= TCP_NUDGE_MS / 10 && now - s->nudge_tick >= TCP_NUDGE_MS / 10){
+                s->nudge_tick = now;
+                NS_INC(tcp_win_update);
+                seg_send(s, TCP_ACK, 0, 0);
+            }
+        }
     }
 
     uint16_t avail = rx_available(s);

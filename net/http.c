@@ -474,7 +474,11 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
     if(!chunked && status==200 && content_len>0 && resp->body &&
        !(resp->file_path && resp->file_path[0]) &&
        body_len >= 0 && body_len < content_len && content_len < resp->body_max){
-        for(int tries = 0; tries < 8 && body_len < content_len; tries++){
+        /* v0.9.13.1: eight tries in all was too few on Kyan's hotspot
+           (1581 of 8431 KB after 8). Now it goes on as long as a try brings
+           something new; it stops after 4 tries in a row that bring
+           nothing, or 200 tries in all. */
+        for(int tries = 0, dry = 0; tries < 200 && dry < 4 && body_len < content_len; tries++){
             if(fd >= 0){ if(pu.is_https) tlsb_close(fd); else tcp_close(fd); }
             char range[48], num[12]; int d = 0; uint32_t v = (uint32_t)body_len;
             do { num[d++] = (char)('0' + v % 10); v /= 10; } while(v);
@@ -482,7 +486,7 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
             while(*h) range[k++] = *h++;
             while(d) range[k++] = num[--d];
             range[k++] = '-'; range[k++] = '\r'; range[k++] = '\n'; range[k] = 0;
-            if(open_request(&pu, range, &fd) < 0){ fd = -1; continue; }
+            if(open_request(&pu, range, &fd) < 0){ fd = -1; dry++; continue; }
             read_headers(fd, pu.is_https, hbuf, HTTP_MAX_HEADER);
             int st2=0, cl2=-1, ch2=0;
             parse_headers(hbuf, (int)strlen(hbuf), &st2, &cl2, &ch2);
@@ -490,7 +494,8 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
             g_resumes++;
             int more = read_body(fd, cl2, resp->body + body_len,
                                  resp->body_max - body_len, 0, 0);
-            if(more <= 0) continue;
+            if(more <= 0){ dry++; continue; }
+            dry = 0;
             body_len += more;
             if(resp->progress) resp->progress(body_len, content_len);
         }

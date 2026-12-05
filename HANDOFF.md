@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 3 December 2026
 
-Current release: **v0.9.13** (Beta, a GitHub pre-release) (codename "Metis"),
+Current release: **v0.9.13.1** (Beta, a GitHub pre-release) (codename "Metis"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,14 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.13.1 (5 Dec) — ONLINE UPDATE OVER THE HOTSPOT
+Kyan's photo: 1581 of 8431 KB after 8 resumes on the iPhone hotspot. net/tcp.c: RX ring
+8 -> 32 KB, OOO slots 4 -> 16, overlapping resends trimmed, per-socket nudge ACK after 1 s
+without data (rx_tick/nudge_tick; works through BearSSL's 200 ms reads). net/http.c: resume
+while each try brings bytes (stop at 4 dry in a row or 200). Test-only lossy build:
+include/net_test.h `#define NET_TEST_DROP_EVERY 50` (gitignored) + https_0912 test CA +
+`ESP_WAIT=900 harness/esp_update.py --online` -> all ok. At 1-in-7 it crawls (slirp is Reno).
 
 ## LATEST: 0.9.13 Beta "Metis" (3 Dec) — HAVEN CODE, THE TRASH, FILES ON THE DESKTOP
 

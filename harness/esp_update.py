@@ -64,6 +64,9 @@ BADSIG = "--badsig" in _args
 # from a server here (10.0.2.2:8443 as GitHub). Needs an ISO built with the
 # test CA trusted and include/update_net_test.h -- see harness/https_0912.py.
 ONLINE = "--online" in _args
+# v0.9.13.1: a lossy test build (include/net_test.h) downloads slowly;
+# ESP_WAIT=<seconds> gives the download that long (default 120)
+WAIT = int(os.environ.get("ESP_WAIT", "120"))
 _args = [a for a in _args if a not in ("--signed", "--badsig", "--online")]
 ISO = _args[0] if _args else "havendos.iso"
 IMG = "/tmp/hd_espupd.img"
@@ -364,7 +367,7 @@ def main():
                 check("a broken signature is refused", "does NOT match" in txt, txt[-600:])
                 check("  ... and nothing was written", "Update complete" not in txt, txt[-300:])
             elif SIGN:
-                txt = q.wait_for("Signed by Tech Haven", timeout=120) or q.screen()
+                txt = q.wait_for("Signed by Tech Haven", timeout=WAIT) or q.screen()
                 check("a signed update says who signed it", "Signed by Tech Haven Studios" in txt, txt[-600:])
             else:
                 txt = q.wait_for("Install it anyway", timeout=120) or q.screen()

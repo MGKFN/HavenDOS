@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 3 December 2026
 
-Current release: **v0.9.13.1** (Beta, a GitHub pre-release) (codename "Metis"),
+Current release: **v0.9.13.2** (Beta, a GitHub pre-release) (codename "Metis"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,12 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.13.2 (5 Dec) — THE STUDIO MARK AT STARTUP
+kernel/bootsplash.c: th_ident() before px_furniture() (pixels only): the site's mark
+(MGKFN/techhavenstudios .brand-mark: "TH" Plex Mono semibold on #b83d22, name in Plex Mono)
+drawn from font_aa by mono_text(); ~1.4 s fade, keys skip after 300 ms; g_begin_ms reset
+after it. Small mark at the foot (g_foot). Kyan's first intended online-only update.
 
 ## 0.9.13.1 (5 Dec) — ONLINE UPDATE OVER THE HOTSPOT
 Kyan's photo: 1581 of 8431 KB after 8 resumes on the iPhone hotspot. net/tcp.c: RX ring

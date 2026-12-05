@@ -31,6 +31,7 @@
 #include "../include/klog.h"
 #include "../include/bootsplash.h"
 #include "version.h"
+#include "../include/pit.h"   /* v0.9.13.2: sleep_ms for the studio ident */
 
 extern int  keyboard_haschar(void);
 extern int  keyboard_getchar(void);
@@ -84,6 +85,7 @@ static int      g_cap_lvl = KLOG_OK;
 static int g_px;                 /* drawing in pixels */
 static int g_sw, g_sh, g_rcx, g_rcy, g_rr, g_dot, g_cap_py, g_cap_h;
 static int g_mark_x, g_mark_y;   /* a pixel of the oxide rule: still there? */
+static int g_foot;                /* v0.9.13.2: room kept at the foot for the studio mark */
 
 static uint32_t sp_bg(int y)
 {
@@ -106,6 +108,113 @@ static void sp_centre(const char *t, int y, int px, int bold, uint32_t fg)
     if(w > g_sw - 16) w = g_sw - 16;
     px_text((g_sw - w) / 2, y, t, px, bold, fg, sp_bg(y + px / 2), g_sw - 16);
 }
+/* ── v0.9.13.2: THE STUDIO MARK ──────────────────────────────────────
+   Kyan, 5 Dec: "the THS logo on startup". The mark is the one on
+   techhavenstudios's site (src/components/site-layout.tsx, .brand-mark in
+   src/styles.css): "TH" in IBM Plex Mono, semibold, white on an oxide
+   square (--oxide-fill #b83d22, 2 px corners at 26 px), and "Tech Haven
+   Studios" in Plex Mono beside it. Plex Mono is the console's own font
+   (font_aa, a 32x64 master at 4 bits), so it is drawn from that, scaled
+   by averaging, the way Haven Code draws code. */
+#define TH_FILL 0xb83d22u
+extern const unsigned char *vga_font_aa(void);
+static void mono_text(int x, int y, const char *t, int h, int bold, uint32_t fg,
+                      uint32_t bg_solid, int on_grad, int fade)
+{
+    const unsigned char *F = vga_font_aa();
+    int w = h / 2; if(w < 2) w = 2;
+    for(; *t; t++, x += w){
+        const unsigned char *g = F + (unsigned char)*t * (32 * 64 / 2);
+        if(*t == ' ') continue;
+        for(int yy = 0; yy < h; yy++){
+            int y0 = yy * 64 / h, y1 = (yy + 1) * 64 / h; if(y1 <= y0) y1 = y0 + 1;
+            uint32_t bg = on_grad ? sp_bg(y + yy) : bg_solid;
+            for(int xx = 0; xx < w; xx++){
+                int best = 0;
+                for(int b = 0; b <= bold; b++){
+                    int sxx = xx - b; if(sxx < 0) continue;
+                    int x0 = sxx * 32 / w, x1 = (sxx + 1) * 32 / w; if(x1 <= x0) x1 = x0 + 1;
+                    int sum = 0, n = 0;
+                    for(int sy = y0; sy < y1; sy++) for(int sx = x0; sx < x1; sx++){
+                        int i = sy * 32 + sx; unsigned char by = g[i / 2];
+                        sum += (i & 1) ? (by & 15) : (by >> 4); n++;
+                    }
+                    int a = n ? sum * 17 / n : 0; a = a * 5 / 4; if(a > 255) a = 255;
+                    if(a > best) best = a;
+                }
+                best = best * fade / 255;
+                if(!best) continue;
+                uint32_t c = 0;
+                for(int sh = 0; sh <= 16; sh += 8){
+                    int A = (int)((bg >> sh) & 255), B = (int)((fg >> sh) & 255);
+                    c |= (uint32_t)(A + (B - A) * best / 255) << sh;
+                }
+                px_fill(x + xx, y + yy, 1, 1, c);
+            }
+        }
+    }
+}
+static uint32_t mixc(uint32_t a, uint32_t b, int t)        /* a..b, t of 255 */
+{
+    uint32_t c = 0;
+    for(int sh = 0; sh <= 16; sh += 8){
+        int A = (int)((a >> sh) & 255), B = (int)((b >> sh) & 255);
+        c |= (uint32_t)(A + (B - A) * t / 255) << sh;
+    }
+    return c;
+}
+/* the mark, square side S, its left edge at x and centre at cy; returns its width */
+static int th_mark(int x, int cy, int S, int fade, int draw)
+{
+    int nh = S * 52 / 100, gap = S * 9 / 26, nw = nh / 2 * 18;
+    if(!draw) return S + gap + nw;
+    int y = cy - S / 2, r = S / 13 > 1 ? S / 13 : 1;
+    /* the square, its corners rounded by r */
+    for(int j = 0; j < S; j++){
+        int in = 0;
+        if(j < r) in = r - j; else if(j >= S - r) in = j - (S - r) + 1;
+        uint32_t bg = sp_bg(y + j), c = mixc(bg, TH_FILL, fade);
+        px_fill(x + in, y + j, S - 2 * in, 1, c);
+    }
+    int th = S * 50 / 100;                       /* "TH": 11 px type on 26 px */
+    mono_text(x + (S - th) / 2, cy - th / 2 - th / 16, "TH", th, 1, 0xffffffu,
+              mixc(sp_bg(cy), TH_FILL, fade), 0, fade);
+    mono_text(x + S + gap, cy - nh / 2 - nh / 16, "Tech Haven Studios", nh, 0, SP_INK, 0, 1, fade);
+    return S + gap + nw;
+}
+/* The ident: the mark alone, fading in and out, before HavenDOS's own
+   screen. About 1.4 s; any key skips it (and is thrown away, so it is
+   not taken as asking for the boot log). */
+static void th_ident(void)
+{
+    int S = g_sh / 9;
+    int need = th_mark(0, 0, S, 0, 0);
+    if(need > g_sw * 8 / 10){ S = S * (g_sw * 8 / 10) / need; need = th_mark(0, 0, S, 0, 0); }
+    if(S < 16) return;
+    int x = (g_sw - need) / 2, cy = g_sh / 2;
+    int x0 = x - 4, y0 = cy - S / 2 - 4, w = need + 8, h = S + 8;
+    sp_band(0, g_sh, 0, g_sw);
+    static const unsigned char steps[] = { 40, 90, 150, 210, 255 };
+    int skip = 0;
+    uint32_t t0 = klog_now_ms();
+#define KEY_NOW() (keyboard_haschar() && (klog_now_ms() - t0 >= 300u ? 1 : ((void)keyboard_getchar(), 0)))
+    for(int k = 0; k < (int)sizeof steps && !skip; k++){
+        sp_band(y0, y0 + h, x0, x0 + w);
+        th_mark(x, cy, S, steps[k], 1);
+        sleep_ms(45);
+        if(KEY_NOW()) skip = 1;
+    }
+    for(int t = 0; t < 900 && !skip; t += 30){ sleep_ms(30); if(KEY_NOW()) skip = 1; }
+    for(int k = (int)sizeof steps - 2; k >= 0 && !skip; k--){
+        sp_band(y0, y0 + h, x0, x0 + w);
+        th_mark(x, cy, S, steps[k], 1);
+        sleep_ms(40);
+        if(KEY_NOW()) skip = 1;
+    }
+    while(keyboard_haschar()) (void)keyboard_getchar();
+#undef KEY_NOW
+}
+
 static void px_furniture(void)
 {
     int big = g_sh >= 700 ? 48 : 32, mid = g_sh >= 700 ? 20 : 16, small = g_sh >= 700 ? 16 : 13;
@@ -122,11 +231,16 @@ static void px_furniture(void)
     g_dot = g_rr / 5;   if(g_dot < 3) g_dot = 3;
     g_rcx = g_sw / 2;   g_rcy = g_sh * 58 / 100;
     g_cap_h = px_text_h(small, 0) + 4;
+    g_foot  = small + 6 + 16;
     g_cap_py = g_rcy + g_rr + g_dot + g_sh / 14;
 #if HAVENDOS_PRERELEASE
-    sp_centre(HAVENDOS_EA_LINE1, g_sh - 3 * g_cap_h, small, 0, SP_WARN);
+    sp_centre(HAVENDOS_EA_LINE1, g_sh - 3 * g_cap_h - g_foot, small, 0, SP_WARN);
 #endif
-    if(g_lines > 8) sp_centre("press any key for the boot log", g_sh - 2 * g_cap_h, small, 0, 0x5c636eu);
+    if(g_lines > 8) sp_centre("press any key for the boot log", g_sh - 2 * g_cap_h - g_foot, small, 0, 0x5c636eu);
+    {   /* v0.9.13.2: the studio's mark, small, at the foot */
+        int S = small + 6, w = th_mark(0, 0, S, 255, 0);
+        th_mark((g_sw - w) / 2, g_sh - S / 2 - 10, S, 255, 1);
+    }
 }
 static void px_frame(void)
 {
@@ -153,7 +267,7 @@ static void px_frame(void)
         sp_band(g_cap_py, g_cap_py + g_cap_h, 0, g_sw);
         sp_centre(g_cap, g_cap_py + 2, small, 0, fg);
     }
-    if(g_lines == 9) sp_centre("press any key for the boot log", g_sh - 2 * g_cap_h, small, 0, 0x5c636eu);
+    if(g_lines == 9) sp_centre("press any key for the boot log", g_sh - 2 * g_cap_h - g_foot, small, 0, 0x5c636eu);
 }
 
 
@@ -322,7 +436,10 @@ void bootsplash_begin(void)
     g_px = vga_fb_active() && vga_screen_w() >= 320 && vga_screen_h() >= 200;
     if(g_px){
         g_sw = vga_screen_w(); g_sh = vga_screen_h();
-        vga_px_direct(1); px_furniture(); vga_px_direct(0);
+        vga_px_direct(1); th_ident(); px_furniture(); vga_px_direct(0);   /* v0.9.13.2: the studio first */
+        /* GRUB's leftover key may arrive during the ident: the grace
+           period below counts from here, not from before it */
+        g_begin_ms = klog_now_ms();
         draw();
         return;
     }

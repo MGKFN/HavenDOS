@@ -123,14 +123,17 @@
    after 8 resumes). TCP: a 32 KB window, 16 out-of-order slots, overlapping
    resends trimmed, a quiet line re-ACKed every second; resuming goes on
    while each try brings something. */
-#define HAVENDOS_VER_BUILD  1
+/* v0.9.13.2: the Tech Haven Studios mark at startup -- the site's "TH"
+   square and name, in Plex Mono, before HavenDOS's own screen, and small at
+   its foot. Also the first update meant to arrive online. */
+#define HAVENDOS_VER_BUILD  2
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.13.1"
+#define HAVENDOS_VER_NUM    "0.9.13.2"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

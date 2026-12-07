@@ -82,6 +82,7 @@ int  vga_wm_front_slot(void);
 void vga_wm_title(int slot, const char *title);
 const char *vga_wm_title_of(int slot);
 int  vga_wm_icon_of(int slot);
+int  vga_wm_bar_rows(void);          /* v0.9.15: the grid rows the taskbar covers */
 void vga_wm_buttons(int slot, int hover, int down);
 void vga_wm_solo(int on);
 int  vga_wm_solo_on(void);

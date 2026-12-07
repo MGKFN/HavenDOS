@@ -1,6 +1,6 @@
-# HavenDOS — handoff, 3 December 2026
+# HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.14** (Beta, a GitHub pre-release) (codename "Hermes"),
+Current release: **v0.9.15** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,24 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15 "Chronos" (7 Dec) — KYAN'S DESKTOP WISHLIST; SDK MOVES TO 0.9.16
+Project doc claude/havendos-desktop-wishlist-2026-12-07.md has his 14 items. Done:
+shell/taskbar.c rewritten (TI_START TH mark, TI_PIN with open dot/accent line via
+desktop_tbpin_slot, icon-only TI_WIN, TI_QUICK, TI_CLOCK time over dd-mm-yyyy);
+vga_wm_bar_rows() (>=1.5x title, <=4 rows). startmenu.c: clock_flyout_run (calendar),
+quick_flyout_run (brightness, mem, cpu_busy_pct, storage, uptime, System monitor).
+ui.c: no top bar under the WM (row 0 = wallpaper pattern). kernel/acpi.c: FADT via RSDP
+or multiboot mmap regions 3/4, \_S5 from DSDT AML, SLP_TYP+SLP_EN; `acpi` command;
+machine_poweroff tries it first. drivers/backlight.c: CNP+ PCH PWM 0xC8250/54/58 (untested
+on the HP). shell/wallpapers.c: six procedural wallpapers, cfg "builtin:N". kernel/pit.c:
+PIT 1000 Hz, kpoll every 10th IRQ (KPOLL_HZ 100), TSC calibrated over 50 ms, sleep_ms hlt
+when IF set, idle accounting -> cpu_busy_pct. ui_kit_panel drops a title equal to the
+window's (chrome_title). Website shots: /tmp/web flow (installed disk, OVMF, srv.py driver).
+OPEN: item 12 (System/Settings tabs that open own apps -- ask Kyan which), item 13 (pixel
+redesign of every text app), USB/NIC interrupts, Settings > Brightness, GPU figure (none:
+software rendering), first click after an Esc-closed flyout sometimes ignored.
+hcode_0913 went 7/10 once then 10/10 twice -- watch for flakiness.
 
 ## 0.9.14 "Hermes" (7 Dec) — ONLINE-UPDATE TEST RELEASE; SDK MOVES TO 0.9.15
 Kyan installed 0.9.13.3 by the EFI method and asked for 0.9.14 to test online updating.

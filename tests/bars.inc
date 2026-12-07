@@ -8,6 +8,17 @@ void ui_draw_desktop_bars(void){
     const int BAR_Y=vga_rows()-1;
     vga_color_t sf, sb; ui_sel_colors(&sf,&sb);
 
+    /* v0.9.15: no top bar on the pixel desktop (Kyan: "top bar needs to
+       go"). The version is in Settings and `ver`, the date in the clock's
+       calendar; the row is wallpaper like the rest. */
+    extern int vga_wm_on(void) __attribute__((weak));
+    if(vga_wm_on && vga_wm_on()){
+        for(int x=0;x<W;x++){
+            char c=' '; vga_color_t fg=th->desk_bg;
+            ui_pattern_at(x,0,&c,&fg);
+            vga_putchar_at(c,x,0,fg,th->desk_bg);
+        }
+    } else {
     for(int x=0;x<W;x++) vga_putchar_at(' ',x,0,th->bar_fg,th->bar_bg);
     vga_puts_at("HavenDOS",1,0,th->bar_fg,th->bar_bg);
     vga_puts_at(HAVENDOS_VER,10,0,th->accent,th->bar_bg);
@@ -25,6 +36,7 @@ void ui_draw_desktop_bars(void){
         db[n]=0;
         vga_puts_at(db,W-1-n,0,th->bar_fg,th->bar_bg);
     }
+    }   /* v0.9.15: the character desktop's top bar */
 
     uint8_t h,m,s2; rtc_get_time(&h,&m,&s2);
     char tb[9];

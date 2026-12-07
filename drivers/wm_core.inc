@@ -90,9 +90,18 @@ static int       wm_menu_x, wm_menu_y, wm_menu_w, wm_menu_h;
 int vga_wm_title_h(void){ return fbc_chp >= 24u ? (int)fbc_chp : 2 * (int)fbc_chp; }
 /* The taskbar covers the grid's last row(s) and whatever is left of the
    screen below them, so nothing of the desktop's own last row shows. */
+/* v0.9.15: and taller -- Kyan, "start menu bar needs bigger": at least
+   one and a half title bars (48 px on a 32 px title bar, as on Windows 11),
+   whole rows of the grid, at most four. */
+int vga_wm_bar_rows(void)
+{
+    int tr = fbc_chp >= 24u ? 1 : 2, want = vga_wm_title_h() * 3 / 2;
+    while (tr < 4 && (int)fbc_h - ((int)fbc_oy + (g_rows - tr) * (int)fbc_chp) < want) tr++;
+    return tr;
+}
 int vga_wm_bar_h(void)
 {
-    int tr = fbc_chp >= 24u ? 1 : 2;
+    int tr = vga_wm_bar_rows();
     int y0 = (int)fbc_oy + (g_rows - tr) * (int)fbc_chp;
     int h = (int)fbc_h - y0;
     return h < vga_wm_title_h() ? vga_wm_title_h() : h;

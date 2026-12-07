@@ -12,7 +12,12 @@ static uint16_t last_pit_val = 0;
 
 /* PIT runs at 1193182 Hz always */
 #define PIT_BASE_HZ  1193182UL
-#define PIT_HZ       100
+/* v0.9.15: 1000 Hz, was 100. The processor now rests (hlt) while it waits,
+   and an interrupt is what wakes it: at 100 Hz a 2 ms wait would have
+   become 10. kpoll still runs at 100 Hz -- kernel/idt.c calls it on every
+   tenth tick -- and the clock no longer depends on the tick at all (the
+   TSC, below). */
+#define PIT_HZ       1000
 #define PIT_DIVISOR  (PIT_BASE_HZ / PIT_HZ)  /* ~11932 */
 
 /* v0.7.5: pit_us() below reconstructs elapsed time from the counter's
@@ -22,6 +27,7 @@ static uint16_t last_pit_val = 0;
    calculation in the OS. */
 static uint32_t g_pit_divisor = PIT_DIVISOR;
 
+static void tsc_calibrate(void);
 void pit_init(uint32_t hz){
     uint32_t div = PIT_BASE_HZ / hz;
     if(div == 0 || div > 65535) div = 65536;   /* 0 means full 16-bit range */
@@ -30,6 +36,7 @@ void pit_init(uint32_t hz){
     outb(0x40, (uint8_t)(div & 0xFF));
     outb(0x40, (uint8_t)((div >> 8) & 0xFF));
     last_pit_val = (uint16_t)(div & 0xFFFF);
+    tsc_calibrate();                         /* v0.9.15 */
 }
 
 /* ----------------------------------------------------------------
@@ -55,7 +62,42 @@ static uint32_t us_frac        = 0;   /* 16.16 carry — see pit_us() */
 void pit_tick(void){ pit_overflows++; }
 
 /* Get microseconds elapsed since boot - pure polling, no IRQ needed */
+static uint32_t pit_us_polled(void);
+
+/* ── v0.9.15: THE CLOCK IS THE TSC ─────────────────────────────────────
+   pit_us() below follows the PIT's counter, which wraps every half period
+   and so must be read more often than that, by a processor that never
+   rests. The CPU's own cycle counter (rdtsc) does not wrap, and runs at a
+   constant rate on every CPU HavenDOS targets (an "invariant TSC"), so the
+   clock is the TSC once it has been measured against the PIT at boot:
+   50 ms of the old polled clock, and the cycles that passed. If the TSC
+   looks wrong (no rate, or an absurd one), the polled clock stays. */
+static int      g_tsc_ok;
+static uint64_t g_tsc_base;
+static uint32_t g_tsc_base_us;
+static uint32_t g_tsc_khz;                 /* cycles per millisecond */
+static inline uint64_t rdtsc64(void){ uint32_t lo, hi; __asm__ volatile("rdtsc" : "=a"(lo), "=d"(hi)); return ((uint64_t)hi << 32) | lo; }
+static void tsc_calibrate(void){
+    uint32_t t0 = pit_us_polled(), t;
+    uint64_t c0 = rdtsc64();
+    while((t = pit_us_polled()) - t0 < 50000u) __asm__ volatile("pause");
+    uint64_t c1 = rdtsc64();
+    uint64_t khz = (c1 - c0) * 1000u / (uint64_t)(t - t0);
+    if(khz < 100000u || khz > 20000000u) return;      /* 100 MHz .. 20 GHz */
+    g_tsc_khz = (uint32_t)khz;
+    g_tsc_base = c1;
+    g_tsc_base_us = t;
+    g_tsc_ok = 1;
+}
+uint32_t tsc_khz(void){ return g_tsc_ok ? g_tsc_khz : 0; }
+
 static uint32_t pit_us(void){
+    if(g_tsc_ok)
+        return g_tsc_base_us + (uint32_t)((rdtsc64() - g_tsc_base) * 1000u / g_tsc_khz);
+    return pit_us_polled();
+}
+
+static uint32_t pit_us_polled(void){
     uint16_t cur = pit_read_counter();
     /* PIT counts down - if cur > last, it wrapped */
     uint16_t elapsed;
@@ -185,12 +227,36 @@ uint32_t boot_ms(void){
    writes only the ones that differ, so a sleep in a driver costs nothing. */
 extern void vga_present(void);
 
+/* v0.9.15: time spent waiting here is time the processor had nothing to
+   do -- the quick panel's "processor busy" is what is left. */
+static uint32_t g_idle_us;
+uint32_t cpu_idle_us(void){ return g_idle_us; }
+
 void sleep_ms(uint32_t ms){
     vga_present();
     if(ms == 0) return;
     uint32_t start = pit_us();
     uint32_t target = ms * 1000;   /* convert to microseconds */
+    /* v0.9.15: REST, DON'T SPIN. With the TSC as the clock and interrupts
+       on, the processor halts until the next interrupt -- the 1 ms timer
+       tick at the latest, a key or the mouse sooner -- instead of looping
+       at full power. Without them it spins as before. */
+    uint32_t fl; __asm__ volatile("pushf; pop %0" : "=r"(fl));
+    int rest = g_tsc_ok && (fl & 0x200);
     while((pit_us() - start) < target){
-        __asm__ volatile("pause");
+        if(rest) __asm__ volatile("hlt");
+        else     __asm__ volatile("pause");
     }
+    g_idle_us += pit_us() - start;
+}
+
+/* busy percent since the last call (a few hundred ms apart is best) */
+int cpu_busy_pct(void){
+    static uint32_t last_t, last_i;
+    uint32_t t = pit_us(), i = g_idle_us;
+    uint32_t dt = t - last_t, di = i - last_i;
+    last_t = t; last_i = i;
+    if(!dt || dt > 60000000u) return -1;
+    if(di > dt) di = dt;
+    return (int)(100u - (di / (dt / 100u + 1u)));
 }

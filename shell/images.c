@@ -318,6 +318,12 @@ void images_desktop_start(void)
     if (cfg_perf_mode()) { vga_wm_set_lite(1); return; }
     const char *p = cfg_wall_img();
     if (!p || !p[0] || vga_wm_has_wallpaper()) return;
+    {   /* v0.9.15: a built-in one is drawn, not read */
+        extern int wallpaper_builtin_of(const char *p);
+        extern int wallpaper_builtin_apply(int n);
+        int n = wallpaper_builtin_of(p);
+        if (n >= 0) { wallpaper_builtin_apply(n); return; }
+    }
     /* the size: read in growing pieces (vfs has no stat that every
        filesystem answers) */
     uint32_t cap = 1u << 20;

@@ -356,6 +356,21 @@ void ui_kit_begin(const char *title, const char *keys){
 void ui_kit_panel(int x,int y,int w,int h,const char *title){
     theme_t *th=ui_theme();
     vga_color_t sf, sb; ui_sel_colors(&sf,&sb);
+    /* v0.9.15: in a window whose title bar already names the app, the
+       panel's own bar saying the same thing again is left out */
+    { extern const char *chrome_title(void) __attribute__((weak));
+      const char *wt = chrome_title ? chrome_title() : 0;
+      int same = 0;
+      if(wt && title){
+          int i=0; same=1;
+          for(;title[i]||wt[i];i++){
+              char a=title[i], b=wt[i];
+              if(a>='A'&&a<='Z') a=(char)(a+32);
+              if(b>='A'&&b<='Z') b=(char)(b+32);
+              if(a!=b){ same=0; break; }
+          }
+      }
+      if(same){ sf=th->win_fg; sb=th->win_bg; title=0; } }
     for(int i=0;i<w;i++) vga_putchar_at(' ',x+i,y,sf,sb);
     if(title&&title[0]) put_clip(title,x+1,y,x+w-1,sf,sb);
     for(int r=1;r<h;r++)
@@ -438,6 +453,17 @@ void ui_draw_desktop_bars(void){
     const int BAR_Y=vga_rows()-1;
     vga_color_t sf, sb; ui_sel_colors(&sf,&sb);
 
+    /* v0.9.15: no top bar on the pixel desktop (Kyan: "top bar needs to
+       go"). The version is in Settings and `ver`, the date in the clock's
+       calendar; the row is wallpaper like the rest. */
+    extern int vga_wm_on(void) __attribute__((weak));
+    if(vga_wm_on && vga_wm_on()){
+        for(int x=0;x<W;x++){
+            char c=' '; vga_color_t fg=th->desk_bg;
+            ui_pattern_at(x,0,&c,&fg);
+            vga_putchar_at(c,x,0,fg,th->desk_bg);
+        }
+    } else {
     for(int x=0;x<W;x++) vga_putchar_at(' ',x,0,th->bar_fg,th->bar_bg);
     vga_puts_at("HavenDOS",1,0,th->bar_fg,th->bar_bg);
     vga_puts_at(HAVENDOS_VER,10,0,th->accent,th->bar_bg);
@@ -455,6 +481,7 @@ void ui_draw_desktop_bars(void){
         db[n]=0;
         vga_puts_at(db,W-1-n,0,th->bar_fg,th->bar_bg);
     }
+    }   /* v0.9.15: the character desktop's top bar */
 
     uint8_t h,m,s2; rtc_get_time(&h,&m,&s2);
     char tb[9];

@@ -638,3 +638,300 @@ void notif_flyout_run(void)
     wm_busy(0);
     vga_wm_repaint_bar();
 }
+
+/* ═══ v0.9.15: THE CLOCK'S CALENDAR AND THE QUICK PANEL ═══════════════════
+   Kyan, 7 Dec: the clock is "time and date ... a flyout when pressed", and
+   "RAM free / up" left the desktop for something you tap. Both are panels
+   above the taskbar like the notifications one: Esc, the same button or a
+   click anywhere else closes them. */
+extern void     rtc_get_time(uint8_t *h, uint8_t *m, uint8_t *s);
+extern void     rtc_get_date(uint8_t *d, uint8_t *mo, uint16_t *yr);
+extern uint32_t get_ticks(void);
+extern uint32_t pmm_free_blocks(void);
+extern uint32_t pmm_total_blocks(void);
+extern int      cpu_busy_pct(void);
+extern const char *sys_volume_space(uint32_t *total_kb, uint32_t *free_kb);
+extern int      mouse_buttons_raw(void);
+#include "../include/backlight.h"
+
+static int F_x, F_y, F_w, F_h;
+static void fly_frame(uint32_t *bgp)
+{
+    uint32_t bg = panel_bg(), edge = mixc(0xffffffu, bg, 40);
+    px_round(F_x, F_y, F_w, F_h, fp / 2 + 2, edge, wm_rgb(WMC_PANEL));
+    px_round(F_x + 1, F_y + 1, F_w - 2, F_h - 2, fp / 2 + 1, bg, edge);
+    *bgp = bg;
+}
+static void fly_place(int w, int h)
+{
+    int rx0, rx1, H = vga_screen_h(), bh = vga_wm_bar_h();
+    vga_wm_reach(&rx0, &rx1);
+    fp = vga_wm_font_px(); pad = fp;
+    F_w = w; if (F_w > rx1 - rx0 - 2 * pad) F_w = rx1 - rx0 - 2 * pad;
+    F_h = h; if (F_h > H - bh - 2 * pad) F_h = H - bh - 2 * pad;
+    F_x = rx1 - pad / 2 - F_w; F_y = H - bh - pad / 2 - F_h;
+}
+static void num(char *b, uint32_t v)
+{
+    char t[12]; int n = 0, k = 0;
+    do { t[n++] = (char)('0' + v % 10); v /= 10; } while (v);
+    while (n) b[k++] = t[--n];
+    b[k] = 0;
+}
+static void two2(char *b, int v){ b[0] = (char)('0' + v / 10 % 10); b[1] = (char)('0' + v % 10); b[2] = 0; }
+
+/* ── the calendar ──────────────────────────────────────────────────── */
+static int C_mo, C_yr, C_cell, C_gx, C_gy, C_prev_x, C_next_x, C_nav_y, C_nav_s;
+static const char *const MON[12] = { "January","February","March","April","May","June",
+    "July","August","September","October","November","December" };
+static const char *const DOW[7] = { "Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday" };
+
+static int dow_mon0(int d, int m, int y)        /* 0 = Monday (Sakamoto) */
+{
+    static const int t[12] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
+    if (m < 3) y -= 1;
+    int w = (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;   /* 0 = Sunday */
+    return (w + 6) % 7;
+}
+static int mdays(int m, int y)
+{
+    static const int n[12] = { 31,28,31,30,31,30,31,31,30,31,30,31 };
+    if (m == 2 && ((y % 4 == 0 && y % 100) || y % 400 == 0)) return 29;
+    return n[m - 1];
+}
+
+static void cal_paint(int x0, int y0, int x1, int y1)
+{
+    uint32_t bg, fg = wm_rgb(WMC_TEXT), dim = wm_rgb(WMC_TEXT_OFF), acc = wm_rgb(WMC_ACCENT);
+    (void)x0; (void)y0; (void)x1; (void)y1;
+    fly_frame(&bg);
+    uint8_t h, m, s, d, mo; uint16_t yr;
+    rtc_get_time(&h, &m, &s); rtc_get_date(&d, &mo, &yr);
+    char t[12], b[4];
+    two2(t, h); t[2] = ':'; two2(b, m); t[3] = b[0]; t[4] = b[1]; t[5] = ':'; two2(b, s); t[6] = b[0]; t[7] = b[1]; t[8] = 0;
+    int big = fp * 2, y = F_y + pad;
+    px_text(F_x + pad, y, t, big, 1, fg, bg, 0);
+    y += px_text_h(big, 1) + fp / 3;
+    char line[64]; line[0] = 0;
+    strcat(line, DOW[dow_mon0(d, mo, yr)]); strcat(line, " ");
+    num(b, d); strcat(line, b); strcat(line, " ");
+    strcat(line, (mo >= 1 && mo <= 12) ? MON[mo - 1] : "?"); strcat(line, " ");
+    { char yy[8]; num(yy, yr); strcat(line, yy); }
+    px_text(F_x + pad, y, line, fp, 0, acc, bg, F_w - 2 * pad);
+    y += px_text_h(fp, 0) + pad;
+    px_fill(F_x + pad / 2, y, F_w - pad, 1, mixc(0xffffffu, bg, 40));
+    y += pad * 3 / 4;
+    /* the month shown, with < > */
+    char mh[32]; mh[0] = 0; strcat(mh, MON[C_mo - 1]); strcat(mh, " "); { char yy[8]; num(yy, (uint32_t)C_yr); strcat(mh, yy); }
+    px_text(F_x + pad, y, mh, fp, 1, fg, bg, F_w / 2);
+    C_nav_s = fp * 3 / 2; C_nav_y = y - fp / 6;
+    C_next_x = F_x + F_w - pad - C_nav_s; C_prev_x = C_next_x - C_nav_s - fp / 2;
+    px_text(C_prev_x + (C_nav_s - px_text_w("<", fp, 1)) / 2, y, "<", fp, 1, dim, bg, 0);
+    px_text(C_next_x + (C_nav_s - px_text_w(">", fp, 1)) / 2, y, ">", fp, 1, dim, bg, 0);
+    y += px_text_h(fp, 1) + fp * 2 / 3;
+    C_cell = (F_w - 2 * pad) / 7; C_gx = F_x + pad;
+    static const char *const W2[7] = { "Mo","Tu","We","Th","Fr","Sa","Su" };
+    int sm = fp * 4 / 5;
+    for (int i = 0; i < 7; i++)
+        px_text(C_gx + i * C_cell + (C_cell - px_text_w(W2[i], sm, 0)) / 2, y, W2[i], sm, 0, dim, bg, 0);
+    y += px_text_h(sm, 0) + fp / 2;
+    C_gy = y;
+    int first = dow_mon0(1, C_mo, C_yr), n = mdays(C_mo, C_yr), ch = fp * 2;
+    for (int dd = 1; dd <= n; dd++) {
+        int k = first + dd - 1, cx = C_gx + (k % 7) * C_cell, cy = C_gy + (k / 7) * ch;
+        char ds[4]; num(ds, (uint32_t)dd);
+        int today = dd == d && C_mo == mo && C_yr == yr;
+        uint32_t under = bg;
+        if (today) { int r = ch / 2 - 1; px_round(cx + C_cell / 2 - r, cy, 2 * r, 2 * r, r, acc, bg); under = acc; }
+        px_text(cx + (C_cell - px_text_w(ds, fp, today)) / 2, cy + (ch - 2 - px_text_h(fp, 0)) / 2, ds, fp, today,
+                today ? 0xffffffu : fg, under, 0);
+    }
+}
+
+void clock_flyout_run(void)
+{
+    uint8_t d, mo; uint16_t yr;
+    int done = 0, last_s = -1;
+    if (!vga_wm_on()) return;
+    wm_busy(1);
+    rtc_get_date(&d, &mo, &yr);
+    C_mo = mo >= 1 && mo <= 12 ? mo : 1; C_yr = yr;
+    fp = vga_wm_font_px();
+    fly_place(fp * 19, fp * 24);
+    mouse_take_wm_clicks(0, 0);
+    vga_wm_set_popup(F_x, F_y, F_w, F_h, cal_paint);
+    while (!done) {
+        int k = keyboard_getchar(), cx, cy, c;
+        wm_pointer_update();
+        uint8_t h, m, s; rtc_get_time(&h, &m, &s);
+        if (s != last_s) { last_s = s; vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + fp * 5); }
+        c = mouse_take_wm_clicks(&cx, &cy);
+        if (c) {
+            int in = cx >= F_x && cx < F_x + F_w && cy >= F_y && cy < F_y + F_h;
+            if (!in) done = 1;
+            else if (cy >= C_nav_y && cy < C_nav_y + C_nav_s) {
+                int step = 0;
+                if (cx >= C_prev_x && cx < C_prev_x + C_nav_s) step = -1;
+                if (cx >= C_next_x && cx < C_next_x + C_nav_s) step = 1;
+                if (step) {
+                    C_mo += step;
+                    if (C_mo < 1) { C_mo = 12; C_yr--; }
+                    if (C_mo > 12) { C_mo = 1; C_yr++; }
+                    vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h);
+                }
+            }
+        }
+        if (k == KEY_LEFT || k == KEY_RIGHT) {
+            C_mo += k == KEY_LEFT ? -1 : 1;
+            if (C_mo < 1) { C_mo = 12; C_yr--; }
+            if (C_mo > 12) { C_mo = 1; C_yr++; }
+            vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h);
+        }
+        if (k == 27 || k == KEY_SUPER || k == '\n') done = 1;
+        if (k == -1 && !c) kpoll_sleep_ms(20);
+    }
+    vga_wm_set_popup(0, 0, 0, 0, 0);
+    wm_busy(0);
+    vga_wm_repaint_bar();
+}
+
+/* ── the quick panel: brightness, memory, processor, storage, uptime ── */
+static int Q_bar_x, Q_bar_w, Q_bri_y, Q_bri_h, Q_btn_x, Q_btn_y, Q_btn_w, Q_btn_h, Q_cpu;
+
+static void q_meter(int x, int y, int w, int h, int pct, uint32_t bg)
+{
+    uint32_t track = mixc(0xffffffu, bg, 30);
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    px_round(x, y, w, h, h / 2, track, bg);
+    if (pct) px_round(x, y, w * pct / 100 < h ? h : w * pct / 100, h, h / 2, wm_rgb(WMC_ACCENT), bg);
+}
+
+static void q_row(int *y, const char *icon, const char *label, const char *val, int pct, uint32_t bg)
+{
+    uint32_t fg = wm_rgb(WMC_TEXT), dim = wm_rgb(WMC_TEXT_OFF);
+    int isz = px_icon_size(fp * 3 / 2);
+    px_icon(F_x + pad, *y, wm_icon_find(icon), isz, bg);
+    int tx = F_x + pad + isz + fp * 2 / 3;
+    px_text(tx, *y, label, fp, 1, fg, bg, F_w / 2);
+    if (val) px_text(F_x + F_w - pad - px_text_w(val, fp, 0), *y, val, fp, 0, dim, bg, F_w / 2);
+    *y += px_text_h(fp, 1) + fp / 3;
+    if (pct >= -1) {
+        Q_bar_x = tx; Q_bar_w = F_x + F_w - pad - tx;
+        q_meter(tx, *y, Q_bar_w, fp / 2, pct, bg);
+        *y += fp / 2;
+    }
+    *y += fp;
+}
+
+static void quick_paint(int x0, int y0, int x1, int y1)
+{
+    uint32_t bg, fg = wm_rgb(WMC_TEXT), dim = wm_rgb(WMC_TEXT_OFF);
+    (void)x0; (void)y0; (void)x1; (void)y1;
+    fly_frame(&bg);
+    int y = F_y + pad;
+    char v[48], n[12];
+    /* brightness */
+    {
+        int b = backlight_get();
+        if (b >= 0) { num(v, (uint32_t)b); strcat(v, "%"); }
+        Q_bri_y = y;
+        q_row(&y, "_bright", "Brightness", b >= 0 ? v : "not available", b >= 0 ? b : -2, bg);
+        Q_bri_h = y - Q_bri_y;
+        if (b < 0) {
+            y -= fp;
+            px_text(F_x + pad, y, backlight_why(), fp * 4 / 5, 0, dim, bg, F_w - 2 * pad);
+            y += px_text_h(fp, 0) + fp;
+        }
+    }
+    /* memory */
+    {
+        uint32_t t = pmm_total_blocks() * 4u / 1024u, f = pmm_free_blocks() * 4u / 1024u, u = t > f ? t - f : 0;
+        num(v, u); strcat(v, " of "); num(n, t); strcat(v, n); strcat(v, " MB");
+        q_row(&y, "_mem", "Memory", v, t ? (int)(u * 100u / t) : 0, bg);
+    }
+    /* processor */
+    {
+        num(v, (uint32_t)(Q_cpu < 0 ? 0 : Q_cpu)); strcat(v, "% busy");
+        q_row(&y, "_cpu", "Processor", v, Q_cpu < 0 ? 0 : Q_cpu, bg);
+    }
+    /* storage */
+    {
+        uint32_t tk = 0, fk = 0;
+        const char *fs = sys_volume_space(&tk, &fk);
+        if (!fs) q_row(&y, "disk", "Storage", "live session: none", -3, bg);
+        else if (fk == 0xFFFFFFFFu) { num(v, tk / 1024u); strcat(v, " MB"); q_row(&y, "disk", "Storage", v, -3, bg); }
+        else {
+            uint32_t used = tk - fk, a = used, tt = tk;
+            while (tt > 0x003FFFFFu) { a >>= 1; tt >>= 1; }
+            num(v, used / 1024u); strcat(v, " of "); num(n, tk / 1024u); strcat(v, n); strcat(v, " MB");
+            q_row(&y, "disk", "Storage", v, tt ? (int)(a * 100u / tt) : 0, bg);
+        }
+    }
+    /* uptime */
+    {
+        uint32_t up = get_ticks() / 100u;
+        char b[4];
+        strcpy(v, "Up ");
+        num(n, up / 3600u); strcat(v, n); strcat(v, ":");
+        two2(b, (int)(up % 3600u / 60u)); strcat(v, b); strcat(v, ":");
+        two2(b, (int)(up % 60u)); strcat(v, b);
+        px_text(F_x + pad, y, v, fp, 0, dim, bg, F_w / 2);
+    }
+    /* the full monitor */
+    {
+        const char *l = "System monitor";
+        Q_btn_w = px_text_w(l, fp, 0) + fp * 2; Q_btn_h = fp * 2;
+        Q_btn_x = F_x + F_w - pad - Q_btn_w; Q_btn_y = y - fp / 2;
+        px_round(Q_btn_x, Q_btn_y, Q_btn_w, Q_btn_h, fp / 3, mixc(0xffffffu, bg, 22), bg);
+        px_text(Q_btn_x + fp, Q_btn_y + (Q_btn_h - px_text_h(fp, 0)) / 2, l, fp, 0, fg,
+                mixc(0xffffffu, bg, 22), 0);
+    }
+}
+
+void quick_flyout_run(void)
+{
+    int done = 0, open_mon = 0;
+    uint32_t next = 0;
+    if (!vga_wm_on()) return;
+    wm_busy(1);
+    fp = vga_wm_font_px();
+    fly_place(fp * 22, fp * 17);
+    cpu_busy_pct(); Q_cpu = 0;
+    mouse_take_wm_clicks(0, 0);
+    vga_wm_set_popup(F_x, F_y, F_w, F_h, quick_paint);
+    while (!done) {
+        int k = keyboard_getchar(), cx, cy, c, mx, my;
+        wm_pointer_update();
+        if ((int32_t)(get_ticks() - next) >= 0) {        /* live, twice a second */
+            next = get_ticks() + 50;
+            int b = cpu_busy_pct(); if (b >= 0) Q_cpu = b;
+            vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h);
+        }
+        c = mouse_take_wm_clicks(&cx, &cy);
+        mouse_get_px(&mx, &my);
+        /* the brightness bar: click or drag along it */
+        if (backlight_get() >= 0 && (mouse_buttons_raw() & 1) &&
+            my >= Q_bri_y && my < Q_bri_y + Q_bri_h && mx >= Q_bar_x - fp && mx < Q_bar_x + Q_bar_w + fp) {
+            int p = (mx - Q_bar_x) * 100 / (Q_bar_w ? Q_bar_w : 1);
+            backlight_set(p);
+            vga_wm_repaint_popup(F_x, Q_bri_y, F_x + F_w, Q_bri_y + Q_bri_h);
+            c = 0;
+        }
+        if (c) {
+            int in = cx >= F_x && cx < F_x + F_w && cy >= F_y && cy < F_y + F_h;
+            if (!in) done = 1;
+            else if (cx >= Q_btn_x && cx < Q_btn_x + Q_btn_w && cy >= Q_btn_y && cy < Q_btn_y + Q_btn_h) { done = 1; open_mon = 1; }
+        }
+        if (k == KEY_LEFT || k == KEY_RIGHT) {
+            int b = backlight_get();
+            if (b >= 0) { backlight_set(b + (k == KEY_RIGHT ? 10 : -10)); vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h); }
+        }
+        if (k == 27 || k == KEY_SUPER || k == '\n') done = 1;
+        if (k == -1 && !c) kpoll_sleep_ms(20);
+    }
+    vga_wm_set_popup(0, 0, 0, 0, 0);
+    wm_busy(0);
+    vga_wm_repaint_bar();
+    if (open_mon) { chrome_leave_front(); desktop_open_app("system"); }
+}

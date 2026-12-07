@@ -156,8 +156,12 @@ void machine_reset(void)
 /* ════════════════════════════════════════════════════════════════════
    machine_poweroff
    ════════════════════════════════════════════════════════════════════ */
+extern void acpi_poweroff(void) __attribute__((weak));
 void machine_poweroff(void)
 {
+    /* v0.9.15: the real way first -- ACPI S5 from the firmware's own
+       tables (kernel/acpi.c). Returns only if the machine is still on. */
+    if(acpi_poweroff) acpi_poweroff();
     outw(PM1A_QEMU,  SLP_S5);
     settle();
     outw(PM1A_BOCHS, SLP_S5);

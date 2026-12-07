@@ -319,7 +319,10 @@ static void screen_welcome(void){
         vga_puts_at(". Leave the disk it is running from alone",8,18,VGA_LIGHT_GREY,BODY_BG);
     } else {
         vga_puts_at("You have booted from the HavenDOS install ISO.",6,12,BODY_FG,BODY_BG);
-        vga_puts_at("This ISO is install media - live desktop is not available.",4,13,BODY_FG,BODY_BG);
+        /* v0.9.15: this said the live desktop was not available -- the ISO's
+           first boot entry has been a live session since 0.8.x */
+        vga_puts_at("To try it first without installing, choose the first entry",6,13,VGA_DARK_GREY,BODY_BG);
+        vga_puts_at("in the boot menu: a live session that touches no disk.",6,14,VGA_DARK_GREY,BODY_BG);
         vga_puts_at("The installer will:",6,15,BODY_FG,BODY_BG);
         vga_puts_at(". Partition and format a disk of your choice",8,16,VGA_LIGHT_GREY,BODY_BG);
         vga_puts_at(". Write the HavenDOS bootloader and kernel",8,17,VGA_LIGHT_GREY,BODY_BG);

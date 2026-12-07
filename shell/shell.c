@@ -62,6 +62,7 @@ extern void cmd_rollback(void);
 
 /* ---- Pipe / redirect buffer ---- */
 #define PIPE_BUF_SIZE 8192
+static void acpi_line_out(const char *s){ vga_puts("  "); vga_puts(s); vga_puts("\n"); }   /* v0.9.15 */
 static char pipe_buf[PIPE_BUF_SIZE];
 static int  pipe_buf_len  = 0;
 static int  pipe_mode     = 0;
@@ -413,7 +414,7 @@ static const char *shell_cmds[]={
     "screensaver","screenshot","script","selftest","perf","py","python","seq","set","settings","shutdown","snake","sort",
     "source","stars","stat","sysinfo","sysinfo-plus","sysmon","system","tail","tcpsend","tcptest",
     "tee","theme","font","time","timer","tls","tlsinfo","todo","touch",
-    "trash","tree","type","udpsend","unalias","uniq","unset","unzip","update",
+    "acpi","trash","tree","type","udpsend","unalias","uniq","unset","unzip","update",
     "lockdown","uptime","usb","users","ver","version","watch","wc","wget",
     "which","whoami","write","yes","zip",
     NULL
@@ -2764,6 +2765,11 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         vfs_delete(fp)<0?vga_printf("Not found: %s\n",fp):vga_printf("Deleted: %s\n",fp);
     }
 
+    /* v0.9.15: what ACPI power off found (a photo of this on a new machine) */
+    else if(!strcmp(cmd,"acpi")){
+        extern void acpi_describe(void (*line)(const char *s));
+        acpi_describe(acpi_line_out);
+    }
     /* v0.9.13: the Trash from the Shell. `rm` stays final. */
     else if(!strcmp(cmd,"trash")){
         extern int trash_move(const char*, const char**); extern int trash_count(void);

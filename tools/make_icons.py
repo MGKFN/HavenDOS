@@ -28,7 +28,7 @@ FONT = os.path.join(HERE, "assets", "msr-icons.ttf")
 # the full variable font at FILL 1, wght 500, GRAD 0, opsz 48 and kept in
 # a second file, so every icon before them renders byte for byte as it did
 EXTRA = os.path.join(HERE, "assets", "msr-icons-extra.ttf")
-EXTRA2 = os.path.join(HERE, "assets", "msr-icons-extra2.ttf")   # v0.9.13: delete, push_pin (0.49.0, fill 1, weight 500, opsz 24)
+EXTRA2 = os.path.join(HERE, "assets", "msr-icons-extra2.ttf")   # v0.9.13/15: delete, push_pin, tune, brightness_6, memory, speed, wallpaper (0.49.0, fill 1, weight 500, opsz 24)
 OUT = os.path.join(ROOT, "include", "icons.h")
 SIZES = (16, 24, 32, 48)
 
@@ -119,6 +119,11 @@ ICONS = [
     ("code",      "code",                "apps"),        # v0.9.13 Haven Code
     ("trash",     "delete",              "graphite"),    # v0.9.13 the Trash app
     ("_pin",      "push_pin",            "settings"),    # v0.9.13
+    ("_quick",    "tune",                "settings"),    # v0.9.15 the taskbar's quick panel
+    ("_bright",   "brightness_6",        "settings"),    # v0.9.15
+    ("_mem",      "memory",              "hardware"),    # v0.9.15
+    ("_cpu",      "speed",               "hardware"),    # v0.9.15
+    ("wallpapers","wallpaper",           "media"),       # v0.9.15 the Wallpapers app
 ]
 
 def codepoints(font_path):

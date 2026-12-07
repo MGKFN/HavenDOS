@@ -170,7 +170,8 @@ extern void kpoll_tick(void); /* in kpoll.c -- counts and flags, no work */
  * to kernel_poll() from this file. */
 void irq_handler(regs_t *r) {
     int irq = (int)r->int_no - 32;
-    if(irq == 0){ pit_tick(); kpoll_tick(); }
+    /* v0.9.15: the PIT runs at 1000 Hz now; kpoll keeps its 100 */
+    if(irq == 0){ static uint32_t n; pit_tick(); if(++n % 10u == 0) kpoll_tick(); }
     if(irq >= 0 && irq < 16 && irq_handlers[irq])
         irq_handlers[irq]();
     /* Send EOI */

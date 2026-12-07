@@ -34,7 +34,7 @@
 
 #define HAVENDOS_VER_MAJOR  0
 #define HAVENDOS_VER_MINOR  9
-#define HAVENDOS_VER_PATCH  14
+#define HAVENDOS_VER_PATCH  15
 /* A fourth number, for a patch release that fixes the release before it
    without adding a feature.  ver_cmp() in fs/update.c already parses four
    components, so 0.8.5.1 compares as newer than 0.8.5 and `update`
@@ -133,6 +133,9 @@
    tethered network refused every frame until a reboot); Update now stays
    on offer after a failed download; a failed download shows the USB
    link's counters. The first update meant to arrive online on the HP. */
+/* v0.9.15: Kyan's desktop wishlist of 7 Dec -- an icon taskbar, the
+   calendar and quick panel, no top bar, ACPI shutdown, wallpapers,
+   brightness, and a timer that halts when idle. QEMU only. */
 #define HAVENDOS_VER_BUILD  0
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
@@ -140,7 +143,7 @@
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.14"
+#define HAVENDOS_VER_NUM    "0.9.15"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"
@@ -170,7 +173,9 @@
 /* "Metis", v0.9.13: the titaness of wisdom and of craft -- the release
    that gives HavenDOS a place to write code (Haven Code). */
 /* "Hermes", v0.9.14: the messenger -- updates that arrive over the air. */
-#define HAVENDOS_CODENAME   "Hermes"
+/* "Chronos", v0.9.15: time itself -- a 1 kHz timer and the TSC as the
+   clock, an idle that halts, and a clock that opens a calendar. */
+#define HAVENDOS_CODENAME   "Chronos"
 #define HAVENDOS_FULL       HAVENDOS_NAME " " HAVENDOS_VER " " HAVENDOS_CHANNEL \
                             " \"" HAVENDOS_CODENAME "\""
 

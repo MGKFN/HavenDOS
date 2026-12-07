@@ -222,6 +222,15 @@ void klog_dump(void)
 
 /* ── the one entry point ──────────────────────────────────────────────── */
 
+/* v0.9.15: the same formatting into a caller's buffer (kernel/acpi.c) */
+int klog_snprintf(char *buf, int cap, const char *fmt, ...)
+{
+    va_list ap; va_start(ap, fmt);
+    int n = klog_format(buf, cap, fmt, ap);
+    va_end(ap);
+    return n;
+}
+
 void klog(int level, const char *fmt, ...)
 {
     char text[KLOG_LINE_LEN];

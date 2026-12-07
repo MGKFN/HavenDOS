@@ -149,6 +149,15 @@ const cmddoc_t cmddb[] = {
       NULL,
       "mv chmod trash" },
 
+    { "acpi", NULL, CDB_SYSTEM,
+      "acpi",
+      "What power off found in the firmware",
+      "Shows the ACPI tables power off uses: where the FADT was found, the "
+      "PM1 control ports and the \\_S5 sleep values. If the machine will "
+      "not switch itself off, a photo of this says why.",
+      NULL,
+      "shutdown" },
+
     { "trash", NULL, CDB_FILES,
       "trash [file]",
       "Move a file to the Trash",

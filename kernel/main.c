@@ -436,6 +436,8 @@ static void parse_mb1(uint32_t addr){
             uint64_t base=*(uint64_t*)(p+4);
             uint64_t len =*(uint64_t*)(p+12);
             if(entry_sz<20) break;            /* malformed — stop, don't spin */
+            { extern void acpi_note_region(uint64_t, uint64_t, uint32_t);
+              acpi_note_region(base, len, type); }   /* v0.9.15: where the ACPI tables are */
             if(type==1&&base<0x100000000ULL){ /* type 1 = usable RAM */
                 uint64_t top=base+len;
                 if(top>0x100000000ULL) top=0x100000000ULL;
@@ -858,7 +860,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
        of the log and makes no claims about hardware -- the log does that,
        from the drivers. */
     idt_init();
-    pit_init(100);
+    pit_init(1000);   /* v0.9.15: 1 kHz (kernel/pit.c says why) */
     /* ── v0.8.8: the bottom half, before interrupts are let in ────────
        kpoll_init() has to run BEFORE irq_enable_basic(), because the
        first IRQ0 after that sti calls kpoll_tick().  It is safe either
@@ -1055,6 +1057,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
     pci_init();
     { extern int pci_count(void);
       klog(KLOG_OK, "PCI: %u devices on bus 0", (uint32_t)pci_count()); }
+    { extern void acpi_init(void); acpi_init(); }   /* v0.9.15: for power off */
     /* USB, after the PCI table exists and before anything that might want a
        device off it.
 

@@ -143,6 +143,7 @@ extern void app_updates(void);      /* shell/updates.c, v0.9.11 */
 extern void app_hcode(void);        /* shell/hcode.c, v0.9.13 */
 #include "../include/trash.h"        /* v0.9.13: app_trash, trash_move */
 extern void hcode_set_open(const char *path);
+extern void app_wallpapers(void);    /* shell/wallpapers.c, v0.9.15 */
 extern void images_set_open(const char *path);
 static void app_python(void){ extern int python_main(const char *); vga_clear(); python_main(0); }  /* v0.9.10 */
 /* v0.9.5.1: new games (shell/games2.c) and apps (shell/apps2.c) */
@@ -263,6 +264,8 @@ static const appreg_t appreg[]={
     {"updates",   "Updates",          "Up", app_updates,        CAT_SYSTEM, 1},
     /* v0.9.13: deleted files wait here (shell/trash.c) */
     {"trash",     "Trash",            "Tr", app_trash,          CAT_SYSTEM, 1},
+    /* v0.9.15: the built-in wallpapers (shell/wallpapers.c) */
+    {"wallpapers","Wallpapers",       "Wp", app_wallpapers,     CAT_SYSTEM, 1},
     {"clock",     "Clock",            "Cl", app_clock,          CAT_SYSTEM},
     {"neofetch",  "Neofetch",         "Nf", appx_neofetch,      CAT_SYSTEM},
     {"notif",     "Notifications",    "Nt", notif_center,       CAT_SYSTEM},
@@ -503,6 +506,13 @@ const char *desktop_tbpin_icon(int i){
 const char *desktop_tbpin_name(int i){
     int r = (i>=0&&i<tb_n) ? reg_find(tb_ids[i]) : -1;
     return r>=0 ? appreg[r].name : "";
+}
+/* v0.9.15: the open window a taskbar pin stands for, or -1 -- so the pin
+   itself shows it is open instead of a second button beside it (Kyan) */
+static int app_open_slot(void (*fn)(void));
+int desktop_tbpin_slot(int i){
+    int r = (i>=0&&i<tb_n) ? reg_find(tb_ids[i]) : -1;
+    return r>=0 ? app_open_slot(appreg[r].fn) : -1;
 }
 void desktop_tbpin_open(int i){
     extern int desktop_open_app(const char *id);
@@ -823,7 +833,7 @@ static int icon_tile_h(void){
 /* v0.9.8: with the window manager on, the pixel taskbar takes the last
    one or two rows (two on an 8x16 cell); the desktop's own rows end
    above it, so nothing it draws is hidden under the bar. */
-#define TB_ROWS       (vga_wm_on() ? vga_wm_title_rows() : 1)
+#define TB_ROWS       (vga_wm_on() ? vga_wm_bar_rows() : 1)   /* v0.9.15: the taller bar */
 #define TASKBAR_Y     (D_ROWS-TB_ROWS)   /* 24 at 25 rows */
 #define INFO_SEP_Y    (TASKBAR_Y-3)      /* 21            */
 #define INFO_Y        (TASKBAR_Y-2)      /* 22            */
@@ -995,7 +1005,9 @@ static void draw_infopanel(void){
     extern int boot_is_live(void);
     /* v0.9.5: Settings > Appearance can turn the strip off -- except in a
        live session, where it is the warning that nothing is kept. */
-    if(!cfg_desk_info() && !boot_is_live()){
+    /* v0.9.15: on the pixel desktop memory and uptime are in the taskbar's
+       quick panel, so the strip shows only a live session's warning */
+    if((!cfg_desk_info() || vga_wm_on()) && !boot_is_live()){
         for(int y=INFO_SEP_Y;y<=INFO_Y;y++)
             for(int x=0;x<D_COLS;x++){
                 char c=' '; vga_color_t fg=th->desk_bg;
@@ -4186,7 +4198,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         int cf = 0;
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
         if(fn == app_settings_v2 || fn == app_system) cf |= CHF_RESIZE_KEY;
-        if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
+        if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
         if(chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
             boxed = vga_viewport_active() && want_box;

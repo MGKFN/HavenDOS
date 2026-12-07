@@ -606,6 +606,10 @@ void chrome_note_header(void)
 }
 
 int chrome_on(void){ ch_task_t *t = me(); return t && t->on; }
+/* v0.9.15: the title on this task's window bar, or 0 -- ui_kit_panel()
+   leaves out a heading that only says it again (Kyan, 7 Dec: "the name
+   doesn't need to be embedded") */
+const char *chrome_title(void){ ch_task_t *t = me(); return t && t->on && wm_managed() ? t->name : 0; }
 
 void chrome_end(void)
 {
@@ -895,10 +899,25 @@ static void wm_taskbar_click(int x, int y)
     case 1:                                   /* Start */
         startmenu_run();
         break;
-    case 2:                                   /* a pinned app */
+    case 2: {                                 /* a pinned app */
+        /* v0.9.15: the pin is the open window's button too -- in front,
+           it minimises; minimised or behind, it comes forward; not open,
+           it opens (Kyan: no second button for a pinned app) */
+        extern int desktop_tbpin_slot(int i) __attribute__((weak));
+        int ps = desktop_tbpin_slot ? desktop_tbpin_slot(idx) : -1;
+        if(ps > 0){
+            if(ps == vga_wm_front_slot() && !vga_wm_is_min(ps)){
+                vga_wm_minimize(ps, 1);
+                wm_bring(0);
+            } else {
+                if(vga_wm_is_min(ps)) vga_wm_minimize(ps, 0);
+                wm_bring(ps);
+            }
+            break;
+        }
         chrome_leave_front();
         desktop_tbpin_open(idx);
-        break;
+        break; }
     case 3:                                   /* an open window */
         if(idx == vga_wm_front_slot() && !vga_wm_is_min(idx)){
             vga_wm_minimize(idx, 1);
@@ -911,6 +930,14 @@ static void wm_taskbar_click(int x, int y)
     case 4: {                                 /* v0.9.8.2: a flyout, not an app */
         extern void notif_flyout_run(void);
         notif_flyout_run();
+        break; }
+    case 5: {                                 /* v0.9.15: the clock's calendar */
+        extern void clock_flyout_run(void) __attribute__((weak));
+        if(clock_flyout_run) clock_flyout_run();
+        break; }
+    case 6: {                                 /* v0.9.15: the quick panel */
+        extern void quick_flyout_run(void) __attribute__((weak));
+        if(quick_flyout_run) quick_flyout_run();
         break; }
     default: break;
     }

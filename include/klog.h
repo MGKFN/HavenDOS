@@ -53,6 +53,7 @@
 /* Record one line, and print it if echo is on.  Supports %d %u %x %s %c %%,
    the same set vga_printf takes. */
 void klog(int level, const char *fmt, ...);
+int  klog_snprintf(char *buf, int cap, const char *fmt, ...);   /* v0.9.15 */
 
 /* Live echo to the screen.  Turned off by `quiet` on the kernel command
    line, or by the saved config once the disk is readable -- which is late,

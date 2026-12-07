@@ -143,7 +143,10 @@ int main(void)
     ck("the desktop still shows", near(px(960, 500), GREEN, 0), (long)px(960, 500));
     vga_wm_set_bar(bar_fn);
     int bh = vga_wm_bar_h();
-    ck("the bar covers the last row and the margin below it", bh == H - (int)(fbc_oy + 32 * 32), bh);
+    /* v0.9.15: whole rows, at least one and a half title bars (Kyan: bigger) */
+    ck("the bar covers its last rows and the margin below them",
+       bh == H - (int)(fbc_oy + (33 - vga_wm_bar_rows()) * 32), bh);
+    ck("  ... and is at least one and a half title bars tall", bh >= vga_wm_title_h() * 3 / 2, bh);
     ck("the taskbar layer paints the bottom", px(10, H - 2) == 0x00ABCDEFu, (long)px(10, H - 2));
     ck("  ... and nothing above it", near(px(10, H - bh - 2), GREEN, 0), (long)px(10, H - bh - 2));
 

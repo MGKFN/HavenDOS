@@ -67,6 +67,24 @@ file into a new chat, with the bundle zip, to pick up where this left off.
   harness/discord_mock.py is a plain-HTTP stand-in (api= in DISCORD.CFG). NEVER
   tried against discord.com (the sandbox cannot reach it): BearSSL + GTS roots
   should do it.
+- NEXT CHAT STARTS HERE (Kyan, 7 Dec 21:27: "QR CODE fuck yeh"): Discord before the SDK.
+  He has no second computer and an iPhone cannot show its token, so: LOG IN WITH A QR
+  CODE, like Discord's desktop app (remote auth v2), then live messages. Pieces:
+  a. WebSocket client over TLS (client frames masked; text, ping/pong, close).
+  b. RSA-2048 key pair (BearSSL keygen, our DRBG), public key as SPKI DER base64;
+     RSA-OAEP-SHA256 decrypt; SHA-256; base64 and base64url.
+  c. QR encoder (byte mode, ECC M, version 4-6 for ~66 bytes), drawn big in the app.
+  d. Protocol: wss://remote-auth-gateway.discord.gg/?v=2 WITH "Origin: https://discord.com".
+     <- hello{heartbeat_interval}; -> init{encoded_public_key};
+     <- nonce_proof{encrypted_nonce}; -> nonce_proof{proof = base64url(sha256(nonce)), no =};
+     <- pending_remote_init{fingerprint}: QR of https://discord.com/ra/<fingerprint>;
+     -> heartbeat every interval (<- heartbeat_ack);
+     <- pending_ticket{encrypted_user_payload}: "id:discrim:avatar:username" -> "Hi <name>, tap Yes";
+     <- pending_login{ticket}: POST /api/v9/users/@me/remote-auth/login {"ticket"} ->
+        {"encrypted_token"} -> decrypt -> the token, saved as kind=user;  <- cancel: start over.
+     If the login answers with captcha_key, say so (do not try to solve captchas).
+  e. Test with a Python stand-in (cryptography + websockets) over ws://10.0.2.2, and check
+     the QR with an OpenCV decode of a screenshot. Then the gateway (step 1 below).
 - KYAN WANTS A FULL DISCORD PORT ("every feature"). Plan, in this order:
   1. Gateway: WebSocket over TLS (wss://gateway.discord.gg/?v=10&encoding=json, no
      compression), IDENTIFY, heartbeats; live MESSAGE_CREATE/UPDATE/DELETE, typing,

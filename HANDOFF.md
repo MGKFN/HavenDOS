@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 3 December 2026
 
-Current release: **v0.9.13.3** (Beta, a GitHub pre-release) (codename "Metis"),
+Current release: **v0.9.14** (Beta, a GitHub pre-release) (codename "Hermes"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,16 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.14 "Hermes" (7 Dec) — ONLINE-UPDATE TEST RELEASE; SDK MOVES TO 0.9.15
+Kyan installed 0.9.13.3 by the EFI method and asked for 0.9.14 to test online updating.
+usb/xhci_hc.c ep_recover(): cc 3 (babble) / 4 (transaction error) halt an xHCI endpoint;
+now Reset Endpoint + Set TR Dequeue to our enqueue (x_data and the interrupt/bulk poll
+path). Before, only STALL was recovered -> ipheth TX refused forever (Kyan's "card
+refused it 4 times", and connects failing until reboot). Not reproducible in QEMU.
+shell/updates.c: a failed download keeps g_chk (Update now stays enabled). fs/update.c
+prints usbnet_summary() ("Tethered network: sent/failed/received, last send error");
+the word "USB" is banned outside fs/blkdev.c by check_bus_label.py -- careful.
 
 ## 0.9.13.3 (7 Dec) — "TCP CONNECT FAILED" ON THE HOTSPOT
 Kyan's photo: 0.9.13.1 read the manifest, backed up, then the kernel GET failed to

@@ -313,6 +313,7 @@ typedef struct {
     /* v0.8.7.4: has this endpoint's last failure been logged. Cleared
        on the next success, so a device that recovers says so. */
     uint8_t  ep_logged[XHCI_MAX_SLOTS + 1][XHCI_EP_RINGS];
+    uint32_t ep_recovered;          /* v0.9.14: endpoints reset after an error halted them */
     uint8_t  ep_dci  [XHCI_MAX_SLOTS + 1][XHCI_EP_RINGS];
 
     /* ── one outstanding transfer per endpoint, v0.8.5.1 ─────────────
@@ -1561,6 +1562,32 @@ static void ep_stop(xhci_t *x, int hcno, int slot, int ri)
             0);
 }
 
+/* v0.9.14: AN ENDPOINT HALTED BY AN ERROR IS RESET. On xHCI a Babble or
+   a USB Transaction Error (a garbled packet on the cable) puts the
+   endpoint in the Halted state, and the controller then ignores its
+   doorbell until software sends Reset Endpoint -- every later transfer
+   times out. Only STALL was ever recovered (the core's clear_halt), so
+   one glitch on the iPhone's bulk OUT left the tethered network refusing
+   every frame until a reboot: Kyan's "the network card refused it" on
+   7 Dec, and an online update that could not connect again. Reset
+   Endpoint leaves it Stopped with its dequeue on the failed TRB; Set TR
+   Dequeue moves that to where we write next. Nothing is sent to the
+   device: it never saw a valid packet, so its own toggle is unchanged. */
+static void ep_recover(xhci_t *x, int hcno, int slot, int ri)
+{
+    trb_t   *r = g_epr[hcno][slot][ri];
+    uint32_t dci = (uint32_t)x->ep_dci[slot][ri];
+    uint32_t deq;
+
+    if (!dci) return;
+    cmd_run(x, hcno, 0, 0, 0,
+            TRB_TYPE(TRB_RESET_EP) | ((uint32_t)slot << 24) | (dci << 16), 0);
+    deq = pa(&r[x->ep_idx[slot][ri]]) | (x->ep_cycle[slot][ri] ? 1u : 0u);
+    cmd_run(x, hcno, deq, 0, 0,
+            TRB_TYPE(TRB_SET_TR_DEQ) | ((uint32_t)slot << 24) | (dci << 16), 0);
+    x->ep_recovered++;
+}
+
 /* Wait for ONE endpoint's transfer to complete. The caller must have set
    ep_sync for that endpoint before ringing the doorbell, so that an event
    arriving between the two has an owner to be filed under.
@@ -1693,6 +1720,8 @@ static int x_data(usb_hc_t *h, const usb_dev_t *d, uint8_t ep, int in,
         return (int)got;
     }
     if (cc == 6) return USB_ESTALL;        /* Stall Error */
+    /* v0.9.14: Babble (3) and Transaction Error (4) halt the endpoint */
+    if (cc == 3 || cc == 4) ep_recover(x, hcno, slot, ri);
     /* ONCE per endpoint until it works again. A bulk IN polled from
        the shell's idle loop fails thousands of times a minute when a
        device has gone quiet -- v0.8.7 counted 19,440 of them -- and a
@@ -1784,6 +1813,10 @@ static int x_intr_poll(usb_hc_t *h, const usb_dev_t *d, uint8_t ep, int in,
 
         if (cc == 6) return USB_ESTALL;   /* the core clears the halt, and
                                              reset_toggle() re-arms us */
+        if (cc == 3 || cc == 4) {          /* v0.9.14: halted by an error */
+            ep_recover(x, hcno, slot, ri);
+            x->ep_busy[slot][ri] = 0;
+        }
         if (cc == CC_SUCCESS || cc == CC_SHORT_PACKET) {
             got = (want > res) ? (int)(want - res) : 0;
             if (got > len) got = len;

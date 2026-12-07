@@ -34,7 +34,7 @@
 
 #define HAVENDOS_VER_MAJOR  0
 #define HAVENDOS_VER_MINOR  9
-#define HAVENDOS_VER_PATCH  13
+#define HAVENDOS_VER_PATCH  14
 /* A fourth number, for a patch release that fixes the release before it
    without adding a feature.  ver_cmp() in fs/update.c already parses four
    components, so 0.8.5.1 compares as newer than 0.8.5 and `update`
@@ -129,14 +129,18 @@
 /* v0.9.13.3: "TCP connect failed" fetching the kernel on Kyan's hotspot.
    The SYN is sent again (1, 2, 4, 8 s); a full socket table reaps and
    reuses TIME_WAIT slots; HTTP tries a dead connect or handshake 4 times. */
-#define HAVENDOS_VER_BUILD  3
+/* v0.9.14: an xHCI endpoint halted by a transaction error is reset (the
+   tethered network refused every frame until a reboot); Update now stays
+   on offer after a failed download; a failed download shows the USB
+   link's counters. The first update meant to arrive online on the HP. */
+#define HAVENDOS_VER_BUILD  0
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.13.3"
+#define HAVENDOS_VER_NUM    "0.9.14"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"
@@ -165,7 +169,8 @@
    to the real internet, and brings updates home by itself. */
 /* "Metis", v0.9.13: the titaness of wisdom and of craft -- the release
    that gives HavenDOS a place to write code (Haven Code). */
-#define HAVENDOS_CODENAME   "Metis"
+/* "Hermes", v0.9.14: the messenger -- updates that arrive over the air. */
+#define HAVENDOS_CODENAME   "Hermes"
 #define HAVENDOS_FULL       HAVENDOS_NAME " " HAVENDOS_VER " " HAVENDOS_CHANNEL \
                             " \"" HAVENDOS_CODENAME "\""
 

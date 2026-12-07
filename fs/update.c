@@ -588,6 +588,12 @@ static void cmd_update_inner(void) {
             char d[96];
             upd_net_describe(d, sizeof d, man.size);
             UC_DIM; vga_puts("  "); vga_puts(d); vga_puts("\n"); UC_NORM;
+            /* v0.9.14: and how the USB link was doing (a phone's hotspot) */
+            {   extern int usbnet_summary(char *out, int cap) __attribute__((weak));
+                char u[120];
+                if (usbnet_summary && usbnet_summary(u, sizeof u)) {
+                    UC_DIM; vga_puts("  "); vga_puts(u); vga_puts("\n"); UC_NORM;
+                } }
         }
         UC_DIM;
         vga_puts("  Nothing has been written. The running kernel is untouched.\n\n");

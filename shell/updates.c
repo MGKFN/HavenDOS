@@ -204,6 +204,16 @@ static void do_run(int rollback) {
         strcpy(g_status, rollback ? "The previous version is back." : "Update complete.");
         strcpy(g_detail, "Restart to run it. The old kernel is kept for Roll back.");
         g_checked = 1;
+    } else if (!rollback && g_chk.state == UPDC_NEWER) {
+        /* v0.9.14: Kyan, 7 Dec: "I can't press update again without
+           rebooting". A failed download re-checked straight away, and on
+           a line that had just failed the check failed too -- so the
+           update looked gone and Update now went grey. The update found
+           before is still there: offer it again. The log says what went
+           wrong; Check for updates looks afresh. */
+        strcpy(g_status, "The download did not finish.");
+        strcpy(g_detail, "Nothing was written. Update now tries again; the log below says what happened.");
+        g_checked = 1;
     } else {
         do_check();
     }

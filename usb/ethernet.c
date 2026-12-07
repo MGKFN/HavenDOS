@@ -94,6 +94,7 @@ typedef struct {
 
     uint32_t rx_frames, rx_runts, rx_errs;
     uint32_t tx_frames, tx_errs;
+    int      tx_last_err;          /* v0.9.14: USB_E* of the last failed send */
 } usbnet_t;
 
 static usbnet_t g_n[USBNET_MAX];
@@ -144,6 +145,7 @@ static int un_send(int unit, const void *data, uint16_t len)
     r = usb_bulk(d, n->ep_out, 0, g_tx, IPHETH_TX_LEN, (int)n->mps_out);
     if (r < 0) {
         n->tx_errs++;
+        n->tx_last_err = r;
         /* A stalled bulk OUT is the ordinary way a device says it has
            lost track. Clearing it here means the next frame has a
            chance rather than every frame after the first failure
@@ -437,9 +439,9 @@ int usbnet_dump(void)
         klog(KLOG_INFO, "      mac %2x:%2x:%2x:%2x:%2x:%2x",
              (uint32_t)n->mac[0], (uint32_t)n->mac[1], (uint32_t)n->mac[2],
              (uint32_t)n->mac[3], (uint32_t)n->mac[4], (uint32_t)n->mac[5]);
-        klog(KLOG_INFO, "      carrier %d  rx %u/%u/%u  tx %u/%u",
+        klog(KLOG_INFO, "      carrier %d  rx %u/%u/%u  tx %u/%u  last tx error %d",
              (uint32_t)n->carrier, n->rx_frames, n->rx_runts, n->rx_errs,
-             n->tx_frames, n->tx_errs);
+             n->tx_frames, n->tx_errs, n->tx_last_err);
 
         /* ── THE BYTES, UNINTERPRETED ──────────────────────────────
            This is what the dump is for. IPHETH_RX_SKIP is 2 because
@@ -468,4 +470,40 @@ int usbnet_dump(void)
         }
     }
     return shown;
+}
+
+/* v0.9.14: one line for an error message -- the Updates app shows it when a
+   download fails, so a photo says whether the USB link was the problem. */
+static int put_u(char *t, uint32_t v)     /* (the host test has no kernel itoa) */
+{
+    char d[12]; int n = 0, k = 0;
+    do { d[n++] = (char)('0' + v % 10); v /= 10; } while (v);
+    while (n) t[k++] = d[--n];
+    t[k] = 0;
+    return k;
+}
+int usbnet_summary(char *out, int cap)
+{
+    for (int k = 0; k < USBNET_MAX; k++) {
+        usbnet_t *n = &g_n[k];
+        if (!n->used) continue;
+        char t[160]; int p = 0;
+        const char *a = "Tethered network: sent ";
+        while (*a) t[p++] = *a++;
+        p += put_u(t + p, n->tx_frames);
+        a = ", failed "; while (*a) t[p++] = *a++;
+        p += put_u(t + p, n->tx_errs);
+        a = ", received "; while (*a) t[p++] = *a++;
+        p += put_u(t + p, n->rx_frames);
+        if (n->tx_errs) {
+            a = " (last send error "; while (*a) t[p++] = *a++;
+            t[p++] = '-'; p += put_u(t + p, (uint32_t)(-n->tx_last_err));
+            t[p++] = ')';
+        }
+        t[p] = 0;
+        int i = 0; while (t[i] && i < cap - 1) { out[i] = t[i]; i++; } out[i] = 0;
+        return 1;
+    }
+    if (cap) out[0] = 0;
+    return 0;
 }

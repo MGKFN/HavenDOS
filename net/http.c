@@ -49,13 +49,16 @@ extern void *pmm_alloc_contig(uint32_t nblocks);
 extern void  pmm_free_contig(void *p, uint32_t nblocks);
 #define FILEBUF_BLOCKS (HTTP_BODY_MAX / 4096)
 static uint8_t *g_filebuf = 0;
+static int g_conn_rc;          /* v0.9.13.3: tcp_connect's last failure, -1 or -2 */
 
 const char *http_strerror(int err)
 {
     switch(err){
         case HTTP_ERR_URL:      return "bad URL";
         case HTTP_ERR_DNS:      return "DNS lookup failed";
-        case HTTP_ERR_CONNECT:  return "TCP connect failed";
+        case HTTP_ERR_CONNECT:  /* v0.9.13.3: which way it failed */
+            return g_conn_rc == -2 ? "TCP connect failed: all connections are in use"
+                                   : "TCP connect failed: no answer from the server (4 tries, 15 s each)";
         case HTTP_ERR_TLS:      return tlsb_strerror(tlsb_last_error());   /* v0.9.12: why */
         case HTTP_ERR_SEND:     return "send failed";
         case HTTP_ERR_RECV:     return "receive timeout";
@@ -353,16 +356,28 @@ int http_get(const char *url, http_resp_t *resp)
 static int open_request(const parsed_url_t *pu, const char *extra, int *fd_out)
 {
     uint32_t ip = dns_resolve(pu->host);
+    if(!ip) ip = dns_resolve(pu->host);          /* v0.9.13.3: once more */
     if(!ip) return HTTP_ERR_DNS;
-    int fd = tcp_connect(ip, pu->port);
-    if(fd < 0) return HTTP_ERR_CONNECT;
-    g_use_tls = pu->is_https;
-    if(pu->is_https){
+    /* v0.9.13.3: a connection that does not open, or a handshake that
+       dies on the way, is tried again -- up to 4 times in all. Kyan's
+       update failed outright on one "TCP connect failed". */
+    int fd = -1, tries;
+    for(tries = 0; tries < 4; tries++){
+        if(tries) sleep_ms(1000);
+        fd = tcp_connect(ip, pu->port);
+        if(fd < 0){ g_conn_rc = fd; continue; }
+        g_use_tls = pu->is_https;
+        if(!pu->is_https) break;
         /* v0.9.12: BearSSL -- ECDHE, and the certificate is checked */
-        if(tlsb_connect(fd, pu->host) < 0){
-            tlsb_close(fd);
-            return HTTP_ERR_TLS;
-        }
+        if(tlsb_connect(fd, pu->host) == 0) break;
+        tlsb_close(fd); fd = -1;
+        /* only a handshake whose connection died is worth another go;
+           a certificate or a clock that does not check out will not change */
+        if(tlsb_last_error() != TLSB_E_IO) return HTTP_ERR_TLS;
+        g_conn_rc = 0;
+    }
+    if(fd < 0) return g_conn_rc ? HTTP_ERR_CONNECT : HTTP_ERR_TLS;
+    if(pu->is_https){
         static char req[HTTP_PATH_MAX + 448]; const int cap=(int)sizeof(req); int len=0;
         #define PUT(str) for(const char *_q=(str);*_q&&len<cap-1;_q++) req[len++]=*_q
         PUT("GET "); PUT(pu->path); PUT(" HTTP/1.1\r\nHost: "); PUT(pu->host);

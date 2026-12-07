@@ -126,14 +126,17 @@
 /* v0.9.13.2: the Tech Haven Studios mark at startup -- the site's "TH"
    square and name, in Plex Mono, before HavenDOS's own screen, and small at
    its foot. Also the first update meant to arrive online. */
-#define HAVENDOS_VER_BUILD  2
+/* v0.9.13.3: "TCP connect failed" fetching the kernel on Kyan's hotspot.
+   The SYN is sent again (1, 2, 4, 8 s); a full socket table reaps and
+   reuses TIME_WAIT slots; HTTP tries a dead connect or handshake 4 times. */
+#define HAVENDOS_VER_BUILD  3
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.13.2"
+#define HAVENDOS_VER_NUM    "0.9.13.3"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

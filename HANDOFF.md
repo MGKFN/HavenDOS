@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 3 December 2026
 
-Current release: **v0.9.13.2** (Beta, a GitHub pre-release) (codename "Metis"),
+Current release: **v0.9.13.3** (Beta, a GitHub pre-release) (codename "Metis"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,16 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.13.3 (7 Dec) — "TCP CONNECT FAILED" ON THE HOTSPOT
+Kyan's photo: 0.9.13.1 read the manifest, backed up, then the kernel GET failed to
+connect. tcp_connect: SYN resent at 1/2/4/8 s (seq already advanced; resend at
+seq-1), 15 s total. sock_alloc: reap TIME_WAIT via tcp_rtx_check, else reuse the
+oldest TIME_WAIT. http open_request: 4 tries of connect+TLS (TLS retried only on
+TLSB_E_IO), DNS twice, error names -1/-2. Test build: net_test.h with
+NET_TEST_DROP_SYNACK (every other SYN-ACK) + DROP_EVERY 50 -> esp_update --online ok.
+Also seen: after `pair` (lockdown TLS still fails, known), ping without `ifconfig dhcp`
+reported "card refused it 4 times (error -1)" -- not yet looked into.
 
 ## 0.9.13.2 (5 Dec) — THE STUDIO MARK AT STARTUP
 kernel/bootsplash.c: th_ident() before px_furniture() (pixels only): the site's mark

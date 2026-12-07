@@ -136,9 +136,31 @@ static tcp_sock_t *sk(int fd)
     return &g_sock[fd];
 }
 
+void tcp_rtx_check(void);
+static void sock_release(tcp_sock_t *s);
 static int sock_alloc(void)
 {
-    for(int i=0;i<TCP_MAX_SOCK;i++){
+    /* v0.9.13.3: Kyan's HP, 7 Dec: "TCP connect failed" fetching the kernel
+       right after the check had fetched the API and update.inf. Each closed
+       connection lingers 10 s in TIME_WAIT, and only tcp_rtx_check() reaps
+       it -- which ran only while some connection was being waited on. A
+       check (API, update.inf and its redirect) or two, then a long backup
+       with nothing polling, could leave all 6 slots in expired TIME_WAIT.
+       Reap first; if still full, take the oldest TIME_WAIT slot, as other
+       stacks do: a connection that has closed both ways is safe to drop. */
+    int i, oldest = -1;
+    for(i=0;i<TCP_MAX_SOCK;i++) if(!g_sock[i].in_use) break;
+    if(i == TCP_MAX_SOCK){
+        tcp_rtx_check();
+        for(i=0;i<TCP_MAX_SOCK;i++) if(!g_sock[i].in_use) break;
+    }
+    if(i == TCP_MAX_SOCK){
+        for(int k=0;k<TCP_MAX_SOCK;k++)
+            if(g_sock[k].state == TCP_TIME_WAIT &&
+               (oldest < 0 || (int32_t)(g_sock[k].tw_tick - g_sock[oldest].tw_tick) < 0)) oldest = k;
+        if(oldest >= 0){ sock_release(&g_sock[oldest]); i = oldest; }
+    }
+    for(;i<TCP_MAX_SOCK;i++){
         if(!g_sock[i].in_use){
             memset(&g_sock[i], 0, sizeof(g_sock[i]));
             g_sock[i].in_use = 1;
@@ -421,6 +443,11 @@ void tcp_handle(uint32_t src_ip, const uint8_t *payload, uint16_t len)
         uint8_t hl = (h->data_off >> 4) * 4;
         if(len > hl && ++n % NET_TEST_DROP_EVERY == 0) return; }
 #endif
+#ifdef NET_TEST_DROP_SYNACK
+    /* every other SYN-ACK is lost: each connect needs its SYN sent again */
+    {   static uint32_t m;
+        if((h->flags & 0x12) == 0x12 && (++m & 1)) return; }
+#endif
 
     uint8_t  flags   = h->flags;
     uint32_t seg_seq = ntohl(h->seq);
@@ -671,14 +698,23 @@ int tcp_connect(uint32_t ip, uint16_t port)
     s->state       = TCP_SYN_SENT;
     s->fin_recv    = 0;
 
+    /* v0.9.13.3: THE SYN IS SENT AGAIN. It went once, and 5 s later the
+       connect gave up -- one SYN or SYN-ACK lost on a phone's hotspot (or
+       a radio still waking up) and the whole update failed with "TCP
+       connect failed". Now: again after 1, 2, 4 and 8 s, as other stacks
+       do, giving up after 15 s. Same sequence number every time. */
+    static const uint16_t wait_ms[] = { 1000, 2000, 4000, 8000 };
     seg_send(s, TCP_SYN, 0, 0);
-    s->seq++;
-
-    if(!poll_until(s, TCP_ESTABLISHED, 5000)){
-        sock_release(s);
-        return -1;
+    s->seq++;                       /* a SYN-ACK must acknowledge seq */
+    for(int k = 0; k < 4; k++){
+        if(poll_until(s, TCP_ESTABLISHED, wait_ms[k])) return fd;
+        if(!s->in_use || s->state != TCP_SYN_SENT) break;   /* refused (RST) */
+        if(k == 3) break;                                   /* 15 s: no answer */
+        NS_INC(tcp_rtx);
+        seg_send_at(s, TCP_SYN, 0, 0, s->seq - 1);
     }
-    return fd;
+    if(s->in_use) sock_release(s);
+    return -1;
 }
 
 /* v0.7.13: inbound connections. */

@@ -147,15 +147,19 @@ static int find_id(const char *id)
     return -1;
 }
 
+/* v0.9.15.1: in Settings > Appearance now, not in the menu (`open
+   wallpapers` still opens the picker) */
+static int menu_hidden(int i){ return !strcmp(desktop_app_id(i), "wallpapers"); }
+
 static void build(void)
 {
     int n = desktop_app_count();
     g_nlist = 0;
     if (g_qn) {
-        for (int i = 0; i < n && g_nlist < MAXL; i++) if (contains(desktop_app_name(i), g_q)) g_list[g_nlist++] = i;
+        for (int i = 0; i < n && g_nlist < MAXL; i++) if (!menu_hidden(i) && contains(desktop_app_name(i), g_q)) g_list[g_nlist++] = i;
         sort_az();
     } else if (g_cat == C_ALL) {
-        for (int i = 0; i < n && g_nlist < MAXL; i++) g_list[g_nlist++] = i;
+        for (int i = 0; i < n && g_nlist < MAXL; i++) if (!menu_hidden(i)) g_list[g_nlist++] = i;
         sort_az();
     } else if (g_cat == C_FAV) {
         for (int k = 0; k < desktop_fav_count() && g_nlist < MAXL; k++) {
@@ -165,7 +169,7 @@ static void build(void)
     } else if (g_cat == C_REC) {
         for (int k = 0; k < g_nrecent; k++) { int r = find_id(g_recent[k]); if (r >= 0) g_list[g_nlist++] = r; }
     } else {
-        for (int i = 0; i < n && g_nlist < MAXL; i++) if (desktop_app_cat(i) == g_cat - 3) g_list[g_nlist++] = i;
+        for (int i = 0; i < n && g_nlist < MAXL; i++) if (!menu_hidden(i) && desktop_app_cat(i) == g_cat - 3) g_list[g_nlist++] = i;
     }
     if (g_sel >= g_nlist) g_sel = g_nlist - 1;
     if (g_sel < 0) g_sel = 0;

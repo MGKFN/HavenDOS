@@ -69,15 +69,21 @@ static int pin_of_slot(int s)
     return -1;
 }
 
+/* v0.9.15.1: the icon size, and the cell around it -- the gaps follow
+   the icon, not the bar (0.9.15's cell was 9/8 of the bar round an icon
+   snapped down to 32 px: wide gaps on the HP, Kyan's photo of 7 Dec) */
+static int tb_isz(void){ return px_icon_size(vga_wm_bar_h() * 3 / 4); }
+static int tb_cell(void){ int s = tb_isz(); return s + s / 2; }
+
 static void layout(void)
 {
     int rx0, rx1, bh = vga_wm_bar_h(), fp = vga_wm_font_px();
     vga_wm_reach(&rx0, &rx1);           /* where the pointer can go */
-    int W = rx1, x = rx0 + bh / 4, i, cell = bh * 9 / 8;
+    int W = rx1, x = rx0 + bh / 4, i, cell = tb_cell();
     char t[8], d[12];
     g_nit = 0;
     g_it[g_nit++] = (tb_item_t){ TI_START, 0, x, x + cell };
-    x += cell + bh / 6;
+    x += cell + tb_isz() / 4;
     for (i = 0; i < desktop_tbpin_count() && g_nit < TB_MAXI - 6; i++) {
         g_it[g_nit++] = (tb_item_t){ TI_PIN, i, x, x + cell };
         x += cell;
@@ -130,7 +136,7 @@ void taskbar_paint(int x0, int y0, int x1, int y1)
     layout();
     px_fill(0, y, x1, bh, bg);
     px_fill(0, y, x1, 1, mixc(0xffffffu, bg, 30));          /* a hairline on top */
-    int isz = px_icon_size(bh * 5 / 8), r = bh / 5;
+    int isz = tb_isz(), r = bh / 5;
     for (int k = 0; k < g_nit; k++) {
         tb_item_t *it = &g_it[k];
         int w = it->x1 - it->x0, hov = k == g_hover;
@@ -143,7 +149,7 @@ void taskbar_paint(int x0, int y0, int x1, int y1)
         if (ib != bg) px_round(it->x0 + 2, y + 4, w - 4, bh - 8, r, ib, bg);
         switch (it->kind) {
         case TI_START: {
-            int s = bh * 11 / 20;
+            int s = isz;                    /* v0.9.15.1: the size of the icons */
             th_button(it->x0 + (w - s) / 2, y + (bh - s) / 2, s, bg, hov);
             break; }
         case TI_PIN: {

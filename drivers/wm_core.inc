@@ -34,6 +34,7 @@
  * every line of the console behaves exactly as it did in 0.9.7.10.
  */
 #include "../include/icons.h"
+#include "../include/icons_color.h"   /* v0.9.15.1: Kyan's full-colour icons */
 #include "../include/font_ui.h"
 #include "../include/wm.h"
 
@@ -95,7 +96,9 @@ int vga_wm_title_h(void){ return fbc_chp >= 24u ? (int)fbc_chp : 2 * (int)fbc_ch
    whole rows of the grid, at most four. */
 int vga_wm_bar_rows(void)
 {
-    int tr = fbc_chp >= 24u ? 1 : 2, want = vga_wm_title_h() * 3 / 2;
+    /* v0.9.15.1: 1.25x a title bar (0.9.15 asked 1.5x, which took two rows
+       on the HP: 76 px, "a bit too big" -- Kyan, 7 Dec) */
+    int tr = fbc_chp >= 24u ? 1 : 2, want = vga_wm_title_h() * 5 / 4;
     while (tr < 4 && (int)fbc_h - ((int)fbc_oy + (g_rows - tr) * (int)fbc_chp) < want) tr++;
     return tr;
 }
@@ -705,14 +708,35 @@ int px_text(int x, int y, const char *s, int px, int bold, uint32_t fg, uint32_t
     return x - x0;
 }
 
+static int icon_same(const char *a, const char *b)
+{
+    while (*a && *a == *b) { a++; b++; }
+    return !*a && !*b;
+}
+/* v0.9.15.1: an icon number below ICON_COUNT is the family's (a symbol on
+   a tile); from ICON_COUNT up it is one of Kyan's full-colour pictures
+   that has no family icon (an app new in his set, such as chat). */
 int wm_icon_find(const char *name)
 {
-    for (int i = 0; i < ICON_COUNT; i++) {
-        const char *a = icon_name[i], *b = name;
-        while (*a && *a == *b) { a++; b++; }
-        if (!*a && !*b) return i;
-    }
+    if (!name) return -1;
+    for (int i = 0; i < ICON_COUNT; i++) if (icon_same(icon_name[i], name)) return i;
+    for (int i = 0; i < CICON_COUNT; i++) if (icon_same(cicon_name[i], name)) return ICON_COUNT + i;
     return -1;
+}
+/* the full-colour picture drawn instead of family icon `icon`, or -1 */
+static int icon_colour_of(int icon)
+{
+    static signed char memo[ICON_COUNT];
+    static int done;
+    if (icon >= ICON_COUNT) return icon - ICON_COUNT < CICON_COUNT ? icon - ICON_COUNT : -1;
+    if (!done) {
+        for (int i = 0; i < ICON_COUNT; i++) {
+            memo[i] = -1;
+            for (int c = 0; c < CICON_COUNT; c++) if (icon_same(cicon_name[c], icon_name[i])) memo[i] = (signed char)c;
+        }
+        done = 1;
+    }
+    return memo[icon];
 }
 static int icon_size_index(int size)
 {
@@ -726,8 +750,21 @@ int px_icon_size(int want){ return icon_size_px[icon_size_index(want)]; }
    white symbol, both mixed over bg by their coverage. */
 void px_icon(int x, int y, int icon, int size, uint32_t bg)
 {
-    if (icon < 0 || icon >= ICON_COUNT) icon = 0;
+    if (icon < 0 || icon >= ICON_COUNT + CICON_COUNT) icon = 0;
     int k = icon_size_index(size), s = icon_size_px[k];
+    int ci = icon_colour_of(icon);
+    if (ci >= 0) {
+        /* a picture: straight alpha over whatever is behind */
+        const uint32_t *q = &cicon_px[(uint32_t)ci * CICON_STRIDE + icon_size_off[k]];
+        for (int iy = 0; iy < s; iy++)
+            for (int ix = 0; ix < s; ix++) {
+                uint32_t v = q[iy * s + ix], a = v >> 24;
+                if (!a) continue;
+                wm_px(x + ix, y + iy, a == 255u ? (v & 0xFFFFFFu) : mix(v & 0xFFFFFFu, bg_at(bg, x + ix, y + iy), a));
+            }
+        return;
+    }
+    if (icon >= ICON_COUNT) icon = 0;
     const uint8_t *p = &icon_px[(uint32_t)icon * ICON_STRIDE + icon_size_off[k]];
     uint32_t base = icon_rgb[icon];
     for (int iy = 0; iy < s; iy++) {
@@ -1249,28 +1286,41 @@ static void wm_flush_cur_(void)
     if (!t) return;
     if (t == 2 && wm_w[slot].own) return;               /* v0.9.10 */
     if (t == 2 && wm_w[slot].surf) {
-        /* everything that changed into the surface, then one copy of the
-           rectangle around it */
+        /* everything that changed into the surface, then a copy of what
+           changed, a band of rows at a time. v0.9.15.1: it was one copy of
+           the rectangle round every change -- a clock in the corner and a
+           figure lower down made that most of the window, every second
+           (System, on the HP: "still laggy", Kyan, 7 Dec). Rows next to
+           each other share a band while their changes overlap. */
         wm_win_t *w = &wm_w[slot];
-        int c0 = w->vw, r0 = w->vh, c1 = -1, r1 = -1;
-        for (int r = 0; r < w->vh; r++)
-            for (int c = 0; c < w->vw; c++) {
-                int idx = (w->vy + r) * g_cols + w->vx + c;
-                uint16_t e = shadow[idx];
-                if (painted[idx] == e) continue;
-                surf_cell(w, c, r, shown_entry(shadow, idx, e));
-                painted[idx] = (shadow == wm_caret_cells && idx == wm_caret_idx) ? 0xFFFF : e;
-                if (c < c0) c0 = c;
-                if (c > c1) c1 = c;
-                if (r < r0) r0 = r;
-                if (r > r1) r1 = r;
+        int bc0 = 0, bc1 = -1, br0 = 0, br1 = -1;
+        for (int r = 0; r <= w->vh; r++) {
+            int c0 = w->vw, c1 = -1;
+            if (r < w->vh)
+                for (int c = 0; c < w->vw; c++) {
+                    int idx = (w->vy + r) * g_cols + w->vx + c;
+                    uint16_t e = shadow[idx];
+                    if (painted[idx] == e) continue;
+                    surf_cell(w, c, r, shown_entry(shadow, idx, e));
+                    painted[idx] = (shadow == wm_caret_cells && idx == wm_caret_idx) ? 0xFFFF : e;
+                    if (c < c0) c0 = c;
+                    if (c > c1) c1 = c;
+                }
+            if (c1 >= 0 && bc1 >= 0 && r == br1 + 1 && c0 <= bc1 + 4 && c1 >= bc0 - 4) {
+                if (c0 < bc0) bc0 = c0;
+                if (c1 > bc1) bc1 = c1;
+                br1 = r;
+                continue;
             }
-        if (c1 < 0 || i < 0 || w->min) return;
-        int x0 = w->x + w->padx + c0 * w->cw, y0 = w->y + w->pady + r0 * w->ch;
-        int x1 = w->x + w->padx + (c1 + 1) * w->cw, y1 = w->y + w->pady + (r1 + 1) * w->ch;
-        clip_set(x0, y0, x1, y1);
-        blit_surf(i, w);
-        ptr_over_px(x0, y0, x1, y1);
+            if (bc1 >= 0 && i >= 0 && !w->min) {
+                int x0 = w->x + w->padx + bc0 * w->cw, y0 = w->y + w->pady + br0 * w->ch;
+                int x1 = w->x + w->padx + (bc1 + 1) * w->cw, y1 = w->y + w->pady + (br1 + 1) * w->ch;
+                clip_set(x0, y0, x1, y1);
+                blit_surf(i, w);
+                ptr_over_px(x0, y0, x1, y1);
+            }
+            bc0 = c0; bc1 = c1; br0 = br1 = r;
+        }
         return;
     }
     int vx = 0, vy = 0, vw = g_cols, vh = g_rows;
@@ -1803,6 +1853,13 @@ void px_canvas_begin(uint32_t *buf, int w, int h)
     wm_cx0 = 0; wm_cy0 = 0; wm_cx1 = w; wm_cy1 = h; wm_fast = 1;
 }
 int px_canvas_active(void) { return wm_cv != 0; }
+/* v0.9.15.1: draw only inside part of the canvas (a list that scrolls) */
+void px_canvas_clip(int x0, int y0, int x1, int y1)
+{
+    if (!wm_cv) return;
+    wm_cx0 = x0 < 0 ? 0 : x0; wm_cy0 = y0 < 0 ? 0 : y0;
+    wm_cx1 = x1 > wm_cvw ? wm_cvw : x1; wm_cy1 = y1 > wm_cvh ? wm_cvh : y1;
+}
 void px_canvas_end(void)
 {
     if (!wm_cv) return;          /* v0.9.11: an end without a begin restores nothing */

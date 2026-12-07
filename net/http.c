@@ -352,8 +352,14 @@ int http_get(const char *url, http_resp_t *resp)
 }
 
 /* v0.9.12.2: connect, TLS, and send one GET -- with an extra header line
-   (a Range, for a resumed download) or none. *fd_out on success. */
+   (a Range, for a resumed download) or none. *fd_out on success.
+   v0.9.15.1: any method, with a body (http_request(), for the Discord app) */
+static int open_request_m(const parsed_url_t *pu, const char *method, const char *extra,
+                          const char *body, int blen, int *fd_out);
 static int open_request(const parsed_url_t *pu, const char *extra, int *fd_out)
+{ return open_request_m(pu, "GET", extra, 0, 0, fd_out); }
+static int open_request_m(const parsed_url_t *pu, const char *method, const char *extra,
+                          const char *body, int blen, int *fd_out)
 {
     uint32_t ip = dns_resolve(pu->host);
     if(!ip) ip = dns_resolve(pu->host);          /* v0.9.13.3: once more */
@@ -377,16 +383,33 @@ static int open_request(const parsed_url_t *pu, const char *extra, int *fd_out)
         g_conn_rc = 0;
     }
     if(fd < 0) return g_conn_rc ? HTTP_ERR_CONNECT : HTTP_ERR_TLS;
-    if(pu->is_https){
-        static char req[HTTP_PATH_MAX + 448]; const int cap=(int)sizeof(req); int len=0;
+    if(pu->is_https || body || extra || strcmp(method, "GET")){
+        static char req[HTTP_PATH_MAX + 1024]; const int cap=(int)sizeof(req); int len=0;
         #define PUT(str) for(const char *_q=(str);*_q&&len<cap-1;_q++) req[len++]=*_q
-        PUT("GET "); PUT(pu->path); PUT(" HTTP/1.1\r\nHost: "); PUT(pu->host);
-        PUT("\r\nConnection: close\r\nUser-Agent: HavenDOS\r\nAccept: */*\r\n");
+        PUT(method); PUT(" "); PUT(pu->path); PUT(" HTTP/1.1\r\nHost: "); PUT(pu->host);
+        PUT("\r\nConnection: close\r\nAccept: */*\r\n");
+        /* a caller's headers may name their own User-Agent */
+        if(!extra || !strstr(extra, "User-Agent:")) PUT("User-Agent: HavenDOS\r\n");
         if(extra) PUT(extra);
+        if(body){
+            char n[12]; int d = 0, v = blen; char t[12];
+            do { t[d++] = (char)('0' + v % 10); v /= 10; } while(v);
+            for(int k = 0; k < d; k++) n[k] = t[d - 1 - k];
+            n[d] = 0;
+            PUT("Content-Length: "); PUT(n); PUT("\r\n");
+        }
         PUT("\r\n");
         #undef PUT
-        if(tlsb_send(fd,(const uint8_t*)req,(uint32_t)len)<0){
-            tlsb_close(fd); return HTTP_ERR_SEND;
+        int r1 = pu->is_https ? tlsb_send(fd,(const uint8_t*)req,(uint32_t)len) : tcp_send(fd, req, (uint16_t)len);
+        int r2 = 0;
+        if(r1 >= 0 && body && blen > 0){
+            if(pu->is_https) r2 = tlsb_send(fd,(const uint8_t*)body,(uint32_t)blen);
+            else for(int off = 0; off < blen && r2 >= 0; off += 1400)
+                r2 = tcp_send(fd, body + off, (uint16_t)(blen - off > 1400 ? 1400 : blen - off));
+        }
+        if(r1 < 0 || r2 < 0){
+            if(pu->is_https) tlsb_close(fd); else tcp_close(fd);
+            return HTTP_ERR_SEND;
         }
     } else if(send_request(fd, pu->host, pu->path) < 0){
         tcp_close(fd); return HTTP_ERR_SEND;
@@ -523,5 +546,38 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
 
     if(pu.is_https) tlsb_close(fd);
     else            tcp_close(fd);
+    return status;
+}
+
+/* v0.9.15.1: one request of any method, with headers and a body, for an
+   API (the Discord app). No redirects and no resuming: an API answers
+   where it was asked. The status, or a negative HTTP_ERR_*. `headers` is
+   whole lines, each ending in CRLF. */
+static const char *g_req_hdrs = "";
+const char *http_last_headers(void){ return g_req_hdrs; }
+int http_request(const char *method, const char *url, const char *headers,
+                 const char *body, int blen, http_resp_t *resp)
+{
+    static parsed_url_t pu;
+    g_req_hdrs = "";
+    if(parse_url(url, &pu) < 0) return HTTP_ERR_URL;
+    int fd = -1;
+    int oe = open_request_m(&pu, method, headers, body, blen, &fd);
+    if(oe < 0) return oe;
+    static char hbuf[HTTP_MAX_HEADER];
+    int hlen = read_headers(fd, pu.is_https, hbuf, HTTP_MAX_HEADER);
+    static char keep[HTTP_MAX_HEADER];
+    memcpy(keep, hbuf, (size_t)hlen + 1); g_req_hdrs = keep;
+    int status = 0, content_len = -1, chunked = 0;
+    parse_headers(hbuf, hlen, &status, &content_len, &chunked);
+    resp->status = status;
+    int body_len;
+    if(status == 204) body_len = 0;
+    else if(chunked) body_len = read_chunked(fd, resp->body, resp->body_max, 0, resp->progress);
+    else body_len = read_body(fd, content_len, resp->body, resp->body_max, 0, resp->progress);
+    if(body_len < 0) body_len = 0;
+    resp->body_len = body_len;
+    if(resp->body && body_len < resp->body_max) resp->body[body_len] = 0;
+    if(pu.is_https) tlsb_close(fd); else tcp_close(fd);
     return status;
 }

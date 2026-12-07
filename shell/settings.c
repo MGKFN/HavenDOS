@@ -253,14 +253,60 @@ static void preview(int n, int x0, int y0, int w, int h){
     put(x0+1,y0+h-1,"Start",t->accent,t->bar_bg);
 }
 
+/* v0.9.15.1: the wallpaper is chosen here (Kyan: "wallpapers should be
+   in settings"). One row, Left/Right or Enter step through: off, the
+   theme's pattern, then the built-in pictures (shell/wallpapers.c). A
+   picture set from Images shows by its file name until stepped past. */
+extern int  wallpaper_builtin_count(void);
+extern const char *wallpaper_builtin_name(int n);
+extern int  wallpaper_builtin_apply(int n);
+extern int  wallpaper_builtin_of(const char *p);
+extern const char *cfg_wall_img(void); extern void cfg_set_wall_img(const char *);
+extern int  vga_wm_set_wallpaper(const uint32_t *img, int w, int h);
+extern int  vga_wm_on(void);
+extern int  vga_wm_lite(void);
+static int wall_index(void){            /* 0 off, 1 pattern, 2+n built-in, -1 a picture */
+    const char *w=cfg_wall_img();
+    int b=wallpaper_builtin_of(w);
+    if(b>=0) return 2+b;
+    if(w[0]) return -1;
+    return ui_desk_pattern()?1:0;
+}
+static void wall_label(char *o){
+    int i=wall_index();
+    const char *v = i==0?"off": i==1?"the theme's pattern": i>=2?wallpaper_builtin_name(i-2):0;
+    if(!v){ const char *w=cfg_wall_img(); v=w; for(const char *c=w;*c;c++) if(*c=='/') v=c+1; }
+    int n=0; o[n++]='<'; o[n++]=' ';
+    while(*v && n<34) o[n++]=*v++;
+    o[n++]=' '; o[n++]='>'; o[n]=0;
+}
+static void wall_step(int d){
+    int n=2+wallpaper_builtin_count(), i=wall_index();
+    if(i<0) i = d>0 ? n-1 : 0;          /* from a picture: wrap to the ends */
+    i=(i+d+n)%n;
+    if(i>=2){
+        if(vga_wm_on() && vga_wm_lite()){ say(VGA_YELLOW,"Best performance is on (Display): turn it off for pictures."); return; }
+        if(vga_wm_on() && wallpaper_builtin_apply(i-2)){ say(VGA_LIGHT_RED,"Not enough memory for a wallpaper."); return; }
+        char p[12]; strcpy(p,"builtin:"); p[8]=(char)('0'+(i-2)); p[9]=0;
+        cfg_set_wall_img(p); cfg_save();
+        say(VGA_LIGHT_GREEN,"Wallpaper applied and saved.");
+        return;
+    }
+    cfg_set_wall_img(""); cfg_save();
+    if(vga_wm_on()) vga_wm_set_wallpaper(0,0,0);
+    if(ui_desk_pattern()!=(i==1)) ui_toggle_desk_pattern();
+    say(VGA_LIGHT_GREEN, i==1?"The theme's pattern.":"Wallpaper off: plain desktop colour.");
+}
+
 static int page_appearance(int k, int *sel){
     int nt=ui_theme_count();
     int nrows=nt+3;                       /* themes, wallpaper, info strip, icon size */
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<nrows-1) (*sel)++;
+    else if(*sel==nt && (k==KEY_LEFT||k==KEY_RIGHT)) wall_step(k==KEY_RIGHT?1:-1);
     else if(k=='\n'||k=='\r'||k==' '){
         if(*sel<nt){ ui_set_theme(*sel); say(VGA_LIGHT_GREEN,"Theme applied and saved."); }
-        else if(*sel==nt){ ui_toggle_desk_pattern(); say(VGA_LIGHT_GREEN,ui_desk_pattern()?"Wallpaper on.":"Wallpaper off: plain desktop colour."); }
+        else if(*sel==nt) wall_step(1);
         else if(*sel==nt+1){ cfg_set_desk_info(!cfg_desk_info()); cfg_save(); say(VGA_LIGHT_GREEN,"Saved."); }
         else { cfg_set_desk_small(!cfg_desk_small()); cfg_save();
                say(VGA_LIGHT_GREEN,cfg_desk_small()?"Small desktop icons: one row each.":"Large desktop icons."); }
@@ -282,7 +328,7 @@ static int page_appearance(int k, int *sel){
         row(y,*sel==i,lab,0,VGA_WHITE);
     }
     y++;
-    row(y++,*sel==nt,   "Wallpaper",          ui_desk_pattern()?"on":"off",VGA_WHITE);
+    { char wv[40]; wall_label(wv); row(y++,*sel==nt, "Wallpaper", wv, VGA_WHITE); }
     row(y++,*sel==nt+1, "Desktop info strip", cfg_desk_info()?"on":"off",VGA_WHITE);
     row(y++,*sel==nt+2, "Desktop icons",      cfg_desk_small()?"small":"large",VGA_WHITE);
     PW=savePW;
@@ -398,7 +444,8 @@ static int page_display(int k, int *sel){
         {
             const char *w=cfg_wall_img(), *b=w;
             for(const char *c=w;*c;c++) if(*c=='/') b=c+1;
-            row(y++,*sel==DISP_WALL,"Wallpaper picture", w[0]?b:"none (Images sets one)",VGA_WHITE);
+            if(wallpaper_builtin_of(w)>=0) b=wallpaper_builtin_name(wallpaper_builtin_of(w));
+            row(y++,*sel==DISP_WALL,"Wallpaper picture", w[0]?b:"none (Appearance or Images)",VGA_WHITE);
         }
     }
     return 1;

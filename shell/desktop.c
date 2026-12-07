@@ -81,6 +81,7 @@ static void app_filemanager(void);
 static void app_clock(void);
 static void app_todo(void);
 extern void app_settings_v2(void);   /* shell/settings.c, v0.9.5 */
+extern void app_discord(void);       /* shell/discord.c, v0.9.15.1 */
 static void app_snake(void);
 static void app_tetris_wrap(void);
 static void app_screensaver(void);
@@ -254,6 +255,7 @@ static const appreg_t appreg[]={
     {"code",      "Haven Code",       "Hc", app_hcode,          CAT_APPS, 1},
     /* v0.9.10: MicroPython's prompt in a window (the `python` command) */
     {"python",    "Python",           "Py", app_python,         CAT_APPS, 1},
+    {"discord",   "Discord",          "Dc", app_discord,        CAT_APPS, 1},   /* v0.9.15.1 */
 
     /* ---- System ----------------------------------------------- */
     /* v0.9.5: one app where there were four (System Info, Info+,
@@ -4198,7 +4200,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         int cf = 0;
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
         if(fn == app_settings_v2 || fn == app_system) cf |= CHF_RESIZE_KEY;
-        if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
+        if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
         if(chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
             boxed = vga_viewport_active() && want_box;

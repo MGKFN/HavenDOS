@@ -148,6 +148,10 @@ int wallpaper_builtin_apply(int n)
     return r;
 }
 
+/* v0.9.15.1: for Settings > Appearance */
+int wallpaper_builtin_count(void){ return WP_N; }
+const char *wallpaper_builtin_name(int n){ return n >= 0 && n < WP_N ? WP_NAME[n] : ""; }
+
 /* "builtin:N" -> N, else -1 */
 int wallpaper_builtin_of(const char *p)
 {

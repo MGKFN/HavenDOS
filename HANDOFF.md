@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.1** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,34 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.1 (7 Dec, evening) — KYAN'S ICONS, SMALLER TASKBAR, DISCORD
+- Colour icons: tools/assets/coloricons/<app id>.png (Kyan's set, 256 px) ->
+  tools/make_color_icons.py -> include/icons_color.h (ARGB, 16/24/32/48). px_icon()
+  draws one in place of the family icon of the same name; wm_icon_find returns
+  ICON_COUNT+i for a colour-only one (discord). Some of his icons (Photos, Settings,
+  Trash, folder, Calendar) look like Apple's -- he was told; swap the PNG if needed.
+- Taskbar: vga_wm_bar_rows wants 1.25x title (1 row on the HP); tb_isz()/tb_cell().
+- Wallpaper row in Settings > Appearance (wall_step); `wallpapers` hidden from the
+  Start menu (startmenu.c menu_hidden).
+- wm_flush_cur_: surface windows blit changed row bands, not one bounding box.
+- shell/discord.c: REST only (http_request in net/http.c). Bot or user token,
+  auto-detected (Bot first, then raw; cfg kind=). Home = DMs (/users/@me/channels) +
+  friends (/users/@me/relationships), POST /users/@me/channels opens a DM.
+  harness/discord_mock.py is a plain-HTTP stand-in (api= in DISCORD.CFG). NEVER
+  tried against discord.com (the sandbox cannot reach it): BearSSL + GTS roots
+  should do it.
+- KYAN WANTS A FULL DISCORD PORT ("every feature"). Plan, in this order:
+  1. Gateway: WebSocket over TLS (wss://gateway.discord.gg/?v=10&encoding=json, no
+     compression), IDENTIFY, heartbeats; live MESSAGE_CREATE/UPDATE/DELETE, typing,
+     presence (real online dots), unread marks, READY gives guilds+DMs in one go.
+  2. Replies, edit, delete, reactions (shown as :name: n), threads, pins, @mentions
+     and notifications into the bell.
+  3. Pictures: avatars, emoji (Twemoji PNGs), attachments -- kernel/png.c exists;
+     ask the CDN for ?format=png; a JPEG decoder is needed for photos.
+  4. Uploads (multipart), server/channel settings, profiles, search.
+  5. Voice last: UDP + xsalsa20/aead encryption, Opus decode/encode, and an audio
+     driver for the HP's HDA codec (only AC97 exists). Each step a release.
 
 ## 0.9.15 "Chronos" (7 Dec) — KYAN'S DESKTOP WISHLIST; SDK MOVES TO 0.9.16
 Project doc claude/havendos-desktop-wishlist-2026-12-07.md has his 14 items. Done:

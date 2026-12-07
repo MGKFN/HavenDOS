@@ -50,6 +50,13 @@ typedef struct {
 
 int http_get(const char *url, http_resp_t *resp);
 
+/* v0.9.15.1: any method, extra header lines (each ending CRLF), a body.
+   The status, or a negative HTTP_ERR_*. No redirects. */
+int http_request(const char *method, const char *url, const char *headers,
+                 const char *body, int blen, http_resp_t *resp);
+/* the response headers of the last http_request(), as received */
+const char *http_last_headers(void);
+
 /* Human-readable text for a negative http_get() return value. */
 const char *http_strerror(int err);
 

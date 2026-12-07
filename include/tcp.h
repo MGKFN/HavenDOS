@@ -12,7 +12,8 @@ int  tcp_send(int fd, const void *data, uint16_t len);
 int  tcp_recv(int fd, void *buf, uint16_t maxlen, uint32_t timeout_ms);
 void tcp_close(int fd);
 int  tcp_connected(int fd);
-int  tcp_eof(int fd);          /* v0.7.5: was missing -> implicit decl in http.c */
+int  tcp_eof(int fd);
+int  tcp_rx_avail(int fd);    /* v0.9.15.2: >0 bytes waiting, 0 none, -1 closed */          /* v0.7.5: was missing -> implicit decl in http.c */
 void tcp_rtx_check(void);      /* v0.7.5: drive from any polling loop */
 void tcp_handle(uint32_t src_ip, const uint8_t *payload, uint16_t len);
 

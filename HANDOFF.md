@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.1** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.2** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,19 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.2 (7 Dec, night) — DISCORD QR LOGIN (DONE; the plan below was carried out)
+net/ws.c (WebSocket, ws:// and wss://; ws_poll never blocks: tlsb_pending/tcp_rx_avail),
+shell/qr.c (+ tests/test_qr.c, hashes pinned to codes OpenCV decoded), tlsb_entropy().
+discord.c qr_login(): BearSSL keygen 2048 (fast enough in QEMU), SPKI DER by hand, OAEP
+SHA-256; sends {"op":"nonce_proof","nonce": base64url(decrypted)} -- Discord's v2 wants
+the nonce itself, not the old sha256 "proof". Fingerprint checked against our own key.
+Ticket -> POST {api}/users/@me/remote-auth/login (no Authorization) -> encrypted_token.
+Captcha in the answer -> a message (never attempted). harness/discord_mock.py plays the
+RA gateway on ws://:8766 (RA_SCAN_S / RA_OK_S seconds for the "phone"); DISCORD.CFG
+ra=ws://10.0.2.2:8766/?v=2. UNTESTED against discord.com (sandbox cannot reach it):
+the real login POST may want more headers (X-Super-Properties?) -- check Kyan's photo.
+NEXT: the gateway (live messages) over net/ws.c -- step 1 of the plan below.
 
 ## 0.9.15.1 (7 Dec, evening) — KYAN'S ICONS, SMALLER TASKBAR, DISCORD
 - Colour icons: tools/assets/coloricons/<app id>.png (Kyan's set, 256 px) ->

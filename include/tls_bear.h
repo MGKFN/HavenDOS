@@ -14,3 +14,7 @@ int  tlsb_eof(int fd);
 void tlsb_close(int fd);
 int  tlsb_last_error(void);
 const char *tlsb_strerror(int e);
+
+/* v0.9.15.2 */
+int  tlsb_pending(int fd);                        /* 1 data near, 0 none, -1 gone */
+void tlsb_entropy(unsigned char out[32]);         /* RDRAND + TSC jitter, hashed */

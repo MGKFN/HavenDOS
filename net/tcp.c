@@ -802,6 +802,19 @@ int tcp_send(int fd, const void *data, uint16_t len)
     return 0;
 }
 
+/* v0.9.15.2: bytes waiting, after one look at the network -- for a caller
+   that must not block (a WebSocket kept open beside a window) */
+int tcp_rx_avail(int fd)
+{
+    tcp_sock_t *s = sk(fd);
+    if(!s || !s->in_use) return -1;
+    for(int i=0;i<8;i++) net_poll();
+    tcp_rtx_check();
+    if(rx_available(s)) return rx_available(s);
+    if(s->fin_recv || s->state == TCP_CLOSED) return -1;
+    return 0;
+}
+
 int tcp_recv(int fd, void *buf, uint16_t maxlen, uint32_t timeout_ms)
 {
     tcp_sock_t *s = sk(fd);

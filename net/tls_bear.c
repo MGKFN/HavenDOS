@@ -64,14 +64,21 @@ static int has_rdrand(void)
     return (c >> 30) & 1;
 }
 
+void tlsb_entropy(unsigned char out[32]);
 static void seed(void)
+{
+    unsigned char out[32];
+    tlsb_entropy(out);
+    br_ssl_engine_inject_entropy(&g_sc.eng, out, sizeof out);
+}
+/* v0.9.15.2: the same 32 bytes for others (Discord's RSA key) */
+void tlsb_entropy(unsigned char out[32])
 {
     /* RDRAND when the CPU has it (the HP's does), plus the cycle counter
        sampled across PIT ticks -- timing jitter -- all through SHA-256.
        BearSSL refuses to run without being seeded (BR_ERR_NO_RANDOM), so
        a missing seed is a refusal, never a predictable key. */
     br_sha256_context h;
-    unsigned char out[32];
     br_sha256_init(&h);
     if (has_rdrand()) {
         for (int i = 0; i < 16; i++) {
@@ -89,7 +96,6 @@ static void seed(void)
         br_sha256_update(&h, &hi, sizeof hi);
     }
     br_sha256_out(&h, out);
-    br_ssl_engine_inject_entropy(&g_sc.eng, out, sizeof out);
 }
 
 /* Days since 1 January of year 0 (proleptic Gregorian), as BearSSL counts */
@@ -159,6 +165,17 @@ int tlsb_recv(int fd, void *buf, uint32_t len, uint32_t timeout_ms)
         return -1;
     }
     return r;
+}
+
+/* v0.9.15.2: 1 when a read will not wait long -- decrypted data, or bytes
+   of a record already here; -1 when the connection is gone */
+int tlsb_pending(int fd)
+{
+    unsigned st = br_ssl_engine_current_state(&g_sc.eng);
+    if (st == BR_SSL_CLOSED) return -1;
+    if (st & BR_SSL_RECVAPP) return 1;
+    int a = tcp_rx_avail(fd);
+    return a < 0 ? -1 : a > 0;
 }
 
 int tlsb_eof(int fd)

@@ -36,6 +36,7 @@
  * local stand-in, api= (http://host:port/api/v10).
  */
 #include "../include/types.h"
+#include "../include/version.h"
 #include "../include/string.h"
 #include "../include/pxui.h"
 #include "../include/wm.h"
@@ -43,6 +44,10 @@
 #include "../include/http.h"
 #include "../include/rtc.h"
 #include "../include/toast.h"
+#include "../include/ws.h"
+#include "../include/qr.h"
+#include "../include/tls_bear.h"
+#include "../third_party/bearssl/inc/bearssl.h"
 
 extern void *kmalloc(uint32_t size);
 extern void  kfree(void *p);
@@ -65,6 +70,7 @@ typedef struct { char id[24], name[48], parent[24]; int type, pos; } dchan_t;
 typedef struct { char id[24], author[40], time[6]; char text[TEXT_MAX]; int mine, wrap_w, nl; } dmsg_t;
 
 static char     g_tok[96], g_api[128] = "https://discord.com/api/v10";
+static char     g_ra[128] = "wss://remote-auth-gateway.discord.gg/?v=2";   /* QR login */
 static char     g_gsel[24], g_csel[24];
 static dguild_t g_g[MAXG]; static int g_ng;
 static dchan_t  g_c[MAXC]; static int g_nc;
@@ -104,6 +110,7 @@ static void cfg_load(void)
                 else if (!strcmp(l, "channel")) cpy(g_csel, v, sizeof g_csel);
                 else if (!strcmp(l, "api") && v[0]) cpy(g_api, v, sizeof g_api);
                 else if (!strcmp(l, "kind")) g_user = !strcmp(v, "user");
+                else if (!strcmp(l, "ra") && v[0]) cpy(g_ra, v, sizeof g_ra);
             }
             if (!c) break;
             l = e + 1;
@@ -125,6 +132,7 @@ static void cfg_store(void)
     ADD("channel="); ADD(g_csel); ADD("\n");
     ADD("kind="); ADD(g_user ? "user" : "bot"); ADD("\n");
     if (strcmp(g_api, "https://discord.com/api/v10")) { ADD("api="); ADD(g_api); ADD("\n"); }
+    if (strcmp(g_ra, "wss://remote-auth-gateway.discord.gg/?v=2")) { ADD("ra="); ADD(g_ra); ADD("\n"); }
     #undef ADD
     vfs_write(CFG_FILE, t, (uint32_t)n);
 }
@@ -270,8 +278,8 @@ static int api(const char *method, const char *path, const char *body)
     n = 0;
     #define H(s) for (const char *_q = (s); *_q && n < (int)sizeof hdr - 1; _q++) hdr[n++] = *_q
     H("Authorization: "); if (!g_user) H("Bot "); H(g_tok); H("\r\n");
-    if (g_user) H("User-Agent: HavenDOS/0.9.15.1\r\n");
-    else H("User-Agent: DiscordBot (https://techhavenstudios.com, 0.9.15.1) HavenDOS\r\n");
+    if (g_user) H("User-Agent: HavenDOS/" HAVENDOS_VER_NUM "\r\n");
+    else H("User-Agent: DiscordBot (https://techhavenstudios.com, " HAVENDOS_VER_NUM ") HavenDOS\r\n");
     if (body) H("Content-Type: application/json\r\n");
     #undef H
     hdr[n] = 0;
@@ -743,6 +751,243 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
     (void)sent;
 }
 
+
+/* ── log in with a QR code (v0.9.15.2) ─────────────────────────────────
+ * Kyan, 7 Dec: no second computer, and an iPhone cannot show a token. So,
+ * as Discord's desktop app does: Discord's remote-auth gateway, version 2.
+ *   us: a 2048-bit RSA key; send its public half (SPKI DER, base64)
+ *   <- nonce_proof{encrypted_nonce}: decrypt (OAEP, SHA-256), send back
+ *      {"op":"nonce_proof","nonce": base64url, no '='}
+ *   <- pending_remote_init{fingerprint}: base64url SHA-256 of our key --
+ *      the QR code is https://discord.com/ra/<fingerprint>
+ *   <- pending_ticket{encrypted_user_payload}: "id:discrim:avatar:name"
+ *   <- pending_login{ticket}: POST /users/@me/remote-auth/login {ticket}
+ *      -> {encrypted_token}: decrypt -> the account's token
+ *   <- cancel: the phone said no. Heartbeats both ways meanwhile.
+ * A login answered with a captcha is reported, not attempted: a captcha
+ * is for a person in a browser. */
+static br_rsa_private_key g_sk;
+static br_rsa_public_key  g_pk;
+static unsigned char g_kpriv[BR_RSA_KBUF_PRIV_SIZE(2048)], g_kpub[BR_RSA_KBUF_PUB_SIZE(2048)];
+static int g_have_key;
+
+static int b64_enc(const uint8_t *in, int n, char *out, int url)
+{
+    const char *t = url ? "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+                        : "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    int o = 0;
+    for (int i = 0; i < n; i += 3) {
+        uint32_t v = (uint32_t)in[i] << 16 | (i + 1 < n ? (uint32_t)in[i + 1] << 8 : 0) | (i + 2 < n ? in[i + 2] : 0);
+        out[o++] = t[v >> 18 & 63]; out[o++] = t[v >> 12 & 63];
+        if (i + 1 < n) out[o++] = t[v >> 6 & 63]; else if (!url) out[o++] = '=';
+        if (i + 2 < n) out[o++] = t[v & 63]; else if (!url) out[o++] = '=';
+    }
+    out[o] = 0;
+    return o;
+}
+static int b64_dec(const char *in, uint8_t *out, int cap)
+{
+    uint32_t acc = 0; int bits = 0, n = 0;
+    for (; *in && *in != '"'; in++) {
+        int c = *in, v;
+        if (c >= 'A' && c <= 'Z') v = c - 'A'; else if (c >= 'a' && c <= 'z') v = c - 'a' + 26;
+        else if (c >= '0' && c <= '9') v = c - '0' + 52; else if (c == '+' || c == '-') v = 62;
+        else if (c == '/' || c == '_') v = 63; else continue;
+        acc = acc << 6 | (uint32_t)v; bits += 6;
+        if (bits >= 8) { bits -= 8; if (n < cap) out[n++] = (uint8_t)(acc >> bits); }
+    }
+    return n;
+}
+/* DER: a length, and an INTEGER from big-endian bytes */
+static int der_len(uint8_t *o, int len)
+{
+    if (len < 128) { o[0] = (uint8_t)len; return 1; }
+    if (len < 256) { o[0] = 0x81; o[1] = (uint8_t)len; return 2; }
+    o[0] = 0x82; o[1] = (uint8_t)(len >> 8); o[2] = (uint8_t)len; return 3;
+}
+static int der_int(uint8_t *o, const uint8_t *v, int n)
+{
+    while (n > 1 && !v[0]) { v++; n--; }
+    int pad = v[0] & 0x80 ? 1 : 0, k = 0;
+    o[k++] = 0x02; k += der_len(o + k, n + pad);
+    if (pad) o[k++] = 0;
+    memcpy(o + k, v, (size_t)n);
+    return k + n;
+}
+/* SubjectPublicKeyInfo for an RSA key */
+static int spki(uint8_t *out)
+{
+    static uint8_t rsa[600], bits[620];
+    int r = 0;
+    r += der_int(rsa + 4, g_pk.n, (int)g_pk.nlen);
+    r += der_int(rsa + 4 + r, g_pk.e, (int)g_pk.elen);
+    uint8_t h[4]; int hl = 0; h[hl++] = 0x30; hl += der_len(h + hl, r);
+    memmove(rsa + hl, rsa + 4, (size_t)r); memcpy(rsa, h, (size_t)hl); r += hl;
+    int b = 0; bits[b++] = 0x03; b += der_len(bits + b, r + 1); bits[b++] = 0; memcpy(bits + b, rsa, (size_t)r); b += r;
+    static const uint8_t alg[] = { 0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00 };
+    int o = 0; out[o++] = 0x30; o += der_len(out + o, (int)sizeof alg + b);
+    memcpy(out + o, alg, sizeof alg); o += (int)sizeof alg;
+    memcpy(out + o, bits, (size_t)b); o += b;
+    return o;
+}
+static int make_key(void)
+{
+    if (g_have_key) return 0;
+    unsigned char seed[32]; tlsb_entropy(seed);
+    br_hmac_drbg_context rng;
+    br_hmac_drbg_init(&rng, &br_sha256_vtable, seed, sizeof seed);
+    br_rsa_keygen kg = br_rsa_keygen_get_default();
+    if (!kg(&rng.vtable, &g_sk, g_kpriv, &g_pk, g_kpub, 2048, 65537)) return -1;
+    g_have_key = 1;
+    return 0;
+}
+/* the base64 in s, decrypted into o; its length or -1 */
+static int rsa_dec(const char *s, uint8_t *o)
+{
+    static uint8_t ct[512];
+    int n = b64_dec(s, ct, sizeof ct);
+    if (n != 256) return -1;
+    size_t len = (size_t)n;
+    br_rsa_oaep_decrypt dec = br_rsa_oaep_decrypt_get_default();
+    if (!dec(&br_sha256_vtable, 0, 0, &g_sk, ct, &len)) return -1;
+    memcpy(o, ct, len);
+    return (int)len;
+}
+
+static int g_qn; static uint8_t g_qm[QR_MAX * QR_MAX];
+static char g_qline[96], g_qwho[48];
+
+static void qr_draw(void)
+{
+    if (!pxui_begin()) return;
+    int W = pxui_w(), H = pxui_h(), fp = vga_wm_font_px(), lh = fp + fp / 2;
+    px_fill(0, 0, W, H, C_BG);
+    px_text(fp * 2, fp * 2, "Log in with a QR code", fp * 3 / 2, 1, C_HEAD, C_BG, W - fp * 4);
+    int y = fp * 2 + lh * 2;
+    if (g_qn) {
+        int room = (H - y - lh * 4), s = room / (g_qn + 8);
+        if (s > (W / 2) / (g_qn + 8)) s = (W / 2) / (g_qn + 8);
+        if (s < 2) s = 2;
+        int side = s * (g_qn + 8), x0 = (W - side) / 2;
+        px_round(x0, y, side, side, s * 2, 0xffffffu, C_BG);
+        for (int my = 0; my < g_qn; my++)
+            for (int mx = 0; mx < g_qn; mx++)
+                if (g_qm[my * g_qn + mx]) px_fill(x0 + (mx + 4) * s, y + (my + 4) * s, s, s, 0x000000u);
+        y += side + fp;
+    } else y += fp * 2;
+    int tw = px_text_w(g_qline, fp, 0);
+    px_text((W - tw) / 2, y, g_qline, fp, 0, g_qwho[0] ? 0x23a55au : C_TEXT, C_BG, W - fp * 2);
+    y += lh;
+    const char *h1 = "On your phone: Discord, You (or Settings), Scan QR Code.";
+    const char *h2 = "Esc cancels. T types a token instead.";
+    px_text((W - px_text_w(h1, fp * 9 / 10, 0)) / 2, y, h1, fp * 9 / 10, 0, C_MUTED, C_BG, W);
+    px_text((W - px_text_w(h2, fp * 9 / 10, 0)) / 2, y + lh, h2, fp * 9 / 10, 0, C_MUTED, C_BG, W);
+    pxui_present();
+    pxui_end();
+}
+
+/* 1: logged in (g_tok set); 0: cancelled; 2: type a token instead */
+static int qr_login(void)
+{
+    static char msg[8192], out[1200];
+    static uint8_t dec[300], der[700], dg[32];
+    g_qn = 0; g_qwho[0] = 0;
+    cpy(g_qline, "Making a key (a few seconds)...", sizeof g_qline); qr_draw();
+    if (make_key() < 0) { cpy(g_status, "Could not make a key", sizeof g_status); return 0; }
+    cpy(g_qline, "Connecting to Discord...", sizeof g_qline); qr_draw();
+    int r = ws_open(g_ra, "https://discord.com", 0);
+    if (r < 0) {
+        cpy(g_status, "QR login: ", sizeof g_status); strcat(g_status, ws_strerror(r));
+        return 0;
+    }
+    int dl = spki(der);
+    br_sha256_context hc; br_sha256_init(&hc); br_sha256_update(&hc, der, (size_t)dl); br_sha256_out(&hc, dg);
+    char mine[48]; b64_enc(dg, 32, mine, 1);
+    uint32_t beat = 0, last_beat = get_ticks();
+    pxui_in_t in; memset(&in, 0, sizeof in);
+    int result = 0;
+    for (;;) {
+        int n = ws_poll(msg, sizeof msg);
+        if (n >= 0) {
+            char op[32]; fstr(msg, "op", op, sizeof op);
+            if (!strcmp(op, "hello")) {
+                beat = (uint32_t)fint(msg, "heartbeat_interval") / 10u;     /* ticks */
+                strcpy(out, "{\"op\":\"init\",\"encoded_public_key\":\"");
+                b64_enc(der, dl, out + strlen(out), 0);
+                strcat(out, "\"}");
+                ws_send_text(out);
+            } else if (!strcmp(op, "nonce_proof")) {
+                const char *v = field(msg, "encrypted_nonce");
+                int k = v ? rsa_dec(v + 1, dec) : -1;
+                if (k < 0) { cpy(g_status, "QR login: the key exchange failed", sizeof g_status); break; }
+                strcpy(out, "{\"op\":\"nonce_proof\",\"nonce\":\"");
+                b64_enc(dec, k, out + strlen(out), 1);
+                strcat(out, "\"}");
+                ws_send_text(out);
+            } else if (!strcmp(op, "pending_remote_init")) {
+                char fpr[64]; fstr(msg, "fingerprint", fpr, sizeof fpr);
+                if (strcmp(fpr, mine)) { cpy(g_status, "QR login: Discord answered for another key", sizeof g_status); break; }
+                static char url[96]; strcpy(url, "https://discord.com/ra/"); strcat(url, fpr);
+                if (qr_encode(url, g_qm, &g_qn) < 0) g_qn = 0;
+                cpy(g_qline, "Scan this with the Discord app on your phone", sizeof g_qline);
+                qr_draw();
+            } else if (!strcmp(op, "pending_ticket")) {
+                const char *v = field(msg, "encrypted_user_payload");
+                int k = v ? rsa_dec(v + 1, dec) : -1;
+                if (k > 0) {
+                    dec[k] = 0;
+                    /* id:discriminator:avatar:username */
+                    const char *u = (const char *)dec; int c = 0;
+                    while (*u && c < 3) if (*u++ == ':') c++;
+                    cpy(g_qwho, u, sizeof g_qwho);
+                }
+                strcpy(g_qline, "Hi "); strcat(g_qline, g_qwho[0] ? g_qwho : "there");
+                strcat(g_qline, "! Tap Log In on your phone.");
+                g_qn = 0; qr_draw();
+            } else if (!strcmp(op, "pending_login")) {
+                char ticket[256]; fstr(msg, "ticket", ticket, sizeof ticket);
+                ws_close();
+                cpy(g_qline, "Logging in...", sizeof g_qline); qr_draw();
+                static char body[320], url[200];
+                strcpy(body, "{\"ticket\":\""); strcat(body, ticket); strcat(body, "\"}");
+                strcpy(url, g_api); strcat(url, "/users/@me/remote-auth/login");
+                http_resp_t rr; memset(&rr, 0, sizeof rr);
+                rr.body = (uint8_t *)g_buf; rr.body_max = BUF_MAX - 1;
+                int st = http_request("POST", url, "Content-Type: application/json\r\nUser-Agent: HavenDOS/" HAVENDOS_VER_NUM "\r\n",
+                                      body, (int)strlen(body), &rr);
+                if (st == 200) {
+                    const char *v = field(g_buf, "encrypted_token");
+                    int k = v ? rsa_dec(v + 1, dec) : -1;
+                    if (k > 0 && k < (int)sizeof g_tok) {
+                        memcpy(g_tok, dec, (size_t)k); g_tok[k] = 0;
+                        g_user = 1; cfg_store();
+                        result = 1;
+                        break;
+                    }
+                    cpy(g_status, "QR login: the token did not decrypt", sizeof g_status);
+                } else if (st > 0 && strstr(g_buf, "captcha")) {
+                    cpy(g_status, "Discord asked for a captcha, which only a browser can show. Try later, or use a token.", sizeof g_status);
+                } else say_err(st, "QR login");
+                break;
+            } else if (!strcmp(op, "cancel")) {
+                cpy(g_status, "Cancelled on the phone. Press Enter to show a new code.", sizeof g_status);
+                break;
+            }
+        } else if (n != WS_NONE) {
+            cpy(g_status, "QR login: ", sizeof g_status); strcat(g_status, ws_strerror(n));
+            if (n == WS_E_CLOSED) cpy(g_status, "The QR code ran out. Press Enter for a new one.", sizeof g_status);
+            break;
+        }
+        if (beat && get_ticks() - last_beat >= beat * 9u / 10u) { last_beat = get_ticks(); ws_send_text("{\"op\":\"heartbeat\"}"); }
+        pxui_poll(&in);
+        if (in.key == 0x1B) { result = 0; g_status[0] = 0; break; }
+        if (in.key == 't' || in.key == 'T') { result = 2; break; }
+        kpoll_sleep_ms(10);
+    }
+    ws_close();
+    return result;
+}
+
 /* the token screen: 1 when one was entered */
 static int ask_token(void)
 {
@@ -756,7 +1001,8 @@ static int ask_token(void)
         int x = fp * 2, y = fp * 2, w = W - fp * 4;
         px_text(x, y, "Discord on HavenDOS", fp * 3 / 2, 1, C_HEAD, C_BG, w); y += fp * 3;
         static const char *const help[] = {
-            "Type a token below (or save it as DISCORD.TXT) and press Enter.",
+            "Easiest: Log in with a QR code, and scan it with Discord on your phone.",
+            "Or type a token below (or save it as DISCORD.TXT) and press Enter.",
             "",
             "YOUR OWN ACCOUNT: its token, from Discord in a browser (developer",
             "tools, Network, a request to discord.com/api: Authorization).",
@@ -768,17 +1014,20 @@ static int ask_token(void)
             "Token; turn on Message Content Intent; add it to your server.",
             0 };
         for (int i = 0; help[i]; i++, y += lh)
-            px_text(x, y, help[i], fp, help[i][0] >= 'A' && help[i][0] <= 'Z' && help[i][1] >= 'A' && help[i][1] <= 'Z', i == 4 || i == 5 ? 0xf0b232u : C_TEXT, C_BG, w);
+            px_text(x, y, help[i], fp, help[i][0] >= 'A' && help[i][0] <= 'Z' && help[i][1] >= 'A' && help[i][1] <= 'Z', i == 5 || i == 6 ? 0xf0b232u : C_TEXT, C_BG, w);
         y += fp;
         if (g_status[0]) { px_text(x, y, g_status, fp, 0, C_RED, C_BG, w); }
         y += lh + fp / 2;
         prect_t fr = { x, y, w, lh + fp };
         int enter = pxui_textfield(fr, t, sizeof t, &focus, "Bot token", &in);
         prect_t br = { x, y + lh + fp * 2, fp * 8, lh + fp / 2 };
-        int ok = pxui_button(br, "Sign in", 1, t[0] != 0, &in);
+        int ok = pxui_button(br, "Sign in", 0, t[0] != 0, &in);
+        prect_t qb = { x + fp * 9, y + lh + fp * 2, fp * 13, lh + fp / 2 };
+        int qr = pxui_button(qb, "Log in with a QR code", 1, 1, &in);
         pxui_present();
         pxui_end();
         if ((enter || ok) && t[0]) { trim(t); cpy(g_tok, t, sizeof g_tok); return 1; }
+        if (qr) return 2;
         if (pxui_wait(&in) == 0x1B) return 0;
     }
 }
@@ -814,13 +1063,20 @@ void app_discord(void)
     cfg_load();
     static char input[512]; input[0] = 0;
     int focus = 1;
+    /* v0.9.15.2: with no token, straight to the QR code; T or the button
+       switch between it and the token screen */
+    int want_qr = !g_tok[0], need_ui = !g_tok[0];
     for (;;) {
-        if (!g_tok[0] && !ask_token()) return;
+        if (need_ui) {
+            int r = want_qr ? qr_login() : ask_token();
+            if (r == 2) { want_qr = !want_qr; continue; }
+            if (r == 0) { if (want_qr) { want_qr = 0; continue; } return; }
+        }
         busy("Connecting...", input, &focus);
         if (fetch_all() == 0) break;
-        /* a refused token goes back to the token screen; anything else
+        /* a refused token goes back to the sign-in screen; anything else
            (no network) can be tried again from there too */
-        if (!ask_token()) return;
+        need_ui = 1; want_qr = 0;
     }
     pxui_take_wheel(1);
     pxui_in_t in; memset(&in, 0, sizeof in);
@@ -875,7 +1131,9 @@ void app_discord(void)
         if (k == KEY_F5) { busy("Refreshing...", input, &focus); fetch_all(); last = get_ticks(); memset(&in, 0, sizeof in); continue; }
         if (k == KEY_F2) {
             g_status[0] = 0;
-            if (ask_token()) { busy("Connecting...", input, &focus); fetch_all(); last = get_ticks(); }
+            int r = ask_token();
+            if (r == 2) r = qr_login();
+            if (r == 1) { busy("Connecting...", input, &focus); fetch_all(); last = get_ticks(); }
             memset(&in, 0, sizeof in);
             continue;
         }

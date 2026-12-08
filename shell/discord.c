@@ -28,12 +28,15 @@
  * There is no email-and-password sign-in -- Discord answers that with a
  * captcha, which is for a person in a browser to solve.
  *
- * WHAT IT IS NOT (yet)
- *   No gateway (the websocket that pushes new messages): it asks again
- *   every 20 s, after sending, and on F5. No images, voice or DMs.
+ * v0.9.15.3 -- THE GATEWAY: Discord's WebSocket that pushes what happens
+ * (wss://gateway.discord.gg, API v10, JSON, no compression). New messages,
+ * edits and deletes as they happen, "Sam is typing...", friends' online
+ * dots, and unread marks on channels, servers and Home. Without it (no
+ * connection, refused) the app falls back to asking every 20 s, as before.
+ * Still to come: replies, reactions, pictures, uploads, voice.
  *
  * DISCORD.CFG keeps token=, guild=, channel= and, for testing against a
- * local stand-in, api= (http://host:port/api/v10).
+ * local stand-in, api= (http://host:port/api/v10), ra= and gw=.
  */
 #include "../include/types.h"
 #include "../include/version.h"
@@ -47,6 +50,8 @@
 #include "../include/ws.h"
 #include "../include/qr.h"
 #include "../include/tls_bear.h"
+#include "pit.h"
+#include "../include/klog.h"
 #include "../third_party/bearssl/inc/bearssl.h"
 
 extern void *kmalloc(uint32_t size);
@@ -67,10 +72,12 @@ extern int   net_is_up(void) __attribute__((weak));
 
 typedef struct { char id[24], name[48]; } dguild_t;
 typedef struct { char id[24], name[48], parent[24]; int type, pos; } dchan_t;
-typedef struct { char id[24], author[40], time[6]; char text[TEXT_MAX]; int mine, wrap_w, nl; } dmsg_t;
+typedef struct { char id[24], aid[24], author[40], time[6]; char text[TEXT_MAX]; int mine, wrap_w, nl, edited; } dmsg_t;
 
 static char     g_tok[96], g_api[128] = "https://discord.com/api/v10";
 static char     g_ra[128] = "wss://remote-auth-gateway.discord.gg/?v=2";   /* QR login */
+#define GW_DEFAULT "wss://gateway.discord.gg/?v=10&encoding=json"
+static char     g_gw[128] = GW_DEFAULT;                                    /* v0.9.15.3 */
 static char     g_gsel[24], g_csel[24];
 static dguild_t g_g[MAXG]; static int g_ng;
 static dchan_t  g_c[MAXC]; static int g_nc;
@@ -83,6 +90,8 @@ static dfriend_t g_f[64]; static int g_nf;            /* friends, at Home */
 static char    *g_buf;
 static char     g_status[120];
 static int      g_tz_min = 0x7fffffff;                /* local - UTC, from a Date header */
+static void unread_clear(const char *ch);              /* v0.9.15.3, the gateway */
+static int  msg_append(const char *o);
 
 /* ── config ────────────────────────────────────────────────────────── */
 static void cpy(char *d, const char *s, int cap){ int i = 0; while (s[i] && i < cap - 1) { d[i] = s[i]; i++; } d[i] = 0; }
@@ -111,6 +120,7 @@ static void cfg_load(void)
                 else if (!strcmp(l, "api") && v[0]) cpy(g_api, v, sizeof g_api);
                 else if (!strcmp(l, "kind")) g_user = !strcmp(v, "user");
                 else if (!strcmp(l, "ra") && v[0]) cpy(g_ra, v, sizeof g_ra);
+                else if (!strcmp(l, "gw") && v[0]) cpy(g_gw, v, sizeof g_gw);
             }
             if (!c) break;
             l = e + 1;
@@ -133,6 +143,7 @@ static void cfg_store(void)
     ADD("kind="); ADD(g_user ? "user" : "bot"); ADD("\n");
     if (strcmp(g_api, "https://discord.com/api/v10")) { ADD("api="); ADD(g_api); ADD("\n"); }
     if (strcmp(g_ra, "wss://remote-auth-gateway.discord.gg/?v=2")) { ADD("ra="); ADD(g_ra); ADD("\n"); }
+    if (strcmp(g_gw, GW_DEFAULT)) { ADD("gw="); ADD(g_gw); ADD("\n"); }
     #undef ADD
     vfs_write(CFG_FILE, t, (uint32_t)n);
 }
@@ -419,7 +430,9 @@ static void on_msg(const char *o)
         if (!m->author[0]) fstr(a, "username", m->author, sizeof m->author);
         fstr(a, "id", aid, sizeof aid);
     }
+    cpy(m->aid, aid, sizeof m->aid);
     m->mine = g_me[0] && !strcmp(aid, g_me);
+    { const char *e = field(o, "edited_timestamp"); m->edited = e && *e == '"'; }
     g_nment = 0;
     const char *ms = field(o, "mentions"); if (ms) each(ms, on_mention);
     tidy(m->text);
@@ -567,6 +580,7 @@ static int load_messages(void)
     int st = api("GET", path, 0);
     if (st != 200) { say_err(st, "Messages"); return -1; }
     g_nm = 0; each(g_buf, on_msg);
+    unread_clear(g_csel);                           /* v0.9.15.3: read now */
     /* newest first from the API: turn it round */
     for (int i = 0, j = g_nm - 1; i < j; i++, j--) { dmsg_t t = g_m[i]; g_m[i] = g_m[j]; g_m[j] = t; }
     g_status[0] = 0;
@@ -587,7 +601,430 @@ static int send_msg(const char *text)
     strcpy(path, "/channels/"); strcat(path, g_csel); strcat(path, "/messages");
     int st = api("POST", path, body);
     if (st != 200 && st != 201) { say_err(st, "Sending"); return -1; }
+    /* v0.9.15.3: the answer is the message: shown at once, and the
+       gateway's copy of it is recognised by its id and not doubled */
+    msg_append(g_buf);
     return 0;
+}
+
+static int g_scroll;            /* lines up from the bottom */
+
+/* ── the gateway (v0.9.15.3) ───────────────────────────────────────────
+ * Discord's WebSocket. Opened once the REST sign-in worked:
+ *   <- 10 HELLO {heartbeat_interval}
+ *   -> 2 IDENTIFY {token, properties, intents (bots only)}   or
+ *   -> 6 RESUME {token, session_id, seq} after a drop
+ *   -> 1 HEARTBEAT {last seq} every interval; <- 11 ACK. No ACK before the
+ *      next beat: the connection is a zombie -- drop it and resume.
+ *   <- 0 DISPATCH {t, s, d}: READY, MESSAGE_CREATE/UPDATE/DELETE,
+ *      TYPING_START, PRESENCE_UPDATE, ...
+ *   <- 1 send a heartbeat now; 7 reconnect and resume; 9 the session is
+ *      invalid (d: resumable or not).
+ * Close codes 4004 (token refused), 4010-4014 (bad shard/version/intents)
+ * end it for good; anything else is tried again, 2 s, 4 s, ... up to 60 s.
+ * Nothing here waits for the network except opening the connection. */
+#define GW_BUF_MAX   (2 * 1024 * 1024)      /* READY on a big account is large */
+#define GW_BUF_MIN   (192 * 1024)
+#define I_GUILDS 1
+#define I_PRES   256        /* privileged */
+#define I_GMSG   512
+#define I_GTYPE  2048
+#define I_DMSG   4096
+#define I_DTYPE  16384
+#define I_CONTENT 32768     /* privileged */
+
+enum { GW_OFF, GW_WAIT_HELLO, GW_LIVE, GW_BACKOFF, GW_DEAD };
+static int      g_gws = GW_OFF;
+static char    *g_gwb; static int g_gwcap;
+static char     g_sess[72], g_resume_url[128];
+static int      g_seq = -1, g_acked = 1;
+static uint32_t g_hb_ms, g_hb_last, g_hb_first, g_retry_at, g_retry_wait = 2;
+static int      g_intents = I_GUILDS | I_PRES | I_GMSG | I_GTYPE | I_DMSG | I_DTYPE | I_CONTENT;
+static char     g_gw_note[96];      /* why it is not live, for the header */
+static int      g_resumes, g_identifies, g_resume_fails;
+
+/* who is online: a friend's id and a letter (o online, i idle, d dnd) */
+typedef struct { char id[24]; char st; } dpres_t;
+static dpres_t  g_pres[128]; static int g_npres;
+static char pres_of(const char *id)
+{
+    for (int i = 0; i < g_npres; i++) if (!strcmp(g_pres[i].id, id)) return g_pres[i].st;
+    return 0;
+}
+static void pres_set(const char *id, const char *st)
+{
+    if (!id[0]) return;
+    char c = !strcmp(st, "online") ? 'o' : !strcmp(st, "idle") ? 'i' : !strcmp(st, "dnd") ? 'd' : 0;
+    for (int i = 0; i < g_npres; i++)
+        if (!strcmp(g_pres[i].id, id)) { g_pres[i].st = c; return; }
+    if (!c) return;
+    if (g_npres >= 128) memmove(&g_pres[0], &g_pres[1], sizeof g_pres[0] * --g_npres);
+    cpy(g_pres[g_npres].id, id, sizeof g_pres[0].id); g_pres[g_npres].st = c; g_npres++;
+}
+
+/* unread: channel ids with something new, and how many of those mention
+   us (or are a DM); the guild a channel is in, for the dot on the rail */
+typedef struct { char ch[24], guild[24]; int ment; } dunread_t;
+static dunread_t g_unr[64]; static int g_nunr;
+static dunread_t *unread_of(const char *ch)
+{
+    for (int i = 0; i < g_nunr; i++) if (!strcmp(g_unr[i].ch, ch)) return &g_unr[i];
+    return 0;
+}
+static void unread_mark(const char *ch, const char *guild, int ment)
+{
+    dunread_t *u = unread_of(ch);
+    if (!u) {
+        if (g_nunr >= 64) memmove(&g_unr[0], &g_unr[1], sizeof g_unr[0] * --g_nunr);
+        u = &g_unr[g_nunr++];
+        cpy(u->ch, ch, sizeof u->ch); cpy(u->guild, guild[0] ? guild : HOME, sizeof u->guild); u->ment = 0;
+    }
+    u->ment += ment;
+}
+static void unread_clear(const char *ch)
+{
+    for (int i = 0; i < g_nunr; i++)
+        if (!strcmp(g_unr[i].ch, ch)) { memmove(&g_unr[i], &g_unr[i + 1], sizeof g_unr[0] * (size_t)(g_nunr - i - 1)); g_nunr--; return; }
+}
+/* 0 none, 1 unread, 2+ mentions + 1 */
+static int guild_unread(const char *gid)
+{
+    int r = 0;
+    for (int i = 0; i < g_nunr; i++)
+        if (!strcmp(g_unr[i].guild, gid)) { if (!r) r = 1; r += g_unr[i].ment; }
+    return r;
+}
+
+/* typing: who, where, until when (ticks) */
+static char     g_typ_name[40], g_typ_ch[24], g_typ_uid[24];
+static uint32_t g_typ_until;
+
+static int  gw_send(const char *s) { return ws_send_text(s); }
+static void gw_heartbeat(void)
+{
+    char b[48];
+    if (g_seq < 0) strcpy(b, "{\"op\":1,\"d\":null}");
+    else {
+        strcpy(b, "{\"op\":1,\"d\":");
+        char d[12]; int k = 0, v = g_seq; do { d[k++] = (char)('0' + v % 10); v /= 10; } while (v);
+        int n = (int)strlen(b); while (k) b[n++] = d[--k]; b[n] = 0;
+        strcat(b, "}");
+    }
+    g_acked = 0;
+    g_hb_last = boot_ms();
+    gw_send(b);
+}
+/* the token as a JSON string (it never holds quotes, but be sure) */
+static void put_tok(char *o)
+{
+    int n = (int)strlen(o);
+    for (const char *p = g_tok; *p && n < 400; p++) if (*p != '"' && *p != '\\') o[n++] = *p;
+    o[n] = 0;
+}
+static void gw_identify(void)
+{
+    static char b[640];
+    strcpy(b, "{\"op\":2,\"d\":{\"token\":\"");
+    if (!g_user) strcat(b, "Bot ");
+    put_tok(b);
+    strcat(b, "\",\"properties\":{\"os\":\"HavenDOS\",\"browser\":\"HavenDOS\",\"device\":\"HavenDOS\"},"
+              "\"compress\":false,\"large_threshold\":50");
+    if (!g_user) {
+        char d[12]; int k = 0, v = g_intents; do { d[k++] = (char)('0' + v % 10); v /= 10; } while (v);
+        strcat(b, ",\"intents\":");
+        int n = (int)strlen(b); while (k) b[n++] = d[--k]; b[n] = 0;
+    } else
+        strcat(b, ",\"presence\":{\"status\":\"online\",\"since\":0,\"activities\":[],\"afk\":false}");
+    strcat(b, "}}");
+    g_identifies++;
+    gw_send(b);
+}
+static void gw_resume(void)
+{
+    static char b[400];
+    strcpy(b, "{\"op\":6,\"d\":{\"token\":\"");
+    if (!g_user) strcat(b, "Bot ");
+    put_tok(b);
+    strcat(b, "\",\"session_id\":\""); strcat(b, g_sess); strcat(b, "\",\"seq\":");
+    char d[12]; int k = 0, v = g_seq < 0 ? 0 : g_seq; do { d[k++] = (char)('0' + v % 10); v /= 10; } while (v);
+    int n = (int)strlen(b); while (k) b[n++] = d[--k]; b[n] = 0;
+    strcat(b, "}}");
+    g_resumes++;
+    gw_send(b);
+}
+
+/* open the connection; HELLO is answered in gw_tick() */
+static void gw_connect(void)
+{
+    if (!g_gwb) {
+        for (g_gwcap = GW_BUF_MAX; g_gwcap >= GW_BUF_MIN && !(g_gwb = (char *)kmalloc((uint32_t)g_gwcap)); g_gwcap /= 2) { }
+        if (!g_gwb) { g_gws = GW_DEAD; cpy(g_gw_note, "Not live: no memory", sizeof g_gw_note); klog(KLOG_WARN, "discord: gateway off, no memory for its buffer"); return; }
+    }
+    const char *url = g_sess[0] && g_resume_url[0] ? g_resume_url : g_gw;
+    static char u[200];
+    cpy(u, url, sizeof u);
+    /* resume_gateway_url comes without the query */
+    if (url == g_resume_url && !strchr(u, '?')) { const char *q = strchr(g_gw, '?'); if (q) strncat(u, q, sizeof u - strlen(u) - 1); }
+    int r = ws_open(u, 0, 0);
+    klog(r < 0 ? KLOG_WARN : KLOG_INFO, "discord: gateway %s %s: %s", url == g_resume_url ? "resume at" : "open", u, r < 0 ? ws_strerror(r) : "connected");
+    if (r < 0) {
+        /* a resume address that will not answer twice: start over at the
+           main one, with a fresh IDENTIFY */
+        if (url == g_resume_url && ++g_resume_fails >= 2) { g_sess[0] = 0; g_resume_url[0] = 0; g_seq = -1; g_resume_fails = 0; }
+        cpy(g_gw_note, "Not live: retrying", sizeof g_gw_note);
+        g_gws = GW_BACKOFF; g_retry_at = boot_ms() + g_retry_wait * 1000u;
+        if (g_retry_wait < 60) g_retry_wait *= 2;
+        return;
+    }
+    g_resume_fails = 0;
+    g_gws = GW_WAIT_HELLO; g_hb_ms = 0; g_acked = 1;
+    g_hb_first = boot_ms();
+}
+static void gw_start(void)
+{
+    g_sess[0] = 0; g_resume_url[0] = 0; g_seq = -1; g_retry_wait = 2; g_gw_note[0] = 0;
+    gw_connect();
+}
+static void gw_stop(void)
+{
+    if (g_gws != GW_OFF && g_gws != GW_DEAD) ws_shutdown(1000);    /* the session ends with the app */
+    g_gws = GW_OFF;
+}
+static int gw_live(void) { return g_gws == GW_LIVE; }
+
+/* the connection dropped (or we dropped it): when and how to come back */
+static void gw_lost(int code)
+{
+    ws_shutdown(4000);           /* not 1000: the session stays resumable */
+    klog(code >= 4000 ? KLOG_WARN : KLOG_INFO, "discord: gateway closed, code %d, seq %d", code, g_seq);
+    if (code == 4004) {
+        g_gws = GW_DEAD; cpy(g_gw_note, "Not live: token refused", sizeof g_gw_note); return;
+    }
+    if (code == 4014 && !g_user && (g_intents & (I_PRES | I_CONTENT))) {
+        /* privileged intents not turned on for the bot: without them */
+        g_intents &= ~(I_PRES | I_CONTENT);
+        g_sess[0] = 0; g_seq = -1;
+        g_gws = GW_BACKOFF; g_retry_at = boot_ms(); return;
+    }
+    if (code >= 4010 && code <= 4014) {
+        g_gws = GW_DEAD; cpy(g_gw_note, "Not live: refused", sizeof g_gw_note); return;
+    }
+    if (code == 4007 || code == 4009) { g_sess[0] = 0; g_seq = -1; }   /* bad seq, session timed out */
+    g_gws = GW_BACKOFF; g_retry_at = boot_ms() + g_retry_wait * 1000u;
+    if (g_retry_wait < 60) g_retry_wait *= 2;
+    cpy(g_gw_note, "Reconnecting...", sizeof g_gw_note);
+}
+
+static int chan_index(const char *id)
+{
+    for (int i = 0; i < g_nc; i++) if (!strcmp(g_c[i].id, id)) return i;
+    return -1;
+}
+static int msg_index(const char *id)
+{
+    for (int i = 0; i < g_nm; i++) if (!strcmp(g_m[i].id, id)) return i;
+    return -1;
+}
+/* a message object onto the end of the open channel; 1 when added */
+static int msg_append(const char *o)
+{
+    char id[24]; fstr(o, "id", id, sizeof id);
+    if (!id[0] || msg_index(id) >= 0) return 0;
+    if (g_nm >= MAXM) { memmove(&g_m[0], &g_m[1], sizeof g_m[0] * (MAXM - 1)); g_nm = MAXM - 1; }
+    on_msg(o);
+    return 1;
+}
+static int mentions_me(const char *d)
+{
+    if (!g_me[0]) return 0;
+    if (field(d, "mention_everyone") && !strncmp(field(d, "mention_everyone"), "true", 4)) return 1;
+    const char *ms = field(d, "mentions");
+    if (!ms) return 0;
+    /* each {"id":...} in the array */
+    ms = ws(ms);
+    if (*ms != '[') return 0;
+    for (ms++;;) {
+        ms = ws(ms);
+        if (*ms != '{') return 0;
+        char id[24]; fstr(ms, "id", id, sizeof id);
+        if (!strcmp(id, g_me)) return 1;
+        ms = ws(skip_val(ms));
+        if (*ms == ',') ms++;
+    }
+}
+/* a display name from a user object */
+static void user_name(const char *u, char *o, int cap)
+{
+    fstr(u, "global_name", o, cap);
+    if (!o[0]) fstr(u, "username", o, cap);
+}
+static void name_for(const char *uid, char *o, int cap)
+{
+    o[0] = 0;
+    for (int i = 0; i < g_nf; i++) if (!strcmp(g_f[i].id, uid)) { cpy(o, g_f[i].name, cap); return; }
+    for (int i = g_nm - 1; i >= 0; i--) if (!strcmp(g_m[i].aid, uid)) { cpy(o, g_m[i].author, cap); return; }
+    cpy(o, "Someone", cap);
+}
+
+static void on_presence_item(const char *o)
+{
+    char id[24] = "", st[16];
+    const char *u = field(o, "user");
+    if (u) fstr(u, "id", id, sizeof id);
+    if (!id[0]) fstr(o, "user_id", id, sizeof id);
+    fstr(o, "status", st, sizeof st);
+    pres_set(id, st);
+}
+
+/* one dispatch; 1 when the screen should change */
+static int gw_dispatch(const char *t, const char *d)
+{
+    if (!strcmp(t, "READY")) {
+        klog(KLOG_INFO, "discord: READY%s", ws_truncated() ? " (longer than the buffer: the rest dropped)" : "");
+        fstr(d, "session_id", g_sess, sizeof g_sess);
+        fstr(d, "resume_gateway_url", g_resume_url, sizeof g_resume_url);
+        const char *u = field(d, "user");
+        if (u && !g_me[0]) fstr(u, "id", g_me, sizeof g_me);
+        const char *p = field(d, "presences");
+        if (p) each(p, on_presence_item);
+        g_retry_wait = 2; g_gw_note[0] = 0;
+        return 1;
+    }
+    if (!strcmp(t, "RESUMED")) { g_retry_wait = 2; g_gw_note[0] = 0; return 1; }
+    if (!strcmp(t, "READY_SUPPLEMENTAL")) {
+        const char *mp = field(d, "merged_presences");
+        const char *f = mp ? field(mp, "friends") : 0;
+        if (f) each(f, on_presence_item);
+        return 1;
+    }
+    if (!strcmp(t, "PRESENCE_UPDATE")) { on_presence_item(d); return 1; }
+    if (!strcmp(t, "GUILD_CREATE") && g_ng < MAXG) {
+        char id[24]; fstr(d, "id", id, sizeof id);
+        for (int i = 0; i < g_ng; i++) if (!strcmp(g_g[i].id, id)) return 0;
+        const char *pr = field(d, "properties");      /* newer clients' shape */
+        on_guild(pr && !field(d, "name") ? pr : d);
+        if (g_ng && !g_g[g_ng - 1].id[0]) cpy(g_g[g_ng - 1].id, id, sizeof g_g[0].id);
+        return 1;
+    }
+    char ch[24], gid[24];
+    fstr(d, "channel_id", ch, sizeof ch);
+    fstr(d, "guild_id", gid, sizeof gid);
+    if (!strcmp(t, "MESSAGE_CREATE")) {
+        const char *a = field(d, "author"); char aid[24] = "";
+        if (a) fstr(a, "id", aid, sizeof aid);
+        if (!strcmp(aid, g_typ_uid) && !strcmp(ch, g_typ_ch)) g_typ_until = 0;
+        if (!strcmp(ch, g_csel)) {
+            int at_bottom = g_scroll == 0;
+            int r = msg_append(d);
+            if (r && !at_bottom) g_scroll += 2;     /* keep what was being read in place */
+            return r;
+        }
+        if (g_me[0] && !strcmp(aid, g_me)) return 0;            /* our own, elsewhere */
+        int dm = !gid[0];
+        int ment = dm || mentions_me(d);
+        unread_mark(ch, gid, ment);
+        if (ment) {
+            static char note[120]; char who[40]; char text[64];
+            if (a) user_name(a, who, sizeof who); else cpy(who, "Someone", sizeof who);
+            fstr(d, "content", text, sizeof text);
+            cpy(note, who, sizeof note); strcat(note, dm ? ": " : " mentioned you: ");
+            strncat(note, text[0] ? text : "[an attachment]", sizeof note - strlen(note) - 1);
+            toast_info(note);
+        }
+        return 1;
+    }
+    if (!strcmp(t, "MESSAGE_UPDATE")) {
+        if (strcmp(ch, g_csel)) return 0;
+        char id[24]; fstr(d, "id", id, sizeof id);
+        int i = msg_index(id);
+        if (i < 0 || !field(d, "content")) return 0;     /* an embed appearing, not an edit */
+        /* re-read it in place: on_msg writes at g_nm */
+        int keep = g_nm; dmsg_t save = g_m[i];
+        g_nm = i; on_msg(d); g_nm = keep;
+        if (!g_m[i].author[0]) { cpy(g_m[i].author, save.author, sizeof save.author); cpy(g_m[i].aid, save.aid, sizeof save.aid); g_m[i].mine = save.mine; }
+        if (!g_m[i].time[0]) memcpy(g_m[i].time, save.time, sizeof save.time);
+        g_m[i].edited = 1;
+        return 1;
+    }
+    if (!strcmp(t, "MESSAGE_DELETE")) {
+        if (strcmp(ch, g_csel)) return 0;
+        char id[24]; fstr(d, "id", id, sizeof id);
+        int i = msg_index(id);
+        if (i < 0) return 0;
+        memmove(&g_m[i], &g_m[i + 1], sizeof g_m[0] * (size_t)(g_nm - i - 1));
+        g_nm--;
+        return 1;
+    }
+    if (!strcmp(t, "TYPING_START")) {
+        char uid[24]; fstr(d, "user_id", uid, sizeof uid);
+        if (strcmp(ch, g_csel) || !strcmp(uid, g_me)) return 0;
+        const char *mb = field(d, "member");
+        g_typ_name[0] = 0;
+        if (mb) {
+            fstr(mb, "nick", g_typ_name, sizeof g_typ_name);
+            const char *u = field(mb, "user");
+            if (!g_typ_name[0] && u) user_name(u, g_typ_name, sizeof g_typ_name);
+        }
+        if (!g_typ_name[0]) name_for(uid, g_typ_name, sizeof g_typ_name);
+        cpy(g_typ_ch, ch, sizeof g_typ_ch); cpy(g_typ_uid, uid, sizeof g_typ_uid);
+        g_typ_until = get_ticks() + 1000u;              /* 10 s */
+        return 1;
+    }
+    if (!strcmp(t, "CHANNEL_CREATE") && !gid[0] && !strcmp(g_gsel, HOME)) {
+        char id[24]; fstr(d, "id", id, sizeof id);
+        if (chan_index(id) < 0 && g_nc < MAXC) { on_dm(d); return 1; }
+    }
+    return 0;
+}
+
+/* the gateway's share of the loop; 1 when the screen should change */
+static int gw_tick(void)
+{
+    int changed = 0;
+    if (g_gws == GW_OFF || g_gws == GW_DEAD) return 0;
+    if (g_gws == GW_BACKOFF) {
+        if ((int32_t)(boot_ms() - g_retry_at) < 0) return 0;
+        gw_connect();
+        return 1;
+    }
+    /* typing runs out */
+    if (g_typ_until && (int32_t)(get_ticks() - g_typ_until) >= 0) { g_typ_until = 0; changed = 1; }
+    for (int k = 0; k < 16; k++) {
+        int n = ws_poll(g_gwb, g_gwcap);
+        if (n == WS_NONE) break;
+        if (n < 0) { gw_lost(ws_close_code()); return 1; }
+        int op = fint(g_gwb, "op");
+        const char *d = field(g_gwb, "d");
+        if (op == 0) {
+            char t[40]; fstr(g_gwb, "t", t, sizeof t);
+            const char *sv = field(g_gwb, "s");
+            if (sv && *sv >= '0' && *sv <= '9') g_seq = fint(g_gwb, "s");
+            if (d) changed |= gw_dispatch(t, d);
+        } else if (op == 10) {
+            g_hb_ms = d ? (uint32_t)fint(d, "heartbeat_interval") : 41250u;
+            if (g_hb_ms < 1000) g_hb_ms = 1000;
+            /* the first beat after interval * jitter, as Discord asks */
+            g_hb_last = boot_ms() - (g_hb_ms - (g_hb_ms * (boot_ms() % 100u)) / 100u);
+            g_acked = 1;
+            if (g_sess[0]) gw_resume(); else gw_identify();
+            g_gws = GW_LIVE;
+            changed = 1;
+        } else if (op == 11) g_acked = 1;
+        else if (op == 1) gw_heartbeat();
+        else if (op == 7) { ws_shutdown(4000); g_gws = GW_BACKOFF; g_retry_at = boot_ms(); return 1; }
+        else if (op == 9) {
+            int resumable = d && !strncmp(d, "true", 4);
+            if (!resumable) { g_sess[0] = 0; g_seq = -1; }
+            ws_shutdown(4000); g_gws = GW_BACKOFF; g_retry_at = boot_ms() + 1000u + boot_ms() % 4000u;
+            return 1;
+        }
+    }
+    if (g_gws == GW_WAIT_HELLO && boot_ms() - g_hb_first > 20000u) { gw_lost(0); return 1; }
+    if (g_gws == GW_LIVE && g_hb_ms && boot_ms() - g_hb_last >= g_hb_ms) {
+        if (!g_acked) { gw_lost(0); return 1; }          /* a zombie: no ACK since the last beat */
+        gw_heartbeat();
+    }
+    return changed;
 }
 
 /* ── drawing ───────────────────────────────────────────────────────── */
@@ -602,7 +1039,6 @@ static int send_msg(const char *text)
 #define C_FIELD  0x383a40u
 #define C_RED    0xf23f43u
 
-static int g_scroll;            /* lines up from the bottom */
 
 static void initials(const char *name, char *o)
 {
@@ -660,6 +1096,21 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
         int tw = px_text_w(ini, fp, 1);
         px_text(x + (s - tw) / 2, y + (s - px_text_h(fp, 1)) / 2, ini, fp, 1, C_HEAD, on ? C_BLURP : C_SEL, 0);
         if (on) px_round(0, y + s / 4, 4, s / 2, 2, C_HEAD, C_RAIL);
+        else {
+            /* v0.9.15.3: something new there -- a pip; mentions -- a count */
+            int u = guild_unread(i < 0 ? HOME : g_g[i].id);
+            if (u) px_round(0, y + s / 2 - 4, 4, 8, 2, C_HEAD, C_RAIL);
+            if (u > 1) {
+                char nb[6]; int k = 0, v = u - 1; if (v > 99) v = 99;
+                if (v >= 10) nb[k++] = (char)('0' + v / 10);
+                nb[k++] = (char)('0' + v % 10); nb[k] = 0;
+                int bs = fp + fp / 3, bx = x + s - bs + 2, by = y + s - bs + 2;
+                px_round(bx - 2, by - 2, bs + 4, bs + 4, (bs + 4) / 2, C_RAIL, C_RAIL);
+                px_round(bx, by, bs, bs, bs / 2, C_RED, C_RAIL);
+                int nw = px_text_w(nb, fp * 4 / 5, 1);
+                px_text(bx + (bs - nw) / 2, by + (bs - px_text_h(fp * 4 / 5, 1)) / 2, nb, fp * 4 / 5, 1, 0xffffffu, C_RED, 0);
+            }
+        }
         g_hits[g_nhits++] = (hit_t){ { x, y, s, s }, 1, i };
     }
     /* the channels */
@@ -681,13 +1132,24 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
             continue;
         }
         int on = !strcmp(g_c[i].id, g_csel);
+        dunread_t *un = on ? 0 : unread_of(g_c[i].id);
         prect_t r = { rail + fp / 2, y, side - fp, lh };
         int hov = pxui_hit(r, in);
         if (on || hov) px_round(r.x, r.y, r.w, r.h, 4, on ? C_SEL : 0x35373cu, C_SIDE);
         uint32_t bgc = on ? C_SEL : hov ? 0x35373cu : C_SIDE;
         const char *mark = home ? "@" : "#";
+        if (un) px_round(rail, y + lh / 2 - 4, 4, 8, 2, C_HEAD, C_SIDE);
         px_text(r.x + fp / 2, y + (lh - px_text_h(fp, 0)) / 2, mark, fp, 0, C_MUTED, bgc, 0);
-        px_text(r.x + fp / 2 + px_text_w("# ", fp, 0), y + (lh - px_text_h(fp, 0)) / 2, g_c[i].name, fp, on, on ? C_HEAD : C_MUTED, bgc, r.w - fp * 2);
+        px_text(r.x + fp / 2 + px_text_w("# ", fp, 0), y + (lh - px_text_h(fp, 0)) / 2, g_c[i].name, fp, on || un, on || un ? C_HEAD : C_MUTED, bgc, r.w - fp * 2 - (un && un->ment ? fp * 2 : 0));
+        if (un && un->ment) {
+            char nb[6]; int k = 0, v = un->ment > 99 ? 99 : un->ment;
+            if (v >= 10) nb[k++] = (char)('0' + v / 10);
+            nb[k++] = (char)('0' + v % 10); nb[k] = 0;
+            int bw = px_text_w(nb, fp * 4 / 5, 1) + fp * 2 / 3, bh = fp + fp / 4;
+            int bx = r.x + r.w - bw - fp / 3, by = y + (lh - bh) / 2;
+            px_round(bx, by, bw, bh, bh / 2, C_RED, bgc);
+            px_text(bx + fp / 3, by + (bh - px_text_h(fp * 4 / 5, 1)) / 2, nb, fp * 4 / 5, 1, 0xffffffu, C_RED, 0);
+        }
         if (on) cname = g_c[i].name;
         g_hits[g_nhits++] = (hit_t){ r, 2, i };
         y += lh + 2;
@@ -701,7 +1163,10 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
             int hov = pxui_hit(r, in);
             if (hov) px_round(r.x, r.y, r.w, r.h, 4, 0x35373cu, C_SIDE);
             uint32_t bgc = hov ? 0x35373cu : C_SIDE;
-            px_round(r.x + fp / 2, y + lh / 2 - 4, 8, 8, 4, C_SEL, bgc);     /* not presence: that needs the gateway */
+            /* v0.9.15.3: the real dot, from the gateway */
+            char pc = pres_of(g_f[i].id);
+            px_round(r.x + fp / 2, y + lh / 2 - 4, 8, 8, 4,
+                     pc == 'o' ? 0x23a55au : pc == 'i' ? 0xf0b232u : pc == 'd' ? C_RED : 0x80848eu, bgc);
             px_text(r.x + fp / 2 + px_text_w("# ", fp, 0), y + (lh - px_text_h(fp, 0)) / 2, g_f[i].name, fp, 0, C_MUTED, bgc, r.w - fp * 2);
             g_hits[g_nhits++] = (hit_t){ r, 3, i };
             y += lh + 2;
@@ -712,10 +1177,20 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
     px_text(mx + fp, fp, home ? "@" : "#", fp + 2, 1, C_MUTED, C_BG, 0);
     px_text(mx + fp + px_text_w("# ", fp + 2, 1), fp, cname, fp + 2, 1, C_HEAD, C_BG, mw / 2);
     if (g_status[0]) px_text(mx + mw / 2, fp + 2, g_status, fp * 9 / 10, 0, C_RED, C_BG, mw / 2 - fp);
-    else px_text(W - fp - px_text_w("F5 refresh", fp * 9 / 10, 0), fp + 2, "F5 refresh", fp * 9 / 10, 0, C_MUTED, C_BG, 0);
+    else if (gw_live()) {
+        /* v0.9.15.3: a green dot -- messages arrive by themselves */
+        int lw = px_text_w("Live", fp * 9 / 10, 0);
+        px_round(W - fp - lw - fp, fp + 2 + px_text_h(fp * 9 / 10, 0) / 2 - 4, 8, 8, 4, 0x23a55au, C_BG);
+        px_text(W - fp - lw, fp + 2, "Live", fp * 9 / 10, 0, C_MUTED, C_BG, 0);
+    } else {
+        const char *t = g_gw_note[0] ? g_gw_note : "F5 refresh";
+        int tw0 = px_text_w(t, fp * 9 / 10, 0); if (tw0 > mw / 2) tw0 = mw / 2;
+        px_text(W - fp - tw0, fp + 2, t, fp * 9 / 10, 0, C_MUTED, C_BG, mw / 2);
+    }
     px_fill(mx, fp * 3, mw, 1, C_RAIL);
     int fh = lh + fp, fy = H - fh - fp;
-    int top = fp * 3 + fp / 2, bottom = fy - fp / 2;
+    int typing = g_typ_until && !strcmp(g_typ_ch, g_csel);
+    int top = fp * 3 + fp / 2, bottom = fy - fp / 2 - (typing ? lh - fp / 2 : 0);
     int tw = mw - fp * 3;
     /* from the newest up; g_scroll lines above the bottom */
     int cy = bottom + g_scroll * lh;
@@ -728,11 +1203,17 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
         if (cy > bottom) continue;
         uint32_t ac = m->mine ? C_BLURP : 0xe8a87cu;
         int aw = px_text(mx + fp, cy, m->author, fp, 1, ac, C_BG, tw / 2);
-        px_text(mx + fp + aw + fp, cy + 2, m->time, fp * 4 / 5, 0, C_MUTED, C_BG, 0);
+        int tmw = px_text(mx + fp + aw + fp, cy + 2, m->time, fp * 4 / 5, 0, C_MUTED, C_BG, 0);
+        if (m->edited) px_text(mx + fp + aw + fp + tmw + fp / 2, cy + 2, "(edited)", fp * 4 / 5, 0, C_MUTED, C_BG, 0);
         wrap(m->text, tw, fp, 1, mx + fp, cy + lh, lh, C_TEXT);
     }
     px_canvas_clip(0, 0, W, H);
     if (!g_nm) px_text(mx + fp, top + fp, g_csel[0] ? "No messages here yet." : home ? "Pick a friend to talk to." : "", fp, 0, C_MUTED, C_BG, 0);
+    /* v0.9.15.3: who is typing, in the gap above the field */
+    if (typing) {
+        static char tl[80]; cpy(tl, g_typ_name, 40); strcat(tl, " is typing...");
+        px_text(mx + fp, fy - lh + fp / 4, tl, fp * 4 / 5, 1, C_TEXT, C_BG, mw - fp * 2);
+    }
     /* the field */
     prect_t fr = { mx + fp, fy, mw - fp * 2, fh };
     if (in && in->pressed) *focus = pxui_hit(fr, in) || *focus;
@@ -1074,10 +1555,13 @@ void app_discord(void)
         }
         busy("Connecting...", input, &focus);
         if (fetch_all() == 0) break;
+        gw_stop();
         /* a refused token goes back to the sign-in screen; anything else
            (no network) can be tried again from there too */
         need_ui = 1; want_qr = 0;
     }
+    /* v0.9.15.3: live from here on, when Discord lets us */
+    if (g_gws == GW_OFF || g_gws == GW_DEAD) { busy("Going live...", input, &focus); g_status[0] = 0; gw_start(); }
     pxui_take_wheel(1);
     pxui_in_t in; memset(&in, 0, sizeof in);
     uint32_t last = get_ticks(), idle_since = get_ticks();
@@ -1123,7 +1607,7 @@ void app_discord(void)
         pxui_end();
         if ((k == '\n' || k == '\r') && input[0] && g_csel[0]) {
             busy("Sending...", input, &focus);
-            if (send_msg(input) == 0) { input[0] = 0; g_status[0] = 0; load_messages(); g_scroll = 0; }
+            if (send_msg(input) == 0) { input[0] = 0; g_status[0] = 0; if (!gw_live()) load_messages(); g_scroll = 0; }
             last = get_ticks();
             memset(&in, 0, sizeof in);
             continue;
@@ -1133,7 +1617,8 @@ void app_discord(void)
             g_status[0] = 0;
             int r = ask_token();
             if (r == 2) r = qr_login();
-            if (r == 1) { busy("Connecting...", input, &focus); fetch_all(); last = get_ticks(); }
+            if (r == 1) { gw_stop(); busy("Connecting...", input, &focus); if (fetch_all() == 0) gw_start(); last = get_ticks(); }
+            else if (g_gws != GW_OFF && !ws_is_open()) gw_start();     /* the QR screen used the WebSocket */
             memset(&in, 0, sizeof in);
             continue;
         }
@@ -1143,7 +1628,9 @@ void app_discord(void)
             pxui_poll(&in);
             if (in.key >= 0 || in.pressed || in.released || in.wheel || in.right) { idle_since = get_ticks(); break; }
             if (in.in && (in.mx != lmx || in.my != lmy)) { lmx = in.mx; lmy = in.my; break; }   /* hover */
-            if (!input[0] && g_csel[0] && get_ticks() - last >= 2000u && get_ticks() - idle_since >= 300u) {
+            if (gw_tick()) { memset(&in, 0, sizeof in); in.key = -1; break; }
+            /* without the gateway: ask again every 20 s */
+            if (!gw_live() && !input[0] && g_csel[0] && get_ticks() - last >= 2000u && get_ticks() - idle_since >= 300u) {
                 last = get_ticks();
                 load_messages();
                 memset(&in, 0, sizeof in); in.key = -1;
@@ -1152,5 +1639,6 @@ void app_discord(void)
             kpoll_sleep_ms(8);
         }
     }
+    gw_stop();
     pxui_take_wheel(0);
 }

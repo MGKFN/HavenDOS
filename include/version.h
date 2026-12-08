@@ -141,14 +141,16 @@
    windows, and a Discord app. */
 /* v0.9.15.2: Discord logs in with a QR code -- scanned with the Discord
    app on Kyan's iPhone (net/ws.c, shell/qr.c, RSA through BearSSL). */
-#define HAVENDOS_VER_BUILD  2
+/* v0.9.15.3: Discord's gateway -- messages, edits, deletes, typing and
+   online dots as they happen; three TLS connections at once. */
+#define HAVENDOS_VER_BUILD  3
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.15.2"
+#define HAVENDOS_VER_NUM    "0.9.15.3"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

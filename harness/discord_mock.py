@@ -73,9 +73,23 @@ class H(http.server.BaseHTTPRequestHandler):
         nid[0] += 1
         m = msg(nid[0], "kyan" if self.user else "bot", d["content"], time.strftime("%H:%M", time.gmtime())); M.setdefault(c, []).append(m)
         self._send(200, m)
+        try: gw_post_hook(m, c)
+        except NameError: pass
     def log_message(self, *a): pass
+def _tls_ctx():
+    """v0.9.15.3: MOCK_TLS=<dir> (https_0912.py --make-certs, /tmp/hd_https)
+    serves REST as https:// and the gateway as wss:// with <dir>/good.pem,
+    for an ISO built to trust <dir>/ca.pem -- two TLS connections at once,
+    as on discord.com."""
+    d = _os.environ.get("MOCK_TLS")
+    if not d: return None
+    import ssl
+    c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    c.load_cert_chain(d + "/good.pem", d + "/good.key")
+    return c
 def start(port=8765):
     s = http.server.ThreadingHTTPServer(("0.0.0.0", port), H)
+    if _tls_ctx(): s.socket = _tls_ctx().wrap_socket(s.socket, server_side=True)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return s
 
@@ -129,11 +143,133 @@ def start_ra(port=8766):
         asyncio.run(main())
     threading.Thread(target=run, daemon=True).start()
 
+
+# ── v0.9.15.3: the gateway, ws://:8767/?v=10&encoding=json ──────────────
+# Plays Discord's gateway: HELLO, IDENTIFY -> READY (with friends'
+# presences), heartbeats answered, then a script of what other people do:
+# Sam types and posts in #havendos, edits and deletes, mentions Kyan in
+# #general, DMs him, goes Do Not Disturb -- then op 7 RECONNECT, which the
+# client must answer with RESUME (and get what it missed replayed). A
+# message POSTed over REST comes back as MESSAGE_CREATE too, as on Discord.
+# GW_HB_MS (heartbeat interval) and GW_STEP_S (seconds between script
+# steps) tune it. Everything is logged to LOG as ("GW ...", ...).
+GW = {"conns": set(), "sent": [], "seq": 0, "sess": "sess-9153", "reconnected": False, "script": False}
+def _gw_ev(t, d):
+    GW["seq"] += 1
+    ev = {"op": 0, "t": t, "s": GW["seq"], "d": d}
+    GW["sent"].append(ev)
+    return ev
+async def _gw_bcast(t, d):
+    ev = _gw_ev(t, d)
+    LOG.append(("GW ->", t, ev["s"]))
+    for c in list(GW["conns"]):
+        try: await c.send(json.dumps(ev))
+        except Exception: pass
+def gw_post_hook(m, channel):
+    """REST created a message: the gateway tells everyone, as Discord does."""
+    d = dict(m); d["channel_id"] = channel
+    if channel in ("11", "12", "14"): d["guild_id"] = "100"
+    loop = GW.get("loop")
+    if loop: asyncio.run_coroutine_threadsafe(_gw_bcast("MESSAGE_CREATE", d), loop)
+async def _gw_script():
+    step = float(_os.environ.get("GW_STEP_S", "4"))
+    await asyncio.sleep(float(_os.environ.get("GW_START_S", "8")))
+    sam = U["sam"]
+    await _gw_bcast("TYPING_START", {"channel_id": "12", "guild_id": "100", "user_id": "6",
+                                     "timestamp": int(time.time()), "member": {"user": sam, "nick": None}})
+    await asyncio.sleep(step)
+    m = msg(1201, "sam", "this one came over the gateway, no refresh!", time.strftime("%H:%M", time.gmtime()))
+    m.update(channel_id="12", guild_id="100"); M["12"].append(m)
+    await _gw_bcast("MESSAGE_CREATE", m)
+    await asyncio.sleep(step)
+    await _gw_bcast("MESSAGE_UPDATE", {"id": "904", "channel_id": "12", "guild_id": "100",
+                                       "content": "Aurora is the one (edited live)", "author": sam,
+                                       "edited_timestamp": "2026-12-08T15:00:00+00:00", "mentions": []})
+    await _gw_bcast("MESSAGE_DELETE", {"id": "902", "channel_id": "12", "guild_id": "100"})
+    await asyncio.sleep(step)
+    m = msg(1202, "sam", "<@5> look at #general", "15:01", mentions=[U["kyan"]])
+    m.update(channel_id="11", guild_id="100"); M["11"].append(m)
+    await _gw_bcast("MESSAGE_CREATE", m)
+    m = msg(1203, "sam", "psst, a DM for you", "15:02")
+    m.update(channel_id="31"); M["31"].append(m)
+    await _gw_bcast("MESSAGE_CREATE", m)
+    m = msg(1204, "mila", "clips are up", "15:02")
+    m.update(channel_id="21", guild_id="200"); M["21"].append(m)
+    await _gw_bcast("MESSAGE_CREATE", m)
+    await _gw_bcast("PRESENCE_UPDATE", {"user": {"id": "6"}, "status": "dnd", "guild_id": "100"})
+    await asyncio.sleep(step)
+    if _os.environ.get("GW_RECONNECT", "1") == "1":
+        GW["reconnected"] = True
+        LOG.append(("GW ->", "op7 RECONNECT"))
+        for c in list(GW["conns"]):
+            await c.send(json.dumps({"op": 7, "d": None}))
+        await asyncio.sleep(1.0)
+        # what happens while it is away is replayed on RESUME
+        m = msg(1205, "sam", "sent while you were reconnecting", "15:03")
+        m.update(channel_id="12", guild_id="100"); M["12"].append(m)
+        await _gw_bcast("MESSAGE_CREATE", m)
+async def _gw(ws):
+    GW["conns"].add(ws)
+    LOG.append(("GW open", ws.request.path))
+    hb = int(_os.environ.get("GW_HB_MS", "41250"))
+    await ws.send(json.dumps({"op": 10, "d": {"heartbeat_interval": hb}}))
+    try:
+        async for raw in ws:
+            m = json.loads(raw); op = m.get("op"); d = m.get("d")
+            if GW.get("reject") and op == 2:
+                LOG.append(("GW <-", "IDENTIFY refused")); await ws.close(4004, "Authentication failed"); return
+            if op == 1:
+                LOG.append(("GW <-", "heartbeat", d))
+                await ws.send(json.dumps({"op": 11}))
+            elif op == 2:
+                tok = d.get("token")
+                LOG.append(("GW <-", "IDENTIFY", tok, d.get("intents"), json.dumps(d.get("properties"))))
+                if tok not in ("usertoken", TOKEN):
+                    await ws.close(4004, "Authentication failed"); return
+                user = U["kyan"] if tok == "usertoken" else U["bot"]
+                ready = {"v": 10, "user": user, "session_id": GW["sess"],
+                         "resume_gateway_url": ("wss" if _tls_ctx() else "ws") + "://10.0.2.2:8767", "guilds": [],
+                         "presences": [{"user": {"id": "6"}, "status": "online"},
+                                       {"user": {"id": "7"}, "status": "idle"}]}
+                await ws.send(json.dumps(_gw_ev("READY", ready)))
+                if not GW["script"]:
+                    GW["script"] = True; asyncio.ensure_future(_gw_script())
+            elif op == 6:
+                LOG.append(("GW <-", "RESUME", d.get("session_id"), d.get("seq")))
+                if GW.get("reject"):
+                    await ws.close(4004, "Authentication failed"); return
+                if d.get("session_id") != GW["sess"]:
+                    await ws.send(json.dumps({"op": 9, "d": False})); continue
+                for ev in GW["sent"]:
+                    if ev["s"] > d.get("seq", 0) and ev["t"] != "READY":
+                        await ws.send(json.dumps(ev))
+                await ws.send(json.dumps(_gw_ev("RESUMED", {})))
+            else:
+                LOG.append(("GW <-", "op", op))
+    finally:
+        GW["conns"].discard(ws)
+        LOG.append(("GW closed", ws.close_code))
+def gw_send_all(obj):
+    """From another thread (the harness): a raw op to every connection."""
+    async def go():
+        for c in list(GW["conns"]): await c.send(json.dumps(obj))
+    asyncio.run_coroutine_threadsafe(go(), GW["loop"]).result(5)
+def start_gw(port=8767):
+    import websockets.asyncio.server as _wss
+    def run():
+        async def main():
+            GW["loop"] = asyncio.get_running_loop()
+            async with _wss.serve(_gw, "0.0.0.0", port, ssl=_tls_ctx()):
+                await asyncio.Future()
+        asyncio.run(main())
+    threading.Thread(target=run, daemon=True).start()
+
 # v0.9.15.1: a stand-in for discord.com/api/v10 over plain HTTP, for the
 # Discord app (shell/discord.c). Put on the installed disk's root:
 #   DISCORD.CFG:  token=testtoken (a bot) or token=usertoken (an account)
 #                 api=http://10.0.2.2:8765/api/v10
+#                 gw=ws://10.0.2.2:8767/?v=10&encoding=json   (v0.9.15.3)
 # and boot with -nic user,model=e1000. Requests go to /tmp/discord_mock.log.
 if __name__ == "__main__":
-    start(); start_ra(); print("discord mock on :8765, remote auth on :8766")
+    start(); start_ra(); start_gw(); print("discord mock on :8765, remote auth on :8766, gateway on :8767")
     while True: time.sleep(60)

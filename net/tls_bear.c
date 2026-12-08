@@ -13,7 +13,11 @@
    dates against the clock. net/tls.c stays for the iPhone (lockdown pairs
    with a client certificate of its own); http.c uses this.
 
-   One connection at a time: the engine and its 33 KB buffer are static. */
+   v0.9.15.3: THREE connections at once, one slot each, found by the TCP
+   socket (fd). Discord keeps its gateway open (a wss:// WebSocket) while
+   sending a message is an https:// request -- two at the same time, and
+   with one static engine the second reset the first. Each slot is the
+   engine, its 33 KB buffer and the certificate checker; ~110 KB, static. */
 #include "../include/tls_bear.h"
 #include "../include/tcp.h"
 #include "../include/string.h"
@@ -24,32 +28,44 @@
 
 extern void net_poll(void);
 
-static br_ssl_client_context  g_sc;
-static br_x509_minimal_context g_xc;
-static unsigned char          g_iobuf[BR_SSL_BUFSIZE_BIDI];
-static br_sslio_context       g_io;
-static int                    g_fd = -1;
-static int                    g_err;          /* BearSSL's last error, or ours */
-static uint32_t               g_timeout_ms = 15000;
+#define TLSB_SLOTS 3
+typedef struct {
+    br_ssl_client_context  sc;
+    br_x509_minimal_context xc;
+    unsigned char          iobuf[BR_SSL_BUFSIZE_BIDI];
+    br_sslio_context       io;
+    int                    fd;            /* -1: free */
+    uint32_t               timeout_ms;
+} tlsb_slot_t;
+static tlsb_slot_t g_s[TLSB_SLOTS] = { { .fd = -1 }, { .fd = -1 }, { .fd = -1 } };
+static int         g_err;                 /* BearSSL's last error, or ours */
+
+static tlsb_slot_t *slot_of(int fd)
+{
+    if (fd < 0) return 0;
+    for (int i = 0; i < TLSB_SLOTS; i++) if (g_s[i].fd == fd) return &g_s[i];
+    return 0;
+}
 
 /* ── the transport: net/tcp.c ─────────────────────────────────────── */
 
 static int low_read(void *ctx, unsigned char *buf, size_t len)
 {
-    int fd = *(int *)ctx;
+    tlsb_slot_t *t = (tlsb_slot_t *)ctx;
+    int fd = t->fd;
     uint32_t start = boot_ms();
     if (len > 4096) len = 4096;
     for (;;) {
         int r = tcp_recv(fd, buf, (uint16_t)len, 200);
         if (r > 0) return r;
         if (r < 0 || tcp_eof(fd)) return -1;
-        if (boot_ms() - start > g_timeout_ms) return -1;
+        if (boot_ms() - start > t->timeout_ms) return -1;
     }
 }
 
 static int low_write(void *ctx, const unsigned char *buf, size_t len)
 {
-    int fd = *(int *)ctx;
+    int fd = ((tlsb_slot_t *)ctx)->fd;
     if (len > 1400) len = 1400;
     int r = tcp_send(fd, buf, (uint16_t)len);
     return r < 0 ? -1 : (int)len;
@@ -65,11 +81,11 @@ static int has_rdrand(void)
 }
 
 void tlsb_entropy(unsigned char out[32]);
-static void seed(void)
+static void seed(tlsb_slot_t *t)
 {
     unsigned char out[32];
     tlsb_entropy(out);
-    br_ssl_engine_inject_entropy(&g_sc.eng, out, sizeof out);
+    br_ssl_engine_inject_entropy(&t->sc.eng, out, sizeof out);
 }
 /* v0.9.15.2: the same 32 bytes for others (Discord's RSA key) */
 void tlsb_entropy(unsigned char out[32])
@@ -115,28 +131,35 @@ static uint32_t days_since_0(uint32_t y, uint32_t m, uint32_t d)
 int tlsb_connect(int fd, const char *host)
 {
     g_err = 0;
-    g_fd = fd;
-    br_ssl_client_init_full(&g_sc, &g_xc, CA_ROOTS, CA_ROOTS_NUM);
-    br_ssl_engine_set_buffer(&g_sc.eng, g_iobuf, sizeof g_iobuf, 1);
+    /* a slot left behind by a socket number now reused is that socket's */
+    tlsb_slot_t *t = slot_of(fd);
+    for (int i = 0; !t && i < TLSB_SLOTS; i++) if (g_s[i].fd < 0) t = &g_s[i];
+    if (!t) { g_err = TLSB_E_BUSY; return -1; }
+    t->fd = fd;
+    t->timeout_ms = 15000;
+    br_ssl_client_init_full(&t->sc, &t->xc, CA_ROOTS, CA_ROOTS_NUM);
+    br_ssl_engine_set_buffer(&t->sc.eng, t->iobuf, sizeof t->iobuf, 1);
 
     /* The clock, for "not yet valid" and "expired". The RTC says local
        time; a few hours either way does not matter to a check in days. */
     {
         uint8_t h, mi, s, d, mo; uint16_t y;
         rtc_get_time(&h, &mi, &s); rtc_get_date(&d, &mo, &y);
-        if (y < 2024) { g_err = TLSB_E_CLOCK; return -1; }
-        br_x509_minimal_set_time(&g_xc, days_since_0(y, mo, d), (uint32_t)h * 3600u + mi * 60u + s);
+        if (y < 2024) { g_err = TLSB_E_CLOCK; t->fd = -1; return -1; }
+        br_x509_minimal_set_time(&t->xc, days_since_0(y, mo, d), (uint32_t)h * 3600u + mi * 60u + s);
     }
-    seed();
-    if (!br_ssl_client_reset(&g_sc, host, 0)) {
-        g_err = br_ssl_engine_last_error(&g_sc.eng);
+    seed(t);
+    if (!br_ssl_client_reset(&t->sc, host, 0)) {
+        g_err = br_ssl_engine_last_error(&t->sc.eng);
+        t->fd = -1;
         return -1;
     }
-    br_sslio_init(&g_io, &g_sc.eng, low_read, &g_fd, low_write, &g_fd);
+    br_sslio_init(&t->io, &t->sc.eng, low_read, t, low_write, t);
     /* The handshake happens on the first flush: push it now, so a refused
-       certificate is an error here and not on the first read. */
-    if (br_sslio_flush(&g_io) < 0) {
-        g_err = br_ssl_engine_last_error(&g_sc.eng);
+       certificate is an error here and not on the first read. The slot
+       stays taken until tlsb_close(), which every caller does on failure. */
+    if (br_sslio_flush(&t->io) < 0) {
+        g_err = br_ssl_engine_last_error(&t->sc.eng);
         if (!g_err) g_err = TLSB_E_IO;
         return -1;
     }
@@ -145,9 +168,10 @@ int tlsb_connect(int fd, const char *host)
 
 int tlsb_send(int fd, const void *data, uint32_t len)
 {
-    (void)fd;
-    if (br_sslio_write_all(&g_io, data, len) < 0 || br_sslio_flush(&g_io) < 0) {
-        g_err = br_ssl_engine_last_error(&g_sc.eng);
+    tlsb_slot_t *t = slot_of(fd);
+    if (!t) { g_err = TLSB_E_IO; return -1; }
+    if (br_sslio_write_all(&t->io, data, len) < 0 || br_sslio_flush(&t->io) < 0) {
+        g_err = br_ssl_engine_last_error(&t->sc.eng);
         return -1;
     }
     return (int)len;
@@ -156,11 +180,12 @@ int tlsb_send(int fd, const void *data, uint32_t len)
 /* Bytes read; -1 when the connection is over (closed or failed). */
 int tlsb_recv(int fd, void *buf, uint32_t len, uint32_t timeout_ms)
 {
-    (void)fd;
-    g_timeout_ms = timeout_ms ? timeout_ms : 15000;
-    int r = br_sslio_read(&g_io, buf, len);
+    tlsb_slot_t *t = slot_of(fd);
+    if (!t) return -1;
+    t->timeout_ms = timeout_ms ? timeout_ms : 15000;
+    int r = br_sslio_read(&t->io, buf, len);
     if (r < 0) {
-        int e = br_ssl_engine_last_error(&g_sc.eng);
+        int e = br_ssl_engine_last_error(&t->sc.eng);
         if (e) g_err = e;
         return -1;
     }
@@ -171,7 +196,9 @@ int tlsb_recv(int fd, void *buf, uint32_t len, uint32_t timeout_ms)
    of a record already here; -1 when the connection is gone */
 int tlsb_pending(int fd)
 {
-    unsigned st = br_ssl_engine_current_state(&g_sc.eng);
+    tlsb_slot_t *t = slot_of(fd);
+    if (!t) return -1;
+    unsigned st = br_ssl_engine_current_state(&t->sc.eng);
     if (st == BR_SSL_CLOSED) return -1;
     if (st & BR_SSL_RECVAPP) return 1;
     int a = tcp_rx_avail(fd);
@@ -180,17 +207,31 @@ int tlsb_pending(int fd)
 
 int tlsb_eof(int fd)
 {
-    (void)fd;
-    unsigned st = br_ssl_engine_current_state(&g_sc.eng);
+    tlsb_slot_t *t = slot_of(fd);
+    if (!t) return 1;
+    unsigned st = br_ssl_engine_current_state(&t->sc.eng);
     return (st & BR_SSL_CLOSED) && !(st & BR_SSL_RECVAPP);
 }
 
 void tlsb_close(int fd)
 {
-    if (br_ssl_engine_current_state(&g_sc.eng) != BR_SSL_CLOSED)
-        br_sslio_close(&g_io);
+    tlsb_slot_t *t = slot_of(fd);
+    if (t) {
+        /* a close_notify only on a connection that got that far: on a
+           dead socket br_sslio_close would wait the full timeout */
+        t->timeout_ms = 1000;
+        if (br_ssl_engine_current_state(&t->sc.eng) != BR_SSL_CLOSED)
+            br_sslio_close(&t->io);
+        t->fd = -1;
+    }
     tcp_close(fd);
-    g_fd = -1;
+}
+
+int tlsb_open_count(void)
+{
+    int n = 0;
+    for (int i = 0; i < TLSB_SLOTS; i++) n += g_s[i].fd >= 0;
+    return n;
 }
 
 int tlsb_last_error(void) { return g_err; }
@@ -201,6 +242,7 @@ const char *tlsb_strerror(int e)
     case 0:                          return "no error";
     case TLSB_E_CLOCK:               return "the clock is wrong (before 2024): certificates can't be checked";
     case TLSB_E_IO:                  return "the connection closed during the handshake";
+    case TLSB_E_BUSY:                return "too many secure connections open at once";
     case BR_ERR_X509_EXPIRED:        return "the site's certificate has expired (or the clock is wrong)";
     case BR_ERR_X509_NOT_TRUSTED:    return "the site's certificate is not from a trusted authority";
     case BR_ERR_X509_BAD_SERVER_NAME:return "the certificate is for a different site";

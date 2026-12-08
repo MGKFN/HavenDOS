@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.2** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.3** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,35 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.3 (8 Dec) — DISCORD GATEWAY: LIVE MESSAGES (step 1 of the plan below, DONE)
+shell/discord.c "the gateway" section: gw_start/gw_stop/gw_tick (called from the idle loop,
+never blocks except ws_open on (re)connect), gw_dispatch: READY (session_id,
+resume_gateway_url, user.id, presences), READY_SUPPLEMENTAL merged_presences.friends,
+RESUMED, PRESENCE_UPDATE, GUILD_CREATE, MESSAGE_CREATE/UPDATE/DELETE, TYPING_START,
+CHANNEL_CREATE (DM). Heartbeat with jitter, zombie = no ACK before next beat -> drop+resume.
+op 7 / 9 handled; close 4004 + 4010-4014 final (4014 on a bot retries w/o privileged
+intents). ws_shutdown(4000) keeps the session, 1000 on leaving the app. Backoff 2..60 s;
+resume URL failing twice -> fresh IDENTIFY at gw= (DISCORD.CFG, default
+wss://gateway.discord.gg/?v=10&encoding=json). Users send no intents; bots 55553.
+UI: unread pips/mention badges (g_unr, cleared in load_messages), presence dots (g_pres),
+"X is typing...", "(edited)", Live dot or a short note; toasts on DM/mention. No REST
+polling while live; send_msg appends the POST answer, msg_append dedupes the echo by id.
+READY buffer: kmalloc 2 MB, halving to 192 KB; ws_truncated() -> klog. klog "discord: ..."
+for every connect/close/READY (dmesg | grep discord).
+net/tls_bear.c: THREE slots keyed by fd (TLSB_E_BUSY when full), tlsb_open_count();
+tlsb_close on a dead conn waits 1 s, not 15. net/ws.c: ws_close_code, ws_truncated,
+ws_shutdown(code).
+TESTS: harness/discord_gw_09153.py 12/12 (plain) and 12/12 with MOCK_TLS=/tmp/hd_https
+against an ISO built with `make_ca_roots.py --extra /tmp/hd_https/ca.pem` (certs:
+https_0912.py --make-certs) -- the two-TLS-at-once case. Put real roots back after.
+Build box needs: gcc-multilib, grub-*-bin, xorriso, mtools, dosfstools, exfatprogs,
+exfat-fuse, gdisk, qemu-system-x86, python websockets>=13, cryptography, opencv.
+If make regenerates tests/update_fixture.inc on a box without exfat-fuse it fails: touch it.
+NOT tested against discord.com or on the HP. A user READY is unknown in size; it is fine
+if truncated (guilds/channels still come from REST).
+NEXT: Kyan's real QR login photo (0.9.15.2) and a first live run on the HP; then step 2:
+replies, edit/delete own, reactions (:name: n), threads, pins, mentions into the bell.
 
 ## 0.9.15.2 (7 Dec, night) — DISCORD QR LOGIN (DONE; the plan below was carried out)
 net/ws.c (WebSocket, ws:// and wss://; ws_poll never blocks: tlsb_pending/tcp_rx_avail),

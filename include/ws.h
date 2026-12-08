@@ -18,4 +18,7 @@ int  ws_send_text(const char *s);
 /* a whole message into buf (length >= 0), WS_NONE, or a WS_E_* (closed) */
 int  ws_poll(char *buf, int cap);
 void ws_close(void);
+void ws_shutdown(int code); /* v0.9.15.3: a close frame, then close */
+int  ws_close_code(void);   /* v0.9.15.3: the server's close code, 0 if none */
+int  ws_truncated(void);    /* v0.9.15.3: the last message did not fit */
 const char *ws_strerror(int e);

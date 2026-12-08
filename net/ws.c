@@ -15,6 +15,7 @@
 #include "pit.h"
 
 static int g_fd = -1, g_tls;
+static int g_close_code, g_trunc;       /* v0.9.15.3 */
 static uint32_t g_mask_state = 0x9E3779B9u;
 
 static int raw_send(const void *p, uint32_t n)
@@ -78,6 +79,7 @@ int ws_open(const char *url, const char *origin, const char *extra)
     path[p] = 0;
 
     ws_close();
+    g_close_code = 0;
     uint32_t ip = dns_resolve(host);
     if (!ip) ip = dns_resolve(host);
     if (!ip) return WS_E_DNS;
@@ -120,6 +122,11 @@ int ws_open(const char *url, const char *origin, const char *extra)
 }
 
 int ws_is_open(void) { return g_fd >= 0; }
+/* v0.9.15.3: the code in the server's close frame (Discord's 4004 = bad
+   token), 0 when the connection just dropped */
+int ws_close_code(void) { return g_close_code; }
+/* v0.9.15.3: 1 when the last message was longer than the buffer */
+int ws_truncated(void) { return g_trunc; }
 
 static int send_frame(int op, const void *data, uint32_t len)
 {
@@ -132,7 +139,7 @@ static int send_frame(int op, const void *data, uint32_t len)
     g_mask_state = g_mask_state * 1664525u + 1013904223u + boot_ms();
     uint8_t m[4] = { (uint8_t)(g_mask_state >> 24), (uint8_t)(g_mask_state >> 16), (uint8_t)(g_mask_state >> 8), (uint8_t)g_mask_state };
     memcpy(&h[n], m, 4); n += 4;
-    static uint8_t buf[8192];
+    static uint8_t buf[16384];
     if (len + (uint32_t)n > sizeof buf) return WS_E_IO;
     memcpy(buf, h, (size_t)n);
     for (uint32_t i = 0; i < len; i++) buf[n + i] = ((const uint8_t *)data)[i] ^ m[i & 3];
@@ -148,6 +155,7 @@ int ws_poll(char *buf, int cap)
     if (have < 0) { ws_close(); return WS_E_CLOSED; }
     if (have == 0) return WS_NONE;
     int total = 0;
+    g_trunc = 0;
     for (;;) {
         uint8_t h[2];
         if (raw_read(h, 2, 15000) < 0) { ws_close(); return WS_E_IO; }
@@ -163,12 +171,16 @@ int ws_poll(char *buf, int cap)
             if (len > 125 || raw_read(c, (uint32_t)len, 15000) < 0) { ws_close(); return WS_E_IO; }
             if (masked) for (uint32_t i = 0; i < len; i++) c[i] ^= mk[i & 3];
             if (op == 9) send_frame(10, c, (uint32_t)len);
-            if (op == 8) { send_frame(8, c, len >= 2 ? 2 : 0); ws_close(); return WS_E_CLOSED; }
+            if (op == 8) {
+                g_close_code = len >= 2 ? c[0] << 8 | c[1] : 1005;
+                send_frame(8, c, len >= 2 ? 2 : 0); ws_close(); return WS_E_CLOSED;
+            }
             if (!total && op != 0) return WS_NONE;
             continue;
         }
         /* data: read what fits, drop the rest */
         uint64_t keep = (uint64_t)(cap - 1 - total) < len ? (uint64_t)(cap - 1 - total) : len;
+        if (keep < len) g_trunc = 1;
         if (raw_read(buf + total, (uint32_t)keep, 15000) < 0) { ws_close(); return WS_E_IO; }
         for (uint64_t r = keep; r < len; ) {
             char junk[256]; uint32_t k = len - r > sizeof junk ? sizeof junk : (uint32_t)(len - r);
@@ -181,6 +193,16 @@ int ws_poll(char *buf, int cap)
     }
     buf[total] = 0;
     return total;
+}
+
+/* v0.9.15.3: a close frame with a code, then close. Discord ends a
+   session on 1000/1001 and keeps it resumable on anything else. */
+void ws_shutdown(int code)
+{
+    if (g_fd < 0) return;
+    uint8_t c[2] = { (uint8_t)(code >> 8), (uint8_t)code };
+    send_frame(8, c, 2);
+    ws_close();
 }
 
 void ws_close(void)

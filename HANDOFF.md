@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.3** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.4** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,32 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.4 (8 Dec, evening) — DISCORD: ICONS, PICTURES, SCROLLING, PROFILE/LOG OUT
+Kyan on 0.9.15.3: "It works but I can't scroll in server lists no profile logout nth no
+icons for servers no images". Also asked to port the real Discord (Electron) -- answered:
+impossible (needs Chromium+Node on 64-bit Linux/Windows), and no help for the ToS question.
+shell/discord.c "pictures" section: dimg_t cache (48, ~12 MB, LRU by g_img_frame),
+img_get(url) marks wanted when drawn, img_pump() fetches ONE in the idle loop (>=150 ms
+idle), png_decode; IM_FAIL remembered; network error (st<0) pauses fetching 60 s.
+URLs: <cdn>/icons/<g>/<hash>.png?size=64, <cdn>/avatars/<u>/<hash>.png?size=64,
+attachments/embeds: proxy_url + format=png&width=W&height=H (max 400x300) -- PNG only,
+no JPEG/WebP decoder. cdn= in DISCORD.CFG (default https://cdn.discordapp.com).
+img_draw(): scaled + rounded-corner mask into vga_wm_canvas, clipped by clip_set().
+draw_all rewritten: rail + channel list scroll (g_rail_off/g_side_off px, wheel routed by
+pointer x), server tooltips, profile panel (hit kind 4) -> pxui_menu above the panel:
+Online/Idle/DND/Invisible (op 3 + status= in cfg, IDENTIFY presence uses it), Change
+account, Log out (dialog, POST /auth/logout for user tokens, forget all, back to QR).
+Avatars + grouped runs of messages; pictures under the text.
+shell/pxui.c: pxui_poll takes mouse_take_clicks() so a whole click between polls is seen
+(edges >5 s old dropped); pxui_menu_ counts a release only after a press inside it.
+TESTS: harness/discord_ui_09154.py 10/10 (mock: 24 servers, 30 channels, PNG CDN),
+discord_gw_09153.py 12/12 (now sets cdn=), windows_099 14/14, hcode_0913 10/10, make test.
+NOT tested on the HP or against discord.com. Unknowns there: whether media.discordapp.net
+answers format=png for every picture (a failure shows "[the picture would not load]" and
+logs to dmesg), and how long a cdn TLS handshake holds the UI on the HP.
+NEXT: Kyan's HP run (QR login, live, pictures); then step 2 of the plan (replies, edit/
+delete own, reactions, threads, pins, mentions into the bell).
 
 ## 0.9.15.3 (8 Dec) — DISCORD GATEWAY: LIVE MESSAGES (step 1 of the plan below, DONE)
 shell/discord.c "the gateway" section: gw_start/gw_stop/gw_tick (called from the idle loop,

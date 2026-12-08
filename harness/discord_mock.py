@@ -1,16 +1,20 @@
 import json, http.server, threading, sys, time
 TOKEN = "Bot testtoken"
-G = [{"id": "100", "name": "Tech Haven Studios"}, {"id": "200", "name": "MGKFN Gaming"}]
+G = [{"id": "100", "name": "Tech Haven Studios", "icon": "ths01"}, {"id": "200", "name": "MGKFN Gaming", "icon": "mg01"}]
+# v0.9.15.4: enough servers that the rail has to scroll, half with icons
+G += [{"id": str(300 + i), "name": "Server %d" % (i + 3), "icon": ("ic%02d" % i) if i % 2 == 0 else None} for i in range(22)]
 CH = {"100": [
     {"id": "10", "type": 4, "name": "Text Channels", "position": 0},
     {"id": "11", "type": 0, "name": "general", "position": 0, "parent_id": "10"},
     {"id": "12", "type": 0, "name": "havendos", "position": 1, "parent_id": "10"},
     {"id": "13", "type": 2, "name": "Voice", "position": 2, "parent_id": "10"},
-    {"id": "14", "type": 0, "name": "announcements", "position": 0}],
+    {"id": "14", "type": 0, "name": "announcements", "position": 0}] +
+    # v0.9.15.4: and enough channels that the list has to scroll
+    [{"id": str(40 + i), "type": 0, "name": "channel-%02d" % i, "position": 3 + i, "parent_id": "10"} for i in range(24)],
     "200": [{"id": "21", "type": 0, "name": "clips", "position": 0}]}
-U = {"kyan": {"id": "5", "username": "kyan", "global_name": "Kyan"},
+U = {"kyan": {"id": "5", "username": "kyan", "global_name": "Kyan", "avatar": "avkyan"},
      "bot": {"id": "1", "username": "HavenDOS", "global_name": None},
-     "sam": {"id": "6", "username": "sam_dev", "global_name": "Sam"},
+     "sam": {"id": "6", "username": "sam_dev", "global_name": "Sam", "avatar": "avsam"},
      "mila": {"id": "7", "username": "mila", "global_name": "Mila"}}
 def msg(i, who, text, t, **kw):
     d = {"id": str(i), "type": 0, "content": text, "author": U[who], "timestamp": "2026-12-07T%s:00.000000+00:00" % t,
@@ -21,7 +25,15 @@ M = {"12": [msg(901, "kyan", "0.9.15 is out! Shutdown finally turns the laptop o
             msg(903, "kyan", "yes, 0.9.13.3 -> 0.9.14 went fine. <@6> try the wallpapers in Settings > Appearance", "16:43",
                 mentions=[U["sam"]]),
             msg(904, "sam", "Aurora is the one. Also the TH start button looks great", "16:45"),
-            msg(905, "kyan", "next up: a Discord client... wait", "16:52")],
+            msg(905, "kyan", "next up: a Discord client... wait", "16:52"),
+            # v0.9.15.4: a picture (Discord gives its real size; the client asks for a smaller PNG)
+            msg(906, "kyan", "the new desktop", "16:53", attachments=[{"id": "9061", "filename": "desktop.png",
+                "content_type": "image/png", "width": 1280, "height": 800, "size": 1,
+                "url": "https://cdn.example/attachments/12/9061/desktop.png",
+                "proxy_url": "http://10.0.2.2:8765/attachments/12/9061/desktop.png?ex=1&is=2&hm=abc"}]),
+            msg(907, "kyan", "", "16:54", attachments=[{"id": "9071", "filename": "photo.jpg",
+                "content_type": "image/jpeg", "width": 600, "height": 900, "size": 1,
+                "proxy_url": "http://10.0.2.2:8765/attachments/12/9071/photo.jpg"}])],
      "11": [msg(801, "sam", "hello <#12>", "15:00")], "14": [], "31": [msg(601, "sam", "yo did you see the new taskbar", "17:01"), msg(602, "kyan", "yeah it is smaller now", "17:02")], "32": [msg(501, "mila", "group chat test", "17:10")], "21": [msg(701, "kyan", "", "12:00", attachments=[{"id": "1"}])]}
 class _L(list):
     def append(self, x):
@@ -42,7 +54,30 @@ class H(http.server.BaseHTTPRequestHandler):
         if a != TOKEN: self._send(401, {"message": "401: Unauthorized", "code": 0}); return 0
         self.user = 0
         return 1
+    def _png(self):
+        """v0.9.15.4: the CDN and media proxy -- a PNG of the size asked for"""
+        import io, urllib.parse
+        from PIL import Image, ImageDraw
+        u = urllib.parse.urlparse(self.path); q = urllib.parse.parse_qs(u.query)
+        LOG.append(("IMG", self.path))
+        if u.path.startswith("/attachments/") and q.get("format", [""])[0] != "png":
+            return self._send(415, {"message": "this client only reads png"})
+        sz = int(q.get("size", ["0"])[0]) or 0
+        w = int(q.get("width", [sz or 64])[0]); h = int(q.get("height", [sz or 64])[0])
+        seed = sum(u.path.encode()) % 360
+        im = Image.new("RGB", (w, h))
+        d = ImageDraw.Draw(im)
+        import colorsys
+        for y in range(h):
+            r, g, b = colorsys.hsv_to_rgb(((seed + y * 60 / max(h, 1)) % 360) / 360, 0.6, 0.85)
+            d.line([(0, y), (w, y)], fill=(int(r * 255), int(g * 255), int(b * 255)))
+        d.ellipse([w // 4, h // 4, w * 3 // 4, h * 3 // 4], outline=(255, 255, 255), width=max(2, w // 24))
+        d.text((6, 6), u.path.split("/")[-1][:12], fill=(255, 255, 255))
+        bio = io.BytesIO(); im.save(bio, "PNG"); b = bio.getvalue()
+        self.send_response(200); self.send_header("Content-Type", "image/png")
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
+        if self.path.startswith(("/icons/", "/avatars/", "/attachments/")): return self._png()
         if not self._auth(): return
         p = self.path.split("?")[0].replace("/api/v10", "")
         if p == "/users/@me": return self._send(200, U["kyan"] if self.user else U["bot"])
@@ -60,6 +95,7 @@ class H(http.server.BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length", 0)); body = self.rfile.read(n)
         LOG.append(("BODY", body.decode(errors="replace")))
         p = self.path.replace("/api/v10", "")
+        if p == "/auth/logout": return self._send(204, {})
         if p == "/users/@me/remote-auth/login":
             ok = json.loads(body).get("ticket") == "TICKET123" and RA["pub"] is not None
             return self._send(200, {"encrypted_token": ra_encrypt(b"usertoken")} if ok else {"message": "bad ticket"})

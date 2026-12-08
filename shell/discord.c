@@ -52,6 +52,7 @@
 #include "../include/tls_bear.h"
 #include "pit.h"
 #include "../include/klog.h"
+#include "../include/png.h"
 #include "../third_party/bearssl/inc/bearssl.h"
 
 extern void *kmalloc(uint32_t size);
@@ -70,9 +71,13 @@ extern int   net_is_up(void) __attribute__((weak));
 #define MAXM 50
 #define TEXT_MAX 700
 
-typedef struct { char id[24], name[48]; } dguild_t;
+typedef struct { char id[24], name[48], icon[40]; } dguild_t;
 typedef struct { char id[24], name[48], parent[24]; int type, pos; } dchan_t;
-typedef struct { char id[24], aid[24], author[40], time[6]; char text[TEXT_MAX]; int mine, wrap_w, nl, edited; } dmsg_t;
+typedef struct {
+    char id[24], aid[24], author[40], av[40], time[6]; char text[TEXT_MAX];
+    int  mine, wrap_w, nl, edited;
+    char img[420]; int idw, idh;          /* v0.9.15.4: a picture, its size on screen */
+} dmsg_t;
 
 static char     g_tok[96], g_api[128] = "https://discord.com/api/v10";
 static char     g_ra[128] = "wss://remote-auth-gateway.discord.gg/?v=2";   /* QR login */
@@ -83,6 +88,8 @@ static dguild_t g_g[MAXG]; static int g_ng;
 static dchan_t  g_c[MAXC]; static int g_nc;
 static dmsg_t  *g_m;       static int g_nm;           /* oldest first */
 static char     g_me[24];                             /* our own id */
+static char     g_me_name[40], g_me_user[40], g_me_av[40]; /* v0.9.15.4: the profile panel */
+static char     g_my_status[12] = "online";
 static int      g_user;                               /* 1: an account's token, not a bot's */
 typedef struct { char id[24], name[40]; } dfriend_t;
 static dfriend_t g_f[64]; static int g_nf;            /* friends, at Home */
@@ -92,6 +99,140 @@ static char     g_status[120];
 static int      g_tz_min = 0x7fffffff;                /* local - UTC, from a Date header */
 static void unread_clear(const char *ch);              /* v0.9.15.3, the gateway */
 static int  msg_append(const char *o);
+
+/* ── pictures (v0.9.15.4) ──────────────────────────────────────────────
+ * Kyan, 8 Dec: "no icons for servers no images". Server icons, avatars
+ * and the pictures in messages, all as PNG -- HavenDOS has a PNG decoder
+ * (kernel/png.c, from the Images app) and no JPEG or WebP one, so every
+ * URL asks for PNG at the size it is shown:
+ *   icons    <cdn>/icons/<guild>/<hash>.png?size=64
+ *   avatars  <cdn>/avatars/<user>/<hash>.png?size=64
+ *   pictures the attachment's or embed's proxy_url (media.discordapp.net)
+ *            + format=png&width=W&height=H -- Discord's media proxy scales
+ *            and converts, so a 4000x3000 photo arrives as a 400x300 PNG.
+ * Fetched one at a time when nothing is being typed or clicked, only once
+ * drawn (wanted), newest want first; up to 48 kept, the least recently
+ * drawn thrown out first, ~12 MB at most. A failure is remembered, so a
+ * picture that will not come is not asked for again on every frame. */
+static void cpy(char *d, const char *s, int cap);
+#define IMG_MAX     48
+#define IMG_BYTES   (12u * 1024 * 1024)
+#define IMG_DL_MAX  (3 * 1024 * 1024)
+enum { IM_NONE, IM_WANT, IM_OK, IM_FAIL };
+typedef struct { char url[420]; int st, w, h; uint32_t *px, used; } dimg_t;
+static dimg_t   g_img[IMG_MAX];
+static uint32_t g_img_frame;
+static char     g_cdn[96] = "https://cdn.discordapp.com";
+static uint8_t *g_dl;
+static uint32_t g_img_pause;     /* ticks: no fetching before this */
+
+static dimg_t *img_get(const char *url)
+{
+    if (!url || !url[0]) return 0;
+    dimg_t *free_e = 0, *old = 0;
+    for (int i = 0; i < IMG_MAX; i++) {
+        dimg_t *e = &g_img[i];
+        if (e->st == IM_NONE) { if (!free_e) free_e = e; continue; }
+        if (!strcmp(e->url, url)) { e->used = g_img_frame; if (e->st == IM_WANT) e->used = g_img_frame; return e; }
+        if (!old || e->used < old->used) old = e;
+    }
+    dimg_t *e = free_e ? free_e : old;
+    if (!e) return 0;
+    if (e->px) { kfree(e->px); e->px = 0; }
+    if (strlen(url) >= sizeof e->url) { e->st = IM_FAIL; e->url[0] = 0; return e; }
+    strcpy(e->url, url);
+    e->st = IM_WANT; e->w = e->h = 0; e->used = g_img_frame;
+    return e;
+}
+static uint32_t img_bytes(void)
+{
+    uint32_t n = 0;
+    for (int i = 0; i < IMG_MAX; i++) if (g_img[i].px) n += (uint32_t)g_img[i].w * (uint32_t)g_img[i].h * 4u;
+    return n;
+}
+/* one wanted picture fetched; 1 when one was tried (the screen changes) */
+static int img_pump(void)
+{
+    dimg_t *e = 0;
+    for (int i = 0; i < IMG_MAX; i++)
+        if (g_img[i].st == IM_WANT && g_img_frame - g_img[i].used < 3 && (!e || g_img[i].used > e->used)) e = &g_img[i];
+    if (!e) return 0;
+    /* the network said no (no DNS, no route, a timeout): each try can
+       hold the app for seconds, so wait a minute before the next one
+       instead of freezing on every picture in view */
+    if (g_img_pause && (int32_t)(get_ticks() - g_img_pause) < 0) return 0;
+    g_img_pause = 0;
+    if (!g_dl && !(g_dl = (uint8_t *)kmalloc(IMG_DL_MAX))) { e->st = IM_FAIL; return 1; }
+    http_resp_t r; memset(&r, 0, sizeof r);
+    r.body = g_dl; r.body_max = IMG_DL_MAX; r.follow_redirect = 1;
+    int st = http_get(e->url, &r);
+    if (st < 0) {
+        g_img_pause = get_ticks() + 6000u;          /* 60 s; this one stays wanted */
+        char u[100]; cpy(u, e->url, sizeof u);
+        klog(KLOG_WARN, "discord: pictures paused for a minute: %s (%s)", http_strerror(st), u);
+        return 1;
+    }
+    if (r.status != 200 || r.body_len <= 0) {
+        char u[100]; cpy(u, e->url, sizeof u);
+        klog(KLOG_WARN, "discord: picture %d/%d: %s", st, r.status, u);
+        e->st = IM_FAIL; return 1;
+    }
+    /* room: drop the least recently drawn until it fits */
+    while (img_bytes() > IMG_BYTES) {
+        dimg_t *o = 0;
+        for (int i = 0; i < IMG_MAX; i++) if (g_img[i].px && &g_img[i] != e && (!o || g_img[i].used < o->used)) o = &g_img[i];
+        if (!o) break;
+        kfree(o->px); o->px = 0; o->st = IM_NONE; o->url[0] = 0;
+    }
+    int w, h;
+    uint32_t *px = png_decode(g_dl, (uint32_t)r.body_len, &w, &h, 0x313338u);
+    if (!px) {
+        char u[100]; cpy(u, e->url, sizeof u);
+        klog(KLOG_WARN, "discord: picture not decoded (%s): %s", png_error ? png_error : "?", u);
+        e->st = IM_FAIL; return 1;
+    }
+    e->px = px; e->w = w; e->h = h; e->st = IM_OK;
+    return 1;
+}
+static void img_drop_all(void)
+{
+    for (int i = 0; i < IMG_MAX; i++) { if (g_img[i].px) kfree(g_img[i].px); memset(&g_img[i], 0, sizeof g_img[i]); }
+}
+
+/* the picture scaled into (x,y,dw,dh), corners rounded by rad (dw/2 for a
+   circle), clipped to the clip rectangle; 0 when it is not here yet */
+static int g_clx0, g_cly0, g_clx1, g_cly1;
+static void clip_set(int x0, int y0, int x1, int y1) { g_clx0 = x0; g_cly0 = y0; g_clx1 = x1; g_cly1 = y1; px_canvas_clip(x0, y0, x1, y1); }
+static int img_draw(dimg_t *e, int x, int y, int dw, int dh, int rad)
+{
+    if (!e) return 0;
+    e->used = g_img_frame;
+    if (e->st != IM_OK || dw <= 0 || dh <= 0) return 0;
+    int cw, chh;
+    uint32_t *cv = vga_wm_canvas(&cw, &chh);
+    if (!cv) return 0;
+    int x0 = x < g_clx0 ? g_clx0 : x, x1 = x + dw > g_clx1 ? g_clx1 : x + dw;
+    int y0 = y < g_cly0 ? g_cly0 : y, y1 = y + dh > g_cly1 ? g_cly1 : y + dh;
+    if (x1 > cw) x1 = cw;
+    if (y1 > chh) y1 = chh;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    for (int py = y0; py < y1; py++) {
+        int sy = (py - y) * e->h / dh;
+        int dy = py - y < rad ? rad - (py - y) : py - y >= dh - rad ? (py - y) - (dh - rad - 1) : 0;
+        uint32_t *row = cv + (uint32_t)py * (uint32_t)cw;
+        const uint32_t *src = e->px + (uint32_t)sy * (uint32_t)e->w;
+        for (int px = x0; px < x1; px++) {
+            if (rad) {
+                int dx = px - x < rad ? rad - (px - x) : px - x >= dw - rad ? (px - x) - (dw - rad - 1) : 0;
+                if (dx && dy && dx * dx + dy * dy > rad * rad) continue;
+            }
+            row[px] = src[(px - x) * e->w / dw];
+        }
+    }
+    return 1;
+}
+
 
 /* ── config ────────────────────────────────────────────────────────── */
 static void cpy(char *d, const char *s, int cap){ int i = 0; while (s[i] && i < cap - 1) { d[i] = s[i]; i++; } d[i] = 0; }
@@ -121,6 +262,8 @@ static void cfg_load(void)
                 else if (!strcmp(l, "kind")) g_user = !strcmp(v, "user");
                 else if (!strcmp(l, "ra") && v[0]) cpy(g_ra, v, sizeof g_ra);
                 else if (!strcmp(l, "gw") && v[0]) cpy(g_gw, v, sizeof g_gw);
+                else if (!strcmp(l, "cdn") && v[0]) cpy(g_cdn, v, sizeof g_cdn);
+                else if (!strcmp(l, "status") && v[0]) cpy(g_my_status, v, sizeof g_my_status);
             }
             if (!c) break;
             l = e + 1;
@@ -144,6 +287,8 @@ static void cfg_store(void)
     if (strcmp(g_api, "https://discord.com/api/v10")) { ADD("api="); ADD(g_api); ADD("\n"); }
     if (strcmp(g_ra, "wss://remote-auth-gateway.discord.gg/?v=2")) { ADD("ra="); ADD(g_ra); ADD("\n"); }
     if (strcmp(g_gw, GW_DEFAULT)) { ADD("gw="); ADD(g_gw); ADD("\n"); }
+    if (strcmp(g_cdn, "https://cdn.discordapp.com")) { ADD("cdn="); ADD(g_cdn); ADD("\n"); }
+    if (strcmp(g_my_status, "online")) { ADD("status="); ADD(g_my_status); ADD("\n"); }
     #undef ADD
     vfs_write(CFG_FILE, t, (uint32_t)n);
 }
@@ -343,6 +488,7 @@ static void on_guild(const char *o)
     if (g_ng >= MAXG) return;
     fstr(o, "id", g_g[g_ng].id, sizeof g_g[0].id);
     fstr(o, "name", g_g[g_ng].name, sizeof g_g[0].name);
+    fstr(o, "icon", g_g[g_ng].icon, sizeof g_g[0].icon);
     if (g_g[g_ng].id[0]) g_ng++;
 }
 static void on_chan(const char *o)
@@ -417,6 +563,52 @@ static void tidy(char *s)
     o[n] = 0;
     memcpy(s, o, (size_t)n + 1);
 }
+/* v0.9.15.4: the first picture of a message -- an image attachment, or
+   an embed's image or thumbnail (a link preview, a GIF) -- as a URL that
+   asks Discord's media proxy for a PNG of the size it will be shown */
+#define PIC_W 400
+#define PIC_H 300
+static const char *g_pic_found; static int g_pic_w, g_pic_h;
+static void pic_try(const char *o)
+{
+    if (g_pic_found) return;
+    char ct[32]; fstr(o, "content_type", ct, sizeof ct);
+    int w = fint(o, "width"), h = fint(o, "height");
+    if (w <= 0 || h <= 0) return;                      /* not a picture (or a video's own entry) */
+    if (ct[0] && strncmp(ct, "image/", 6)) return;
+    g_pic_found = o; g_pic_w = w; g_pic_h = h;
+}
+static void pic_embed(const char *o)
+{
+    if (g_pic_found) return;
+    const char *im = field(o, "image");
+    if (!im) im = field(o, "thumbnail");
+    if (im) pic_try(im);
+}
+static void pic_of(const char *o, dmsg_t *m)
+{
+    m->img[0] = 0; m->idw = m->idh = 0;
+    g_pic_found = 0;
+    const char *at = field(o, "attachments"); if (at) each(at, pic_try);
+    const char *em = field(o, "embeds");      if (!g_pic_found && em) each(em, pic_embed);
+    if (!g_pic_found) return;
+    char u[340]; fstr(g_pic_found, "proxy_url", u, sizeof u);
+    if (!u[0]) fstr(g_pic_found, "url", u, sizeof u);
+    if (!u[0] || strlen(u) > 330) return;
+    int w = g_pic_w, h = g_pic_h;
+    if (w > PIC_W) { h = h * PIC_W / w; w = PIC_W; }
+    if (h > PIC_H) { w = w * PIC_H / h; h = PIC_H; }
+    if (w < 1) w = 1;
+    if (h < 1) h = 1;
+    char num[24]; int k;
+    strcpy(m->img, u);
+    strcat(m->img, strchr(u, '?') ? "&format=png&width=" : "?format=png&width=");
+    k = 0; { int v = w; char d[8]; int j = 0; do { d[j++] = (char)('0' + v % 10); v /= 10; } while (v); while (j) num[k++] = d[--j]; } num[k] = 0;
+    strcat(m->img, num); strcat(m->img, "&height=");
+    k = 0; { int v = h; char d[8]; int j = 0; do { d[j++] = (char)('0' + v % 10); v /= 10; } while (v); while (j) num[k++] = d[--j]; } num[k] = 0;
+    strcat(m->img, num);
+    m->idw = w; m->idh = h;
+}
 static void on_msg(const char *o)
 {
     if (g_nm >= MAXM) return;
@@ -429,8 +621,10 @@ static void on_msg(const char *o)
         fstr(a, "global_name", m->author, sizeof m->author);
         if (!m->author[0]) fstr(a, "username", m->author, sizeof m->author);
         fstr(a, "id", aid, sizeof aid);
+        fstr(a, "avatar", m->av, sizeof m->av);
     }
     cpy(m->aid, aid, sizeof m->aid);
+    pic_of(o, m);
     m->mine = g_me[0] && !strcmp(aid, g_me);
     { const char *e = field(o, "edited_timestamp"); m->edited = e && *e == '"'; }
     g_nment = 0;
@@ -440,7 +634,8 @@ static void on_msg(const char *o)
     if (!m->text[0]) {
         const char *at = field(o, "attachments"), *em = field(o, "embeds");
         int t = fint(o, "type");
-        if (at && ws(at + 1)[0] != ']') cpy(m->text, "[an attachment]", TEXT_MAX);
+        if (m->img[0]) ;                                    /* the picture is the message */
+        else if (at && ws(at + 1)[0] != ']') cpy(m->text, "[an attachment]", TEXT_MAX);
         else if (em && ws(em + 1)[0] != ']') cpy(m->text, "[an embed]", TEXT_MAX);
         else if (t == 7) cpy(m->text, "joined the server", TEXT_MAX);
         else cpy(m->text, g_user ? "[no text]" : "[no text -- turn on Message Content Intent for the bot]", TEXT_MAX);
@@ -466,6 +661,10 @@ static int load_guilds(void)
     if (st == 401) { g_user = !g_user; st = api("GET", "/users/@me", 0); }
     if (st != 200) { say_err(st, "Signing in"); return -1; }
     fstr(g_buf, "id", g_me, sizeof g_me);
+    fstr(g_buf, "username", g_me_user, sizeof g_me_user);
+    fstr(g_buf, "global_name", g_me_name, sizeof g_me_name);
+    if (!g_me_name[0]) cpy(g_me_name, g_me_user, sizeof g_me_name);
+    fstr(g_buf, "avatar", g_me_av, sizeof g_me_av);
     st = api("GET", "/users/@me/guilds", 0);
     if (st != 200) { say_err(st, "Servers"); return -1; }
     g_ng = 0; each(g_buf, on_guild);
@@ -734,7 +933,7 @@ static void gw_identify(void)
         strcat(b, ",\"intents\":");
         int n = (int)strlen(b); while (k) b[n++] = d[--k]; b[n] = 0;
     } else
-        strcat(b, ",\"presence\":{\"status\":\"online\",\"since\":0,\"activities\":[],\"afk\":false}");
+    { strcat(b, ",\"presence\":{\"status\":\""); strcat(b, g_my_status); strcat(b, "\",\"since\":0,\"activities\":[],\"afk\":false}"); }
     strcat(b, "}}");
     g_identifies++;
     gw_send(b);
@@ -941,7 +1140,8 @@ static int gw_dispatch(const char *t, const char *d)
         /* re-read it in place: on_msg writes at g_nm */
         int keep = g_nm; dmsg_t save = g_m[i];
         g_nm = i; on_msg(d); g_nm = keep;
-        if (!g_m[i].author[0]) { cpy(g_m[i].author, save.author, sizeof save.author); cpy(g_m[i].aid, save.aid, sizeof save.aid); g_m[i].mine = save.mine; }
+        if (!g_m[i].author[0]) { cpy(g_m[i].author, save.author, sizeof save.author); cpy(g_m[i].aid, save.aid, sizeof save.aid); cpy(g_m[i].av, save.av, sizeof save.av); g_m[i].mine = save.mine; }
+        if (!g_m[i].img[0] && save.img[0] && !field(d, "attachments")) { memcpy(g_m[i].img, save.img, sizeof save.img); g_m[i].idw = save.idw; g_m[i].idh = save.idh; }
         if (!g_m[i].time[0]) memcpy(g_m[i].time, save.time, sizeof save.time);
         g_m[i].edited = 1;
         return 1;
@@ -1073,33 +1273,96 @@ static int wrap(const char *s, int w, int px, int draw, int x, int y, int lh, ui
     return lines ? lines : 1;
 }
 
-typedef struct { prect_t r; int kind, idx; } hit_t;     /* 1 guild (-1 Home), 2 channel, 3 friend */
-static hit_t g_hits[MAXG + MAXC + 70]; static int g_nhits;
+static int g_hover_tip = -1;
+typedef struct { prect_t r; int kind, idx; } hit_t;     /* 1 guild (-1 Home), 2 channel, 3 friend, 4 profile */
+static hit_t g_hits[MAXG + MAXC + 80]; static int g_nhits;
+/* v0.9.15.4: the server rail and the channel list scroll (wheel over
+   them), in pixels; the most they can, worked out while drawing */
+static int g_rail_off, g_side_off, g_rail_max, g_side_max;
+static int g_rail_w, g_side_w;          /* where the columns end, for the wheel */
+
+static uint32_t name_colour(const char *id)
+{
+    static const uint32_t c[] = { 0x5865f2u, 0x3ba55cu, 0xfaa61au, 0xed4245u, 0xeb459fu, 0x747f8du };
+    uint32_t h = 0; for (const char *p = id; *p; p++) h = h * 31u + (uint8_t)*p;
+    return c[h % 6];
+}
+/* an avatar: the picture when it is here, a coloured circle with initials
+   until then (or when there is none) */
+static void avatar(int x, int y, int sz, const char *uid, const char *hash, const char *name, uint32_t bg)
+{
+    static char u[160];
+    dimg_t *e = 0;
+    if (hash && hash[0] && uid[0]) {
+        cpy(u, g_cdn, 100); strcat(u, "/avatars/"); strcat(u, uid); strcat(u, "/"); strncat(u, hash, 40); strcat(u, ".png?size=64");
+        e = img_get(u);
+    }
+    if (img_draw(e, x, y, sz, sz, sz / 2)) return;
+    uint32_t c = name_colour(uid);
+    px_round(x, y, sz, sz, sz / 2, c, bg);
+    char ini[4]; initials(name, ini); ini[sz < 30 ? 1 : 2] = 0;
+    int fp = sz * 2 / 5;
+    px_text(x + (sz - px_text_w(ini, fp, 1)) / 2, y + (sz - px_text_h(fp, 1)) / 2, ini, fp, 1, 0xffffffu, c, 0);
+}
+static const char *status_word(const char *st)
+{
+    return !strcmp(st, "idle") ? "Idle" : !strcmp(st, "dnd") ? "Do Not Disturb" : !strcmp(st, "invisible") ? "Invisible" : "Online";
+}
+static uint32_t status_colour(const char *st)
+{
+    return !strcmp(st, "idle") ? 0xf0b232u : !strcmp(st, "dnd") ? C_RED : !strcmp(st, "invisible") ? 0x80848eu : 0x23a55au;
+}
 
 static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
 {
     int W = pxui_w(), H = pxui_h(), fp = vga_wm_font_px(), lh = fp + fp / 2;
     int rail = fp * 4, side = fp * 15;
     if (W < rail + side + fp * 20) side = fp * 10;
+    g_rail_w = rail; g_side_w = rail + side;
     g_nhits = 0;
+    g_img_frame++;
     px_fill(0, 0, W, H, C_BG);
-    /* the servers */
+
+    /* the servers -- scrolls */
     px_fill(0, 0, rail, H, C_RAIL);
     int home = !strcmp(g_gsel, HOME);
+    int s = rail - fp;
+    {
+        int total = fp / 2 + (g_ng + g_user) * (s + fp / 2) + (g_user ? fp / 2 : 0);
+        g_rail_max = total > H ? total - H + fp / 2 : 0;
+        if (g_rail_off > g_rail_max) g_rail_off = g_rail_max;
+        if (g_rail_off < 0) g_rail_off = 0;
+    }
+    clip_set(0, 0, rail, H);
     for (int i = g_user ? -1 : 0; i < g_ng; i++) {
-        int s = rail - fp, x = fp / 2, y = fp / 2 + (i + g_user) * (s + fp / 2) + (g_user && i >= 0 ? fp / 2 : 0);
+        int x = fp / 2, y = fp / 2 + (i + g_user) * (s + fp / 2) + (g_user && i >= 0 ? fp / 2 : 0) - g_rail_off;
+        if (y + s + fp < 0 || y > H) continue;
         int on = i < 0 ? home : !strcmp(g_g[i].id, g_gsel);
-        char ini[4];
-        if (i < 0) strcpy(ini, "DM"); else initials(g_g[i].name, ini);
+        int hov = pxui_hit((prect_t){ x, y, s, s }, in) && in->my < H;
         if (i < 0) px_fill(x + s / 4, y + s + fp / 2, s / 2, 2, C_SEL);
-        px_round(x, y, s, s, on ? s / 3 : s / 2, on ? C_BLURP : C_SEL, C_RAIL);
-        int tw = px_text_w(ini, fp, 1);
-        px_text(x + (s - tw) / 2, y + (s - px_text_h(fp, 1)) / 2, ini, fp, 1, C_HEAD, on ? C_BLURP : C_SEL, 0);
+        /* v0.9.15.4: the server's own icon, a circle that rounds into a
+           squircle when chosen or pointed at, as in Discord */
+        int rad = on || hov ? s / 3 : s / 2;
+        dimg_t *ic = 0;
+        if (i >= 0 && g_g[i].icon[0]) {
+            static char u[160];
+            cpy(u, g_cdn, 100); strcat(u, "/icons/"); strcat(u, g_g[i].id); strcat(u, "/"); strncat(u, g_g[i].icon, 40); strcat(u, ".png?size=64");
+            ic = img_get(u);
+        }
+        if (!img_draw(ic, x, y, s, s, rad)) {
+            char ini[4];
+            if (i < 0) strcpy(ini, "DM"); else initials(g_g[i].name, ini);
+            uint32_t bc = on || (hov && i < 0) ? C_BLURP : C_SEL;
+            px_round(x, y, s, s, rad, bc, C_RAIL);
+            int tw = px_text_w(ini, fp, 1);
+            px_text(x + (s - tw) / 2, y + (s - px_text_h(fp, 1)) / 2, ini, fp, 1, C_HEAD, bc, 0);
+        }
         if (on) px_round(0, y + s / 4, 4, s / 2, 2, C_HEAD, C_RAIL);
         else {
             /* v0.9.15.3: something new there -- a pip; mentions -- a count */
             int u = guild_unread(i < 0 ? HOME : g_g[i].id);
             if (u) px_round(0, y + s / 2 - 4, 4, 8, 2, C_HEAD, C_RAIL);
+            else if (hov) px_round(0, y + s / 2 - 5, 4, 10, 2, C_HEAD, C_RAIL);
             if (u > 1) {
                 char nb[6]; int k = 0, v = u - 1; if (v > 99) v = 99;
                 if (v >= 10) nb[k++] = (char)('0' + v / 10);
@@ -1111,35 +1374,43 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
                 px_text(bx + (bs - nw) / 2, by + (bs - px_text_h(fp * 4 / 5, 1)) / 2, nb, fp * 4 / 5, 1, 0xffffffu, C_RED, 0);
             }
         }
-        g_hits[g_nhits++] = (hit_t){ { x, y, s, s }, 1, i };
+        if (hov && i >= 0) g_hover_tip = i;
+        if (y + s > 0 && y < H) g_hits[g_nhits++] = (hit_t){ { x, y < 0 ? 0 : y, s, y < 0 ? s + y : s }, 1, i };
     }
-    /* the channels */
+    clip_set(0, 0, W, H);
+
+    /* the channels -- scrolls, between the name and the profile panel */
     px_fill(rail, 0, side, H, C_SIDE);
     const char *gname = home ? "Direct Messages" : "";
     for (int i = 0; i < g_ng; i++) if (!strcmp(g_g[i].id, g_gsel)) gname = g_g[i].name;
     px_text(rail + fp, fp, gname, fp, 1, C_HEAD, C_SIDE, side - 2 * fp);
     px_fill(rail, fp * 3, side, 1, C_RAIL);
-    int y = fp * 3 + fp / 2;
+    int ph = fp * 3 + fp / 2;                        /* the profile panel */
+    int ltop = fp * 3 + 1, lbot = H - ph;
+    clip_set(rail, ltop, rail + side, lbot);
+    int y0 = ltop + fp / 2 - g_side_off, y = y0;
     const char *cname = "";
-    for (int i = 0; i < g_nc && y < H - lh; i++) {
+    for (int i = 0; i < g_nc; i++) {
         if (g_c[i].type == 4) {
             char up[48]; int k = 0;
             for (const char *p = g_c[i].name; *p && k < 47; p++) up[k++] = (*p >= 'a' && *p <= 'z') ? (char)(*p - 32) : *p;
             up[k] = 0;
             y += fp / 2;
-            px_text(rail + fp / 2, y + (lh - px_text_h(fp * 4 / 5, 1)) / 2, up, fp * 4 / 5, 1, C_MUTED, C_SIDE, side - fp);
+            if (y + lh > ltop && y < lbot)
+                px_text(rail + fp / 2, y + (lh - px_text_h(fp * 4 / 5, 1)) / 2, up, fp * 4 / 5, 1, C_MUTED, C_SIDE, side - fp);
             y += lh;
             continue;
         }
         int on = !strcmp(g_c[i].id, g_csel);
+        if (on) cname = g_c[i].name;
+        if (y + lh <= ltop || y >= lbot) { y += lh + 2; continue; }
         dunread_t *un = on ? 0 : unread_of(g_c[i].id);
         prect_t r = { rail + fp / 2, y, side - fp, lh };
-        int hov = pxui_hit(r, in);
+        int hov = pxui_hit(r, in) && in->my >= ltop && in->my < lbot;
         if (on || hov) px_round(r.x, r.y, r.w, r.h, 4, on ? C_SEL : 0x35373cu, C_SIDE);
         uint32_t bgc = on ? C_SEL : hov ? 0x35373cu : C_SIDE;
-        const char *mark = home ? "@" : "#";
         if (un) px_round(rail, y + lh / 2 - 4, 4, 8, 2, C_HEAD, C_SIDE);
-        px_text(r.x + fp / 2, y + (lh - px_text_h(fp, 0)) / 2, mark, fp, 0, C_MUTED, bgc, 0);
+        px_text(r.x + fp / 2, y + (lh - px_text_h(fp, 0)) / 2, home ? "@" : "#", fp, 0, C_MUTED, bgc, 0);
         px_text(r.x + fp / 2 + px_text_w("# ", fp, 0), y + (lh - px_text_h(fp, 0)) / 2, g_c[i].name, fp, on || un, on || un ? C_HEAD : C_MUTED, bgc, r.w - fp * 2 - (un && un->ment ? fp * 2 : 0));
         if (un && un->ment) {
             char nb[6]; int k = 0, v = un->ment > 99 ? 99 : un->ment;
@@ -1150,17 +1421,18 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
             px_round(bx, by, bw, bh, bh / 2, C_RED, bgc);
             px_text(bx + fp / 3, by + (bh - px_text_h(fp * 4 / 5, 1)) / 2, nb, fp * 4 / 5, 1, 0xffffffu, C_RED, 0);
         }
-        if (on) cname = g_c[i].name;
         g_hits[g_nhits++] = (hit_t){ r, 2, i };
         y += lh + 2;
     }
-    if (home && g_nf && y < H - lh * 2) {
+    if (home && g_nf) {
         y += fp / 2;
-        px_text(rail + fp / 2, y + (lh - px_text_h(fp * 4 / 5, 1)) / 2, "FRIENDS", fp * 4 / 5, 1, C_MUTED, C_SIDE, side - fp);
+        if (y + lh > ltop && y < lbot)
+            px_text(rail + fp / 2, y + (lh - px_text_h(fp * 4 / 5, 1)) / 2, "FRIENDS", fp * 4 / 5, 1, C_MUTED, C_SIDE, side - fp);
         y += lh;
-        for (int i = 0; i < g_nf && y < H - lh; i++) {
+        for (int i = 0; i < g_nf; i++) {
+            if (y + lh <= ltop || y >= lbot) { y += lh + 2; continue; }
             prect_t r = { rail + fp / 2, y, side - fp, lh };
-            int hov = pxui_hit(r, in);
+            int hov = pxui_hit(r, in) && in->my >= ltop && in->my < lbot;
             if (hov) px_round(r.x, r.y, r.w, r.h, 4, 0x35373cu, C_SIDE);
             uint32_t bgc = hov ? 0x35373cu : C_SIDE;
             /* v0.9.15.3: the real dot, from the gateway */
@@ -1172,6 +1444,41 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
             y += lh + 2;
         }
     }
+    {
+        int total = y + g_side_off - ltop + fp / 2;
+        int room = lbot - ltop;
+        g_side_max = total > room ? total - room : 0;
+        if (g_side_off > g_side_max) g_side_off = g_side_max;
+        /* a thin bar when it scrolls */
+        if (g_side_max) {
+            int bh = room * room / total; if (bh < fp) bh = fp;
+            int by = ltop + (room - bh) * g_side_off / g_side_max;
+            px_round(rail + side - 6, by, 4, bh, 2, 0x1a1b1eu, C_SIDE);
+        }
+    }
+    clip_set(0, 0, W, H);
+
+    /* v0.9.15.4: you -- avatar, name, status; a click opens the menu */
+    {
+        int py = lbot;
+        prect_t r = { rail, py, side, ph };
+        int hov = pxui_hit(r, in);
+        px_fill(r.x, r.y, r.w, r.h, 0x232428u);
+        uint32_t bgc = hov ? 0x2e3035u : 0x232428u;
+        if (hov) px_round(r.x + fp / 3, r.y + fp / 3, r.w - fp * 2 / 3, r.h - fp * 2 / 3, 6, bgc, 0x232428u);
+        int az = fp * 2 + fp / 4, ax = r.x + fp / 2 + 2, ay = r.y + (ph - az) / 2;
+        avatar(ax, ay, az, g_me, g_me_av, g_me_name[0] ? g_me_name : "?", bgc);
+        int dz = az / 3 + 2;
+        px_round(ax + az - dz + 2, ay + az - dz + 2, dz + 2, dz + 2, (dz + 2) / 2, bgc, bgc);
+        px_round(ax + az - dz + 3, ay + az - dz + 3, dz, dz, dz / 2, status_colour(g_my_status), bgc);
+        int tx = ax + az + fp * 2 / 3, tw = r.x + r.w - tx - fp * 2;
+        px_text(tx, r.y + ph / 2 - px_text_h(fp, 1) - 1, g_me_name[0] ? g_me_name : "Signed in", fp, 1, C_HEAD, bgc, tw);
+        px_text(tx, r.y + ph / 2 + 2, hov ? (g_me_user[0] ? g_me_user : "") : status_word(g_my_status), fp * 4 / 5, 0, C_MUTED, bgc, tw);
+        /* a gear-ish mark: three dots */
+        for (int d = 0; d < 3; d++) px_round(r.x + r.w - fp - fp / 2 + d * 6 - 2, r.y + ph / 2 - 2, 4, 4, 2, C_MUTED, bgc);
+        g_hits[g_nhits++] = (hit_t){ r, 4, 0 };
+    }
+
     /* the channel: header, messages, the field */
     int mx = rail + side, mw = W - mx;
     px_text(mx + fp, fp, home ? "@" : "#", fp + 2, 1, C_MUTED, C_BG, 0);
@@ -1191,23 +1498,49 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
     int fh = lh + fp, fy = H - fh - fp;
     int typing = g_typ_until && !strcmp(g_typ_ch, g_csel);
     int top = fp * 3 + fp / 2, bottom = fy - fp / 2 - (typing ? lh - fp / 2 : 0);
-    int tw = mw - fp * 3;
+    /* v0.9.15.4: an avatar column; a run of messages from one person
+       shows the avatar and name once, as Discord does */
+    int az = fp * 2 + fp / 2;
+    int tx = mx + fp + az + fp, tw = W - tx - fp * 2;
     /* from the newest up; g_scroll lines above the bottom */
     int cy = bottom + g_scroll * lh;
-    px_canvas_clip(mx, top, W, bottom);
+    clip_set(mx, top, W, bottom);
     for (int i = g_nm - 1; i >= 0 && cy > top; i--) {
         dmsg_t *m = &g_m[i];
-        if (m->wrap_w != tw) { m->nl = wrap(m->text, tw, fp, 0, 0, 0, lh, 0); m->wrap_w = tw; }
-        int need = (m->nl + 1) * lh + fp / 2;
+        int head = !(i > 0 && m->aid[0] && !strcmp(g_m[i - 1].aid, m->aid));
+        if (m->wrap_w != tw) { m->nl = m->text[0] ? wrap(m->text, tw, fp, 0, 0, 0, lh, 0) : 0; m->wrap_w = tw; }
+        int pw = m->idw, phh = m->idh;
+        if (pw > tw) { phh = phh * tw / pw; pw = tw; }
+        int pic = m->img[0] ? phh + fp / 2 : 0;
+        int need = (head ? lh : 0) + m->nl * lh + pic + (head ? fp / 2 + fp / 3 : 2);
         cy -= need;
         if (cy > bottom) continue;
-        uint32_t ac = m->mine ? C_BLURP : 0xe8a87cu;
-        int aw = px_text(mx + fp, cy, m->author, fp, 1, ac, C_BG, tw / 2);
-        int tmw = px_text(mx + fp + aw + fp, cy + 2, m->time, fp * 4 / 5, 0, C_MUTED, C_BG, 0);
-        if (m->edited) px_text(mx + fp + aw + fp + tmw + fp / 2, cy + 2, "(edited)", fp * 4 / 5, 0, C_MUTED, C_BG, 0);
-        wrap(m->text, tw, fp, 1, mx + fp, cy + lh, lh, C_TEXT);
+        int yy = cy + (head ? fp / 3 : 0);
+        if (head) {
+            avatar(mx + fp, yy + 2, az, m->aid, m->av, m->author, C_BG);
+            uint32_t ac = m->mine ? C_BLURP : 0xe8a87cu;
+            int aw = px_text(tx, yy, m->author, fp, 1, ac, C_BG, tw / 2);
+            int tmw = px_text(tx + aw + fp, yy + 2, m->time, fp * 4 / 5, 0, C_MUTED, C_BG, 0);
+            if (m->edited) px_text(tx + aw + fp + tmw + fp / 2, yy + 2, "(edited)", fp * 4 / 5, 0, C_MUTED, C_BG, 0);
+            yy += lh;
+        } else if (m->edited && m->nl) {
+            /* no header to carry it: at the end of the text's first line */
+        }
+        if (m->nl) wrap(m->text, tw, fp, 1, tx, yy, lh, C_TEXT);
+        yy += m->nl * lh;
+        if (m->img[0]) {
+            yy += fp / 4;
+            if (yy + phh > top && yy < bottom) {
+                dimg_t *e = img_get(m->img);
+                if (!img_draw(e, tx, yy, pw, phh, 6)) {
+                    px_round(tx, yy, pw, phh, 6, C_SIDE, C_BG);
+                    const char *w = e && e->st == IM_FAIL ? "[the picture would not load]" : "Loading the picture...";
+                    px_text(tx + fp, yy + phh / 2 - fp / 2, w, fp * 4 / 5, 0, C_MUTED, C_SIDE, pw - fp * 2);
+                }
+            }
+        }
     }
-    px_canvas_clip(0, 0, W, H);
+    clip_set(0, 0, W, H);
     if (!g_nm) px_text(mx + fp, top + fp, g_csel[0] ? "No messages here yet." : home ? "Pick a friend to talk to." : "", fp, 0, C_MUTED, C_BG, 0);
     /* v0.9.15.3: who is typing, in the gap above the field */
     if (typing) {
@@ -1224,11 +1557,18 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
         px_text(fr.x + fp, ty, hint, fp, 0, C_MUTED, C_FIELD, fr.w - fp * 2);
         px_fill(fr.x + fp - 2, ty, 2, px_text_h(fp, 0), C_TEXT);
     } else {
-        const char *s = input;
-        while (*s && px_text_w(s, fp, 0) > fr.w - fp * 3) s++;
-        int w = px_text(fr.x + fp, ty, s, fp, 0, C_TEXT, C_FIELD, 0);
+        const char *sx = input;
+        while (*sx && px_text_w(sx, fp, 0) > fr.w - fp * 3) sx++;
+        int w = px_text(fr.x + fp, ty, sx, fp, 0, C_TEXT, C_FIELD, 0);
         px_fill(fr.x + fp + w + 1, ty, 2, px_text_h(fp, 0), C_TEXT);
     }
+    /* a server's name beside its icon while pointed at */
+    if (g_hover_tip >= 0 && g_hover_tip < g_ng) {
+        int i = g_hover_tip;
+        int yy = fp / 2 + (i + g_user) * (s + fp / 2) + (g_user ? fp / 2 : 0) - g_rail_off;
+        pxui_tooltip(rail + 4, yy + s / 2 - fp, g_g[i].name);
+    }
+    g_hover_tip = -1;
     (void)sent;
 }
 
@@ -1529,6 +1869,37 @@ static void busy(const char *what, char *input, int *focus)
     if (pxui_begin()) { draw_all(input, focus, 0, 0); pxui_present(); pxui_end(); }
 }
 
+/* v0.9.15.4: Online / Idle / Do Not Disturb / Invisible -- for this
+   session through the gateway (op 3), and kept in DISCORD.CFG so the next
+   IDENTIFY says it too */
+static void set_status(const char *st)
+{
+    cpy(g_my_status, st, sizeof g_my_status);
+    cfg_store();
+    if (!gw_live()) return;
+    static char b[160];
+    strcpy(b, "{\"op\":3,\"d\":{\"status\":\""); strcat(b, st);
+    strcat(b, "\",\"since\":0,\"activities\":[],\"afk\":false}}");
+    gw_send(b);
+}
+/* v0.9.15.4: log out. An account's token is ended at Discord too
+   (POST /auth/logout, what Discord's own app does), so the copy left in
+   DISCORD.CFG's history or on a stolen disk is worth nothing; then it is
+   forgotten here, with everything else that was about this account. */
+static void log_out(void)
+{
+    gw_stop();
+    if (g_user && g_tok[0]) api("POST", "/auth/logout", "{\"provider\":null,\"voip_provider\":null}");
+    g_tok[0] = 0; g_me[0] = 0; g_me_name[0] = g_me_user[0] = g_me_av[0] = 0;
+    g_gsel[0] = g_csel[0] = 0; g_ng = g_nc = g_nm = g_nf = 0; g_nunr = 0; g_npres = 0;
+    g_sess[0] = 0; g_seq = -1;
+    cpy(g_my_status, "online", sizeof g_my_status);
+    img_drop_all();
+    cfg_store();
+    vfs_write(TOK_FILE, "", 0);
+    klog(KLOG_INFO, "discord: logged out");
+}
+
 void app_discord(void)
 {
     if (!pxui_begin()) {
@@ -1547,6 +1918,7 @@ void app_discord(void)
     /* v0.9.15.2: with no token, straight to the QR code; T or the button
        switch between it and the token screen */
     int want_qr = !g_tok[0], need_ui = !g_tok[0];
+signin:
     for (;;) {
         if (need_ui) {
             int r = want_qr ? qr_login() : ask_token();
@@ -1573,6 +1945,30 @@ void app_discord(void)
             for (int i = 0; i < g_nhits; i++)
                 if (pxui_hit(g_hits[i].r, &in)) {
                     const char *gid = g_hits[i].kind == 1 ? (g_hits[i].idx < 0 ? HOME : g_g[g_hits[i].idx].id) : "";
+                    if (g_hits[i].kind == 4) {
+                        static const char *const items[] = { "Online", "Idle", "Do Not Disturb", "Invisible",
+                                                             "Change account (F2)", "Log out" };
+                        static const char *const sts[] = { "online", "idle", "dnd", "invisible" };
+                        int fp = vga_wm_font_px();
+                        /* above the panel, never under the pointer: a click that
+                           opens it must not land on "Log out" */
+                        int mh = 6 * (pxui_line_h() + 12) + 8;
+                        (void)fp;
+                        int r = pxui_menu(g_hits[i].r.x + 4, g_hits[i].r.y - mh - 4, items, 6);
+                        memset(&in, 0, sizeof in);
+                        if (r >= 0 && r < 4) set_status(sts[r]);
+                        else if (r == 4) in.key = KEY_F2;
+                        else if (r == 5) {
+                            static const char *const b[] = { "Log out", "Cancel" };
+                            if (pxui_dialog("Log out", "Log out of Discord on this computer?", b, 2) == 0) {
+                                pxui_end();
+                                log_out();
+                                want_qr = 1; need_ui = 1;
+                                goto signin;
+                            }
+                        }
+                        break;
+                    }
                     if (g_hits[i].kind == 3) {
                         pxui_end(); busy("Opening the chat...", input, &focus);
                         if (open_dm(g_f[g_hits[i].idx].id) == 0) { g_scroll = 0; load_messages(); cfg_store(); }
@@ -1580,7 +1976,7 @@ void app_discord(void)
                         pxui_begin();
                     } else if (g_hits[i].kind == 1 && strcmp(gid, g_gsel)) {
                         cpy(g_gsel, gid, sizeof g_gsel);
-                        g_csel[0] = 0; g_nm = 0; g_scroll = 0;
+                        g_csel[0] = 0; g_nm = 0; g_scroll = 0; g_side_off = 0;
                         pxui_end(); busy("Loading channels...", input, &focus);
                         load_channels(); load_messages(); cfg_store(); last = get_ticks();
                         pxui_begin();
@@ -1597,7 +1993,15 @@ void app_discord(void)
         int k = in.key;
         if (k == '\b') { int n = (int)strlen(input); if (n) input[n - 1] = 0; }
         else if (k >= 32 && k < 127) { int n = (int)strlen(input); if (n < (int)sizeof input - 1) { input[n] = (char)k; input[n + 1] = 0; } }
-        if (in.wheel) { g_scroll += in.wheel * 3; if (g_scroll < 0) g_scroll = 0; }
+        /* v0.9.15.4: the wheel scrolls what it is over */
+        if (in.wheel) {
+            int fpx = vga_wm_font_px();
+            if (in.mx < g_rail_w) g_rail_off -= in.wheel * fpx * 3;
+            else if (in.mx < g_side_w) g_side_off -= in.wheel * fpx * 3;
+            else { g_scroll += in.wheel * 3; if (g_scroll < 0) g_scroll = 0; }
+            if (g_rail_off < 0) g_rail_off = 0;
+            if (g_side_off < 0) g_side_off = 0;
+        }
         if (k == KEY_PGUP) g_scroll += 10;
         if (k == KEY_PGDN) { g_scroll -= 10; if (g_scroll < 0) g_scroll = 0; }
         if (k == KEY_END) g_scroll = 0;
@@ -1629,6 +2033,8 @@ void app_discord(void)
             if (in.key >= 0 || in.pressed || in.released || in.wheel || in.right) { idle_since = get_ticks(); break; }
             if (in.in && (in.mx != lmx || in.my != lmy)) { lmx = in.mx; lmy = in.my; break; }   /* hover */
             if (gw_tick()) { memset(&in, 0, sizeof in); in.key = -1; break; }
+            /* v0.9.15.4: a picture, when nothing has happened for a moment */
+            if (get_ticks() - idle_since >= 15u && img_pump()) { memset(&in, 0, sizeof in); in.key = -1; break; }
             /* without the gateway: ask again every 20 s */
             if (!gw_live() && !input[0] && g_csel[0] && get_ticks() - last >= 2000u && get_ticks() - idle_since >= 300u) {
                 last = get_ticks();

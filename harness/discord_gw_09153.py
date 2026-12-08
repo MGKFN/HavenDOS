@@ -90,6 +90,7 @@ def main():
         sec = "s" if os.environ.get("MOCK_TLS") else ""
         q.line("echo api=http%s://10.0.2.2:8765/api/v10 >> /DISCORD.CFG" % sec); time.sleep(1)
         q.line("echo gw=ws%s://10.0.2.2:8767/ >> /DISCORD.CFG" % sec); time.sleep(1)
+        q.line("echo cdn=http%s://10.0.2.2:8765 >> /DISCORD.CFG" % sec); time.sleep(1)
         q.line("cat /DISCORD.CFG"); time.sleep(1.5)
         print(q.screen(COLS, ROWS)[-900:])
         q.line("exit"); time.sleep(4.0)

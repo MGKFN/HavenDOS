@@ -106,6 +106,22 @@ void pxui_poll(pxui_in_t *in)
     in->down = (mouse_buttons_raw() & 1) != 0;
     in->pressed = in->down && !g_was_down && in->in;
     in->released = !in->down && g_was_down;
+    /* v0.9.15.4: a whole click between two polls. The button is read as
+       it is NOW, so a click that went down and up while the app was busy
+       (drawing, fetching a picture) was never seen -- Kyan's first click
+       on Discord's profile panel did nothing. The driver latches every
+       press (mouse_btn_edge); take it here. An edge older than 5 s is
+       one nobody was polling for -- left from before this app -- and is
+       dropped rather than turned into a click wherever the pointer is. */
+    {
+        extern int mouse_take_clicks(void);
+        static uint32_t last_poll;
+        uint32_t now = get_ticks();
+        int e = mouse_take_clicks() & 1;
+        if (now - last_poll > 500u) e = 0;
+        last_poll = now;
+        if (e && !in->down && !g_was_down && in->in) { in->pressed = 1; in->released = 1; }
+    }
     {
         int r = (mouse_buttons_raw() & 2) != 0;
         in->right = r && !g_was_right && in->in;
@@ -354,8 +370,14 @@ static int pxui_menu_(int x, int y, const char *const *items, int n)
         }
         pxui_present_rect(box);
         pxui_wait(&in);
-        if (first && in.released) { first = 0; continue; }   /* the click that opened it */
-        first = 0;
+        /* v0.9.15.4: a release counts only after a press made inside this
+           loop. "Skip the first event, it is the opening click's release"
+           was wrong whenever another event came first (the pointer moving):
+           the opening release then closed the menu -- or, with the pointer
+           over an item, CHOSE it. Discord's profile menu opened under the
+           pointer and logged out. */
+        if (in.pressed) first = 0;
+        if (in.released && first) continue;
         if (in.key == 0x1B) return -1;
         if (in.key == KEY_UP && sel > 0) sel--;
         if (in.key == KEY_DOWN && sel < n - 1) sel++;

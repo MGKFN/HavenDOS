@@ -665,10 +665,10 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -o /tmp/hd_tqr tests/test_qr.c && \
 	  python3 tools/run_suite.py --name test_qr --min 28 -- /tmp/hd_tqr
 	@echo "── test_mt7902 ────────────────────────────"
-	@echo "  v0.9.15.5: the Wi-Fi card, step 1 -- against a pretend MT7902"
-	@$(TESTCC) -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
+	@echo "  v0.9.15.5/6: the Wi-Fi card, steps 1 and 2 -- against a pretend MT7902 and its MCU"
+	@$(TESTCC) -m32 -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tmt tests/test_mt7902.c && \
-	  python3 tools/run_suite.py --name test_mt7902 --min 17 -- /tmp/hd_tmt
+	  python3 tools/run_suite.py --name test_mt7902 --min 37 -- /tmp/hd_tmt
 	@echo "── test_png ───────────────────────────────"
 	@echo "  v0.9.10: PNG and BMP -- PIL's files, and our own round trips"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \

@@ -98,6 +98,20 @@ jobs:
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
         run: sudo make test
 
+      - name: MT7902 firmware is linux-firmware's
+        # v0.9.15.6: the copies in firmware/mediatek came from a third-party
+        # repository; this compares them with linux-firmware itself, which
+        # Claude's build container cannot reach. A mismatch stops the
+        # release; an unreachable kernel.org only warns.
+        run: |
+          base=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/mediatek
+          for f in WIFI_MT7902_patch_mcu_1_1_hdr.bin WIFI_RAM_CODE_MT7902_1.bin; do
+            if curl -fsSL --retry 3 -o "/tmp/$f" "$base/$f"; then
+              if cmp -s "/tmp/$f" "firmware/mediatek/$f"; then echo "$f: identical to linux-firmware"
+              else echo "::error::$f differs from linux-firmware"; sha256sum "/tmp/$f" "firmware/mediatek/$f"; exit 1; fi
+            else echo "::warning::could not fetch $f from kernel.org to compare"; fi
+          done
+
       - name: Bundle
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
         run: sudo python3 tools/make_release_bundle.py
@@ -134,6 +148,9 @@ jobs:
           cp -f isodir/update.inf update.inf
           cp -f isodir/boot/havendos.elf havendos.elf
           files=("$iso" "$stage/HavenDOS-$ver-source.zip" "dist/HavenDOS-$ver-bundle.zip" "update.inf" "havendos.elf")
+          # v0.9.15.6: MediaTek's MT7902 firmware, which `wifi firmware`
+          # downloads from this release (drivers/mt7902.c checks the SHA-256)
+          files+=(firmware/mediatek/WIFI_MT7902_patch_mcu_1_1_hdr.bin firmware/mediatek/WIFI_RAM_CODE_MT7902_1.bin firmware/mediatek/LICENCE.mediatek)
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }; done
           preflag=(); [ "$pre" = "true" ] && preflag=(--prerelease)
           if gh release view "$tag" >/dev/null 2>&1; then

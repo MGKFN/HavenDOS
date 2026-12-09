@@ -2768,7 +2768,11 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     /* v0.9.15: what ACPI power off found (a photo of this on a new machine) */
     else if(!strcmp(cmd,"wifi")){                       /* v0.9.15.5: MT7902, step 1 */
         extern int mt7902_probe(int do_reset, void (*line)(const char *s));
-        mt7902_probe(arg1[0] && !strcmp(arg1,"reset"), acpi_line_out);
+        extern int mt7902_start(void (*line)(const char *s));
+        extern int mt7902_fetch(void (*line)(const char *s));
+        if(!strcmp(arg1,"start")) mt7902_start(acpi_line_out);
+        else if(!strcmp(arg1,"firmware")) mt7902_fetch(acpi_line_out);
+        else mt7902_probe(!strcmp(arg1,"reset"), acpi_line_out);
     }
     else if(!strcmp(cmd,"acpi")){
         extern void acpi_describe(void (*line)(const char *s));

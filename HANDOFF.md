@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.5** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.6** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,31 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.6 (9 Dec, evening) — WI-FI STEP 2: FIRMWARE INTO THE MT7902
+HP photo of 0.9.15.5 `wifi`: found 2:0.0 class 2/80, BAR0 0x60_00000000 (64-bit, paged in),
+LPCTL 0, firmware own ok, driver own ok (1 try), chip 7902 rev 0 bound F0, ASIC 79020000,
+firmware state 1 (powered, not ready). `wifi reset` photo not sent (not needed).
+NEW: `wifi firmware` (download from github.com/MGKFN/HavenDOS/releases/download/v<ver>/, SHA-256
+compiled in, saved as /FIRMWARE/MT7902PA.BIN + MT7902RA.BIN) and `wifi start` (probe+reset,
+dma_setup, SWDEF_MODE=0, host own via 0x18060010, L0s off, NIC_POWER_CTRL, patch: sem(0x10)
+-> PATCH_START(0x05) 0x900000 119168 mode 0x80000009 -> scatter 4 KB on ring 16 -> FINISH(0x07)
+-> sem release (expect 3); RAM: 4 regions, #3 NON_DL, region 0 override 0x918400; TARGET_
+ADDRESS_LEN(0x01) + scatter each; FW_START(0x02) {1, 0x918400}; poll CONN_ON_MISC&3==3;
+GET_NIC_CAPAB (0x8a, CE) TLV 7 = MAC).
+MCU message = 64-byte header (txd0 len|CMD<<23|0x20<<25, txd1 bit31|1<<16, len-32, pq_id 0x8000,
+cid, 0xa0, set_query 1(CE)/3, seq 1..15) + payload on TX ring 15. Answers on RX ring 0: type
+(byte3>>3) 7/8 with byte 29 == seq; status byte at 32; body after 36. Rings: TX 0xd4300+16n,
+RX 0xd4500+16n, desc {buf0, ctrl(SD_LEN0<<16, LAST_SEC0 b30, DMA_DONE b31), buf1, info}.
+N_TX 16, N_RX 64 x 2 KB, static (identity-mapped). Polling, no IRQs.
+firmware/mediatek/: the two .bin (from hmtheboy154/mt7902 == OnlineLearningTutorials copy;
+patch built 20251212, hw/sw 0x8a108a10; RAM ____000000 20251212032127) + LICENCE.mediatek
+(Redistributable-mediatek text). release.yml attaches them and COMPARES with git.kernel.org
+linux-firmware (mismatch = error, unreachable = warning) -- check that step's log.
+tests/test_mt7902.c: simulated MCU, 37/37, built -m32 (pointers are DMA addresses).
+NEXT: Kyan runs `ifconfig` (tether), `wifi firmware`, `wifi start` -> photo. Then step 3: scan
+(MCU_CE_CMD? hw_scan via mt76_connac_mcu_hw_scan, events MCU_EVENT_SCAN_DONE + beacons on
+the data RX ring -> needs RX data ring 2 (MT_RX_DATA_RING_BASE 0x520) and RXD parsing).
 
 ## 0.9.15.5 (9 Dec) — WI-FI STEP 1: `wifi` (MT7902 14C3:7902)
 Kyan: Discord works (0.9.15.4 still to be tested by him). Asked how big the kernel gets with

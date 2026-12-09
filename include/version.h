@@ -148,14 +148,16 @@
    avatars and pictures; clicks no longer lost while an app is busy. */
 /* v0.9.15.5: `wifi` -- the HP's MediaTek MT7902, step 1 of 5: found,
    woken, taken from its firmware, chip id read, subsystem reset. */
-#define HAVENDOS_VER_BUILD  5
+/* v0.9.15.6: Wi-Fi step 2 -- DMA rings, MediaTek's firmware downloaded
+   into the card (`wifi firmware`, `wifi start`), its MAC address read. */
+#define HAVENDOS_VER_BUILD  6
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.15.5"
+#define HAVENDOS_VER_NUM    "0.9.15.6"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

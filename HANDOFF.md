@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.9** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.10** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,17 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.10 (9 Dec, night) — TOUR BUGS
+Screenshot tour (QEMU, 235 shots, every app + all 148 commands; harness in /home/claude/tour, not in repo) found:
+selftest http_strerror(TLS) stale check (fixed: non-empty), panic header 80-col (fixed: vga_cols()), live strip
+on pixel desktop drew RAM/up (fixed: only the LIVE warning when vga_wm_on()). cppcheck --enable=warning over
+kernel/drivers/fs/usb/net/shell/emu: 31 hits, all others false positives (string-bounded loops, crashcmd, guarded
+GRUB stub, games2 guarded). OPEN: desktop text strip bleeds over the bottom pixel rows of pixel windows (Discord)
+on desktop redraw -- compositor must clip text cells under CHF_PIXEL windows.
+Kyan asked for "interrupts for everything": NOT done blind. Polled today: keyboard? (IRQ1 yes), mouse IRQ12 off
+(polled 8042), xHCI/UHCI polled, e1000/rtl8139 polled, NVMe/AHCI polled, MT7902 polled. Plan: one driver per
+release with an HP test each -- start with e1000/MT7902 MSI, then xHCI event ring IRQ.
 
 ## 0.9.15.9 (9 Dec, night) — WI-FI SCAN, THIRD TRY (frame kinds)
 HP photo of 0.9.15.8 (21:55): "Scan done after 842 ms: 4 frames heard, 0 networks. Card's report: 32 channels

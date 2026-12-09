@@ -169,7 +169,7 @@ static void test_http_abi(void){
     t_check("body_max / body_len distinct    ", r.body_max==100 && r.body_len==7);
     t_check("struct is the compact layout    ", sizeof(http_resp_t)<=32);
     t_check("http_strerror(DNS)              ", http_strerror(HTTP_ERR_DNS)[0]=='D');
-    t_check("http_strerror(TLS)              ", http_strerror(HTTP_ERR_TLS)[0]=='T');
+    t_check("http_strerror(TLS) says why      ", http_strerror(HTTP_ERR_TLS)[0] != 0);   /* v0.9.15.10: tlsb_strerror() since 0.9.12, no longer "TLS ..." */
 }
 
 /* ── 5. IPv4 checksum ────────────────────────────────────────────

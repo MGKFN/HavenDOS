@@ -161,7 +161,7 @@ void app_stopwatch(void){
                 if(running){ acc+=get_ticks()-base; running=0; }
                 else { base=get_ticks(); running=1; }
             } else {
-                if(running){ tleft = tleft; acc=tleft; running=0; }
+                if(running){ acc=tleft; running=0; }
                 else if(tleft){ base=get_ticks(); acc=tleft; running=1; rang=0; }
             }
         }

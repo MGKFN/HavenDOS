@@ -219,10 +219,15 @@ void isr_handler(regs_t *r) {
        that absolutely must not be half-drawn. */
     for(int y=0;y<vga_rows();y++) for(int x=0;x<vga_cols();x++)
         vga_putchar_at(' ',x,y,VGA_WHITE,VGA_RED);
-    vga_set_cursor(0,0);
-    vga_puts("================================================================================");
-    vga_puts("                           *** KERNEL PANIC ***                                 ");
-    vga_puts("================================================================================");
+    /* v0.9.15.10: the rules and title were 80 characters wide; on a 160x50
+       console the rule stopped halfway and the title wrapped off-centre */
+    {
+        int w = vga_cols();
+        const char *t = "*** KERNEL PANIC ***";
+        for(int x=0;x<w;x++){ vga_putchar_at('=',x,0,VGA_WHITE,VGA_RED); vga_putchar_at('=',x,2,VGA_WHITE,VGA_RED); }
+        int tx = (w - 20) / 2;
+        for(int i=0;t[i];i++) vga_putchar_at(t[i],tx+i,1,VGA_WHITE,VGA_RED);
+    }
     vga_set_cursor(2,4);
     if(r->int_no < 16)
         vga_printf("Exception: %s  (#%u)", exc_names[r->int_no], r->int_no);

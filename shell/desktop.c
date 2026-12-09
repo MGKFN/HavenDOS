@@ -1033,10 +1033,14 @@ static void draw_infopanel(void){
         vga_putchar_at(c,x,INFO_SEP_Y,fg,th->desk_bg);
     }
     for(int x=0;x<D_COLS;x++) vga_putchar_at(' ',x,INFO_Y,th->desk_bg,th->desk_bg);
-    vga_puts_at("RAM free",1,INFO_Y,th->desk_fg,th->desk_bg);
-    vga_puts_at(rb,10,INFO_Y,th->accent==th->desk_bg?th->desk_fg:th->accent,th->desk_bg);
-    vga_puts_at("up",17,INFO_Y,th->desk_fg,th->desk_bg);
-    vga_puts_at(us,20,INFO_Y,th->accent==th->desk_bg?th->desk_fg:th->accent,th->desk_bg);
+    /* v0.9.15.10: the pixel desktop has memory and uptime in the taskbar's
+       quick panel (above); a live session there showed them here as well */
+    if(!vga_wm_on()){
+        vga_puts_at("RAM free",1,INFO_Y,th->desk_fg,th->desk_bg);
+        vga_puts_at(rb,10,INFO_Y,th->accent==th->desk_bg?th->desk_fg:th->accent,th->desk_bg);
+        vga_puts_at("up",17,INFO_Y,th->desk_fg,th->desk_bg);
+        vga_puts_at(us,20,INFO_Y,th->accent==th->desk_bg?th->desk_fg:th->accent,th->desk_bg);
+    }
     /* Right side hint, right-anchored so it lands correctly in any width.
        A live session says so here instead: someone who pins an app to the
        desktop and finds it gone after a reboot should have been told why

@@ -33,7 +33,7 @@ SRCS_C  = kernel/main.c kernel/highfb.c kernel/entropy.c kernel/config.c kernel/
           drivers/speaker.c drivers/mode13.c drivers/vesa.c \
           kernel/string.c kernel/idt.c kernel/pit.c kernel/kpoll.c kernel/task.c kernel/appguard.c kernel/bootsplash.c kernel/png.c kernel/pmm.c kernel/heap.c kernel/errors.c kernel/klog.c \
           drivers/vga.c drivers/keyboard.c drivers/mouse.c \
-          drivers/ata.c drivers/ahci.c drivers/atapi.c drivers/pci.c drivers/pci_bar.c drivers/pci_assign.c drivers/uhci.c drivers/nvme.c drivers/virtio.c \
+          drivers/ata.c drivers/ahci.c drivers/atapi.c drivers/pci.c drivers/pci_bar.c drivers/pci_assign.c drivers/uhci.c drivers/nvme.c drivers/mt7902.c drivers/virtio.c \
           drivers/rtl8139.c drivers/e1000.c drivers/i2c.c drivers/i2c_hid.c drivers/xedisp.c drivers/backlight.c drivers/xegmbus.c drivers/xemode.c drivers/edid.c drivers/rtc.c \
           fs/blkdev.c fs/ramfs.c fs/gpt.c fs/gpt_write.c fs/esp.c fs/fat16fmt.c fs/fat32fmt.c fs/espmake.c fs/uninstall.c fs/migrate.c fs/migrate_plan.c fs/fat12.c fs/fat16.c fs/fat32.c fs/exfat.c fs/vfs.c fs/usbvol.c fs/sysvol.c fs/instsize.c fs/install.c \
           fs/iso9660.c fs/update.c fs/update_src.c fs/upd_sig.c fs/update_net.c \
@@ -664,6 +664,11 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tqr tests/test_qr.c && \
 	  python3 tools/run_suite.py --name test_qr --min 28 -- /tmp/hd_tqr
+	@echo "── test_mt7902 ────────────────────────────"
+	@echo "  v0.9.15.5: the Wi-Fi card, step 1 -- against a pretend MT7902"
+	@$(TESTCC) -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tmt tests/test_mt7902.c && \
+	  python3 tools/run_suite.py --name test_mt7902 --min 17 -- /tmp/hd_tmt
 	@echo "── test_png ───────────────────────────────"
 	@echo "  v0.9.10: PNG and BMP -- PIL's files, and our own round trips"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \

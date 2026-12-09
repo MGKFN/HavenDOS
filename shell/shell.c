@@ -414,7 +414,7 @@ static const char *shell_cmds[]={
     "screensaver","screenshot","script","selftest","perf","py","python","seq","set","settings","shutdown","snake","sort",
     "source","stars","stat","sysinfo","sysinfo-plus","sysmon","system","tail","tcpsend","tcptest",
     "tee","theme","font","time","timer","tls","tlsinfo","todo","touch",
-    "acpi","trash","tree","type","udpsend","unalias","uniq","unset","unzip","update",
+    "acpi","wifi","trash","tree","type","udpsend","unalias","uniq","unset","unzip","update",
     "lockdown","uptime","usb","users","ver","version","watch","wc","wget",
     "which","whoami","write","yes","zip",
     NULL
@@ -2766,6 +2766,10 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     }
 
     /* v0.9.15: what ACPI power off found (a photo of this on a new machine) */
+    else if(!strcmp(cmd,"wifi")){                       /* v0.9.15.5: MT7902, step 1 */
+        extern int mt7902_probe(int do_reset, void (*line)(const char *s));
+        mt7902_probe(arg1[0] && !strcmp(arg1,"reset"), acpi_line_out);
+    }
     else if(!strcmp(cmd,"acpi")){
         extern void acpi_describe(void (*line)(const char *s));
         acpi_describe(acpi_line_out);

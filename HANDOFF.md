@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.4** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.5** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,28 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.5 (9 Dec) — WI-FI STEP 1: `wifi` (MT7902 14C3:7902)
+Kyan: Discord works (0.9.15.4 still to be tested by him). Asked how big the kernel gets with
+the SDK + all of Discord, and to start on the MT7902 Wi-Fi (Linux 7.1 supports it in mt7921).
+SIZE (measured 0.9.15.4): ELF 9.15 MB = ~4.6 MB kernel + a second full copy embedded for the
+installer (fs/install.o) -> every KB of code costs 2 KB of file. Biggest: drivers/vga.o 1.39 MB
+(fonts), fs/esp.o 0.97 MB (GRUB EFI), retro 0.28, tls_bear 0.18; discord.o only 52 KB. Update
+buffer 32 MB. Rough estimates given: rest of Discord ~0.2 MB + voice ~0.5 MB; SDK loader ~50 KB
+in-kernel, tcc+libc ~0.5 MB, make ~0.1 MB; Wi-Fi driver ~0.15 MB + ~1 MB firmware as FILES.
+Advice: after the app loader, ship Discord/compiler as apps on disk, not in the kernel.
+drivers/mt7902.c (reference: Linux mt76/mt7921 pci.c, mt792x_core.c, mt792x_dma.c, regs):
+BAR0 1 MB (highfb_map_io if >4G), LPCTL 0x7c060010 -> BAR 0xe0010 (SET_OWN b0, CLR_OWN b1,
+OWN_SYNC b2), fw_own then drv_own (10 x 50 ms), L1 remap: 0xfe24c[15:0] = addr>>16, read
+0x40000+(addr&0xffff); CHIPID 0x70010200, REV 0x70010204, CONN_ON_MISC 0x7c0600f0 -> 0xe00f0;
+`wifi reset` = WFSYS 0x18000140 b0 low 50 ms, high, poll b4 INIT_DONE 500 ms.
+tests/test_mt7902.c: a simulated chip (17/17, in make test). Shell: `wifi` in shell.c next to
+acpi; cmddb entry (CDB_HW). Firmware download from this container is BLOCKED (git.kernel.org,
+gitlab 403): step 2 should have the Release workflow fetch WIFI_MT7902_patch_mcu_1_1_hdr.bin and
+WIFI_RAM_CODE_MT7902_1.bin from linux-firmware and ship them as files (ESP or /FIRMWARE).
+NEXT: Kyan's photo of `wifi` then `wifi reset` on the HP; then step 2 (WFDMA rings: MT7902 uses
+MCU-WM TXQ 15, no MCU_WA ring, bigger RX ring 0 -- see mt7921_dma_init; FW download: patch sem,
+regions, start).
 
 ## 0.9.15.4 (8 Dec, evening) — DISCORD: ICONS, PICTURES, SCROLLING, PROFILE/LOG OUT
 Kyan on 0.9.15.3: "It works but I can't scroll in server lists no profile logout nth no

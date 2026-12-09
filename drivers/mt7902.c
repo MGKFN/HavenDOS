@@ -222,6 +222,10 @@ static mtdesc_t g_wm[N_TX]   __attribute__((aligned(64)));
 static mtdesc_t g_fwdl[N_TX] __attribute__((aligned(64)));
 static mtdesc_t g_rx[N_RX]   __attribute__((aligned(64)));
 static uint8_t  g_rxbuf[N_RX][RX_BUF] __attribute__((aligned(64)));
+/* v0.9.15.7: RX ring 2 -- frames from the air (MT_RX_DATA_RING_BASE) */
+static mtdesc_t g_rxd[N_RX]  __attribute__((aligned(64)));
+static uint8_t  g_rxdbuf[N_RX][RX_BUF] __attribute__((aligned(64)));
+static int      g_rxd_tail, g_rxd_cpu;
 static uint8_t  g_txbuf_wm[TX_BUF]    __attribute__((aligned(64)));
 static uint8_t  g_txbuf_fw[TX_BUF]    __attribute__((aligned(64)));
 static int      g_wm_head, g_fw_head, g_rx_tail, g_rx_cpu;
@@ -245,6 +249,34 @@ static void ring_reset_rx(void)
     g_rx_tail = 0; g_rx_cpu = N_RX - 1;          /* all but one given to the card */
     wr(RXR(0) + Q_BASE, phys(g_rx)); wr(RXR(0) + Q_SIZE, N_RX);
     wr(RXR(0) + Q_CPU, (uint32_t)g_rx_cpu); wr(RXR(0) + Q_DMA, 0);
+    for (int i = 0; i < N_RX; i++) {
+        g_rxd[i].buf0 = phys(g_rxdbuf[i]); g_rxd[i].buf1 = g_rxd[i].info = 0;
+        g_rxd[i].ctrl = SD_LEN0(RX_BUF);
+    }
+    g_rxd_tail = 0; g_rxd_cpu = N_RX - 1;
+    wr(RXR(2) + Q_BASE, phys(g_rxd)); wr(RXR(2) + Q_SIZE, N_RX);
+    wr(RXR(2) + Q_CPU, (uint32_t)g_rxd_cpu); wr(RXR(2) + Q_DMA, 0);
+}
+/* a frame from the air, or 0 */
+static uint8_t *rxd_next(uint32_t *len)
+{
+    mtdesc_t *e = &g_rxd[g_rxd_tail];
+    if (!(e->ctrl & DMA_DONE)) return 0;
+    *len = (e->ctrl >> 16) & 0x3fffu;
+    return g_rxdbuf[g_rxd_tail];
+}
+static void rxd_done(void)
+{
+    g_rxd_tail = (g_rxd_tail + 1) % N_RX;
+    g_rxd[g_rxd_cpu].ctrl = SD_LEN0(RX_BUF);
+    g_rxd_cpu = (g_rxd_cpu + 1) % N_RX;
+    wr(RXR(2) + Q_CPU, (uint32_t)g_rxd_cpu);
+}
+static void (*g_frame_sink)(const uint8_t *b, uint32_t len);   /* set while scanning */
+static void rxd_drain(void)
+{
+    uint32_t len; uint8_t *b;
+    while ((b = rxd_next(&len))) { if (g_frame_sink) g_frame_sink(b, len); rxd_done(); }
 }
 
 /* mt792x_dma_disable(force) then the queues, then mt792x_dma_enable() */
@@ -274,7 +306,7 @@ static int dma_setup(line_fn line)
     wr(WFDMA0_GLO_CFG, rr(WFDMA0_GLO_CFG) | GLO_SETUP);
     wr(WFDMA0_GLO_CFG, rr(WFDMA0_GLO_CFG) | GLO_TX_EN | GLO_RX_EN);
     wr(WFDMA_DUMMY_CR, rr(WFDMA_DUMMY_CR) | (1u << 1));
-    SAY("DMA on: commands ring %u, firmware ring %u, answers ring 0 (%u buffers)", RING_WM, RING_FWDL, N_RX);
+    SAY("DMA on: commands ring %u, firmware ring %u, answers ring 0, air ring 2 (%u buffers each)", RING_WM, RING_FWDL, N_RX);
     return 0;
 }
 
@@ -317,24 +349,36 @@ static void rx_done(void)
    wait for the answer with the same seq (RX packet type 7 or 8) and copy
    what follows its 36-byte header. Returns the answer's length, or < 0. */
 #define MCU_CE   0x100
+#define MCU_UNI  0x200            /* v0.9.15.7: a "unified" command, 48-byte header */
+#define MCU_EXT(x) (0xed | ((x) << 16))   /* MCU_EXT_CMD: cid 0xed, ext_cid x */
 static uint8_t g_ans[RX_BUF];
 static int mcu(int cid, const void *pl, uint32_t plen, int want)
 {
     static uint8_t m[TX_BUF];
-    if (plen > TX_BUF - 64) return -9;
-    memset(m, 0, 64);
+    uint32_t hl = (cid & MCU_UNI) ? 48 : 64;
+    if (plen > TX_BUF - hl) return -9;
+    memset(m, 0, hl);
     g_seq = (uint8_t)((g_seq + 1) & 0xf); if (!g_seq) g_seq = 1;
-    uint32_t total = 64 + plen;
+    uint32_t total = hl + plen;
     uint32_t *txd = (uint32_t *)m;
     txd[0] = (total & 0xffffu) | (2u << 23) | (0x20u << 25);   /* bytes, CMD, MCU port RX Q0 */
     txd[1] = (1u << 31) | (1u << 16);                           /* long format, CMD header */
     m[32] = (uint8_t)(total - 32); m[33] = (uint8_t)((total - 32) >> 8);
-    m[34] = 0x00; m[35] = 0x80;                                 /* pq_id: MCU port, RX Q0 */
-    m[36] = (uint8_t)(cid & 0xff);
-    m[37] = 0xa0;
-    m[38] = (cid & MCU_CE) ? 1 : 3;                             /* MCU_Q_SET / MCU_Q_NA */
-    m[39] = g_seq;
-    if (plen) memcpy(m + 64, pl, plen);
+    if (cid & MCU_UNI) {
+        /* mt76_connac2_mcu_uni_txd: len, cid (16 bit), rsv, pkt_type,
+           frag_n, seq, checksum, s2d_index, option = ACK|UNI|SET */
+        m[34] = (uint8_t)(cid & 0xff); m[35] = 0;
+        m[37] = 0xa0; m[39] = g_seq; m[43] = 7;
+    } else {
+        uint8_t ext = (uint8_t)((cid >> 16) & 0xff);
+        m[34] = 0x00; m[35] = 0x80;                             /* pq_id: MCU port, RX Q0 */
+        m[36] = (uint8_t)(cid & 0xff);
+        m[37] = 0xa0;
+        m[38] = (ext || (cid & MCU_CE)) ? 1 : 3;                /* MCU_Q_SET / MCU_Q_NA */
+        m[39] = g_seq;
+        m[41] = ext; m[43] = ext ? 1 : 0;                       /* ext_cid, ext_cid_ack */
+    }
+    if (plen) memcpy(m + hl, pl, plen);
     if (tx_one(TXR(RING_WM), g_wm, &g_wm_head, g_txbuf_wm, m, total) < 0) return -2;
     if (!want) return 0;
     uint8_t seq = g_seq;
@@ -349,6 +393,7 @@ static int mcu(int cid, const void *pl, uint32_t plen, int want)
             rx_done();
             if (mine) return n;
         }
+        rxd_drain();                       /* frames from the air must not back up the card */
         sleep_ms(1);
     }
     return -3;
@@ -383,6 +428,7 @@ static int load_patch(const uint8_t *f, uint32_t sz, line_fn line)
     if (st == 1) { line("Patch: already in the chip."); return 0; }
     if (st != 2) { SAY("Patch semaphore refused (%u).", st); return -1; }
     char date[17]; memcpy(date, f, 16); date[16] = 0;
+    for (int k = 0; k < 16; k++) if (date[k] < ' ' || date[k] > '~') { date[k] = 0; break; }
     SAY("Patch %x, built %s", be32(f + 20), date);
     uint32_t n = be32(f + 32 + 12);
     int rc = 0;
@@ -452,11 +498,20 @@ static const char *const FW_SHA[2]  = {
 static const uint32_t FW_SIZE[2] = { 119328, 716944 };
 
 int  mt7902_fw_hash_ok(int which, const uint8_t *data, uint32_t len);   /* below, or the test's */
+static uint8_t g_mac[6], g_nss = 1;
+static int     g_fw_up, g_scan_ready;
+static const char *mac_str(const uint8_t *m)
+{
+    static char b[18];
+    for (int i = 0; i < 6; i++) { b[i * 3] = "0123456789ABCDEF"[m[i] >> 4]; b[i * 3 + 1] = "0123456789ABCDEF"[m[i] & 15]; b[i * 3 + 2] = i < 5 ? ':' : 0; }
+    return b;
+}
 int  mt7902_fw_read(const char *path, uint8_t *buf, uint32_t cap);
 
 /* `wifi start`: steps 1 and 2 */
 int mt7902_start(line_fn line)
 {
+    g_fw_up = 0; g_scan_ready = 0;
     if (mt7902_probe(1, line) < 0) return -1;
 
     uint8_t *fw[2] = { 0, 0 }; int n[2] = { 0, 0 }, rc = -1;
@@ -504,19 +559,241 @@ int mt7902_start(line_fn line)
             p += 8;
             if (p + l > end) break;
             if (t == 7 && l >= 6) {
-                SAY("MAC address %x:%x:%x:%x:%x:%x", p[0], p[1], p[2], p[3], p[4], p[5]);
+                memcpy(g_mac, p, 6);
+                SAY("MAC address %s", mac_str(p));
                 got = 1;
             }
+            if (t == 8 && l >= 5) g_nss = p[4] ? p[4] : 1;     /* MT_NIC_CAP_PHY: nss */
             p += l;
         }
         if (!got) SAY("The firmware answered (%u items) but sent no MAC address.", ne);
     }
     if (g_events_other) SAY("(%u other messages from the card along the way)", g_events_other);
-    line("Step 2 of 5 done: the firmware runs. Next: scanning for networks.");
+    line("Step 2 of 5 done: the firmware runs. Next: wifi scan");
+    g_fw_up = 1;
     rc = 0;
 out:
     for (int i = 0; i < 2; i++) if (fw[i]) kfree(fw[i]);
     return rc;
+}
+
+/* ── step 3: the scan (v0.9.15.7) ───────────────────────────────────────
+ * What Linux does between the firmware running and a scan
+ * (mt7921_init_hardware, __mt7921_start, mt7921_add_interface,
+ * mt7921_configure_filter, mt76_connac_mcu_hw_scan), less what only
+ * matters for transmitting: no power tables, no country power limits.
+ * The scan is PASSIVE -- the card only listens for beacons -- so nothing
+ * is sent over the air yet. */
+#define MDP_DCR0        0x0f000u          /* 0x820cd000 */
+#define MDP_DCR1        0x0f004u
+static const uint32_t TMAC[2]  = { 0x21000u, 0xa1000u };   /* 0x820e4000, 0x820f4000 */
+static const uint32_t RMAC[2]  = { 0x21400u, 0xa1400u };   /* 0x820e5000, 0x820f5000 */
+static const uint32_t WFDMA[2] = { 0x21e00u, 0xa1e00u };   /* 0x820e7000, 0x820f7000 */
+static const uint32_t WTBLO[2] = { 0x23400u, 0xa3400u };   /* 0x820e9000, 0x820f9000 */
+static const uint32_t MIB[2]   = { 0x24800u, 0xa4800u };   /* 0x820ed000, 0x820fd000 */
+
+static void rmw(uint32_t off, uint32_t mask, uint32_t val) { wr(off, (rr(off) & ~mask) | (val & mask)); }
+
+static void mac_init(void)
+{   /* mt7921_mac_init() + mt792x_mac_init_band() */
+    rmw(MDP_DCR1, 0xfff8u, 1536u << 3);
+    wr(MDP_DCR0, rr(MDP_DCR0) | (1u << 15) | (1u << 19));
+    for (int b = 0; b < 2; b++) {
+        rmw(TMAC[b] + 0xf4, 0x3fu, 0x3f);
+        wr(TMAC[b] + 0xf4, rr(TMAC[b] + 0xf4) | (1u << 17) | (1u << 18));
+        wr(RMAC[b] + 0x3c4, rr(RMAC[b] + 0x3c4) | (1u << 30));
+        wr(RMAC[b] + 0x380, rr(RMAC[b] + 0x380) | (1u << 30));
+        wr(MIB[b] + 4, rr(MIB[b] + 4) | (1u << 8) | (1u << 9));
+        rmw(WFDMA[b], 0xfff8u, 1536u << 3);
+        wr(WFDMA[b], rr(WFDMA[b]) & ~(1u << 23));
+        rmw(WTBLO[b] + 8, 0xc3000000u, 3u << 24);
+    }
+}
+
+/* what a scan found */
+typedef struct { uint8_t bssid[6]; char ssid[33]; int ch, rssi, sec, seen; } bss_t;
+#define MAX_BSS 32
+static bss_t g_bss[MAX_BSS]; static int g_nbss;
+static int g_frames, g_scan_done;
+enum { SEC_OPEN, SEC_WEP, SEC_WPA, SEC_WPA2, SEC_WPA3 };
+static const char *const SEC_NAME[] = { "open", "WEP", "WPA", "WPA2", "WPA3" };
+
+/* one frame from ring 2: the RXD (mt7921_mac_fill_rx), then 802.11 */
+static void on_frame(const uint8_t *b, uint32_t len)
+{
+    g_frames++;
+    if (len < 24) return;
+    uint32_t d0 = le32(b), d1 = le32(b + 4), d2 = le32(b + 8), d3 = le32(b + 12);
+    if (((d0 >> 27) & 0x1f) != 2) return;                  /* PKT_TYPE_NORMAL: a frame */
+    if (d1 & ((1u << 27) | (1u << 28))) return;             /* FCS error / band 1 */
+    if (d2 & (1u << 13)) return;                            /* turned into 802.3: data, not a beacon */
+    uint32_t total = d0 & 0xffffu;
+    if (total && total < len) len = total;
+    const uint8_t *p = b + 24;                              /* 6 words */
+    int rssi = 0;
+    if (d1 & (1u << 14)) p += 16;                           /* group 4 */
+    if (d1 & (1u << 11)) p += 16;                           /* group 1 */
+    if (d1 & (1u << 12)) p += 8;                            /* group 2 */
+    if (d1 & (1u << 13)) {                                  /* group 3: P-RXV */
+        uint32_t v1 = le32(p + 4);
+        p += 8;
+        if (d1 & (1u << 15)) { p += 24; v1 = le32(p); p += 48; }   /* group 5 */
+        rssi = ((int)(v1 & 0xff) - 220) / 2;
+    }
+    p += 2 * ((d2 >> 14) & 3);                              /* header padding */
+    if (p + 36 > b + len) return;
+    const uint8_t *end = b + len;
+    uint8_t fc = p[0];
+    if (fc != 0x80 && fc != 0x50) return;                   /* beacon / probe response */
+    const uint8_t *bssid = p + 16;
+    uint16_t cap = (uint16_t)(p[34] | p[35] << 8);
+    int ch = (int)((d3 >> 8) & 0xff), sec = (cap & 0x10) ? SEC_WEP : SEC_OPEN;
+    char ssid[33] = "";
+    for (const uint8_t *ie = p + 36; ie + 2 <= end && ie + 2 + ie[1] <= end; ie += 2 + ie[1]) {
+        uint8_t id = ie[0], l = ie[1];
+        const uint8_t *v = ie + 2;
+        if (id == 0 && l <= 32) { int k = 0; for (; k < l; k++) ssid[k] = (v[k] >= 32 && v[k] < 127) ? (char)v[k] : '?'; ssid[k] = 0; }
+        else if (id == 3 && l >= 1) ch = v[0];
+        else if (id == 48 && l >= 8) {                       /* RSN: WPA2, or WPA3 when SAE */
+            sec = sec < SEC_WPA2 ? SEC_WPA2 : sec;
+            /* version (2), group suite (4), pairwise count (2) + suites, AKM count (2) + suites */
+            uint32_t npw = (uint32_t)(v[6] | v[7] << 8);
+            const uint8_t *a = v + 8 + 4 * npw;
+            if (a + 2 <= v + l) {
+                uint32_t nak = (uint32_t)(a[0] | a[1] << 8);
+                for (uint32_t k = 0; k < nak && a + 2 + 4 * k + 4 <= v + l; k++) {
+                    const uint8_t *s4 = a + 2 + 4 * k;
+                    if (s4[0] == 0x00 && s4[1] == 0x0f && s4[2] == 0xac && (s4[3] == 8 || s4[3] == 24)) sec = SEC_WPA3;
+                }
+            }
+        }
+        else if (id == 221 && l >= 4 && v[0] == 0x00 && v[1] == 0x50 && v[2] == 0xf2 && v[3] == 1 && sec < SEC_WPA) sec = SEC_WPA;
+    }
+    for (int i = 0; i < g_nbss; i++)
+        if (!memcmp(g_bss[i].bssid, bssid, 6)) {
+            if (rssi && (rssi > g_bss[i].rssi || !g_bss[i].rssi)) g_bss[i].rssi = rssi;
+            if (!g_bss[i].ssid[0] && ssid[0]) memcpy(g_bss[i].ssid, ssid, sizeof ssid);
+            g_bss[i].seen++;
+            return;
+        }
+    if (g_nbss >= MAX_BSS) return;
+    bss_t *n = &g_bss[g_nbss++];
+    memcpy(n->bssid, bssid, 6); memcpy(n->ssid, ssid, sizeof ssid);
+    n->ch = ch; n->rssi = rssi; n->sec = sec; n->seen = 1;
+}
+
+/* everything before a scan, once per `wifi start` */
+static int scan_prepare(line_fn line)
+{
+    {   /* EFUSE_BUFFER_MODE: calibration from the chip's own efuse */
+        uint8_t r[4] = { 0, 1, 0, 0 };
+        if (mcu(MCU_EXT(0x21), r, 4, 1) < 0) { line("The firmware did not take the calibration mode."); return -1; }
+    }
+    mac_init();
+    {   /* MAC_INIT_CTRL: enable band 0 */
+        uint8_t r[4] = { 1, 0, 0, 0 };
+        if (mcu(MCU_EXT(0x46), r, 4, 1) < 0) { line("MAC enable: no answer."); return -1; }
+    }
+    {   /* SET_CHAN_DOMAIN: the Netherlands' channels; DFS ones listen-only */
+        static uint8_t r[12 + 40 * 8];
+        static const uint8_t c5[] = { 36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140 };
+        memset(r, 0, sizeof r);
+        r[0] = 'N'; r[1] = 'L'; r[5] = 3; r[6] = 3;
+        int n = 0;
+        for (int ch = 1; ch <= 13; ch++, n++) { r[12 + n * 8] = (uint8_t)ch; }
+        for (unsigned k = 0; k < sizeof c5; k++, n++) {
+            r[12 + n * 8] = c5[k];
+            if (c5[k] >= 52) r[12 + n * 8 + 4] = 0x0a;      /* NO_IR | RADAR */
+        }
+        r[8] = 13; r[9] = (uint8_t)sizeof c5;
+        mcu(0x0f | MCU_CE, r, 12 + (uint32_t)n * 8, 0);
+    }
+    {   /* SET_RX_PATH (mt7921_mcu_set_chan_info): channel 1, 20 MHz */
+        static uint8_t r[76];
+        memset(r, 0, sizeof r);
+        r[0] = 1; r[1] = 1; r[2] = 0;
+        r[3] = g_nss; r[4] = (uint8_t)((1u << g_nss) - 1);
+        if (mcu(MCU_EXT(0x4e), r, sizeof r, 1) < 0) { line("Receive path: no answer."); return -1; }
+    }
+    {   /* SET_RX_FILTER: on, and frames for other networks too */
+        static uint8_t r[68];
+        memset(r, 0, sizeof r);
+        r[4] = 1;
+        uint32_t fif = (1u << 31) | (1u << 6);
+        memcpy(r + 8, &fif, 4);
+        mcu(0x0a | MCU_CE, r, sizeof r, 0);
+    }
+    {   /* uni_add_dev: a station interface, own MAC, index 0 */
+        uint8_t dev[16];
+        memset(dev, 0, sizeof dev);
+        dev[4] = 0; dev[6] = 12; dev[8] = 1;                 /* tag DEV_INFO_ACTIVE, len 12, active */
+        memcpy(dev + 10, g_mac, 6);
+        int n = mcu(0x01 | MCU_UNI, dev, sizeof dev, 1);
+        if (n < 0 || (n >= 8 && le32(g_ans + 36 + 4))) { SAY("Adding the interface: %s.", n < 0 ? "no answer" : "refused"); return -1; }
+        uint8_t bss[4 + 32];
+        memset(bss, 0, sizeof bss);
+        bss[4] = 0; bss[6] = 32;                             /* tag BASIC, len 32 */
+        bss[8] = 1;                                          /* active */
+        uint32_t ct = 0x10001;                               /* CONNECTION_INFRA_STA */
+        memcpy(bss + 12, &ct, 4);
+        bss[16] = 1;                                         /* conn_state */
+        n = mcu(0x02 | MCU_UNI, bss, sizeof bss, 1);
+        if (n < 0 || (n >= 8 && le32(g_ans + 36 + 4))) { SAY("Adding the network slot: %s.", n < 0 ? "no answer" : "refused"); return -1; }
+    }
+    line("Radio set up: calibration, MAC on, channels for NL, receive path, interface 0.");
+    g_scan_ready = 1;
+    return 0;
+}
+
+static void sort_bss(void)
+{
+    for (int i = 1; i < g_nbss; i++)
+        for (int j = i; j > 0 && g_bss[j].rssi > g_bss[j - 1].rssi; j--) { bss_t t = g_bss[j]; g_bss[j] = g_bss[j - 1]; g_bss[j - 1] = t; }
+}
+
+/* `wifi scan` */
+int mt7902_scan(line_fn line)
+{
+    if (!g_fw_up) { line("Starting the card first (wifi start)..."); if (mt7902_start(line) < 0) return -1; }
+    if (!g_scan_ready && scan_prepare(line) < 0) return -1;
+
+    /* mt76_connac_hw_scan_req: passive, every channel, split scan */
+    static uint8_t r[1186];
+    memset(r, 0, sizeof r);
+    static uint8_t scan_seq;
+    scan_seq = (uint8_t)((scan_seq + 1) & 0x7f);
+    r[0] = scan_seq; r[1] = 0; r[2] = 0; r[3] = 1;          /* seq, bss 0, passive, wildcard SSID */
+    r[6] = 1u << 5;                                          /* SCAN_FUNC_SPLIT_SCAN */
+    r[7] = 1;                                                /* version */
+    r[158] = 0;                                              /* channel_type: all */
+    memset(r + 1110, 0xff, 6);                               /* bssid: any */
+    g_nbss = 0; g_frames = 0; g_scan_done = 0;
+    g_frame_sink = on_frame;
+    line("Listening on every channel (passive scan, about 5-10 s)...");
+    if (mcu(0x03 | MCU_CE, r, sizeof r, 0) < 0) { g_frame_sink = 0; line("The scan command did not go out."); return -1; }
+
+    uint32_t t = 0;
+    for (; t < 15000 && !g_scan_done; t++) {
+        uint32_t len; uint8_t *b;
+        while ((b = rx_next(&len))) {
+            if (len >= 36 && b[28] == 0x0d) g_scan_done = 1;  /* MCU_EVENT_SCAN_DONE */
+            else g_events_other++;
+            rx_done();
+        }
+        rxd_drain();
+        sleep_ms(1);
+    }
+    rxd_drain();
+    g_frame_sink = 0;
+    SAY("%s after %u ms: %u frames heard, %u networks.", g_scan_done ? "Scan done" : "No 'scan done' from the card", t, g_frames, g_nbss);
+    sort_bss();
+    for (int i = 0; i < g_nbss; i++) {
+        bss_t *n = &g_bss[i];
+        SAY("%s  ch %u  %d dBm  %s  %s", mac_str(n->bssid), n->ch, n->rssi, SEC_NAME[n->sec], n->ssid[0] ? n->ssid : "(hidden)");
+    }
+    if (!g_nbss) line(g_frames ? "Frames came in, but none was a beacon." : "Nothing heard. A photo of this helps.");
+    else line("Step 3 of 5 done: the networks around you. Next: joining one.");
+    return g_nbss ? 0 : -1;
 }
 
 #ifndef MT7902_TEST

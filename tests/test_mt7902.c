@@ -84,15 +84,82 @@ static void sim_event(int type, uint8_t seq, const uint8_t *body, uint32_t blen)
     d->ctrl = 0x80000000u | (len << 16) | 0x40000000u;
     sim_rx_dma = (sim_rx_dma + 1) % (int)n;
 }
+static int sim_uni[4], sim_ext[256], sim_scan_passive = -1, sim_scan_bssid_ff, sim_scan_len, sim_no_scan_done;
+static uint8_t sim_dev_mac[6];
+static void sim_air(const uint8_t *f, uint32_t flen, int ch, int rssi, uint32_t d1x, uint32_t d2x)
+{   /* one frame on RX ring 2, behind an RXD with group 3 (RCPI) */
+    uint32_t base = sim_reg[(0xd4520u) / 4], n = sim_reg[(0xd4524u) / 4], cpu = sim_reg[(0xd4528u) / 4];
+    static int dma2;
+    if (!base) { dma2 = 0; return; }
+    if ((uint32_t)dma2 == cpu) return;
+    sdesc_t *d = (sdesc_t *)(uintptr_t)base + dma2;
+    uint8_t *b = (uint8_t *)(uintptr_t)d->buf0;
+    uint32_t len = 24 + 8 + flen;
+    memset(b, 0, 32);
+    uint32_t d0 = len | (2u << 27), d1 = (1u << 13) | d1x, d2 = d2x, d3 = (uint32_t)ch << 8;
+    memcpy(b, &d0, 4); memcpy(b + 4, &d1, 4); memcpy(b + 8, &d2, 4); memcpy(b + 12, &d3, 4);
+    uint32_t v1 = (uint32_t)(220 + 2 * rssi);
+    memcpy(b + 28, &v1, 4);
+    memcpy(b + 32, f, flen);
+    d->ctrl = 0x80000000u | (len << 16) | 0x40000000u;
+    dma2 = (dma2 + 1) % (int)n;
+}
+static uint32_t beacon(uint8_t *f, int bss_last, const char *ssid, int ch, int sec)
+{
+    uint32_t n = 0;
+    f[n++] = 0x80; f[n++] = 0; f[n++] = 0; f[n++] = 0;
+    memset(f + n, 0xff, 6); n += 6;
+    uint8_t b[6] = { 0x10, 0x20, 0x30, 0x40, 0x50, (uint8_t)bss_last };
+    memcpy(f + n, b, 6); n += 6; memcpy(f + n, b, 6); n += 6;
+    f[n++] = 0; f[n++] = 0;                         /* seq */
+    memset(f + n, 0, 8); n += 8;                    /* timestamp */
+    f[n++] = 100; f[n++] = 0;                       /* interval */
+    f[n++] = sec ? 0x11 : 0x01; f[n++] = 0;         /* ESS, privacy */
+    f[n++] = 0; f[n++] = (uint8_t)strlen(ssid); memcpy(f + n, ssid, strlen(ssid)); n += (uint32_t)strlen(ssid);
+    f[n++] = 3; f[n++] = 1; f[n++] = (uint8_t)ch;
+    if (sec) {
+        static const uint8_t rsn[] = { 1, 0, 0x00, 0x0f, 0xac, 4, 1, 0, 0x00, 0x0f, 0xac, 4, 1, 0, 0x00, 0x0f, 0xac, 2, 0, 0 };
+        f[n++] = 48; f[n++] = sizeof rsn; memcpy(f + n, rsn, sizeof rsn);
+        if (sec == 3) f[n + 17] = 8;                /* AKM SAE: WPA3 */
+        n += sizeof rsn;
+    }
+    return n;
+}
 static void sim_cmd(const uint8_t *m, uint32_t len)
 {
     uint32_t t0 = *(const uint32_t *)m, t1 = *(const uint32_t *)(m + 4);
+    if (m[43] == 7) {                                /* a UNI command, 48-byte header */
+        if ((t0 & 0xffff) != len || (m[32] | m[33] << 8) != len - 32 || m[37] != 0xa0 || len < 48) sim_bad_hdr++;
+        int ucid = m[34] | m[35] << 8;
+        if (ucid < 4) sim_uni[ucid]++;
+        if (ucid == 1) memcpy(sim_dev_mac, m + 48 + 10, 6);
+        uint8_t body[8] = { (uint8_t)ucid, 0, 0, 0, 0, 0, 0, 0 };
+        sim_event(7, m[39], body, 8);
+        return;
+    }
     if ((t0 & 0xffff) != len || ((t0 >> 23) & 3) != 2 || ((t0 >> 25) & 0x7f) != 0x20 ||
         !(t1 >> 31) || ((t1 >> 16) & 3) != 1 || (m[32] | m[33] << 8) != len - 32 ||
         (m[34] | m[35] << 8) != 0x8000 || m[37] != 0xa0) sim_bad_hdr++;
     uint8_t cid = m[36], seq = m[39];
     const uint8_t *pl = m + 64;
     sim_cmds[cid]++;
+    if (cid == 0xed) { sim_ext[m[41]]++; if (m[43] != 1 || m[38] != 1) sim_bad_hdr++; }
+    if (cid == 0x03) {                               /* START_HW_SCAN: the air, then done */
+        sim_scan_passive = pl[2] == 0; sim_scan_len = (int)len - 64;
+        sim_scan_bssid_ff = pl[1110] == 0xff && pl[1115] == 0xff;
+        static uint8_t f[256]; uint32_t n;
+        n = beacon(f, 1, "HavenNet", 6, 2);  sim_air(f, n, 6, -61, 0, 0);
+        n = beacon(f, 2, "Neighbour 5G", 36, 3); sim_air(f, n, 36, -77, 0, 0);
+        n = beacon(f, 3, "", 11, 0);         sim_air(f, n, 11, -85, 0, 0);
+        n = beacon(f, 1, "HavenNet", 6, 2);  sim_air(f, n, 6, -48, 0, 0);       /* again, stronger */
+        n = beacon(f, 9, "NotABeacon", 1, 0); f[0] = 0x08; sim_air(f, n, 1, -40, 0, 0);    /* a data frame */
+        n = beacon(f, 8, "Translated", 1, 0); sim_air(f, n, 1, -40, 0, 1u << 13);   /* 802.3: skipped */
+        if (!sim_no_scan_done) { uint8_t z[4] = { 0 }; sim_event(7, 0, z, 4);
+            uint32_t nn = sim_reg[(0xd4504u) / 4]; int idx = (sim_rx_dma + (int)nn - 1) % (int)nn;
+            sdesc_t *d = (sdesc_t *)(uintptr_t)sim_reg[(0xd4500u) / 4] + idx; ((uint8_t *)(uintptr_t)d->buf0)[28] = 0x0d; }
+        return;
+    }
+    if (cid == 0x0f || cid == 0x0a) return;          /* channel domain, rx filter: no answer */
     for (int k = 0; k < sim_noise; k++) { uint8_t junk[8] = { 0 }; sim_event(6, 0, junk, 8); }    /* TX-free notices first */
     uint8_t ans[64]; memset(ans, 0, sizeof ans);
     uint32_t alen = 4;
@@ -264,7 +331,7 @@ int main(void)
         ok("the RAM bytes are the file's regions, back to back", !memcmp(sim_fw_image + 119168, rf, 414608 + 287696 + 10768));
     }
     ok("FW_START with OVERRIDE and the override address 0x918400", sim_started && sim_start_opt == 1 && sim_start_addr == 0x918400);
-    ok("the MAC address was read from the firmware's answer", strstr(out, "MAC address 0:c:43:79:2:9a") != 0);
+    ok("the MAC address was read from the firmware's answer, two digits a byte", strstr(out, "MAC address 00:0C:43:79:02:9A") != 0);
     ok("TX-free notices on the answer ring were stepped over", g_events_other > 0);
 
     printf("\n  step 2: what can go wrong\n");
@@ -280,6 +347,30 @@ int main(void)
     sim_fw_len = sim_scatter_bytes = 0; sim_noise = 6;
     ok("a busy answer ring (6 notices per answer, wrapping it 2x) still works", mt7902_start(line) == 0 && strstr(out, "MAC address"));
     sim_noise = 1;
+
+    printf("\n  step 3: wifi scan\n");
+    reset_sim(); memset(sim_reg, 0, sizeof sim_reg); memset(sim_txcpu, 0, sizeof sim_txcpu); sim_rx_dma = 0;
+    sim_air(0, 0, 0, 0, 0, 0);                       /* reset the air ring cursor */
+    sim_fw_len = sim_scatter_bytes = sim_bad_hdr = 0; memset(sim_ext, 0, sizeof sim_ext); memset(sim_uni, 0, sizeof sim_uni);
+    r = mt7902_start(line);
+    out[0] = 0;
+    r = mt7902_scan(line);
+    ok("wifi scan succeeds", r == 0);
+    ok("calibration (EFUSE_BUFFER_MODE), MAC on, RX path: each once, as EXT commands", sim_ext[0x21] == 1 && sim_ext[0x46] == 1 && sim_ext[0x4e] == 1);
+    ok("an interface and its network slot were added (UNI DEV_INFO, BSS_INFO)", sim_uni[1] == 1 && sim_uni[2] == 1);
+    ok("... with the card's own MAC", !memcmp(sim_dev_mac, "\x00\x0c\x43\x79\x02\x9a", 6));
+    ok("every header well-formed (64-byte, EXT and 48-byte UNI)", sim_bad_hdr == 0);
+    ok("the scan request: passive, 1186 bytes, any BSSID", sim_scan_passive == 1 && sim_scan_len == 1186 && sim_scan_bssid_ff);
+    ok("three networks found (a repeat, a data frame and an 802.3 frame not counted)", g_nbss == 3);
+    ok("strongest first: HavenNet, at its best signal -48 dBm, channel 6, WPA2", strstr(out, "10:20:30:40:50:01  ch 6  -48 dBm  WPA2  HavenNet") != 0);
+    ok("WPA3 recognised by its SAE suite (channel 36)", strstr(out, "ch 36  -77 dBm  WPA3  Neighbour 5G") != 0);
+    ok("a network with no name shows as (hidden), open", strstr(out, "-85 dBm  open  (hidden)") != 0);
+    r = mt7902_scan(line);
+    ok("a second scan does not redo the setup", r == 0 && sim_ext[0x46] == 1);
+    sim_no_scan_done = 1; slept = 0;
+    r = mt7902_scan(line);
+    ok("no 'scan done' from the card: gives up after ~15 s, still lists what it heard", strstr(out, "No 'scan done'") != 0 && slept <= 16000);
+    sim_no_scan_done = 0;
 
     printf("\n%d/%d passed\n", total - fails, total);
     return fails != 0;

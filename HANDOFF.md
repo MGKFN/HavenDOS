@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.6** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.7** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,30 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.7 (9 Dec, evening) — WI-FI STEP 3: `wifi scan` (passive)
+HP photo of 0.9.15.6 `wifi start` (17:49): reset ok (11), DMA on, host own ok, ready (state 1),
+patch 8A108A10 section 0 119168 -> 900000, RAM ____000000 regions 0-2 (414608 -> 918400,
+287696 -> 2015C00, 10768 -> 404400), firmware running YES (state 3), MAC 28:2E:89:66:02:88,
+1 other message. `wifi firmware` afterwards: both files "already here, checked".
+NEW wifi scan (drivers/mt7902.c "step 3"): scan_prepare once per start: EXT 0x21 EFUSE_BUFFER_MODE
+{0,1,0,0}; mac_init regs (MDP 0xf000/4, TMAC 0x21000/0xa1000+0xf4, RMAC 0x21400/0xa1400+0x3c4/
+0x380, MIB 0x24800/0xa4800+4, WF_DMA 0x21e00/0xa1e00, WTBLOFF 0x23400/0xa3400+8); EXT 0x46
+MAC_INIT_CTRL {1,0}; CE 0x0f SET_CHAN_DOMAIN "NL" 2.4 1-13 + 5 GHz 36-140 (>=52 flags 0x0a),
+no wait; EXT 0x4e SET_RX_PATH (76 bytes, ch1, nss from NIC cap TLV 8); CE 0x0a RX filter
+fif=bit31|bit6, no wait; UNI 0x01 DEV_INFO (omac 0, tag 0 len 12, active, MAC) + UNI 0x02 BSS_INFO
+basic (len 32, conn_type 0x10001, conn_state 1). UNI header = 48 bytes: len@32, cid(16)@34,
+pkt 0xa0@37, seq@39, option 7@43. EXT: cid 0xed, ext@41, set_query 1, ext_ack@43=1.
+Scan: CE 0x03, 1186-byte req (passive, wildcard, version 1, SPLIT_SCAN bit5, bssid@1110 ff),
+no wait; beacons on RX ring 2 (0xd4520, static 64 x 2 KB, also drained inside every mcu() wait);
+RXD: d0 len|type<<27 (2 = frame), d1 groups (b11 G1 16B, b12 G2 8B, b13 G3 8B RCPI0 in 2nd word,
+b15 G5), d2 b13 hdr_trans skip, HDR_OFFSET b15:14 x2, d3 ch b15:8; rssi = (rcpi-220)/2.
+Done = MCU event eid (byte 28) 0x0d on ring 0, else 15 s.
+Bug the sim caught before shipping: RSN pairwise count is at v[6], not v[8].
+tests/test_mt7902.c: 49/49 (sim answers EXT/UNI, sends beacons + a data + an 802.3 frame).
+NEXT: Kyan: `wifi start` then `wifi scan` -> photo. Then step 4 (join): needs TX data path
+(TXD for mgmt frames on TX ring 0), sta_rec/bss_info UNI updates, auth/assoc frames, then
+EAPOL 4-way (PBKDF2-SHA1 PMK, PTK, MIC) + key install (sta_key). First open network.
 
 ## 0.9.15.6 (9 Dec, evening) — WI-FI STEP 2: FIRMWARE INTO THE MT7902
 HP photo of 0.9.15.5 `wifi`: found 2:0.0 class 2/80, BAR0 0x60_00000000 (64-bit, paged in),

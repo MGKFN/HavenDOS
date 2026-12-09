@@ -106,6 +106,24 @@ static void sim_air(const uint8_t *f, uint32_t flen, int ch, int rssi, uint32_t 
     dma2 = (dma2 + 1) % (int)n;
     sim_reg[(0xd452cu) / 4] = (uint32_t)dma2;           /* the card's DMA index on ring 2 */
 }
+/* 0.9.15.9: a frame the firmware forwards on the answers ring (ring 0) as
+   an RX_EVENT with flag 1 -- mt7921_queue_rx_skb() reads it as a frame */
+static void sim_fwd(const uint8_t *f, uint32_t flen, int ch, int rssi)
+{
+    uint32_t base = sim_reg[(0xd4500u) / 4], n = sim_reg[(0xd4504u) / 4], cpu = sim_reg[(0xd4508u) / 4];
+    if (!base || (uint32_t)sim_rx_dma == cpu) return;
+    sdesc_t *d = (sdesc_t *)(uintptr_t)base + sim_rx_dma;
+    uint8_t *b = (uint8_t *)(uintptr_t)d->buf0;
+    uint32_t len = 24 + 8 + flen;
+    memset(b, 0, 32);
+    uint32_t d0 = len | (7u << 27) | (1u << 16), d1 = 1u << 13, d2 = 0, d3 = (uint32_t)ch << 8;
+    memcpy(b, &d0, 4); memcpy(b + 4, &d1, 4); memcpy(b + 8, &d2, 4); memcpy(b + 12, &d3, 4);
+    uint32_t v1 = (uint32_t)(220 + 2 * rssi);
+    memcpy(b + 28, &v1, 4);
+    memcpy(b + 32, f, flen);
+    d->ctrl = 0x80000000u | (len << 16) | 0x40000000u;
+    sim_rx_dma = (sim_rx_dma + 1) % (int)n;
+}
 static uint32_t beacon(uint8_t *f, int bss_last, const char *ssid, int ch, int sec)
 {
     uint32_t n = 0;
@@ -156,6 +174,7 @@ static void sim_cmd(const uint8_t *m, uint32_t len)
         n = beacon(f, 1, "HavenNet", 6, 2);  sim_air(f, n, 6, -48, 0, 0);       /* again, stronger */
         n = beacon(f, 9, "NotABeacon", 1, 0); f[0] = 0x08; sim_air(f, n, 1, -40, 0, 0);    /* a data frame */
         n = beacon(f, 8, "Translated", 1, 0); sim_air(f, n, 1, -40, 0, 1u << 13);   /* 802.3: skipped */
+        n = beacon(f, 4, "ViaFirmware", 1, 0); sim_fwd(f, n, 1, -70);              /* through ring 0 */
         sim_scan_chtype = pl[158]; sim_scan_nch = pl[159]; sim_scan_ch0 = pl[161]; sim_scan_ch13 = pl[160 + 26] << 8 | pl[161 + 26];
         if (!sim_no_scan_done) { static uint8_t z[476]; memset(z, 0, sizeof z);
             z[4] = 3; z[8] = 4; z[17] = 'N'; z[18] = 'L';
@@ -367,7 +386,9 @@ int main(void)
     ok("... with the card's own MAC", !memcmp(sim_dev_mac, "\x00\x0c\x43\x79\x02\x9a", 6));
     ok("every header well-formed (64-byte, EXT and 48-byte UNI)", sim_bad_hdr == 0);
     ok("the scan request: passive, 1186 bytes, any BSSID", sim_scan_passive == 1 && sim_scan_len == 1186 && sim_scan_bssid_ff);
-    ok("three networks found (a repeat, a data frame and an 802.3 frame not counted)", g_nbss == 3);
+    ok("four networks found (a repeat, a data frame and an 802.3 frame not counted)", g_nbss == 4);
+    ok("a beacon the firmware forwarded on the answers ring is read as one", strstr(out, "-70 dBm  open  ViaFirmware") != 0);
+    ok("frames listed by kind, and why each left-out one was", strstr(out, "frames by kind: type 2: 6  type 7: 1") && strstr(out, "1 data, 0 cut short, 1 not a beacon"));
     ok("channels listed: type 4, 32 of them, 1 first, 36 at 5 GHz after 13", sim_scan_chtype == 4 && sim_scan_nch == 32 && sim_scan_ch0 == 1 && sim_scan_ch13 == (2 << 8 | 36));
     ok("the card's own report printed: channels, beacons, country", strstr(out, "Card's report: 3 channels done, 4 beacons (3 at 2.4 GHz, 1 at 5 GHz)") && strstr(out, "country NL"));
     ok("... per channel", strstr(out, "channel:beacons  1:0 6:3 36:1") != 0);

@@ -668,7 +668,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  v0.9.15.5-7: the Wi-Fi card, steps 1 to 3 -- against a pretend MT7902, its MCU and the air"
 	@$(TESTCC) -m32 -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tmt tests/test_mt7902.c && \
-	  python3 tools/run_suite.py --name test_mt7902 --min 53 -- /tmp/hd_tmt
+	  python3 tools/run_suite.py --name test_mt7902 --min 55 -- /tmp/hd_tmt
 	@echo "── test_png ───────────────────────────────"
 	@echo "  v0.9.10: PNG and BMP -- PIL's files, and our own round trips"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \

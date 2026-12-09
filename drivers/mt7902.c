@@ -231,6 +231,8 @@ static uint8_t  g_txbuf_fw[TX_BUF]    __attribute__((aligned(64)));
 static int      g_wm_head, g_fw_head, g_rx_tail, g_rx_cpu;
 static uint8_t  g_seq;
 static int      g_events_other;          /* events that were not answers */
+static int g_ev0[8]; static uint8_t g_ev0id[8]; static int g_nev0;   /* answers-ring events by id */
+
 
 static uint32_t phys(const void *p) { return (uint32_t)(uintptr_t)p; }
 
@@ -625,14 +627,35 @@ enum { SEC_OPEN, SEC_WEP, SEC_WPA, SEC_WPA2, SEC_WPA3 };
 static const char *const SEC_NAME[] = { "open", "WEP", "WPA", "WPA2", "WPA3" };
 
 /* one frame from ring 2: the RXD (mt7921_mac_fill_rx), then 802.11 */
-static void on_frame(const uint8_t *b, uint32_t len)
+/* 0.9.15.9: what the frames were. On the HP four came in on ring 2 during
+   a scan in which the card counted 16 beacons, and none parsed as one. */
+static int g_ftype[16];                 /* frames by PKT_TYPE */
+static int g_fdrop[6];                  /* 0 short, 1 type, 2 FCS/band, 3 802.3, 4 too short after header, 5 not beacon */
+static char g_fsum[6][72]; static int g_nfsum;
+
+static void on_frame_(const uint8_t *b, uint32_t len, int ring)
 {
     g_frames++;
-    if (len < 24) return;
+    if (len < 24) { g_fdrop[0]++; return; }
     uint32_t d0 = le32(b), d1 = le32(b + 4), d2 = le32(b + 8), d3 = le32(b + 12);
-    if (((d0 >> 27) & 0x1f) != 2) return;                  /* PKT_TYPE_NORMAL: a frame */
-    if (d1 & ((1u << 27) | (1u << 28))) return;             /* FCS error / band 1 */
-    if (d2 & (1u << 13)) return;                            /* turned into 802.3: data, not a beacon */
+    uint32_t type = (d0 >> 27) & 0x1f, flag = (d0 >> 16) & 0xf;
+    g_ftype[type & 15]++;
+    if (g_nfsum < 6) {
+        const uint8_t *h = b + 24;
+        if (d1 & (1u << 14)) h += 16;
+        if (d1 & (1u << 11)) h += 16;
+        if (d1 & (1u << 12)) h += 8;
+        if (d1 & (1u << 13)) h += (d1 & (1u << 15)) ? 80 : 8;
+        h += 2 * ((d2 >> 14) & 3);
+        klog_snprintf(g_fsum[g_nfsum++], 72, "r%d t%u f%u len %u/%u grp %x ofs %u fc %02x %02x",
+                      ring, type, flag, d0 & 0xffffu, len, (d1 >> 11) & 0x1f, (unsigned)(h - b),
+                      h + 1 < b + len ? h[0] : 0, h + 1 < b + len ? h[1] : 0);
+    }
+    /* mt7921_queue_rx_skb: NORMAL, NORMAL_MCU (8), and RX_EVENT with flag 1
+       (which it renames NORMAL_MCU) all go to mt7921_mac_fill_rx */
+    if (type != 2 && type != 8 && !(type == 7 && flag == 1)) { g_fdrop[1]++; return; }
+    if (d1 & ((1u << 27) | (1u << 28))) { g_fdrop[2]++; return; }   /* FCS error / band 1 */
+    if (d2 & (1u << 13)) { g_fdrop[3]++; return; }          /* turned into 802.3: data, not a beacon */
     uint32_t total = d0 & 0xffffu;
     if (total && total < len) len = total;
     const uint8_t *p = b + 24;                              /* 6 words */
@@ -647,10 +670,10 @@ static void on_frame(const uint8_t *b, uint32_t len)
         rssi = ((int)(v1 & 0xff) - 220) / 2;
     }
     p += 2 * ((d2 >> 14) & 3);                              /* header padding */
-    if (p + 36 > b + len) return;
+    if (p + 36 > b + len) { g_fdrop[4]++; return; }
     const uint8_t *end = b + len;
     uint8_t fc = p[0];
-    if (fc != 0x80 && fc != 0x50) return;                   /* beacon / probe response */
+    if (fc != 0x80 && fc != 0x50) { g_fdrop[5]++; return; } /* beacon / probe response */
     const uint8_t *bssid = p + 16;
     uint16_t cap = (uint16_t)(p[34] | p[35] << 8);
     int ch = (int)((d3 >> 8) & 0xff), sec = (cap & 0x10) ? SEC_WEP : SEC_OPEN;
@@ -687,6 +710,8 @@ static void on_frame(const uint8_t *b, uint32_t len)
     memcpy(n->bssid, bssid, 6); memcpy(n->ssid, ssid, sizeof ssid);
     n->ch = ch; n->rssi = rssi; n->sec = sec; n->seen = 1;
 }
+
+static void on_frame(const uint8_t *b, uint32_t len) { on_frame_(b, len, 2); }
 
 /* everything before a scan, once per `wifi start` */
 static int scan_prepare(line_fn line)
@@ -783,6 +808,7 @@ int mt7902_scan(line_fn line)
     }
     memset(r + 1110, 0xff, 6);                               /* bssid: any */
     g_nbss = 0; g_frames = 0; g_scan_done = 0; g_wake_rx = 0;
+    memset(g_ftype, 0, sizeof g_ftype); memset(g_fdrop, 0, sizeof g_fdrop); g_nfsum = 0; g_nev0 = 0;
     uint32_t dma2_before = rr(RXR(2) + Q_DMA), sta_before = rr(WFDMA0 + 0x200u);
     static uint8_t done[476]; uint32_t done_len = 0;
     g_frame_sink = on_frame;
@@ -798,7 +824,16 @@ int mt7902_scan(line_fn line)
                 done_len = len - 36 > sizeof done ? sizeof done : len - 36;
                 memcpy(done, b + 36, done_len);
             }
-            else g_events_other++;
+            else {
+                g_events_other++;
+                uint32_t ty = len >= 4 ? (le32(b) >> 27) & 0x1f : 0, fl = len >= 4 ? (le32(b) >> 16) & 0xf : 0;
+                if (ty == 8 || (ty == 7 && fl == 1)) on_frame_(b, len, 0);   /* a frame, by way of the firmware */
+                else if (len >= 36) {
+                    int i = 0;
+                    while (i < g_nev0 && g_ev0id[i] != b[28]) i++;
+                    if (i < 8) { if (i == g_nev0) { g_ev0id[i] = b[28]; g_nev0++; } g_ev0[i]++; }
+                }
+            }
             rx_done();
         }
         rxd_drain();
@@ -823,6 +858,22 @@ int mt7902_scan(line_fn line)
     } else if (g_scan_done) SAY("Card's report: %u bytes, too short to read.", done_len);
     SAY("air ring index %u -> %u, interrupt status %x -> %x, wake-RX signals %u",
         dma2_before, rr(RXR(2) + Q_DMA), sta_before, rr(WFDMA0 + 0x200u), g_wake_rx);
+    if (g_frames) {
+        static char tl[120]; int k = 0;
+        for (int i = 0; i < 16 && k < 110; i++)
+            if (g_ftype[i]) { klog_snprintf(tl + k, (int)sizeof tl - k, "type %d: %d  ", i, g_ftype[i]); while (tl[k]) k++; }
+        tl[k] = 0;
+        SAY("frames by kind: %s", tl);
+        SAY("left out: %d short, %d not a frame, %d bad FCS/band, %d data, %d cut short, %d not a beacon",
+            g_fdrop[0], g_fdrop[1], g_fdrop[2], g_fdrop[3], g_fdrop[4], g_fdrop[5]);
+        for (int i = 0; i < g_nfsum; i++) SAY("  %s", g_fsum[i]);
+    }
+    if (g_nev0) {
+        static char el[100]; int k = 0;
+        for (int i = 0; i < g_nev0 && k < 90; i++) { klog_snprintf(el + k, (int)sizeof el - k, "%02x x%d  ", g_ev0id[i], g_ev0[i]); while (el[k]) k++; }
+        el[k] = 0;
+        SAY("other answers from the card: %s", el);
+    }
     sort_bss();
     for (int i = 0; i < g_nbss; i++) {
         bss_t *n = &g_bss[i];

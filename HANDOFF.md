@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.8** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.9** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,18 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.9 (9 Dec, night) — WI-FI SCAN, THIRD TRY (frame kinds)
+HP photo of 0.9.15.8 (21:55): "Scan done after 842 ms: 4 frames heard, 0 networks. Card's report: 32 channels
+done, 16 beacons (0 at 2.4 GHz, 0 at 5 GHz), state 7, country --; channel:beacons 1:5 4:1 5:1 6:1 8:1 11:3 40:1 108:3;
+air ring index 0 -> 4, interrupt status C000001 -> C000005, wake-RX 0; Frames came in, but none was a beacon."
+=> RF + scan request WORK. Hand-over fails: 4 frames on ring 2, none parsed as beacon/probe-resp.
+Changes: on_frame_(b,len,ring) accepts PKT_TYPE 2, 8, and 7 with flag (d0[19:16]) == 1 (mt7921_queue_rx_skb
+renames that NORMAL_MCU); the scan loop feeds such packets from ring 0 too. Prints "frames by kind",
+"left out: short / not a frame / FCS-band / data(802.3) / cut short / not a beacon", first 6 frame summaries
+(ring, type, flag, rxd len/dma len, groups d1[15:11], 802.11 offset, fc bytes), and ring-0 event ids.
+NEXT from the photo: if they're type 2 with fc != 80/50 -> header offset wrong (group bits / G5 size / pad);
+if not type 2 -> what kind; if beacons dropped by the MAC -> RX filter (MCU set_rxfilter / RFCR, DROP_OTHER_BSS).
 
 ## 0.9.15.8 (9 Dec, evening) — WI-FI SCAN, SECOND TRY (diagnostics)
 HP photo of 0.9.15.7 (18:05): wifi start fine again (MAC 28:2E:89:66:02:88); wifi scan: "Radio set up"

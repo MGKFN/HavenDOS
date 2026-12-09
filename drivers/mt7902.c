@@ -273,9 +273,15 @@ static void rxd_done(void)
     wr(RXR(2) + Q_CPU, (uint32_t)g_rxd_cpu);
 }
 static void (*g_frame_sink)(const uint8_t *b, uint32_t len);   /* set while scanning */
+static int g_wake_rx;                   /* "wake RX" signals from the card, acknowledged */
 static void rxd_drain(void)
 {
     uint32_t len; uint8_t *b;
+    /* MT_MCU_CMD (WFDMA0 + 0x1f0): the card's software interrupt to the
+       host; mt792x_irq_tasklet acknowledges it by writing it back, and
+       bit 0 (WAKE_RX_PCIE) means "there is data for you". Polled here. */
+    uint32_t sw = rr(WFDMA0 + 0x1f0u);
+    if (sw && sw != 0xffffffffu) { wr(WFDMA0 + 0x1f0u, sw); if (sw & 1) g_wake_rx++; }
     while ((b = rxd_next(&len))) { if (g_frame_sink) g_frame_sink(b, len); rxd_done(); }
 }
 
@@ -765,9 +771,20 @@ int mt7902_scan(line_fn line)
     r[0] = scan_seq; r[1] = 0; r[2] = 0; r[3] = 1;          /* seq, bss 0, passive, wildcard SSID */
     r[6] = 1u << 5;                                          /* SCAN_FUNC_SPLIT_SCAN */
     r[7] = 1;                                                /* version */
-    r[158] = 0;                                              /* channel_type: all */
+    /* v0.9.15.8: the channels listed (channel_type 4), not "all": on the
+       HP, "all" finished in 844 ms with nothing heard. 13 at 2.4 GHz and
+       19 at 5 GHz is exactly the 32 the request holds. */
+    {
+        static const uint8_t c5[] = { 36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140 };
+        int n = 0;
+        for (int ch = 1; ch <= 13; ch++, n++) { r[160 + 2 * n] = 1; r[161 + 2 * n] = (uint8_t)ch; }
+        for (unsigned k = 0; k < sizeof c5 && n < 32; k++, n++) { r[160 + 2 * n] = 2; r[161 + 2 * n] = c5[k]; }
+        r[158] = 4; r[159] = (uint8_t)n;
+    }
     memset(r + 1110, 0xff, 6);                               /* bssid: any */
-    g_nbss = 0; g_frames = 0; g_scan_done = 0;
+    g_nbss = 0; g_frames = 0; g_scan_done = 0; g_wake_rx = 0;
+    uint32_t dma2_before = rr(RXR(2) + Q_DMA), sta_before = rr(WFDMA0 + 0x200u);
+    static uint8_t done[476]; uint32_t done_len = 0;
     g_frame_sink = on_frame;
     line("Listening on every channel (passive scan, about 5-10 s)...");
     if (mcu(0x03 | MCU_CE, r, sizeof r, 0) < 0) { g_frame_sink = 0; line("The scan command did not go out."); return -1; }
@@ -776,7 +793,11 @@ int mt7902_scan(line_fn line)
     for (; t < 15000 && !g_scan_done; t++) {
         uint32_t len; uint8_t *b;
         while ((b = rx_next(&len))) {
-            if (len >= 36 && b[28] == 0x0d) g_scan_done = 1;  /* MCU_EVENT_SCAN_DONE */
+            if (len >= 36 && b[28] == 0x0d) {                 /* MCU_EVENT_SCAN_DONE */
+                g_scan_done = 1;
+                done_len = len - 36 > sizeof done ? sizeof done : len - 36;
+                memcpy(done, b + 36, done_len);
+            }
             else g_events_other++;
             rx_done();
         }
@@ -786,6 +807,22 @@ int mt7902_scan(line_fn line)
     rxd_drain();
     g_frame_sink = 0;
     SAY("%s after %u ms: %u frames heard, %u networks.", g_scan_done ? "Scan done" : "No 'scan done' from the card", t, g_frames, g_nbss);
+    /* what the card itself says it did (mt76_connac_hw_scan_done) */
+    if (done_len >= 348) {
+        uint32_t nch = done[4] > 64 ? 64 : done[4];
+        SAY("Card's report: %u channels done, %u beacons (%u at 2.4 GHz, %u at 5 GHz), state %u, country %c%c",
+            nch, le32(done + 8), le32(done + 340), le32(done + 344), done[5],
+            done[17] >= 32 ? done[17] : '-', done[18] >= 32 ? done[18] : '-');
+        static char cl[150]; int k = 0;
+        for (uint32_t i = 0; i < nch && k < 140; i++) {
+            klog_snprintf(cl + k, (int)sizeof cl - k, "%u:%u ", done[20 + i], done[212 + i]);
+            while (cl[k]) k++;
+        }
+        cl[k] = 0;
+        if (nch) SAY("channel:beacons  %s", cl);
+    } else if (g_scan_done) SAY("Card's report: %u bytes, too short to read.", done_len);
+    SAY("air ring index %u -> %u, interrupt status %x -> %x, wake-RX signals %u",
+        dma2_before, rr(RXR(2) + Q_DMA), sta_before, rr(WFDMA0 + 0x200u), g_wake_rx);
     sort_bss();
     for (int i = 0; i < g_nbss; i++) {
         bss_t *n = &g_bss[i];

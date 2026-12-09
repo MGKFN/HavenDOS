@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.7** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.8** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,19 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.8 (9 Dec, evening) — WI-FI SCAN, SECOND TRY (diagnostics)
+HP photo of 0.9.15.7 (18:05): wifi start fine again (MAC 28:2E:89:66:02:88); wifi scan: "Radio set up"
+(every EXT/UNI command answered), "Scan done after 844 ms: 0 frames heard, 0 networks".
+Too fast for a real passive scan, and nothing on ring 2. Changes: scan req now channel_type 4 with
+32 channels (1-13 band 1, 36..140 band 2) at offset 160; the SCAN_DONE body (mt76_connac_hw_scan_done:
+complete_channel_num@4, state@5, beacon_scan_num@8, alpha2@17, channel_num[64]@20,
+beacon_probe_num[64]@212, beacon_2g@340, beacon_5g@344) is printed as "Card's report" +
+"channel:beacons"; "air ring index A -> B, interrupt status X -> Y, wake-RX signals N";
+MT_MCU_CMD (WFDMA0+0x1f0) read+written back in rxd_drain (Linux acks it in the irq tasklet).
+SUSPECTS still not done vs Linux: no rate/tx power tables (CE SET_RATE_TX_POWER), no CLC load, no LED,
+no fw log; data RX ring assumed 2 (MT_RX_DATA_RING_BASE 0x520). If "beacons" > 0 but ring idx
+unchanged -> RX data path; if 0 channels -> request/domain; if channels but 0 beacons -> RF/power.
 
 ## 0.9.15.7 (9 Dec, evening) — WI-FI STEP 3: `wifi scan` (passive)
 HP photo of 0.9.15.6 `wifi start` (17:49): reset ok (11), DMA on, host own ok, ready (state 1),

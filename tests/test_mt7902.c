@@ -86,6 +86,7 @@ static void sim_event(int type, uint8_t seq, const uint8_t *body, uint32_t blen)
 }
 static int sim_uni[4], sim_ext[256], sim_scan_passive = -1, sim_scan_bssid_ff, sim_scan_len, sim_no_scan_done;
 static uint8_t sim_dev_mac[6];
+static int sim_scan_chtype = -1, sim_scan_nch, sim_scan_ch0, sim_scan_ch13;
 static void sim_air(const uint8_t *f, uint32_t flen, int ch, int rssi, uint32_t d1x, uint32_t d2x)
 {   /* one frame on RX ring 2, behind an RXD with group 3 (RCPI) */
     uint32_t base = sim_reg[(0xd4520u) / 4], n = sim_reg[(0xd4524u) / 4], cpu = sim_reg[(0xd4528u) / 4];
@@ -103,6 +104,7 @@ static void sim_air(const uint8_t *f, uint32_t flen, int ch, int rssi, uint32_t 
     memcpy(b + 32, f, flen);
     d->ctrl = 0x80000000u | (len << 16) | 0x40000000u;
     dma2 = (dma2 + 1) % (int)n;
+    sim_reg[(0xd452cu) / 4] = (uint32_t)dma2;           /* the card's DMA index on ring 2 */
 }
 static uint32_t beacon(uint8_t *f, int bss_last, const char *ssid, int ch, int sec)
 {
@@ -154,7 +156,11 @@ static void sim_cmd(const uint8_t *m, uint32_t len)
         n = beacon(f, 1, "HavenNet", 6, 2);  sim_air(f, n, 6, -48, 0, 0);       /* again, stronger */
         n = beacon(f, 9, "NotABeacon", 1, 0); f[0] = 0x08; sim_air(f, n, 1, -40, 0, 0);    /* a data frame */
         n = beacon(f, 8, "Translated", 1, 0); sim_air(f, n, 1, -40, 0, 1u << 13);   /* 802.3: skipped */
-        if (!sim_no_scan_done) { uint8_t z[4] = { 0 }; sim_event(7, 0, z, 4);
+        sim_scan_chtype = pl[158]; sim_scan_nch = pl[159]; sim_scan_ch0 = pl[161]; sim_scan_ch13 = pl[160 + 26] << 8 | pl[161 + 26];
+        if (!sim_no_scan_done) { static uint8_t z[476]; memset(z, 0, sizeof z);
+            z[4] = 3; z[8] = 4; z[17] = 'N'; z[18] = 'L';
+            z[20] = 1; z[21] = 6; z[22] = 36; z[212 + 1] = 3; z[212 + 2] = 1; z[340] = 3; z[344] = 1;
+            sim_event(7, 0, z, sizeof z);
             uint32_t nn = sim_reg[(0xd4504u) / 4]; int idx = (sim_rx_dma + (int)nn - 1) % (int)nn;
             sdesc_t *d = (sdesc_t *)(uintptr_t)sim_reg[(0xd4500u) / 4] + idx; ((uint8_t *)(uintptr_t)d->buf0)[28] = 0x0d; }
         return;
@@ -362,6 +368,10 @@ int main(void)
     ok("every header well-formed (64-byte, EXT and 48-byte UNI)", sim_bad_hdr == 0);
     ok("the scan request: passive, 1186 bytes, any BSSID", sim_scan_passive == 1 && sim_scan_len == 1186 && sim_scan_bssid_ff);
     ok("three networks found (a repeat, a data frame and an 802.3 frame not counted)", g_nbss == 3);
+    ok("channels listed: type 4, 32 of them, 1 first, 36 at 5 GHz after 13", sim_scan_chtype == 4 && sim_scan_nch == 32 && sim_scan_ch0 == 1 && sim_scan_ch13 == (2 << 8 | 36));
+    ok("the card's own report printed: channels, beacons, country", strstr(out, "Card's report: 3 channels done, 4 beacons (3 at 2.4 GHz, 1 at 5 GHz)") && strstr(out, "country NL"));
+    ok("... per channel", strstr(out, "channel:beacons  1:0 6:3 36:1") != 0);
+    ok("the air ring's movement printed", strstr(out, "air ring index 0 -> 6") != 0);
     ok("strongest first: HavenNet, at its best signal -48 dBm, channel 6, WPA2", strstr(out, "10:20:30:40:50:01  ch 6  -48 dBm  WPA2  HavenNet") != 0);
     ok("WPA3 recognised by its SAE suite (channel 36)", strstr(out, "ch 36  -77 dBm  WPA3  Neighbour 5G") != 0);
     ok("a network with no name shows as (hidden), open", strstr(out, "-85 dBm  open  (hidden)") != 0);

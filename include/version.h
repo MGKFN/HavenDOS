@@ -152,14 +152,16 @@
    into the card (`wifi firmware`, `wifi start`), its MAC address read. */
 /* v0.9.15.7: Wi-Fi step 3 -- `wifi scan`, a passive scan: the networks
    around, with channel, signal and security. */
-#define HAVENDOS_VER_BUILD  7
+/* v0.9.15.8: the scan, second try -- the channels listed, the card's
+   own scan report printed, its wake-RX signal acknowledged. */
+#define HAVENDOS_VER_BUILD  8
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.15.7"
+#define HAVENDOS_VER_NUM    "0.9.15.8"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

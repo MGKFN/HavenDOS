@@ -169,14 +169,16 @@
    the BSS's own station record on association, a new ANonce honoured. */
 /* v0.9.15.15: Wi-Fi step 5 -- WPA2 connected on the HP (0.9.15.14); now
    the data path: Ethernet <-> protected 802.11, a NIC for net/, DHCP. */
-#define HAVENDOS_VER_BUILD  15
+/* v0.9.15.16: connected again on the HP, but every frame back was "not
+   decrypted" -- the interface's own WTBL entry is 19 (Linux), not 0. */
+#define HAVENDOS_VER_BUILD  16
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.15.15"
+#define HAVENDOS_VER_NUM    "0.9.15.16"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

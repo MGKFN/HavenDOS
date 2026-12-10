@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.15** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.16** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,16 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.16 (10 Dec) — WI-FI: NOTHING DECRYPTED
+HP photos 13:41-13:45: two fails at msg 3 (router repeated msg 1 x3; password confirmed correct by Kyan --
+plain 18 ASCII chars; was on 82:83:94:98:74:4A, an extender), then 13:45 CONNECTED on 82:83:94:98:3A:E3 ch 108
+AID 13 but DHCP: "sent 2 frames, got 0 back, 7 not decrypted". DHCP uses the broadcast flag -> OFFER is group
+(GTK). Fix: WCID_BSS = 19 (Linux MT792x_WTBL_RESERVED - vif idx) for uni_add_dev BASIC bmc_tx_wlan_idx/sta_idx,
+bss_join, sta_rec_bss, and the GTK install (was 0). Diagnostics: first 4 undecrypted frames (group/unicast, SEC_MODE,
+CM/CLM/ICV, CCMP key id) + where keys went. Also: password length + PBKDF2 ms printed; after PBKDF2 pump 30 ms and
+answer the newest msg 1 (replay counter); after msg 3 arrives absorb 20 ms more.
+NOTE: Kyan posted his Wi-Fi password in chat -- never put it in files/docs/commits.
 
 ## 0.9.15.15 (10 Dec) — WI-FI STEP 5: DATA PATH + DHCP
 HP photo of 0.9.15.14 (13:23): CONNECTED WITH WPA2 (5 GHz BSSID 82:83:94:98:3A:E3 ch 108, AID 22; msg 3 MIC good,

@@ -231,6 +231,7 @@ static uint8_t  g_txbuf_wm[TX_BUF]    __attribute__((aligned(64)));
 static uint8_t  g_txbuf_fw[TX_BUF]    __attribute__((aligned(64)));
 static int      g_wm_head, g_fw_head, g_rx_tail, g_rx_cpu;
 #define RING_DATA  0                        /* v0.9.15.11: MT7921_TXQ_BAND0 */
+#define WCID_BSS  19                        /* v0.9.15.16: MT792x_WTBL_RESERVED - vif 0, the interface's own entry */
 static mtdesc_t g_tx0[N_TX] __attribute__((aligned(64)));
 static int      g_tx0_head;
 static void (*g_ev_hook)(const uint8_t *b, uint32_t len);   /* events nobody asked for */
@@ -809,6 +810,7 @@ static int scan_prepare(line_fn line)
         uint32_t ct = 0x10001;                               /* CONNECTION_INFRA_STA */
         memcpy(bss + 12, &ct, 4);
         bss[16] = 1;                                         /* conn_state */
+        bss[24] = WCID_BSS; bss[30] = WCID_BSS;              /* v0.9.15.16: bmc_tx_wlan_idx, sta_idx -- Linux's 19 */
         n = mcu(0x02 | MCU_UNI, bss, sizeof bss, 1);
         if (n < 0 || (n >= 8 && le32(g_ans + 36 + 4))) { SAY("Adding the network slot: %s.", n < 0 ? "no answer" : "refused"); return -1; }
     }
@@ -1131,10 +1133,10 @@ static int sta_rec_bss(void)
 {
     static uint8_t r[64];
     memset(r, 0, sizeof r);
-    r[0] = 0; r[1] = 0; r[4] = 1; r[5] = 0x0e;
+    r[0] = 0; r[1] = WCID_BSS; r[4] = 1; r[5] = 0x0e;
     int o = 8, w = o;
     r[o] = 13; o += 4;
-    r[o] = 0; r[o + 1] = 1; r[o + 2] = 3; o += 8;
+    r[o] = WCID_BSS; r[o + 1] = 1; r[o + 2] = 3; o += 8;
     r[o] = 0; r[o + 2] = 20; memcpy(r + o + 4, g_jb->bssid, 6); r[o + 10] = 0x0e; o += 20;
     r[o] = 1; r[o + 2] = 12; r[o + 5] = 1; r[o + 6] = 1; r[o + 7] = 1; o += 12;
     r[o] = 6; r[o + 2] = 8; r[o + 4] = 1; r[o + 6] = 1; o += 8;
@@ -1155,7 +1157,7 @@ static int bss_join(void)
     uint32_t ct = 0x10001; memcpy(r + 12, &ct, 4);           /* CONNECTION_INFRA_STA */
     r[16] = 0;                                               /* conn_state: connected */
     memcpy(r + 18, b->bssid, 6);
-    r[24] = 0; r[25] = 0;                                    /* bmc_tx_wlan_idx */
+    r[24] = WCID_BSS; r[30] = WCID_BSS;                      /* bmc_tx_wlan_idx, sta_idx (v0.9.15.16: 19, not 0) */
     r[26] = (uint8_t)b->bint; r[27] = (uint8_t)(b->bint >> 8);
     r[28] = b->dtim;
     r[29] = b->ch <= 14 ? 0x06 : 0x01;                       /* phymode: B|G, or A */
@@ -1317,13 +1319,26 @@ static int install_key(int wcid, int pairwise, uint8_t id, const uint8_t *key)
 }
 
 /* the handshake, from message 1 (already in g_eapol_buf) to message 4 */
+static uint8_t g_eapol_buf_m1[256];
 static int handshake(const char *pass, line_fn line)
 {
     const bss_t *b = g_jb;
     uint8_t pmk[32];
+    memcpy(g_eapol_buf_m1, g_eapol_buf, sizeof g_eapol_buf_m1);
     if (!pass || strlen(pass) < 8 || strlen(pass) > 63) { line("A WPA2 password is 8 to 63 characters."); return -1; }
     line("Turning the password into the key (PBKDF2, 4096 rounds)...");
+    extern uint32_t boot_ms(void) __attribute__((weak));
+    uint32_t t0 = boot_ms ? boot_ms() : 0;
     wpa_pmk(pass, (const uint8_t *)b->ssid, (uint32_t)strlen(b->ssid), pmk);
+    if (boot_ms) SAY("  (%u characters, key in %u ms)", (uint32_t)strlen(pass), boot_ms() - t0);
+    /* v0.9.15.16: the router may have sent message 1 again while that ran, each
+       time with a higher replay counter -- answer the newest, not the first */
+    g_eapol = 0;
+    pump(30, 0);
+    if (g_eapol && !((g_eapol_buf[5] << 8 | g_eapol_buf[6]) & 0x0100)) {
+        SAY("  (message 1 came again meanwhile; answering the newest)");
+        memcpy(g_eapol_buf_m1, g_eapol_buf, sizeof g_eapol_buf_m1);
+    } else memcpy(g_eapol_buf, g_eapol_buf_m1, sizeof g_eapol_buf_m1);
     {   /* SNonce: the kernel's entropy, our MAC and the ANonce, through SHA-1 */
         br_sha1_context c; uint8_t h[20]; uint32_t r[8];
         for (int i = 0; i < 8; i++) r[i] = entropy_u32();
@@ -1347,6 +1362,7 @@ static int handshake(const char *pass, line_fn line)
         uint8_t pid = g_txs_pid;
         if (!tries) line("Sent message 2 of 4. Waiting for message 3...");
         pump(1500, &g_eapol);
+        if (g_eapol) pump(20, 0);                            /* anything right behind it: keep the newest */
         SAY("  message 2 (try %d): %s.", tries + 1, txs_str(pid));
         if (!g_eapol) continue;
         uint8_t *e = g_eapol_buf;
@@ -1388,11 +1404,11 @@ static int handshake(const char *pass, line_fn line)
         if (send_eapol(ver, 0x030a, 0, 0, 0) < 0) { line("Message 4 did not leave the ring."); return -1; }
         line("Sent message 4 of 4.");
         if (install_key(WCID_AP, 1, 0, g_ptk + 32) < 0) line("(the card did not confirm the pairwise key)");
-        if (g_gtk_len && install_key(0, 0, g_gtk_id, g_gtk) < 0) line("(the card did not confirm the group key)");
+        if (g_gtk_len && install_key(WCID_BSS, 0, g_gtk_id, g_gtk) < 0) line("(the card did not confirm the group key)");
         memset(g_pmk_keep, 0, 32);
         return 0;
     }
-    SAY("No message 3 came; the router sent message 1 again %d times.", repeats);
+    SAY("No message 3 came; the router sent message 1 again %d times (password: %u characters).", repeats, (uint32_t)strlen(pass));
     if (repeats && g_txs_st[g_txs_pid] == 0)
         line("The router heard message 2 and did not accept it: most likely the password (capitals count). A photo of this helps.");
     else line("A photo of this helps.");
@@ -1413,6 +1429,7 @@ static int handshake(const char *pass, line_fn line)
 static uint8_t  g_wq[WQ_N][1536]; static uint16_t g_wql[WQ_N];
 static int      g_wqh, g_wqt, g_connected, g_netdev = -1;
 static uint32_t g_wrx, g_wtx, g_wdrop_enc;
+static char     g_wdrop_sum[4][64]; static int g_nwdrop;
 
 static void on_data_frame(const uint8_t *f, uint32_t len, int rssi)
 {
@@ -1427,7 +1444,14 @@ static void on_data_frame(const uint8_t *f, uint32_t len, int rssi)
     if ((fc0 & 0x80) && (fc1 & 0x80)) hl += 4;                    /* HT control */
     if (fc1 & 0x40) {                                             /* protected: must be decrypted */
         uint32_t sm = (g_last_d1 >> 16) & 0x1f;
-        if (!sm || (g_last_d1 & ((1u << 23) | (1u << 24) | (1u << 25)))) { g_wdrop_enc++; return; }
+        if (!sm || (g_last_d1 & ((1u << 23) | (1u << 24) | (1u << 25)))) {
+            if (g_nwdrop < 4)       /* what the card said about it, and the key id in its CCMP header */
+                klog_snprintf(g_wdrop_sum[g_nwdrop++], 64, "%s, sec %u%s%s%s, key id %u",
+                              (f[4] & 1) ? "group" : "to us", sm, (g_last_d1 & (1u << 23)) ? " CM" : "",
+                              (g_last_d1 & (1u << 24)) ? " CLM" : "", (g_last_d1 & (1u << 25)) ? " ICV" : "",
+                              len >= hl + 4 ? (uint32_t)(f[hl + 3] >> 6) : 9u);
+            g_wdrop_enc++; return;
+        }
     }
     if ((fc0 & 0x40) || len < hl + 8) return;                     /* null data */
     const uint8_t *l = f + hl;
@@ -1495,7 +1519,7 @@ extern uint32_t net_get_gw(void);
 /* after the handshake: the stack gets a NIC, and asks for an address */
 static void go_online(line_fn line)
 {
-    g_connected = 1; g_wqh = g_wqt = 0; g_wrx = g_wtx = g_wdrop_enc = 0;
+    g_connected = 1; g_wqh = g_wqt = 0; g_wrx = g_wtx = g_wdrop_enc = 0; g_nwdrop = 0;
     g_join_sink = on_data_frame; g_frame_sink = on_frame; g_ev_hook = on_conn_event;
     if (g_netdev < 0) g_netdev = netdev_register(&WIFI_OPS, NET_BUS_WIFI, 0);
     if (g_netdev < 0) { line("The network stack has no room for another NIC."); return; }
@@ -1505,8 +1529,11 @@ static void go_online(line_fn line)
         uint32_t ip = net_get_ip(), gw = net_get_gw();
         SAY("Address %u.%u.%u.%u, router %u.%u.%u.%u. Step 5 of 5 done: try ping 1.1.1.1 or wget.",
             ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24, gw & 255, (gw >> 8) & 255, (gw >> 16) & 255, gw >> 24);
-    } else
+    } else {
         SAY("No address from the router (sent %u frames, got %u back, %u not decrypted). A photo of this helps.", g_wtx, g_wrx, g_wdrop_enc);
+        for (int i = 0; i < g_nwdrop; i++) SAY("  not decrypted: %s", g_wdrop_sum[i]);
+        SAY("  keys given: pairwise on entry %u, group key id %u on entry %u", (uint32_t)WCID_AP, (uint32_t)g_gtk_id, (uint32_t)WCID_BSS);
+    }
 }
 
 int mt7902_net_security(const char *want, line_fn line)

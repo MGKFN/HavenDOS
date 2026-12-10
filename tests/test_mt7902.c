@@ -183,10 +183,10 @@ static void sim_cmd(const uint8_t *m, uint32_t len)
         if (ucid == 1) memcpy(sim_dev_mac, m + 48 + 10, 6);
         if (ucid == 3 && m[48 + 8] == 17) {           /* STA_REC_KEY_V2 */
             if (m[48 + 1] == 1) { memcpy(sim_ptk_key, m + 48 + 20, 16); sim_keys |= 1; }
-            if (m[48 + 1] == 0) { memcpy(sim_gtk_key, m + 48 + 20, 16); sim_keys |= 2; sim_gtk_id = m[48 + 18]; }
+            if (m[48 + 1] == 19) { memcpy(sim_gtk_key, m + 48 + 20, 16); sim_keys |= 2; sim_gtk_id = m[48 + 18]; }
             if (m[48 + 16] != 5 || m[48 + 19] != 16 || m[48 + 12] != 1) sim_keys |= 0x80;
         }
-        else if (ucid == 3 && m[48 + 1] == 0) sim_bss_starec = m[48 + 5] == 0x0e && !memcmp(m + 48 + 8 + 12 + 4, "\x10\x20\x30\x40\x50\x01", 6);
+        else if (ucid == 3 && m[48 + 1] == 19) sim_bss_starec = m[48 + 5] == 0x0e && !memcmp(m + 48 + 8 + 12 + 4, "\x10\x20\x30\x40\x50\x01", 6);
         else if (ucid == 3) { sim_starec_n++; sim_starec_tlvs = m[48 + 2]; sim_starec_state = m[48 + 8 + 20 + 12 + 16 + 8];
                          sim_starec_peer_ok = !memcmp(m + 48 + 8 + 12, "\x10\x20\x30\x40\x50\x01", 6);
                          sim_starec_aid = m[48 + 8 + 10]; }
@@ -560,7 +560,7 @@ int main(void)
     ok("join: association request carries the SSID and an RSN (CCMP, PSK)", sim_assoc_ssid_ok && sim_assoc_rsn);
     ok("join: authenticated, associated with AID 3 (answer came through the firmware)", strstr(out, "Associated, AID 3.") != 0);
     ok("join: network record with the BSSID, connected; station record ASSOC with the AID", sim_bss_join_ok && sim_starec_state == 2 && sim_starec_aid == 3);
-    ok("join: the network's own record (wcid 0, muar 0x0e, WTBL with the router's address), as Linux on association", sim_bss_starec);
+    ok("join: the network's own record (entry 19 as Linux, muar 0x0e, WTBL with the router's address), as Linux on association", sim_bss_starec);
     ok("join: EAPOL 1 of 4 read, ANonce printed with two hex digits a byte", r == 0 && strstr(out, "key info 008a, ANonce a0a1a2a3a4a5a6a7") != 0);
     sim_auth_status = 17; out[0] = 0;
     r = mt7902_join("1", "", line);

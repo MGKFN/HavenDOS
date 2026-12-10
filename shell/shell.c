@@ -2771,7 +2771,9 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         extern int mt7902_start(void (*line)(const char *s));
         extern int mt7902_fetch(void (*line)(const char *s));
         extern int mt7902_scan(void (*line)(const char *s));
+        extern int mt7902_join(const char *ssid, void (*line)(const char *s));
         if(!strcmp(arg1,"start")) mt7902_start(acpi_line_out);
+        else if(!strcmp(arg1,"join")) mt7902_join(arg2, acpi_line_out);   /* v0.9.15.11: step 4a */
         else if(!strcmp(arg1,"scan")) mt7902_scan(acpi_line_out);
         else if(!strcmp(arg1,"firmware")) mt7902_fetch(acpi_line_out);
         else mt7902_probe(!strcmp(arg1,"reset"), acpi_line_out);

@@ -56,8 +56,8 @@ static void wr(uint32_t off, uint32_t v)
     }
     else {
         sim_reg[off / 4] = v;
-        if (off == 0xd4300u + 15 * 16 + 8 || off == 0xd4300u + 16 * 16 + 8) sim_txq(off - 8, v);
-        if (off == 0xd420cu && v == ~0u) { sim_reg[(0xd4300u + 15 * 16 + 12) / 4] = 0; sim_reg[(0xd4300u + 16 * 16 + 12) / 4] = 0; }
+        if (off == 0xd4300u + 15 * 16 + 8 || off == 0xd4300u + 16 * 16 + 8 || off == 0xd4300u + 8) sim_txq(off - 8, v);
+        if (off == 0xd420cu && v == ~0u) { sim_reg[(0xd4300u + 15 * 16 + 12) / 4] = 0; sim_reg[(0xd4300u + 16 * 16 + 12) / 4] = 0; sim_reg[(0xd4300u + 12) / 4] = 0; }
     }
 }
 
@@ -84,6 +84,9 @@ static void sim_event(int type, uint8_t seq, const uint8_t *body, uint32_t blen)
     d->ctrl = 0x80000000u | (len << 16) | 0x40000000u;
     sim_rx_dma = (sim_rx_dma + 1) % (int)n;
 }
+static int sim_starec_n, sim_starec_tlvs, sim_starec_state = -1, sim_starec_peer_ok, sim_starec_aid, sim_bss_join_ok;
+static int sim_roc_ch, sim_roc_type = -1, sim_no_grant, sim_auth_status = 0, sim_no_eapol, sim_tx_frames, sim_txd_ok = 1;
+static int sim_assoc_rsn, sim_assoc_ssid_ok;
 static int sim_uni[4], sim_ext[256], sim_scan_passive = -1, sim_scan_bssid_ff, sim_scan_len, sim_no_scan_done;
 static uint8_t sim_dev_mac[6];
 static int sim_scan_chtype = -1, sim_scan_nch, sim_scan_ch0, sim_scan_ch13;
@@ -137,6 +140,8 @@ static uint32_t beacon(uint8_t *f, int bss_last, const char *ssid, int ch, int s
     f[n++] = sec ? 0x11 : 0x01; f[n++] = 0;         /* ESS, privacy */
     f[n++] = 0; f[n++] = (uint8_t)strlen(ssid); memcpy(f + n, ssid, strlen(ssid)); n += (uint32_t)strlen(ssid);
     f[n++] = 3; f[n++] = 1; f[n++] = (uint8_t)ch;
+    { static const uint8_t rt[] = { 1, 8, 0x82, 0x84, 0x8b, 0x96, 0x0c, 0x12, 0x18, 0x24, 50, 4, 0x30, 0x48, 0x60, 0x6c };
+      memcpy(f + n, rt, sizeof rt); n += sizeof rt; }
     if (sec) {
         static const uint8_t rsn[] = { 1, 0, 0x00, 0x0f, 0xac, 4, 1, 0, 0x00, 0x0f, 0xac, 4, 1, 0, 0x00, 0x0f, 0xac, 2, 0, 0 };
         f[n++] = 48; f[n++] = sizeof rsn; memcpy(f + n, rsn, sizeof rsn);
@@ -153,8 +158,18 @@ static void sim_cmd(const uint8_t *m, uint32_t len)
         int ucid = m[34] | m[35] << 8;
         if (ucid < 4) sim_uni[ucid]++;
         if (ucid == 1) memcpy(sim_dev_mac, m + 48 + 10, 6);
+        if (ucid == 3) { sim_starec_n++; sim_starec_tlvs = m[48 + 2]; sim_starec_state = m[48 + 8 + 20 + 12 + 16 + 8];
+                         sim_starec_peer_ok = !memcmp(m + 48 + 8 + 12, "\x10\x20\x30\x40\x50\x01", 6);
+                         sim_starec_aid = m[48 + 8 + 10]; }
+        if (ucid == 2 && len >= 48 + 24 && m[48 + 4] == 0) { sim_bss_join_ok = !memcmp(m + 48 + 18, "\x10\x20\x30\x40\x50\x01", 6) && m[48 + 16] == 0; }
         uint8_t body[8] = { (uint8_t)ucid, 0, 0, 0, 0, 0, 0, 0 };
         sim_event(7, m[39], body, 8);
+        if (ucid == 0x27) {                           /* ROC: then the grant, unsolicited */
+            sim_roc_ch = m[48 + 10]; sim_roc_type = m[48 + 19];
+            if (!sim_no_grant) { uint8_t g[16] = { 0 }; sim_event(7, 0, g, 16);
+                uint32_t nn = sim_reg[(0xd4504u) / 4]; int idx = (sim_rx_dma + (int)nn - 1) % (int)nn;
+                uint8_t *gb = (uint8_t *)(uintptr_t)((sdesc_t *)(uintptr_t)sim_reg[(0xd4500u) / 4] + idx)->buf0; gb[28] = 0x27; gb[30] = 2; }
+        }
         return;
     }
     if ((t0 & 0xffff) != len || ((t0 >> 23) & 3) != 2 || ((t0 >> 25) & 0x7f) != 0x20 ||
@@ -218,6 +233,40 @@ static void sim_cmd(const uint8_t *m, uint32_t len)
     }
     sdesc_t *last = 0; (void)last; (void)alen; (void)ans;
 }
+static void sim_router(const uint8_t *w, const uint8_t *f, uint32_t flen);
+
+/* the router at 10:20:30:40:50:01 ("HavenNet", channel 6) answering */
+static void sim_router(const uint8_t *w, const uint8_t *f, uint32_t flen)
+{
+    uint32_t t0, t1, t2; memcpy(&t0, w, 4); memcpy(&t1, w + 4, 4); memcpy(&t2, w + 8, 4);
+    sim_tx_frames++;
+    if ((t0 & 0xffff) != flen + 32 || ((t0 >> 25) & 0x7f) != 0x10 || !(t1 >> 31) || ((t1 >> 16) & 3) != 2 ||
+        ((t1 >> 11) & 31) != 12 || (t1 & 0x3ff) != 1 || !(t2 >> 31) || (t2 & 15) != ((f[0] >> 4) & 15)) sim_txd_ok = 0;
+    static const uint8_t ap[6] = { 0x10, 0x20, 0x30, 0x40, 0x50, 0x01 };
+    static uint8_t r[200];
+    memset(r, 0, sizeof r);
+    memcpy(r + 4, f + 10, 6); memcpy(r + 10, ap, 6); memcpy(r + 16, ap, 6);
+    if (f[0] == 0xb0) {                                           /* authentication */
+        r[0] = 0xb0; r[26] = 2; r[28] = (uint8_t)sim_auth_status;
+        sim_air(r, 30, 6, -48, 0, 0);
+    } else if (f[0] == 0x00) {                                    /* association request */
+        sim_assoc_ssid_ok = f[28] == 0 && f[29] == 8 && !memcmp(f + 30, "HavenNet", 8);
+        for (uint32_t o = 28; o + 2 <= flen; o += 2u + f[o + 1]) if (f[o] == 48) sim_assoc_rsn = f[o + 1] == 20 && f[o + 13] == 4 && f[o + 19] == 2;
+        r[0] = 0x10; r[28] = 3; r[29] = 0xc0;                     /* status 0, AID 3 */
+        sim_fwd(r, 30, 6, -48);                                   /* this one through the firmware */
+        if (!sim_no_eapol) {                                      /* EAPOL 1 of 4 */
+            memset(r, 0, sizeof r);
+            r[0] = 0x08; r[1] = 0x02;
+            memcpy(r + 4, f + 10, 6); memcpy(r + 10, ap, 6); memcpy(r + 16, ap, 6);
+            static const uint8_t llc[8] = { 0xaa, 0xaa, 3, 0, 0, 0, 0x88, 0x8e };
+            memcpy(r + 24, llc, 8);
+            uint8_t *e = r + 32;
+            e[0] = 2; e[1] = 3; e[2] = 0; e[3] = 95; e[4] = 2; e[5] = 0x00; e[6] = 0x8a; e[8] = 16;
+            for (int i = 0; i < 32; i++) e[17 + i] = (uint8_t)(0xa0 + i);
+            sim_air(r, 32 + 99, 6, -48, 0, 0);
+        }
+    }
+}
 static void sim_txq(uint32_t q, uint32_t cpu)
 {
     int ring = (int)((q - 0xd4300u) / 16);
@@ -228,6 +277,11 @@ static void sim_txq(uint32_t q, uint32_t cpu)
         uint32_t len = (e->ctrl >> 16) & 0x3fff;
         const uint8_t *b = (const uint8_t *)(uintptr_t)e->buf0;
         if (ring == 15) sim_cmd(b, len);
+        else if (ring == 0) {                                     /* TXWI: TXD + TXP, the frame elsewhere */
+            uint32_t fa; uint16_t fl; memcpy(&fa, b + 40, 4); memcpy(&fl, b + 44, 2);
+            if (len != 64 || !(fl & 0x8000) || !(b[33] & 0x80)) sim_txd_ok = 0;
+            sim_router(b, (const uint8_t *)(uintptr_t)fa, fl & 0xfffu);
+        }
         else {                                                    /* firmware bytes, raw */
             if (len > sim_dl_left) sim_bad_hdr++;
             memcpy(sim_fw_image + sim_fw_len, b, len); sim_fw_len += len;
@@ -402,6 +456,27 @@ int main(void)
     r = mt7902_scan(line);
     ok("no 'scan done' from the card: gives up after ~15 s, still lists what it heard", strstr(out, "No 'scan done'") != 0 && slept <= 16000);
     sim_no_scan_done = 0;
+
+    /* ── 0.9.15.11: step 4a, joining ── */
+    r = mt7902_scan(line);
+    out[0] = 0;
+    r = mt7902_join("HavenNet", line);
+    ok("join: station record for the router, BASIC/PHY/RA/STATE/WTBL, state NONE first", sim_starec_n >= 1 && sim_starec_tlvs == 5 && sim_starec_peer_ok);
+    ok("join: ROC on the router's channel, type JOIN, and the grant heard", sim_roc_ch == 6 && sim_roc_type == 0 && strstr(out, "On channel 6.") != 0);
+    ok("join: frames leave on ring 0 with a TXD+TXP the card can read (fixed rate, wlan 1)", sim_tx_frames >= 2 && sim_txd_ok);
+    ok("join: association request carries the SSID and an RSN (CCMP, PSK)", sim_assoc_ssid_ok && sim_assoc_rsn);
+    ok("join: authenticated, associated with AID 3 (answer came through the firmware)", strstr(out, "Associated, AID 3.") != 0);
+    ok("join: network record with the BSSID, connected; station record ASSOC with the AID", sim_bss_join_ok && sim_starec_state == 2 && sim_starec_aid == 3);
+    ok("join: EAPOL 1 of 4 read, ANonce printed with two hex digits a byte", r == 0 && strstr(out, "key info 008a, ANonce a0a1a2a3a4a5a6a7") != 0);
+    sim_auth_status = 17; out[0] = 0;
+    r = mt7902_join("1", line);
+    ok("join by number; a refused authentication is reported with its status", r < 0 && strstr(out, "refused authentication: status 17") != 0);
+    sim_auth_status = 0; sim_no_grant = 1; out[0] = 0;
+    r = mt7902_join("HavenNet", line);
+    ok("join: no ROC grant is reported, nothing sent", r < 0 && strstr(out, "no ROC grant") != 0);
+    sim_no_grant = 0; out[0] = 0;
+    r = mt7902_join("Nope", line);
+    ok("join: a name not in the scan says so", r < 0 && strstr(out, "was not in the last scan") != 0);
 
     printf("\n%d/%d passed\n", total - fails, total);
     return fails != 0;

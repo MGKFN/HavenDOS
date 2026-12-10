@@ -159,14 +159,16 @@
    read too, and every frame's kind is printed. */
 /* v0.9.15.10: bugs from the screenshot tour -- the self test's stale TLS
    check, the panic screen at any width, the live strip on the pixel desktop. */
-#define HAVENDOS_VER_BUILD  10
+/* v0.9.15.11: Wi-Fi step 4a -- `wifi join`: station record, the router's
+   channel (ROC), authentication, association, EAPOL message 1. */
+#define HAVENDOS_VER_BUILD  11
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.15.10"
+#define HAVENDOS_VER_NUM    "0.9.15.11"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

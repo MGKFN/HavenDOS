@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.10** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.11** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,22 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.11 (10 Dec) — WI-FI STEP 4a: JOIN
+HP photo of 0.9.15.10 (11:11): wifi scan lists 22 networks (Kyan's: "KPN Steven en Kirsten", ch 108 -42 dBm and
+ch 11; KPN229D36_ExtraWiFi5G/2G; WPA2 mostly, one WPA3). Beacons arrive as r0 t7 f1 (forwarded on ring 0).
+Step 3 DONE. Kyan wants Wi-Fi in Settings later (after join + DHCP work): list, password box, Connect/Forget,
+quick-settings toggle, auto-join at boot.
+New `wifi join <ssid|n>` (mt7902_join): STA_REC_UPDATE (UNI 0x03: BASIC conn INFRA_AP, PHY, RA legacy, STATE,
+WTBL{GENERIC,RX,HDR_TRANS no_rx_trans}) wcid 1 -> UNI ROC 0x27 JOIN (grant = UNI event 0x27 with option&2) ->
+auth (TX ring 0: TXD 32 B + hw TXP 32 B, frame in own buffer, q ALTX0, FIX_RATE = lowest basic) -> assoc req
+(router's own rate IEs, RSN CCMP/PSK, group as router) -> uni_add_bss BASIC+QBSS (bssid, conn_state 0) + RLM ->
+STA_REC state 2 with AID -> wait EAPOL 1/4 (data frame, LLC 888e, unprotected). Legacy rates only (no HT IE).
+bss_t now keeps rates IEs, beacon interval, cap, RSN group, PSK AKM, DTIM. klog_format accepts %02x.
+Sim: router answers auth (ring 2), assoc (forwarded ring 0), sends EAPOL 1; ROC grant; 65/65.
+NEXT 4b: PBKDF2-SHA1(passphrase, ssid, 4096) -> PMK; PRF-512 -> PTK; msg 2 with RSN IE + MIC (HMAC-SHA1);
+msg 3: verify MIC, unwrap GTK (AES key unwrap); msg 4; install PTK (pairwise) + GTK via STA_REC_KEY_V2 / sec key;
+then EAPOL TX as data (q AC_BE, not fixed rate? mac80211 sends EAPOL at min rate: FIX_RATE fine).
 
 ## 0.9.15.10 (9 Dec, night) — TOUR BUGS
 Screenshot tour (QEMU, 235 shots, every app + all 148 commands; harness in /home/claude/tour, not in repo) found:

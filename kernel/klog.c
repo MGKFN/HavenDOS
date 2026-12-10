@@ -123,6 +123,7 @@ static int klog_format(char *buf, int cap, const char *fmt, va_list ap)
         /* One optional digit of zero padding, so %4x prints 00C1 and the
            device columns in the PCI lines line up. */
         int pad = 0;
+        if (*fmt == '0') fmt++;                     /* v0.9.15.11: %02x as well as %2x */
         if (*fmt >= '1' && *fmt <= '8') { pad = *fmt - '0'; fmt++; }
         switch (*fmt) {
         case 'd': put_d(buf, cap, &n, va_arg(ap, int)); break;

@@ -150,8 +150,8 @@ const cmddoc_t cmddb[] = {
       "mv chmod trash" },
 
     { "wifi", NULL, CDB_HW,
-      "wifi\nwifi reset\nwifi firmware\nwifi start\nwifi scan",
-      "The MT7902 Wi-Fi card, steps 1 to 3",
+      "wifi\nwifi reset\nwifi firmware\nwifi start\nwifi scan\nwifi join <name or number>",
+      "The MT7902 Wi-Fi card, steps 1 to 4a",
       "The Wi-Fi driver, built a step at a time. `wifi` finds the HP's "
       "MediaTek MT7902, wakes it, takes it from its firmware and reads the "
       "chip id. `wifi reset` also resets the Wi-Fi part of the chip. "
@@ -160,7 +160,10 @@ const cmddoc_t cmddb[] = {
       "SHA-256) into /FIRMWARE. `wifi start` loads that firmware into the "
       "card and asks it for its MAC address. `wifi scan` listens on every "
       "channel and lists the networks around: name, channel, signal and "
-      "security. Nothing is sent over the air yet. A photo of the output is what the next step is built on.",
+      "security, numbered. `wifi join <name>` (or the number from that list) "
+      "joins a network: authentication, association, and for WPA2 it waits "
+      "for the router's first handshake message -- no password is asked or "
+      "used yet. A photo of the output is what the next step is built on.",
       NULL,
       "lspci acpi" },
 

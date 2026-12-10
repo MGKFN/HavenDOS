@@ -69,6 +69,7 @@
 #define NET_BUS_RTL8139 1
 #define NET_BUS_E1000   2
 #define NET_BUS_USBNET  3   /* any USB NIC: the driver supplies the word */
+#define NET_BUS_WIFI    4   /* v0.9.15.15: the MT7902, once `wifi join` has connected */
 
 /* One ops table per NIC kind. The bus word lives IN IT, which is what
    makes tools/check_nic_dispatch.py able to guard the dispatch itself

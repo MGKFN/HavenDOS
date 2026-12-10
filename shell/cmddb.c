@@ -151,7 +151,7 @@ const cmddoc_t cmddb[] = {
 
     { "wifi", NULL, CDB_HW,
       "wifi\nwifi reset\nwifi firmware\nwifi start\nwifi scan\nwifi join <name or number>",
-      "The MT7902 Wi-Fi card, steps 1 to 4",
+      "The MT7902 Wi-Fi card: scan, join, online",
       "The Wi-Fi driver, built a step at a time. `wifi` finds the HP's "
       "MediaTek MT7902, wakes it, takes it from its firmware and reads the "
       "chip id. `wifi reset` also resets the Wi-Fi part of the chip. "
@@ -163,9 +163,10 @@ const cmddoc_t cmddb[] = {
       "security, numbered. `wifi join <name>` (or the number from that list) "
       "joins a network: authentication, association, and for WPA2 it asks "
       "for the password (shown as stars, never stored) and does the "
-      "four-way handshake, then gives the card the keys. Getting an "
-      "address over Wi-Fi is the next step. A photo of the output is what "
-      "the next step is built on.",
+      "four-way handshake, then gives the card the keys. Then Wi-Fi "
+      "becomes the network: it asks the router for an address (DHCP), "
+      "and ping, wget and the rest work over it. A photo of the output is "
+      "what the next step is built on.",
       NULL,
       "lspci acpi" },
 

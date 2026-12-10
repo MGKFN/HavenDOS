@@ -36,6 +36,7 @@
 #include "../include/klog.h"
 #include "../include/highfb.h"
 #include "../include/string.h"
+#include "../include/netdev.h"
 
 extern void *kmalloc(uint32_t size);
 extern void  kfree(void *p);
@@ -641,6 +642,7 @@ static const char *const SEC_NAME[] = { "open", "WEP", "WPA", "WPA2", "WPA3" };
 /* 0.9.15.9: what the frames were. On the HP four came in on ring 2 during
    a scan in which the card counted 16 beacons, and none parsed as one. */
 static void (*g_join_sink)(const uint8_t *f, uint32_t len, int rssi);   /* v0.9.15.11: while joining */
+static uint32_t g_last_d1;                         /* v0.9.15.15: the RXD word with the security state */
 static uint8_t  g_txs_pid, g_txs_st[128];          /* v0.9.15.14, per PID: 0xff waiting, 0 ACKed, else error bits | 0x80 */
 static int      g_txs_n;
 static int g_ftype[16];                 /* frames by PKT_TYPE */
@@ -693,6 +695,7 @@ static void on_frame_(const uint8_t *b, uint32_t len, int ring)
         rssi = ((int)(v1 & 0xff) - 220) / 2;
     }
     p += 2 * ((d2 >> 14) & 3);                              /* header padding */
+    g_last_d1 = d1;
     if (g_join_sink && p + 24 <= b + len) { g_join_sink(p, (uint32_t)(b + len - p), rssi); return; }
     if (p + 36 > b + len) { g_fdrop[4]++; return; }
     const uint8_t *end = b + len;
@@ -849,9 +852,11 @@ int mt7902_scan(line_fn line)
     memset(g_ftype, 0, sizeof g_ftype); memset(g_fdrop, 0, sizeof g_fdrop); g_nfsum = 0; g_nev0 = 0;
     uint32_t dma2_before = rr(RXR(2) + Q_DMA), sta_before = rr(WFDMA0 + 0x200u);
     static uint8_t done[476]; uint32_t done_len = 0;
+    void (*keep_sink)(const uint8_t *, uint32_t, int) = g_join_sink;   /* v0.9.15.15: connected? beacons are not data */
+    g_join_sink = 0;
     g_frame_sink = on_frame;
     line("Listening on every channel (passive scan, about 5-10 s)...");
-    if (mcu(0x03 | MCU_CE, r, sizeof r, 0) < 0) { g_frame_sink = 0; line("The scan command did not go out."); return -1; }
+    if (mcu(0x03 | MCU_CE, r, sizeof r, 0) < 0) { g_frame_sink = 0; g_join_sink = keep_sink; line("The scan command did not go out."); return -1; }
 
     uint32_t t = 0;
     for (; t < 15000 && !g_scan_done; t++) {
@@ -878,7 +883,7 @@ int mt7902_scan(line_fn line)
         sleep_ms(1);
     }
     rxd_drain();
-    g_frame_sink = 0;
+    g_frame_sink = keep_sink ? on_frame : 0;                 /* connected: data keeps arriving */
     SAY("%s after %u ms: %u frames heard, %u networks.", g_scan_done ? "Scan done" : "No 'scan done' from the card", t, g_frames, g_nbss);
     /* what the card itself says it did (mt76_connac_hw_scan_done) */
     if (done_len >= 348) {
@@ -912,6 +917,7 @@ int mt7902_scan(line_fn line)
         el[k] = 0;
         SAY("other answers from the card: %s", el);
     }
+    g_join_sink = keep_sink;
     sort_bss();
     for (int i = 0; i < g_nbss; i++) {
         bss_t *n = &g_bss[i];
@@ -974,6 +980,7 @@ static int tx_frame(const uint8_t *f, uint32_t len, int wcid, int fixed_rate)
     t[1] = (1u << 31) | (2u << 16) | ((hl / 2) << 11) | ((uint32_t)wcid & 0x3ff);
     t[2] = ((uint32_t)type << 4) | sub;
     t[3] = 15u << 11;                                        /* REM_TX_COUNT */
+    if (f[1] & 0x40) t[3] |= 1u << 1;                        /* v0.9.15.15: PROTECT_FRAME -- the card adds CCMP */
     if (fixed_rate) {
         t[2] |= (1u << 31) | (1u << 13);                     /* FIX_RATE, HTC_VLD */
         t[3] |= 1u << 28;                                    /* BA_DISABLE */
@@ -1393,6 +1400,115 @@ static int handshake(const char *pass, line_fn line)
     return -1;
 }
 
+
+/* ── v0.9.15.15: step 5, the data path ─────────────────────────────────
+   The network stack (net/) speaks Ethernet. Out: an Ethernet frame
+   becomes an 802.11 data frame to the router (ToDS, Protected -- the
+   card inserts the CCMP header and MIC, as with mac80211 and no IV flags
+   in mt7921_set_key), LLC/SNAP in front of the EtherType. In: a data
+   frame from the router (FromDS), decrypted by the card -- mt7921_mac_
+   fill_rx: SEC_MODE set and neither CM nor CLM means decrypted, IV and
+   MIC stripped -- turned back into DA, SA, EtherType, payload. */
+#define WQ_N 16
+static uint8_t  g_wq[WQ_N][1536]; static uint16_t g_wql[WQ_N];
+static int      g_wqh, g_wqt, g_connected, g_netdev = -1;
+static uint32_t g_wrx, g_wtx, g_wdrop_enc;
+
+static void on_data_frame(const uint8_t *f, uint32_t len, int rssi)
+{
+    (void)rssi;
+    if (!g_jb || len < 24) return;
+    uint8_t fc0 = f[0], fc1 = f[1];
+    if ((fc0 & 0x0c) != 0x08 || (fc1 & 3) != 2) return;          /* data, FromDS only */
+    if (memcmp(f + 10, g_jb->bssid, 6)) return;                   /* from our router */
+    if (!(f[4] & 1) && memcmp(f + 4, g_mac, 6)) return;           /* to us, or group */
+    uint32_t hl = 24;
+    if (fc0 & 0x80) hl += 2;                                      /* QoS */
+    if ((fc0 & 0x80) && (fc1 & 0x80)) hl += 4;                    /* HT control */
+    if (fc1 & 0x40) {                                             /* protected: must be decrypted */
+        uint32_t sm = (g_last_d1 >> 16) & 0x1f;
+        if (!sm || (g_last_d1 & ((1u << 23) | (1u << 24) | (1u << 25)))) { g_wdrop_enc++; return; }
+    }
+    if ((fc0 & 0x40) || len < hl + 8) return;                     /* null data */
+    const uint8_t *l = f + hl;
+    if (l[0] == 0xaa && l[1] == 0xaa && l[6] == 0x88 && l[7] == 0x8e && !(fc1 & 0x40)) {   /* EAPOL (rekey) */
+        g_eapol_len = len - hl - 8; if (g_eapol_len > sizeof g_eapol_buf) g_eapol_len = sizeof g_eapol_buf;
+        memcpy(g_eapol_buf, l + 8, g_eapol_len); g_eapol++;
+        return;
+    }
+    if (l[0] != 0xaa || l[1] != 0xaa || l[2] != 3) return;       /* only LLC/SNAP */
+    uint32_t pl = len - hl - 8;
+    if (pl + 14 > 1536) return;
+    int nx = (g_wqh + 1) % WQ_N;
+    if (nx == g_wqt) return;                                      /* full: dropped */
+    uint8_t *e = g_wq[g_wqh];
+    memcpy(e, f + 4, 6);                                          /* DA = A1 */
+    memcpy(e + 6, f + 16, 6);                                     /* SA = A3 */
+    memcpy(e + 12, l + 6, 2 + pl);                                /* EtherType + payload */
+    g_wql[g_wqh] = (uint16_t)(14 + pl);
+    g_wqh = nx; g_wrx++;
+}
+static void on_conn_event(const uint8_t *b, uint32_t len) { on_join_event(b, len); }
+
+static int wifi_send(int unit, const void *data, uint16_t len)
+{
+    (void)unit;
+    const uint8_t *e = (const uint8_t *)data;
+    if (!g_connected || len < 14 || len > 1514) return -1;
+    static uint8_t f[24 + 8 + 1500];
+    memset(f, 0, 24);
+    f[0] = 0x08; f[1] = g_jb->sec == SEC_OPEN ? 0x01 : 0x41;      /* data, ToDS, Protected unless open */
+    memcpy(f + 4, g_jb->bssid, 6); memcpy(f + 10, g_mac, 6); memcpy(f + 16, e, 6);   /* BSSID, SA, DA */
+    g_sn = (uint16_t)((g_sn + 1) & 0xfff);
+    f[22] = (uint8_t)(g_sn << 4); f[23] = (uint8_t)(g_sn >> 4);
+    static const uint8_t snap[6] = { 0xaa, 0xaa, 3, 0, 0, 0 };
+    memcpy(f + 24, snap, 6);
+    memcpy(f + 30, e + 12, (uint32_t)len - 12);                   /* EtherType + payload */
+    g_wtx++;
+    return tx_frame(f, 30u + len - 12u, WCID_AP, 1) < 0 ? -1 : (int)len;
+}
+static uint16_t wifi_recv(int unit, void *buf, uint16_t max)
+{
+    (void)unit;
+    if (!g_connected) return 0;
+    if (g_wqt == g_wqh) {                                         /* nothing queued: look at the rings */
+        uint32_t len; uint8_t *b;
+        while ((b = rx_next(&len))) { on_conn_event(b, len); rx_done(); }
+        rxd_drain();
+    }
+    if (g_wqt == g_wqh) return 0;
+    uint16_t n = g_wql[g_wqt] < max ? g_wql[g_wqt] : max;
+    memcpy(buf, g_wq[g_wqt], n);
+    g_wqt = (g_wqt + 1) % WQ_N;
+    return n;
+}
+static void wifi_mac(int unit, uint8_t mac[6]) { (void)unit; memcpy(mac, g_mac, 6); }
+static int  wifi_link(int unit) { (void)unit; return g_connected; }
+static const netdev_ops_t WIFI_OPS = { "Wi-Fi", wifi_send, wifi_recv, wifi_mac, wifi_link };
+
+extern int  netdev_register(const netdev_ops_t *ops, uint8_t kind, int unit);
+extern int  netdev_set_active(int i);
+extern int  dhcp_request(void);
+extern uint32_t net_get_ip(void);
+extern uint32_t net_get_gw(void);
+
+/* after the handshake: the stack gets a NIC, and asks for an address */
+static void go_online(line_fn line)
+{
+    g_connected = 1; g_wqh = g_wqt = 0; g_wrx = g_wtx = g_wdrop_enc = 0;
+    g_join_sink = on_data_frame; g_frame_sink = on_frame; g_ev_hook = on_conn_event;
+    if (g_netdev < 0) g_netdev = netdev_register(&WIFI_OPS, NET_BUS_WIFI, 0);
+    if (g_netdev < 0) { line("The network stack has no room for another NIC."); return; }
+    netdev_set_active(g_netdev);
+    line("Wi-Fi is now the network. Asking the router for an address (DHCP)...");
+    if (dhcp_request()) {
+        uint32_t ip = net_get_ip(), gw = net_get_gw();
+        SAY("Address %u.%u.%u.%u, router %u.%u.%u.%u. Step 5 of 5 done: try ping 1.1.1.1 or wget.",
+            ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24, gw & 255, (gw >> 8) & 255, (gw >> 16) & 255, gw >> 24);
+    } else
+        SAY("No address from the router (sent %u frames, got %u back, %u not decrypted). A photo of this helps.", g_wtx, g_wrx, g_wdrop_enc);
+}
+
 int mt7902_net_security(const char *want, line_fn line)
 {
     if (!g_nbss) { line("Scanning first..."); if (mt7902_scan(line) < 0) return -1; }
@@ -1429,6 +1545,7 @@ int mt7902_join(const char *ssid, const char *pass, line_fn line)
     if (b->sec == SEC_WPA2 && !b->psk) { line("This WPA2 network does not offer a password login (PSK): not supported."); return -1; }
 
     g_auth_st = g_assoc_st = -1; g_aid = 0; g_eapol = 0; g_jrx = 0; g_got_auth = g_got_assoc = 0;
+    g_connected = 0;
     g_ev_hook = on_join_event; g_join_sink = on_join_frame; g_frame_sink = on_frame;
     int rc = -1;
     if (sta_rec(0, 0) < 0) { line("The card did not take the router's station record."); goto out; }
@@ -1475,7 +1592,7 @@ int mt7902_join(const char *ssid, const char *pass, line_fn line)
     if (sta_rec(2, g_aid) < 0) line("(the card did not confirm the station record)");
     if (sta_rec_bss() < 0) line("(the card did not confirm the network's own record)");
 
-    if (b->sec == SEC_OPEN) { line("Joined an open network. Step 4 of 5 done; next: an address (DHCP)."); rc = 0; goto out; }
+    if (b->sec == SEC_OPEN) { line("Joined an open network. Step 4 of 5 done."); go_online(line); return 0; }
     line("Waiting for the router's first handshake message (EAPOL 1 of 4)...");
     pump(3000, &g_eapol);
     if (!g_eapol) { line("No handshake message came. A photo of this helps."); goto out; }
@@ -1490,7 +1607,9 @@ int mt7902_join(const char *ssid, const char *pass, line_fn line)
                 line("(No password given, so it stops here.)");
                 rc = 0;
             } else if ((rc = handshake(pass, line)) == 0) {
-                SAY("Connected to %s with WPA2. Step 4 of 5 done; next: an address (DHCP).", b->ssid);
+                SAY("Connected to %s with WPA2. Step 4 of 5 done.", b->ssid);
+                go_online(line);
+                return 0;                                    /* keep listening: the sinks stay */
             }
         } else SAY("An EAPOL frame came, %u bytes, but not a key message.", g_eapol_len);
     }

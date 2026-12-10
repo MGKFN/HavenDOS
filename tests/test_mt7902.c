@@ -6,6 +6,7 @@
  * ways the real thing can go wrong: no card, a card that answers all
  * ones, a card that never hands itself over, a reset that never ends. */
 #include "../third_party/bearssl/inc/bearssl_block.h"
+#include "../include/netdev.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -92,6 +93,22 @@ static int sim_bss_starec;
 static int sim_keys, sim_gtk_id, sim_msg2_ok, sim_msg4_ok, sim_bad_mic;
 static uint8_t sim_ptk_key[16], sim_gtk_key[16];
 static const char *sim_pass = "havenpass";
+
+/* v0.9.15.15: the network stack, as far as the Wi-Fi driver touches it */
+static const netdev_ops_t *sim_nd_ops; static int sim_nd_kind, sim_nd_active = -1, sim_dhcp_ok, sim_data_prot;
+static uint8_t sim_eth_rx[1600]; static uint16_t sim_eth_rx_len;
+int netdev_register(const netdev_ops_t *ops, uint8_t kind, int unit) { (void)unit; sim_nd_ops = ops; sim_nd_kind = kind; return 0; }
+int netdev_set_active(int i) { sim_nd_active = i; return 0; }
+uint32_t net_get_ip(void) { return sim_dhcp_ok ? 0x2a00a8c0u : 0; }     /* 192.168.0.42 */
+uint32_t net_get_gw(void) { return sim_dhcp_ok ? 0x0100a8c0u : 0; }
+int dhcp_request(void)
+{   /* a broadcast out through the NIC, the router's answer back */
+    static const uint8_t disc[14 + 8] = { 0xff,0xff,0xff,0xff,0xff,0xff, 0,0x0c,0x43,0x79,0x02,0x9a, 0x08,0x00, 'D','I','S','C','O','V','E','R' };
+    if (!sim_nd_ops || sim_nd_ops->send(0, disc, sizeof disc) < 0) return 0;
+    for (int i = 0; i < 50 && !sim_eth_rx_len; i++) sim_eth_rx_len = sim_nd_ops->recv(0, sim_eth_rx, sizeof sim_eth_rx);
+    sim_dhcp_ok = sim_eth_rx_len == 14 + 5 && !memcmp(sim_eth_rx + 12, "\x08\x00OFFER", 7);
+    return sim_dhcp_ok;
+}
 uint32_t entropy_u32(void) { static uint32_t x = 12345; x = x * 1103515245u + 12345u; return x; }
 static int sim_uni[4], sim_ext[256], sim_scan_passive = -1, sim_scan_bssid_ff, sim_scan_len, sim_no_scan_done;
 static uint8_t sim_dev_mac[6];
@@ -264,6 +281,16 @@ static void sim_router(const uint8_t *w, const uint8_t *f, uint32_t flen)
     if (f[0] == 0xb0) {                                           /* authentication */
         r[0] = 0xb0; r[26] = 2; r[28] = (uint8_t)sim_auth_status;
         sim_air(r, 30, 6, -48, 0, 0);
+    } else if (f[0] == 0x08 && f[1] == 0x41 && flen >= 30 + 2) {   /* encrypted data from the station */
+        uint32_t t3; memcpy(&t3, w + 12, 4);
+        sim_data_prot = (t3 & 2) && !memcmp(f + 4, ap, 6) && f[16] == 0xff && f[24] == 0xaa && f[30] == 0x08;
+        memset(r, 0, sizeof r);
+        r[0] = 0x08; r[1] = 0x42;                                  /* FromDS, Protected */
+        memcpy(r + 4, f + 10, 6); memcpy(r + 10, ap, 6); memcpy(r + 16, ap, 6);
+        static const uint8_t pl[13] = { 0xaa, 0xaa, 3, 0, 0, 0, 0x08, 0x00, 'O', 'F', 'F', 'E', 'R' };
+        memcpy(r + 24, pl, sizeof pl);
+        sim_air(r, 24 + 13, 6, -48, 1u << 23 | 4u << 16, 0);      /* cipher mismatch: must be dropped */
+        sim_air(r, 24 + 13, 6, -48, 4u << 16, 0);                 /* decrypted (SEC_MODE CCMP) */
     } else if (f[0] == 0x08 && flen >= 32 + 99 && f[30] == 0x88 && f[31] == 0x8e) {   /* EAPOL from the station */
         const uint8_t *e = f + 32;
         uint32_t len = 4u + (uint32_t)(e[2] << 8 | e[3]);
@@ -578,6 +605,11 @@ int main(void)
         ok("4b: the card is given the TK as the router's key and the GTK (id 2) as the group key",
            (sim_keys & 3) == 3 && !(sim_keys & 0x80) && !memcmp(sim_ptk_key, ptk + 32, 16) && sim_gtk_key[0] == 0x60 && sim_gtk_id == 2); }
     ok("4b: connected", r == 0 && strstr(out, "Connected to HavenNet with WPA2.") != 0);
+    ok("5: Wi-Fi registered as a NIC of its own kind and made the active one", sim_nd_ops && sim_nd_kind == NET_BUS_WIFI && sim_nd_active == 0);
+    ok("5: an Ethernet broadcast goes out as a protected ToDS data frame (LLC/SNAP, PROTECT_FRAME)", sim_data_prot);
+    ok("5: the router's decrypted answer comes back as Ethernet; the undecryptable copy is dropped",
+       sim_dhcp_ok && !memcmp(sim_eth_rx, "\x00\x0c\x43\x79\x02\x9a", 6) && !memcmp(sim_eth_rx + 6, "\x10\x20\x30\x40\x50\x01", 6));
+    ok("5: the address is printed", strstr(out, "Address 192.168.0.42, router 192.168.0.1. Step 5 of 5 done") != 0);
     out[0] = 0; sim_bad_mic = 0;
     r = mt7902_join("HavenNet", "wrongpass1", line);
     ok("4b: a wrong password: the router stays silent, said so after three tries", r < 0 && sim_bad_mic == 3 && strstr(out, "No message 3 came") != 0);

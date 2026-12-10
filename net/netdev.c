@@ -180,7 +180,7 @@ int netdev_link_up(int i)
 int netdev_preferred(void)
 {
     static const uint8_t pref[] = {
-        NET_BUS_E1000, NET_BUS_RTL8139, NET_BUS_USBNET
+        NET_BUS_E1000, NET_BUS_RTL8139, NET_BUS_USBNET, NET_BUS_WIFI
     };
     unsigned p;
     int i;

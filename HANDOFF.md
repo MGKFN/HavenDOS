@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.14** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.15** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,20 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.15 (10 Dec) — WI-FI STEP 5: DATA PATH + DHCP
+HP photo of 0.9.15.14 (13:23): CONNECTED WITH WPA2 (5 GHz BSSID 82:83:94:98:3A:E3 ch 108, AID 22; msg 3 MIC good,
+GTK received, msg 4 sent). TXS: "no TX status from the card" (TXS not delivered -- maybe needs a different ring
+or TXD5 bits; open). Step 4 DONE.
+Step 5: NET_BUS_WIFI (4) in netdev.h + netdev_preferred list; WIFI_OPS (send/recv/mac/link) registered after the
+handshake (go_online), netdev_set_active, dhcp_request() called and the address printed. TX: Ethernet -> fc 08 41
+(ToDS|Protected), A1 BSSID A2 us A3 DA, LLC/SNAP + EtherType; TXD3 PROTECT_FRAME (card does CCMP, no IV space
+-- mt7921_set_key sets no IV flags). RX (on_data_frame via g_join_sink): FromDS data from our BSSID to us or group;
+protected frames kept only if RXD1 SEC_MODE != 0 and !CM/CLM/ICV_ERR (IV+MIC stripped by hw); QoS (+2) and HTC
+(+4) headers; LLC/SNAP -> DA(A1) SA(A3) type payload; 16-slot queue; recv() pumps both rings. Rekey EAPOL kept
+in g_eapol_buf (group rekey not yet answered!). Scan while connected saves/restores the sink.
+NEXT: Kyan's photo of DHCP; then `wifi status/disconnect`, group rekey (msg 1/2 of group handshake), rate
+control (non-fixed rate / HT), Settings page (list, password, Connect/Forget, auto-join), then audio/MP3/DOOM.
 
 ## 0.9.15.14 (10 Dec) — WI-FI: NO MESSAGE 3 (diagnostics)
 HP photo of 0.9.15.13 (13:08): joined again (AID 26, ch 1), msg1 008A, PBKDF2 done, msg2 sent, "No message 3

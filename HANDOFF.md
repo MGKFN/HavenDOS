@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.16** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.17** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,14 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.17 (10 Dec) — WI-FI: UNICAST DHCP, GTK ON THE AP ENTRY TOO
+HP photo of 0.9.15.16 (14:02, 8A:83:94:98:3A:E4 ch 1, AID 27): msg 2 x3 then msg 3 OK, connected; PBKDF2 3 ms;
+DHCP: sent 2, got 0, 14 not decrypted -- all "group, sec 0 CM, key id 1" (keys: PTK entry 1, GTK id 1 on 19).
+=> the card matches group frames to an entry without key 1 (probably by TA = router -> entry 1).
+Changes: dhcp_set_broadcast_flag() in net/dhcp.c (Wi-Fi clears the BOOTP broadcast flag for its DHCP so the
+answer is unicast, PTK); GTK installed on 19 AND on 1 (key id 1), PTK on 1 last. Next photo decides: unicast
+decrypts? group with key on entry 1 decrypts? If group still CM: look at mt7921 group RX (BSS info, MUAR, RCA).
 
 ## 0.9.15.16 (10 Dec) — WI-FI: NOTHING DECRYPTED
 HP photos 13:41-13:45: two fails at msg 3 (router repeated msg 1 x3; password confirmed correct by Kyan --

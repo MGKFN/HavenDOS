@@ -1403,8 +1403,13 @@ static int handshake(const char *pass, line_fn line)
         SAY("Message 3 of 4 checks out (MIC good)%s.", g_gtk_len ? ", group key received" : "");
         if (send_eapol(ver, 0x030a, 0, 0, 0) < 0) { line("Message 4 did not leave the ring."); return -1; }
         line("Sent message 4 of 4.");
-        if (install_key(WCID_AP, 1, 0, g_ptk + 32) < 0) line("(the card did not confirm the pairwise key)");
+        /* v0.9.15.16 on the HP: group frames came in "sec 0, CM, key id 1" -- the
+           entry the card matched them to had no key 1. Linux gives the GTK to the
+           interface's entry (19); the router's entry (1) gets it too now, under
+           its own key id, and the pairwise key last so key 0 stays the TX key. */
         if (g_gtk_len && install_key(WCID_BSS, 0, g_gtk_id, g_gtk) < 0) line("(the card did not confirm the group key)");
+        if (g_gtk_len && install_key(WCID_AP, 1, g_gtk_id, g_gtk) < 0) line("(the card did not take the group key on the router's entry)");
+        if (install_key(WCID_AP, 1, 0, g_ptk + 32) < 0) line("(the card did not confirm the pairwise key)");
         memset(g_pmk_keep, 0, 32);
         return 0;
     }
@@ -1513,6 +1518,7 @@ static const netdev_ops_t WIFI_OPS = { "Wi-Fi", wifi_send, wifi_recv, wifi_mac, 
 extern int  netdev_register(const netdev_ops_t *ops, uint8_t kind, int unit);
 extern int  netdev_set_active(int i);
 extern int  dhcp_request(void);
+extern void dhcp_set_broadcast_flag(int on);
 extern uint32_t net_get_ip(void);
 extern uint32_t net_get_gw(void);
 
@@ -1525,14 +1531,17 @@ static void go_online(line_fn line)
     if (g_netdev < 0) { line("The network stack has no room for another NIC."); return; }
     netdev_set_active(g_netdev);
     line("Wi-Fi is now the network. Asking the router for an address (DHCP)...");
-    if (dhcp_request()) {
+    dhcp_set_broadcast_flag(0);                           /* v0.9.15.17: the answer to us, pairwise-encrypted */
+    int got = dhcp_request();
+    dhcp_set_broadcast_flag(1);
+    if (got) {
         uint32_t ip = net_get_ip(), gw = net_get_gw();
         SAY("Address %u.%u.%u.%u, router %u.%u.%u.%u. Step 5 of 5 done: try ping 1.1.1.1 or wget.",
             ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24, gw & 255, (gw >> 8) & 255, (gw >> 16) & 255, gw >> 24);
     } else {
         SAY("No address from the router (sent %u frames, got %u back, %u not decrypted). A photo of this helps.", g_wtx, g_wrx, g_wdrop_enc);
         for (int i = 0; i < g_nwdrop; i++) SAY("  not decrypted: %s", g_wdrop_sum[i]);
-        SAY("  keys given: pairwise on entry %u, group key id %u on entry %u", (uint32_t)WCID_AP, (uint32_t)g_gtk_id, (uint32_t)WCID_BSS);
+        SAY("  keys given: pairwise on entry %u, group key id %u on entries %u and %u", (uint32_t)WCID_AP, (uint32_t)g_gtk_id, (uint32_t)WCID_BSS, (uint32_t)WCID_AP);
     }
 }
 

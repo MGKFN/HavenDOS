@@ -89,7 +89,7 @@ static void sim_event(int type, uint8_t seq, const uint8_t *body, uint32_t blen)
 static int sim_starec_n, sim_starec_tlvs, sim_starec_state = -1, sim_starec_peer_ok, sim_starec_aid, sim_bss_join_ok;
 static int sim_roc_ch, sim_roc_type = -1, sim_no_grant, sim_auth_status = 0, sim_no_eapol, sim_tx_frames, sim_txd_ok = 1;
 static int sim_assoc_rsn, sim_assoc_ssid_ok;
-static int sim_bss_starec;
+static int sim_bss_starec, sim_last_key_id_ap = -1;
 static int sim_keys, sim_gtk_id, sim_msg2_ok, sim_msg4_ok, sim_bad_mic;
 static uint8_t sim_ptk_key[16], sim_gtk_key[16];
 static const char *sim_pass = "havenpass";
@@ -99,6 +99,8 @@ static const netdev_ops_t *sim_nd_ops; static int sim_nd_kind, sim_nd_active = -
 static uint8_t sim_eth_rx[1600]; static uint16_t sim_eth_rx_len;
 int netdev_register(const netdev_ops_t *ops, uint8_t kind, int unit) { (void)unit; sim_nd_ops = ops; sim_nd_kind = kind; return 0; }
 int netdev_set_active(int i) { sim_nd_active = i; return 0; }
+static int sim_bcast_flag = 1;
+void dhcp_set_broadcast_flag(int on) { sim_bcast_flag = on; }
 uint32_t net_get_ip(void) { return sim_dhcp_ok ? 0x2a00a8c0u : 0; }     /* 192.168.0.42 */
 uint32_t net_get_gw(void) { return sim_dhcp_ok ? 0x0100a8c0u : 0; }
 int dhcp_request(void)
@@ -106,7 +108,7 @@ int dhcp_request(void)
     static const uint8_t disc[14 + 8] = { 0xff,0xff,0xff,0xff,0xff,0xff, 0,0x0c,0x43,0x79,0x02,0x9a, 0x08,0x00, 'D','I','S','C','O','V','E','R' };
     if (!sim_nd_ops || sim_nd_ops->send(0, disc, sizeof disc) < 0) return 0;
     for (int i = 0; i < 50 && !sim_eth_rx_len; i++) sim_eth_rx_len = sim_nd_ops->recv(0, sim_eth_rx, sizeof sim_eth_rx);
-    sim_dhcp_ok = sim_eth_rx_len == 14 + 5 && !memcmp(sim_eth_rx + 12, "\x08\x00OFFER", 7);
+    sim_dhcp_ok = sim_eth_rx_len == 14 + 5 && !memcmp(sim_eth_rx + 12, "\x08\x00OFFER", 7) && sim_bcast_flag == 0;
     return sim_dhcp_ok;
 }
 uint32_t entropy_u32(void) { static uint32_t x = 12345; x = x * 1103515245u + 12345u; return x; }
@@ -182,7 +184,7 @@ static void sim_cmd(const uint8_t *m, uint32_t len)
         if (ucid < 4) sim_uni[ucid]++;
         if (ucid == 1) memcpy(sim_dev_mac, m + 48 + 10, 6);
         if (ucid == 3 && m[48 + 8] == 17) {           /* STA_REC_KEY_V2 */
-            if (m[48 + 1] == 1) { memcpy(sim_ptk_key, m + 48 + 20, 16); sim_keys |= 1; }
+            if (m[48 + 1] == 1) { memcpy(sim_ptk_key, m + 48 + 20, 16); sim_keys |= m[48 + 18] ? 4 : 1; sim_last_key_id_ap = m[48 + 18]; }
             if (m[48 + 1] == 19) { memcpy(sim_gtk_key, m + 48 + 20, 16); sim_keys |= 2; sim_gtk_id = m[48 + 18]; }
             if (m[48 + 16] != 5 || m[48 + 19] != 16 || m[48 + 12] != 1) sim_keys |= 0x80;
         }
@@ -604,6 +606,7 @@ int main(void)
         wpa_ptk(pmk, (const uint8_t *)"\x10\x20\x30\x40\x50\x01", sim_dev_mac, an, g_snonce, ptk);
         ok("4b: the card is given the TK as the router's key and the GTK (id 2) as the group key",
            (sim_keys & 3) == 3 && !(sim_keys & 0x80) && !memcmp(sim_ptk_key, ptk + 32, 16) && sim_gtk_key[0] == 0x60 && sim_gtk_id == 2); }
+    ok("4b: the group key also on the router's entry, and the pairwise key given last (key 0 stays the TX key)", (sim_keys & 4) && sim_last_key_id_ap == 0);
     ok("4b: connected", r == 0 && strstr(out, "Connected to HavenNet with WPA2.") != 0);
     ok("5: Wi-Fi registered as a NIC of its own kind and made the active one", sim_nd_ops && sim_nd_kind == NET_BUS_WIFI && sim_nd_active == 0);
     ok("5: an Ethernet broadcast goes out as a protected ToDS data frame (LLC/SNAP, PROTECT_FRAME)", sim_data_prot);

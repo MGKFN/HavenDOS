@@ -42,6 +42,11 @@ typedef struct {
 } __attribute__((packed)) dhcp_pkt_t;
 
 static uint32_t g_xid = 0xDEAD0601;
+/* v0.9.15.17: the broadcast flag. Wi-Fi turns it off: a broadcast answer
+   is encrypted with the group key, a unicast one with the pairwise key,
+   and on the HP the group key was not decrypting yet. */
+static int g_bcast_flag = 1;
+void dhcp_set_broadcast_flag(int on){ g_bcast_flag = on ? 1 : 0; }
 
 static uint16_t build_discover(uint8_t *buf)
 {
@@ -51,7 +56,7 @@ static uint16_t build_discover(uint8_t *buf)
     p->htype = 1;      /* Ethernet */
     p->hlen  = 6;
     p->xid   = htonl(g_xid);
-    p->flags = htons(0x8000);   /* broadcast */
+    p->flags = htons(g_bcast_flag ? 0x8000 : 0);   /* broadcast, unless asked not to */
     net_get_mac(p->chaddr);
     p->magic = htonl(DHCP_MAGIC);
 
@@ -74,7 +79,7 @@ static uint16_t build_request(uint8_t *buf, uint32_t offered_ip, uint32_t server
     p->htype = 1;
     p->hlen  = 6;
     p->xid   = htonl(g_xid);
-    p->flags = htons(0x8000);
+    p->flags = htons(g_bcast_flag ? 0x8000 : 0);
     net_get_mac(p->chaddr);
     p->magic = htonl(DHCP_MAGIC);
 

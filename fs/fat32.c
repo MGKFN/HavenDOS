@@ -1215,6 +1215,18 @@ static int dir_alloc_slots(uint32_t dir_clus, int need, f32_cur_t *out){
 }
 
 /* Write the LFN run and the 8.3 entry, starting at `at`. */
+/* v0.9.15.12: real dates. The kernel supplies fat32_now() from the RTC
+   (drivers/rtc.c); a test that links this file alone has none, and its
+   entries keep the zero date they always had. */
+extern void fat32_now(uint16_t *date, uint16_t *time) __attribute__((weak));
+static void stamp(uint8_t *e, int created){
+    uint16_t d = 0, t = 0;
+    if(!fat32_now) return;
+    fat32_now(&d, &t);
+    if(created){ st16(e + DE_CRT_TIME, t); st16(e + DE_CRT_DATE, d); }
+    st16(e + DE_WRT_TIME, t); st16(e + DE_WRT_DATE, d); st16(e + DE_ACC_DATE, d);
+}
+
 static int write_entry(f32_cur_t at, const char *name,
                        const uint8_t *n11, uint8_t ntres,
                        int nlfn, uint8_t attr, uint32_t clus, uint32_t size)
@@ -1252,10 +1264,7 @@ static int write_entry(f32_cur_t at, const char *name,
     st16(e + DE_CLUS_HI, (uint16_t)(clus >> 16));
     st16(e + DE_CLUS_LO, (uint16_t)(clus & 0xFFFF));
     st32(e + DE_SIZE, size);
-    /* Dates are left at zero rather than invented.  There is an RTC driver
-       in the tree and wiring it in here is a separate, honest change; a
-       timestamp made up at write time is the same class of thing as a boot
-       log that describes machine state in a string literal. */
+    stamp(e, 1);                             /* the RTC's date, not an invented one */
     return cur_write(&at, e);
 }
 
@@ -1302,6 +1311,7 @@ static int entry_set_data(const f32_ent_t *e, uint32_t clus, uint32_t size){
     st16(d + DE_CLUS_HI, (uint16_t)(clus >> 16));
     st16(d + DE_CLUS_LO, (uint16_t)(clus & 0xFFFF));
     st32(d + DE_SIZE, size);
+    stamp(d, 0);
     return cur_write(&e->at, d);
 }
 

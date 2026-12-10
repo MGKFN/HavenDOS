@@ -97,6 +97,9 @@ extern void sleep_ms(uint32_t ms);
 #define SCSI_MODE_SENSE6     0x1A
 #define SCSI_READ_CAPACITY10 0x25
 #define SCSI_READ10          0x28
+#define SCSI_READ16          0x88   /* v0.9.15.12: past 2 TiB */
+#define SCSI_WRITE16         0x8A
+#define SCSI_SERVICE_IN16    0x9E   /* READ CAPACITY (16) is service action 0x10 */
 #define SCSI_WRITE10         0x2A
 
 #define MSC_MAX_DEV          4
@@ -111,12 +114,13 @@ typedef struct {
     uint8_t   maxlun;       /* what the device reported, for the log    */
     uint8_t   readonly;
     uint8_t   removable;
-    uint32_t  blocks;       /* in the device's own block size           */
+    uint64_t  blocks;       /* in the device's own block size (v0.9.15.12: 64-bit) */
     uint32_t  bsize;        /* bytes per block, 512..4096              */
     uint32_t  per;          /* 512-byte sectors per device block        */
     int       ra_off;       /* v0.9.7.3: multi-block reads failed once  */
     uint32_t  per_shift;    /* log2(per); no 64-bit divide in a kernel  */
     uint64_t  sectors;      /* blocks * per, what the block layer sees  */
+    int       big;          /* v0.9.15.12: past 2 TiB -- the 16-byte commands */
     uint32_t  tag;
     char      vendor[9];
     char      product[17];
@@ -424,7 +428,20 @@ static int scsi_read_capacity(msc_dev_t *m)
                           "512", bs);
           return USB_EPARAM;
       }
-      m->blocks = last + 1u;           /* LAST lba, so one more */
+      m->blocks = (uint64_t)last + 1u; /* LAST lba, so one more */
+      /* v0.9.15.12: a disk past 2 TiB answers READ CAPACITY (10) with
+         0xFFFFFFFF -- "ask with the 16-byte command" (SBC-3 5.16). */
+      if (last == 0xFFFFFFFFu) {
+          uint8_t c16[16], d16[32];
+          memset(c16, 0, sizeof c16); memset(d16, 0, sizeof d16);
+          c16[0] = SCSI_SERVICE_IN16; c16[1] = 0x10; c16[13] = 32;
+          if (bot_cmd(m, c16, 16, d16, 32, 1, 0) == CSW_PASS) {
+              uint64_t l64 = (uint64_t)ld32be(d16) << 32 | ld32be(d16 + 4);
+              uint32_t b16 = ld32be(d16 + 8);
+              if (b16 == bs) m->blocks = l64 + 1u;
+          } else klog(KLOG_WARN, "USB MSC: past 2 TiB, and READ CAPACITY (16) refused -- using the first 2 TiB");
+      }
+      m->big = m->blocks > 0xFFFFFFFFull;
       m->bsize  = bs;
       m->per    = bs / 512u;
       m->per_shift = 0;
@@ -467,17 +484,28 @@ static void scsi_check_wp(msc_dev_t *m)
 
 /* ── reading and writing one device block ─────────────────────────── */
 
-static int scsi_rw10(msc_dev_t *m, uint32_t lba, void *buf, int write)
+/* v0.9.15.12: READ/WRITE (10) below 2 TiB, (16) on a disk bigger than that */
+static int rw_cdb(const msc_dev_t *m, uint8_t *cmd, int write, uint64_t lba, uint32_t n)
 {
-    uint8_t cmd[10];
-    int r;
-
-    memset(cmd, 0, sizeof cmd);
+    if (m->big) {
+        memset(cmd, 0, 16);
+        cmd[0] = write ? SCSI_WRITE16 : SCSI_READ16;
+        st32be(cmd + 2, (uint32_t)(lba >> 32)); st32be(cmd + 6, (uint32_t)lba);
+        st32be(cmd + 10, n);
+        return 16;
+    }
+    memset(cmd, 0, 10);
     cmd[0] = write ? SCSI_WRITE10 : SCSI_READ10;
-    st32be(cmd + 2, lba);
-    cmd[7] = 0;
-    cmd[8] = 1;                      /* one block */
-    r = bot_cmd(m, cmd, 10, buf, (int)m->bsize, write ? 0 : 1, 0);
+    st32be(cmd + 2, (uint32_t)lba);
+    cmd[7] = (uint8_t)(n >> 8); cmd[8] = (uint8_t)n;
+    return 10;
+}
+
+static int scsi_rw10(msc_dev_t *m, uint64_t lba, void *buf, int write)
+{
+    uint8_t cmd[16];
+    int r, cl = rw_cdb(m, cmd, write, lba, 1);
+    r = bot_cmd(m, cmd, cl, buf, (int)m->bsize, write ? 0 : 1, 0);
     if (r < 0)         return r;
     if (r != CSW_PASS) {
         /* Read the sense so the device is not left reporting the same
@@ -488,7 +516,7 @@ static int scsi_rw10(msc_dev_t *m, uint32_t lba, void *buf, int write)
         uint8_t key = 0, asc = 0, ascq = 0;
         scsi_request_sense(m, &key, &asc, &ascq);
         klog(KLOG_WARN, "USB MSC: %s lba %u failed, sense %1x/%2x/%2x",
-             write ? "write" : "read", lba,
+             write ? "write" : "read", (uint32_t)lba,
              (uint32_t)key, (uint32_t)asc, (uint32_t)ascq);
         return USB_EXFER;
     }
@@ -515,27 +543,24 @@ static int scsi_rw10(msc_dev_t *m, uint32_t lba, void *buf, int write)
 #define RA_MAX 64u
 static uint8_t  g_ra[RA_MAX * 512u] __attribute__((aligned(64)));
 static int      g_ra_dev = -1;
-static uint32_t g_ra_lba, g_ra_n, g_ra_next, g_ra_want = 8;
+static uint64_t g_ra_lba, g_ra_next;
+static uint32_t g_ra_n, g_ra_want = 8;
 
-static int scsi_read_n(msc_dev_t *m, uint32_t lba, uint32_t n, void *buf, uint8_t *sense)
+static int scsi_read_n(msc_dev_t *m, uint64_t lba, uint32_t n, void *buf, uint8_t *sense)
 {
-    uint8_t cmd[10];
+    uint8_t cmd[16];
     uint32_t residue = 0;
-    int r;
+    int r, cl;
     *sense = 0;   /* 1 only for 05/24: INVALID FIELD IN CDB -- the length */
-    memset(cmd, 0, sizeof cmd);
-    cmd[0] = SCSI_READ10;
-    st32be(cmd + 2, lba);
-    cmd[7] = (uint8_t)(n >> 8);
-    cmd[8] = (uint8_t)n;
-    r = bot_cmd(m, cmd, 10, buf, (int)(n * m->bsize), 1, &residue);
+    cl = rw_cdb(m, cmd, 0, lba, n);
+    r = bot_cmd(m, cmd, cl, buf, (int)(n * m->bsize), 1, &residue);
     if (r == CSW_PASS && residue == 0) return USB_OK;
     if (r >= 0 && r != CSW_PASS){
         uint8_t key = 0, asc = 0, ascq = 0;
         scsi_request_sense(m, &key, &asc, &ascq);
         *sense = (key == 5 && asc == 0x24) ? 1 : 0;
         klog(KLOG_WARN, "USB MSC: read lba %u x%u failed, sense %1x/%2x/%2x",
-             lba, n, (uint32_t)key, (uint32_t)asc, (uint32_t)ascq);
+             (uint32_t)lba, n, (uint32_t)key, (uint32_t)asc, (uint32_t)ascq);
     }
     return USB_EXFER;
 }
@@ -732,16 +757,16 @@ int msc_read_sector(int i, uint64_t lba, uint8_t *buf)
     if (lba >= m->sectors) return 0;
 
     if (m->per == 1) {
-        uint32_t l = (uint32_t)lba, n;
+        uint64_t l = lba; uint32_t n;
         if (g_ra_dev == i && l >= g_ra_lba && l < g_ra_lba + g_ra_n) {
-            memcpy(buf, g_ra + (l - g_ra_lba) * 512u, 512);
+            memcpy(buf, g_ra + (uint32_t)(l - g_ra_lba) * 512u, 512);
             return 1;
         }
         if (m->ra_off)
             return scsi_rw10(m, l, buf, 0) == USB_OK;
         g_ra_want = (g_ra_dev == i && l == g_ra_next) ? (g_ra_want * 2u > RA_MAX ? RA_MAX : g_ra_want * 2u) : 8u;
         n = g_ra_want;
-        if ((uint64_t)l + n > m->sectors) n = (uint32_t)(m->sectors - l);
+        if (l + n > m->sectors) n = (uint32_t)(m->sectors - l);
         { uint8_t key;
           if (scsi_read_n(m, l, n, g_ra, &key) != USB_OK) {
               ra_drop();
@@ -755,7 +780,7 @@ int msc_read_sector(int i, uint64_t lba, uint8_t *buf)
         return 1;
     }
 
-    { uint32_t blk = (uint32_t)(lba >> m->per_shift);
+    { uint64_t blk = lba >> m->per_shift;
       uint32_t off = (uint32_t)(lba & (uint64_t)(m->per - 1u)) * 512u;
       if (scsi_rw10(m, blk, g_blk, 0) != USB_OK) return 0;
       memcpy(buf, g_blk + off, 512);
@@ -778,10 +803,10 @@ int msc_write_sector(int i, uint64_t lba, const uint8_t *buf)
     { uint8_t tmp[512];
       int ok;
       memcpy(tmp, buf, 512);      /* scsi_rw10 takes a writable pointer */
-      ok = scsi_rw10(m, (uint32_t)lba, tmp, 1) == USB_OK;
+      ok = scsi_rw10(m, lba, tmp, 1) == USB_OK;
       /* the read-ahead must not keep what was there before */
-      if (g_ra_dev == i && (uint32_t)lba >= g_ra_lba && (uint32_t)lba < g_ra_lba + g_ra_n) {
-          if (ok) memcpy(g_ra + ((uint32_t)lba - g_ra_lba) * 512u, buf, 512);
+      if (g_ra_dev == i && lba >= g_ra_lba && lba < g_ra_lba + g_ra_n) {
+          if (ok) memcpy(g_ra + (uint32_t)(lba - g_ra_lba) * 512u, buf, 512);
           else ra_drop();
       }
       return ok; }

@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.11** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.12** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,15 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.12 (10 Dec) — BIGGER DISKS
+Kyan's wishlist (10 Dec): real sound (HD Audio), MP3 from USB/CD/big disks, polish, "some GPU work", real DOOM,
+and "bigger disk support -- all of them". This release: usb/msc.c READ CAPACITY(16) when RC10 says 0xFFFFFFFF,
+READ(16)/WRITE(16) when blocks > 2^32 (m->big, rw_cdb()), 64-bit read-ahead positions; QEMU 3 TB usb-storage
+with FAT32 at LBA 5368709120 reads/writes (checked with mtools on the host). fat32.c stamps entries from the
+RTC via weak fat32_now() (drivers/rtc.c). test_msc 130 (huge-disk sim). NOT done: data volume on the rest of a
+big install disk (32 GB cap by design), exFAT write, 4K-sector USB writes.
+Wi-Fi 0.9.15.11 (`wifi join`) is waiting for Kyan's HP photo.
 
 ## 0.9.15.11 (10 Dec) — WI-FI STEP 4a: JOIN
 HP photo of 0.9.15.10 (11:11): wifi scan lists 22 networks (Kyan's: "KPN Steven en Kirsten", ch 108 -42 dBm and

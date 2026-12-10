@@ -76,3 +76,14 @@ void rtc_date_str(char *buf){
     /* 2-digit year */
     buf[6]='0'+(y/10)%10; buf[7]='0'+y%10; buf[8]=0;
 }
+
+/* v0.9.15.12: FAT's packed date and time for fs/fat32.c -- files written
+   to a stick show when they were written, not 1980. */
+void fat32_now(uint16_t *date, uint16_t *time){
+    uint8_t h, m, sec, day, mon; uint16_t yr;
+    rtc_get_time(&h, &m, &sec);
+    rtc_get_date(&day, &mon, &yr);
+    if(yr < 1980) yr = 1980;
+    *date = (uint16_t)(((yr - 1980) << 9) | (mon << 5) | day);
+    *time = (uint16_t)((h << 11) | (m << 5) | (sec / 2));
+}

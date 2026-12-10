@@ -129,6 +129,8 @@ static struct {
     int      sense_key, sense_asc, sense_ascq;
     int      sense_reads;
     int      writes_done;
+    int huge;            /* v0.9.15.12: pretend to be 2^32 + blocks blocks */
+    int cdb16_reads, cdb10_far;
 } S;
 
 static uint32_t rd32le(const uint8_t *p){
@@ -216,7 +218,7 @@ static void sim_exec(void)
 
     case 0x25:   /* READ CAPACITY (10) */
         memset(S.pending, 0, 8);
-        wr32be(S.pending + 0, S.blocks - 1u);   /* LAST lba */
+        wr32be(S.pending + 0, S.huge ? 0xFFFFFFFFu : S.blocks - 1u);   /* LAST lba */
         wr32be(S.pending + 4, S.bsize);
         S.pending_len = 8;
         break;
@@ -250,6 +252,28 @@ static void sim_exec(void)
             S.status = 2;      /* the host sent less than it promised */
         }
         S.outlen = 0;
+        break; }
+
+    case 0x9E:   /* SERVICE ACTION IN (16): READ CAPACITY (16) */
+        if(!S.huge || (S.cdb[1] & 0x1f) != 0x10){ S.status = 1; sim_sense(0x05, 0x20, 0x00); break; }
+        memset(S.pending, 0, 32);
+        wr32be(S.pending + 0, 1u); wr32be(S.pending + 4, S.blocks - 1u);   /* 2^32 + blocks - 1 */
+        wr32be(S.pending + 8, S.bsize);
+        S.pending_len = 32;
+        break;
+
+    case 0x88: case 0x8A: { /* READ (16) / WRITE (16): a far block maps to media[lba - 2^32] */
+        uint64_t lba = (uint64_t)rd32be(S.cdb + 2) << 32 | rd32be(S.cdb + 6);
+        uint32_t n = rd32be(S.cdb + 10);
+        uint64_t m = lba >= 0x100000000ull ? lba - 0x100000000ull : lba;
+        if(m + n > S.blocks || n * S.bsize > SIM_MAX_BYTES){ S.status = 1; sim_sense(0x05, 0x21, 0x00); break; }
+        if(S.cdb[0] == 0x88){
+            S.cdb16_reads++;
+            memcpy(S.pending, S.media + m * S.bsize, n * S.bsize);
+            S.pending_len = n * S.bsize;
+        } else if(S.outlen >= n * S.bsize){
+            memcpy(S.media + m * S.bsize, S.outbuf, n * S.bsize); S.writes_done++; S.outlen = 0;
+        } else S.status = 2;
         break; }
 
     default:
@@ -515,6 +539,19 @@ int main(void)
       ck("and none of them was zero", zero == 0, zero); }
     ck("the command block length was always sent",
        S.bad_cbw == 0, S.bad_cbw);
+
+    head("v0.9.15.12: a disk past 2 TiB -- READ CAPACITY (16), READ/WRITE (16)");
+    stick(512, 32); S.huge = 1;
+    ck("it probes", msc_probe() == 1, msc_count());
+    ck("its size comes from READ CAPACITY (16): 2^32 + 32 sectors",
+       msc_sectors(0) == 0x100000000ull + 32, (long)(msc_sectors(0) >> 20));
+    ck("a sector past 2 TiB reads, with READ (16)",
+       msc_read_sector(0, 0x100000000ull + 5, buf) == 1 && buf[0] == 0xA5 && S.cdb16_reads > 0, buf[0]);
+    { uint8_t w[512]; memset(w, 0x5C, sizeof w);
+      ck("and one writes, with WRITE (16), landing where it was asked",
+         msc_write_sector(0, 0x100000000ull + 9, w) == 1 && S.media[9 * 512] == 0x5C, S.media[9 * 512]); }
+    ck("sector 3, near the start, still reads", msc_read_sector(0, 3, buf) == 1 && buf[0] == 0xA3, buf[0]);
+    S.huge = 0;
 
     head("reading a sector gives the sector that was asked for");
     stick(512, 32); msc_probe();

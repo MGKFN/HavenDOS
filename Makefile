@@ -890,7 +890,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  USB storage against a stick that executes its commands"
 	@$(TESTCC) -Iinclude -Itests -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tmsc tests/test_msc.c && \
-	  python3 tools/run_suite.py --name test_msc --min 125 -- /tmp/hd_tmsc
+	  python3 tools/run_suite.py --name test_msc --min 130 -- /tmp/hd_tmsc
 	@echo "── test_hub ───────────────────────────────"
 	@echo "  a device behind a hub, and the route string that addresses it"
 	@$(TESTCC) -Iinclude -Itests -Wno-unused-function \

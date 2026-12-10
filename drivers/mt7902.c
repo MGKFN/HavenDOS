@@ -641,6 +641,8 @@ static const char *const SEC_NAME[] = { "open", "WEP", "WPA", "WPA2", "WPA3" };
 /* 0.9.15.9: what the frames were. On the HP four came in on ring 2 during
    a scan in which the card counted 16 beacons, and none parsed as one. */
 static void (*g_join_sink)(const uint8_t *f, uint32_t len, int rssi);   /* v0.9.15.11: while joining */
+static uint8_t  g_txs_pid, g_txs_st[128];          /* v0.9.15.14, per PID: 0xff waiting, 0 ACKed, else error bits | 0x80 */
+static int      g_txs_n;
 static int g_ftype[16];                 /* frames by PKT_TYPE */
 static int g_fdrop[6];                  /* 0 short, 1 type, 2 FCS/band, 3 802.3, 4 too short after header, 5 not beacon */
 static char g_fsum[6][72]; static int g_nfsum;
@@ -665,6 +667,15 @@ static void on_frame_(const uint8_t *b, uint32_t len, int ring)
     }
     /* mt7921_queue_rx_skb: NORMAL, NORMAL_MCU (8), and RX_EVENT with flag 1
        (which it renames NORMAL_MCU) all go to mt7921_mac_fill_rx */
+    if (type == 0) {                                        /* PKT_TYPE_TXS: 8-dword entries after 2 dwords */
+        for (const uint8_t *x = b + 8; x + 32 <= b + len; x += 32) {
+            uint32_t s0 = le32(x), s3 = le32(x + 12);
+            uint8_t pid = (uint8_t)(s3 >> 24);
+            if (pid < 128) g_txs_st[pid] = (s0 & (7u << 16)) ? (uint8_t)(0x80 | ((s0 >> 16) & 7)) : 0;
+            g_txs_n++;
+        }
+        return;
+    }
     if (type != 2 && type != 8 && !(type == 7 && flag == 1)) { g_fdrop[1]++; return; }
     if (d1 & ((1u << 27) | (1u << 28))) { g_fdrop[2]++; return; }   /* FCS error / band 1 */
     if (d2 & (1u << 13)) { g_fdrop[3]++; return; }          /* turned into 802.3: data, not a beacon */
@@ -924,6 +935,7 @@ int mt7902_scan(line_fn line)
 static uint8_t  g_txw[N_TX][64]   __attribute__((aligned(64)));
 static uint8_t  g_txf[N_TX][1600] __attribute__((aligned(64)));
 static uint16_t g_token = 1, g_sn;
+
 static const bss_t *g_jb;              /* the network being joined */
 static int g_roc_granted, g_auth_st = -1, g_assoc_st = -1, g_aid, g_eapol, g_got_auth, g_got_assoc;
 static uint8_t g_eapol_buf[256]; static uint32_t g_eapol_len;
@@ -967,6 +979,11 @@ static int tx_frame(const uint8_t *f, uint32_t len, int wcid, int fixed_rate)
         t[3] |= 1u << 28;                                    /* BA_DISABLE */
         t[6] = (1u << 2) | ((uint32_t)mgmt_rate(g_jb) << 16);   /* FIXED_BW, TX_RATE */
     }
+    /* v0.9.15.14: ask for a TX status (TXD5 PID + TX_STATUS_HOST): the card
+       reports whether the router acknowledged the frame */
+    g_txs_pid = (uint8_t)(g_txs_pid >= 127 ? 8 : g_txs_pid < 8 ? 8 : g_txs_pid + 1);
+    t[5] = g_txs_pid | (1u << 10);
+    g_txs_st[g_txs_pid] = 0xff;                              /* asked, no answer yet */
     uint16_t id = g_token++ | 0x8000u; if (g_token >= 0x1000) g_token = 1;
     memcpy(w + 32, &id, 2);                                  /* msdu_id[0] | VALID */
     uint32_t a = phys(fb); uint16_t l0 = (uint16_t)((len & 0xfff) | 0x8000u);   /* LEN_LAST */
@@ -984,6 +1001,15 @@ static int tx_frame(const uint8_t *f, uint32_t len, int wcid, int fixed_rate)
     return -1;
 }
 
+static const char *txs_str(uint8_t pid)
+{
+    uint8_t v = g_txs_st[pid];
+    if (v == 0xff) return "no TX status from the card";
+    if (v == 0) return "the router ACKed it";
+    if (v & 1) return "no ACK from the router";
+    if (v & 2) return "RTS timed out";
+    return "queue timeout (never sent)";
+}
 static void mgmt_hdr(uint8_t *f, uint8_t fc0, const uint8_t *bssid)
 {
     memset(f, 0, 24);
@@ -1089,6 +1115,26 @@ static int sta_rec(int state, int aid)
     r[2] = 5;                                                /* tlv_num */
     int n = mcu(0x03 | MCU_UNI, r, (uint32_t)o, 1);
     return n < 0 ? n : (n >= 8 && le32(g_ans + 36 + 4)) ? -5 : 0;
+}
+
+/* v0.9.15.14: mt7921_bss_info_changed(BSS_CHANGED_ASSOC) -> mt7921_mcu_sta_update(NULL, ASSOC):
+   the network's own entry (wcid 0, broadcast/multicast): offload_fw and no sta,
+   so no BASIC -- just the WTBL with the router's address, muar 0x0e */
+static int sta_rec_bss(void)
+{
+    static uint8_t r[64];
+    memset(r, 0, sizeof r);
+    r[0] = 0; r[1] = 0; r[4] = 1; r[5] = 0x0e;
+    int o = 8, w = o;
+    r[o] = 13; o += 4;
+    r[o] = 0; r[o + 1] = 1; r[o + 2] = 3; o += 8;
+    r[o] = 0; r[o + 2] = 20; memcpy(r + o + 4, g_jb->bssid, 6); r[o + 10] = 0x0e; o += 20;
+    r[o] = 1; r[o + 2] = 12; r[o + 5] = 1; r[o + 6] = 1; r[o + 7] = 1; o += 12;
+    r[o] = 6; r[o + 2] = 8; r[o + 4] = 1; r[o + 6] = 1; o += 8;
+    r[w + 2] = (uint8_t)(o - w);
+    r[2] = 1;
+    int n = mcu(0x03 | MCU_UNI, r, (uint32_t)o, 1);
+    return n < 0 ? n : 0;
 }
 
 /* mt76_connac_mcu_uni_add_bss (BASIC + QBSS) and uni_set_chctx (RLM) */
@@ -1216,7 +1262,7 @@ int wpa_unwrap(const uint8_t kek[16], const uint8_t *c, uint32_t n, uint8_t *p)
 
 static uint8_t g_rsn_ie[22]; static uint32_t g_rsn_len;     /* exactly what the association sent */
 static uint8_t g_ptk[48], g_gtk[32], g_gtk_len, g_gtk_id;
-static uint8_t g_snonce[32], g_replay[8];
+static uint8_t g_snonce[32], g_replay[8], g_pmk_keep[32];
 
 static void key_mic(uint8_t *e, uint32_t len)
 {
@@ -1285,18 +1331,27 @@ static int handshake(const char *pass, line_fn line)
     memcpy(anonce, g_eapol_buf + 17, 32);
     memcpy(g_replay, g_eapol_buf + 9, 8);
     wpa_ptk(pmk, b->bssid, g_mac, anonce, g_snonce, g_ptk);
-    memset(pmk, 0, sizeof pmk);
+    memcpy(g_pmk_keep, pmk, 32);
 
+    int repeats = 0;
     for (int tries = 0; tries < 3; tries++) {
         g_eapol = 0;
         if (send_eapol(ver, 0x010a, g_snonce, g_rsn_ie, g_rsn_len) < 0) { line("Message 2 did not leave the ring."); return -1; }
+        uint8_t pid = g_txs_pid;
         if (!tries) line("Sent message 2 of 4. Waiting for message 3...");
         pump(1500, &g_eapol);
+        SAY("  message 2 (try %d): %s.", tries + 1, txs_str(pid));
         if (!g_eapol) continue;
         uint8_t *e = g_eapol_buf;
         uint16_t info = (uint16_t)(e[5] << 8 | e[6]);
         if (!(info & 0x0100)) {                               /* no MIC: message 1 again */
             memcpy(g_replay, e + 9, 8);
+            repeats++;
+            if (memcmp(e + 17, anonce, 32)) {                   /* a new ANonce: start over with it */
+                memcpy(anonce, e + 17, 32);
+                memcpy(pmk, g_pmk_keep, 32);
+                wpa_ptk(pmk, b->bssid, g_mac, anonce, g_snonce, g_ptk);
+            }
             continue;
         }
         uint32_t len = 4u + (uint32_t)(e[2] << 8 | e[3]);
@@ -1327,9 +1382,14 @@ static int handshake(const char *pass, line_fn line)
         line("Sent message 4 of 4.");
         if (install_key(WCID_AP, 1, 0, g_ptk + 32) < 0) line("(the card did not confirm the pairwise key)");
         if (g_gtk_len && install_key(0, 0, g_gtk_id, g_gtk) < 0) line("(the card did not confirm the group key)");
+        memset(g_pmk_keep, 0, 32);
         return 0;
     }
-    line("No message 3 came. A photo of this helps.");
+    SAY("No message 3 came; the router sent message 1 again %d times.", repeats);
+    if (repeats && g_txs_st[g_txs_pid] == 0)
+        line("The router heard message 2 and did not accept it: most likely the password (capitals count). A photo of this helps.");
+    else line("A photo of this helps.");
+    memset(g_pmk_keep, 0, 32);
     return -1;
 }
 
@@ -1382,7 +1442,7 @@ int mt7902_join(const char *ssid, const char *pass, line_fn line)
         if (tx_frame(f, sizeof f, WCID_AP, 1) < 0) { line("The authentication frame did not leave the ring."); goto out; }
         pump(300, &g_got_auth);
     }
-    if (g_auth_st < 0) { SAY("No answer to authentication (%d frames from the router heard).", g_jrx); goto out; }
+    if (g_auth_st < 0) { SAY("No answer to authentication (%d frames from the router heard; %s).", g_jrx, txs_str(g_txs_pid)); goto out; }
     if (g_auth_st) { SAY("The router refused authentication: status %d.", g_auth_st); goto out; }
     line("Authenticated. Associating...");
 
@@ -1413,6 +1473,7 @@ int mt7902_join(const char *ssid, const char *pass, line_fn line)
     SAY("Associated, AID %d.", g_aid);
     if (bss_join() < 0) line("(the card did not confirm the network record)");
     if (sta_rec(2, g_aid) < 0) line("(the card did not confirm the station record)");
+    if (sta_rec_bss() < 0) line("(the card did not confirm the network's own record)");
 
     if (b->sec == SEC_OPEN) { line("Joined an open network. Step 4 of 5 done; next: an address (DHCP)."); rc = 0; goto out; }
     line("Waiting for the router's first handshake message (EAPOL 1 of 4)...");

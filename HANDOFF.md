@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.13** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.14** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,16 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.14 (10 Dec) — WI-FI: NO MESSAGE 3 (diagnostics)
+HP photo of 0.9.15.13 (13:08): joined again (AID 26, ch 1), msg1 008A, PBKDF2 done, msg2 sent, "No message 3
+came". Either data TX doesn't reach the air, or the router rejected msg2 (password / content). PTK derivation
+now cross-checked against Python hmac (test). Added: TXD5 PID|TX_STATUS_HOST on every frame, PKT_TYPE_TXS (0)
+parsed in on_frame_ (entries of 8 dwords after 2; ACK error bits s0[18:16], PID s3[31:24]) -> "message 2 (try n):
+the router ACKed it / no ACK / queue timeout"; counts msg1 repeats; re-derives PTK on a new ANonce;
+sta_rec_bss(): Linux's sta_update(NULL, ASSOC) = wcid 0, muar 0x0e, WTBL only (generic peer=BSSID, rx, hdr_trans).
+Reading the next photo: ACKed + msg1 repeats -> MIC/password/content; no ACK or no TXS -> data TX path (TXD for
+data frames, queue, wcid/WTBL state); queue timeout -> never transmitted.
 
 ## 0.9.15.13 (10 Dec) — WI-FI STEP 4b: WPA2 HANDSHAKE
 HP photo of 0.9.15.11 (11:46): `wifi join KPN Steven en Kirsten` -> BSSID 8A:83:94:98:3A:E4 ch 1 -44 dBm,

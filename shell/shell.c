@@ -2771,9 +2771,26 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         extern int mt7902_start(void (*line)(const char *s));
         extern int mt7902_fetch(void (*line)(const char *s));
         extern int mt7902_scan(void (*line)(const char *s));
-        extern int mt7902_join(const char *ssid, void (*line)(const char *s));
+        extern int mt7902_join(const char *ssid, const char *pass, void (*line)(const char *s));
+        extern int mt7902_net_security(const char *want, void (*line)(const char *s));
         if(!strcmp(arg1,"start")) mt7902_start(acpi_line_out);
-        else if(!strcmp(arg1,"join")) mt7902_join(arg2, acpi_line_out);   /* v0.9.15.11: step 4a */
+        else if(!strcmp(arg1,"join")){                                     /* v0.9.15.11: step 4a, .13: 4b */
+            static char want[40], pw[64];
+            int k=0; const char *q=arg2; while(*q==' '||*q=='"')q++;
+            while(q[k]&&k<39){want[k]=q[k];k++;} while(k&&(want[k-1]==' '||want[k-1]=='"'))k--; want[k]=0;
+            pw[0]=0;
+            if(want[0] && mt7902_net_security(want, acpi_line_out)==3){          /* SEC_WPA2 */
+                vga_puts("Password: ");
+                int pi=0;
+                while(1){int c=keyboard_waitchar();if(c=='\n'||c=='\r')break;
+                    if(c=='\b'&&pi>0){pi--;pw[pi]=0;vga_putchar('\b');}
+                    else if(c>=32&&c<127&&pi<63){pw[pi++]=(char)c;pw[pi]=0;vga_putchar('*');}
+                }
+                vga_putchar('\n');
+            }
+            mt7902_join(want, pw, acpi_line_out);
+            memset(pw, 0, sizeof pw);
+        }
         else if(!strcmp(arg1,"scan")) mt7902_scan(acpi_line_out);
         else if(!strcmp(arg1,"firmware")) mt7902_fetch(acpi_line_out);
         else mt7902_probe(!strcmp(arg1,"reset"), acpi_line_out);

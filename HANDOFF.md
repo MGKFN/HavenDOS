@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.12** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.13** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,19 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.13 (10 Dec) — WI-FI STEP 4b: WPA2 HANDSHAKE
+HP photo of 0.9.15.11 (11:46): `wifi join KPN Steven en Kirsten` -> BSSID 8A:83:94:98:3A:E4 ch 1 -44 dBm,
+authenticated, associated AID 16, EAPOL 1 key info 008A ANonce E12423D3... -> 4a WORKS FIRST TRY.
+4b: shell prompts Password (stars) when mt7902_net_security()==WPA2; handshake(): wpa_pmk (PBKDF2-SHA1 4096,
+BearSSL HMAC), wpa_ptk (PRF-384), msg2 info 010a with SNonce + the exact RSN IE from assoc (g_rsn_ie), MIC =
+HMAC-SHA1(KCK)[:16]; msg3 MIC check (wrong password = mismatch... but real routers just go silent after msg2),
+GTK KDE unwrapped with KEK (wpa_unwrap RFC 3394); msg4 info 030a; then install_key(): UNI STA_REC_UPDATE with
+STA_REC_KEY_V2 (tag 17, len 44, cipher 5 CCMP) -- TK on wcid 1 (muar 0), GTK on wcid 0 (muar 0x0e).
+EAPOL frames: data fc 08 01 ToDS, LLC 888e, TX q AC_BE, fixed rate, wcid 1, unprotected.
+Test links libbearssl.a (-no-pie); sim router does a real handshake; 802.11 PBKDF2 vector + RFC 3394 vector. 74/74.
+NEXT step 5: data path -- TX 802.11 data (QoS? we're non-WMM legacy) with PROTECT_FRAME (hw CCMP), RX of
+protected frames (hw decrypt; check RXD for decrypted / hdr_trans), hook into netdev so DHCP/ARP/IP run over it.
 
 ## 0.9.15.12 (10 Dec) — BIGGER DISKS
 Kyan's wishlist (10 Dec): real sound (HD Audio), MP3 from USB/CD/big disks, polish, "some GPU work", real DOOM,

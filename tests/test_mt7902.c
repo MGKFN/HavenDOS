@@ -5,6 +5,7 @@
  * the chip id read through it, and the Wi-Fi subsystem reset. Plus the
  * ways the real thing can go wrong: no card, a card that answers all
  * ones, a card that never hands itself over, a reset that never ends. */
+#include "../third_party/bearssl/inc/bearssl_block.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -87,6 +88,10 @@ static void sim_event(int type, uint8_t seq, const uint8_t *body, uint32_t blen)
 static int sim_starec_n, sim_starec_tlvs, sim_starec_state = -1, sim_starec_peer_ok, sim_starec_aid, sim_bss_join_ok;
 static int sim_roc_ch, sim_roc_type = -1, sim_no_grant, sim_auth_status = 0, sim_no_eapol, sim_tx_frames, sim_txd_ok = 1;
 static int sim_assoc_rsn, sim_assoc_ssid_ok;
+static int sim_keys, sim_gtk_id, sim_msg2_ok, sim_msg4_ok, sim_bad_mic;
+static uint8_t sim_ptk_key[16], sim_gtk_key[16];
+static const char *sim_pass = "havenpass";
+uint32_t entropy_u32(void) { static uint32_t x = 12345; x = x * 1103515245u + 12345u; return x; }
 static int sim_uni[4], sim_ext[256], sim_scan_passive = -1, sim_scan_bssid_ff, sim_scan_len, sim_no_scan_done;
 static uint8_t sim_dev_mac[6];
 static int sim_scan_chtype = -1, sim_scan_nch, sim_scan_ch0, sim_scan_ch13;
@@ -158,7 +163,12 @@ static void sim_cmd(const uint8_t *m, uint32_t len)
         int ucid = m[34] | m[35] << 8;
         if (ucid < 4) sim_uni[ucid]++;
         if (ucid == 1) memcpy(sim_dev_mac, m + 48 + 10, 6);
-        if (ucid == 3) { sim_starec_n++; sim_starec_tlvs = m[48 + 2]; sim_starec_state = m[48 + 8 + 20 + 12 + 16 + 8];
+        if (ucid == 3 && m[48 + 8] == 17) {           /* STA_REC_KEY_V2 */
+            if (m[48 + 1] == 1) { memcpy(sim_ptk_key, m + 48 + 20, 16); sim_keys |= 1; }
+            if (m[48 + 1] == 0) { memcpy(sim_gtk_key, m + 48 + 20, 16); sim_keys |= 2; sim_gtk_id = m[48 + 18]; }
+            if (m[48 + 16] != 5 || m[48 + 19] != 16 || m[48 + 12] != 1) sim_keys |= 0x80;
+        }
+        else if (ucid == 3) { sim_starec_n++; sim_starec_tlvs = m[48 + 2]; sim_starec_state = m[48 + 8 + 20 + 12 + 16 + 8];
                          sim_starec_peer_ok = !memcmp(m + 48 + 8 + 12, "\x10\x20\x30\x40\x50\x01", 6);
                          sim_starec_aid = m[48 + 8 + 10]; }
         if (ucid == 2 && len >= 48 + 24 && m[48 + 4] == 0) { sim_bss_join_ok = !memcmp(m + 48 + 18, "\x10\x20\x30\x40\x50\x01", 6) && m[48 + 16] == 0; }
@@ -234,13 +244,16 @@ static void sim_cmd(const uint8_t *m, uint32_t len)
     sdesc_t *last = 0; (void)last; (void)alen; (void)ans;
 }
 static void sim_router(const uint8_t *w, const uint8_t *f, uint32_t flen);
+static void hmac_sha1(const uint8_t *k, uint32_t kl, const uint8_t *d, uint32_t dl, uint8_t out[20]);
+static void wpa_ptk(const uint8_t pmk[32], const uint8_t *aa, const uint8_t *spa, const uint8_t *an, const uint8_t *sn, uint8_t ptk[48]);
+void wpa_pmk(const char *pass, const uint8_t *ssid, uint32_t sl, uint8_t pmk[32]);
 
 /* the router at 10:20:30:40:50:01 ("HavenNet", channel 6) answering */
 static void sim_router(const uint8_t *w, const uint8_t *f, uint32_t flen)
 {
     uint32_t t0, t1, t2; memcpy(&t0, w, 4); memcpy(&t1, w + 4, 4); memcpy(&t2, w + 8, 4);
     sim_tx_frames++;
-    if ((t0 & 0xffff) != flen + 32 || ((t0 >> 25) & 0x7f) != 0x10 || !(t1 >> 31) || ((t1 >> 16) & 3) != 2 ||
+    if ((t0 & 0xffff) != flen + 32 || ((t0 >> 25) & 0x7f) != (f[0] == 0x08 ? 1u : 0x10u) || !(t1 >> 31) || ((t1 >> 16) & 3) != 2 ||
         ((t1 >> 11) & 31) != 12 || (t1 & 0x3ff) != 1 || !(t2 >> 31) || (t2 & 15) != ((f[0] >> 4) & 15)) sim_txd_ok = 0;
     static const uint8_t ap[6] = { 0x10, 0x20, 0x30, 0x40, 0x50, 0x01 };
     static uint8_t r[200];
@@ -249,6 +262,57 @@ static void sim_router(const uint8_t *w, const uint8_t *f, uint32_t flen)
     if (f[0] == 0xb0) {                                           /* authentication */
         r[0] = 0xb0; r[26] = 2; r[28] = (uint8_t)sim_auth_status;
         sim_air(r, 30, 6, -48, 0, 0);
+    } else if (f[0] == 0x08 && flen >= 32 + 99 && f[30] == 0x88 && f[31] == 0x8e) {   /* EAPOL from the station */
+        const uint8_t *e = f + 32;
+        uint32_t len = 4u + (uint32_t)(e[2] << 8 | e[3]);
+        uint16_t info = (uint16_t)(e[5] << 8 | e[6]);
+        static uint8_t anonce[32], snonce[32], ptk[48];
+        for (int i = 0; i < 32; i++) anonce[i] = (uint8_t)(0xa0 + i);
+        uint8_t ee[200], h[20];
+        memcpy(ee, e, len); memset(ee + 81, 0, 16);
+        if (info == 0x010a) {                                     /* message 2 */
+            uint8_t pmk[32];
+            memcpy(snonce, e + 17, 32);
+            wpa_pmk(sim_pass, (const uint8_t *)"HavenNet", 8, pmk);
+            wpa_ptk(pmk, ap, f + 10, anonce, snonce, ptk);
+            hmac_sha1(ptk, 16, ee, len, h);
+            if (memcmp(h, e + 81, 16)) { sim_bad_mic++; return; }   /* wrong password: silence, like a router */
+            sim_msg2_ok = (e[97] << 8 | e[98]) == 22 && e[99] == 48;
+            /* message 3: RSN element + GTK KDE, wrapped with the KEK */
+            uint8_t kd[48]; memset(kd, 0, sizeof kd);
+            memcpy(kd, e + 99, 22);
+            static const uint8_t kde[8] = { 0xdd, 22, 0x00, 0x0f, 0xac, 1, 2, 0 };
+            memcpy(kd + 22, kde, 8);
+            for (int i = 0; i < 16; i++) kd[30 + i] = (uint8_t)(0x60 + i);
+            kd[46] = 0xdd;                                         /* padding: dd 00 */
+            uint8_t a[8], wrapped[56]; memset(a, 0xa6, 8);
+            uint8_t rr[48]; memcpy(rr, kd, 48);
+            br_aes_ct_cbcenc_keys k; br_aes_ct_cbcenc_init(&k, ptk + 16, 16);
+            for (int j = 0; j <= 5; j++) for (int i = 1; i <= 6; i++) {
+                uint8_t b[16], iv[16]; memset(iv, 0, 16);
+                memcpy(b, a, 8); memcpy(b + 8, rr + (i - 1) * 8, 8);
+                br_aes_ct_cbcenc_run(&k, iv, b, 16);
+                uint64_t t = 6u * (uint64_t)j + (uint64_t)i;
+                memcpy(a, b, 8); for (int q = 0; q < 8; q++) a[7 - q] ^= (uint8_t)(t >> (8 * q));
+                memcpy(rr + (i - 1) * 8, b + 8, 8);
+            }
+            memcpy(wrapped, a, 8); memcpy(wrapped + 8, rr, 48);
+            memset(r, 0, sizeof r);
+            r[0] = 0x08; r[1] = 0x02;
+            memcpy(r + 4, f + 10, 6); memcpy(r + 10, ap, 6); memcpy(r + 16, ap, 6);
+            static const uint8_t llc[8] = { 0xaa, 0xaa, 3, 0, 0, 0, 0x88, 0x8e };
+            memcpy(r + 24, llc, 8);
+            uint8_t *m3 = r + 32; uint32_t l3 = 99 + 56;
+            m3[0] = 2; m3[1] = 3; m3[2] = (uint8_t)((l3 - 4) >> 8); m3[3] = (uint8_t)(l3 - 4);
+            m3[4] = 2; m3[5] = 0x13; m3[6] = 0xca; m3[8] = 16; m3[16] = 2;   /* replay counter 2 */
+            memcpy(m3 + 17, anonce, 32);
+            m3[97] = 0; m3[98] = 56; memcpy(m3 + 99, wrapped, 56);
+            hmac_sha1(ptk, 16, m3, l3, h); memcpy(m3 + 81, h, 16);
+            sim_air(r, 32 + l3, 6, -48, 0, 0);
+        } else if (info == 0x030a) {                               /* message 4 */
+            hmac_sha1(ptk, 16, ee, len, h);
+            sim_msg4_ok = !memcmp(h, e + 81, 16) && e[16] == 2;
+        }
     } else if (f[0] == 0x00) {                                    /* association request */
         sim_assoc_ssid_ok = f[28] == 0 && f[29] == 8 && !memcmp(f + 30, "HavenNet", 8);
         for (uint32_t o = 28; o + 2 <= flen; o += 2u + f[o + 1]) if (f[o] == 48) sim_assoc_rsn = f[o + 1] == 20 && f[o + 13] == 4 && f[o + 19] == 2;
@@ -460,7 +524,7 @@ int main(void)
     /* ── 0.9.15.11: step 4a, joining ── */
     r = mt7902_scan(line);
     out[0] = 0;
-    r = mt7902_join("HavenNet", line);
+    r = mt7902_join("HavenNet", "", line);
     ok("join: station record for the router, BASIC/PHY/RA/STATE/WTBL, state NONE first", sim_starec_n >= 1 && sim_starec_tlvs == 5 && sim_starec_peer_ok);
     ok("join: ROC on the router's channel, type JOIN, and the grant heard", sim_roc_ch == 6 && sim_roc_type == 0 && strstr(out, "On channel 6.") != 0);
     ok("join: frames leave on ring 0 with a TXD+TXP the card can read (fixed rate, wlan 1)", sim_tx_frames >= 2 && sim_txd_ok);
@@ -469,14 +533,45 @@ int main(void)
     ok("join: network record with the BSSID, connected; station record ASSOC with the AID", sim_bss_join_ok && sim_starec_state == 2 && sim_starec_aid == 3);
     ok("join: EAPOL 1 of 4 read, ANonce printed with two hex digits a byte", r == 0 && strstr(out, "key info 008a, ANonce a0a1a2a3a4a5a6a7") != 0);
     sim_auth_status = 17; out[0] = 0;
-    r = mt7902_join("1", line);
+    r = mt7902_join("1", "", line);
     ok("join by number; a refused authentication is reported with its status", r < 0 && strstr(out, "refused authentication: status 17") != 0);
     sim_auth_status = 0; sim_no_grant = 1; out[0] = 0;
-    r = mt7902_join("HavenNet", line);
+    r = mt7902_join("HavenNet", "", line);
     ok("join: no ROC grant is reported, nothing sent", r < 0 && strstr(out, "no ROC grant") != 0);
     sim_no_grant = 0; out[0] = 0;
-    r = mt7902_join("Nope", line);
+    r = mt7902_join("Nope", "", line);
     ok("join: a name not in the scan says so", r < 0 && strstr(out, "was not in the last scan") != 0);
+
+    /* ── 0.9.15.13: step 4b, the handshake ── */
+    {   uint8_t pmk[32];      /* IEEE 802.11-2020 J.4.2: "password", "IEEE" */
+        static const uint8_t want[32] = { 0xf4,0x2c,0x6f,0xc5,0x2d,0xf0,0xeb,0xef,0x9e,0xbb,0x4b,0x90,0xb3,0x8a,0x5f,0x90,
+                                          0x2e,0x83,0xfe,0x1b,0x13,0x5a,0x70,0xe2,0x3a,0xed,0x76,0x2e,0x97,0x10,0xa1,0x2e };
+        wpa_pmk("password", (const uint8_t *)"IEEE", 4, pmk);
+        ok("PBKDF2: the standard's test vector (\"password\", \"IEEE\")", !memcmp(pmk, want, 32)); }
+    {   /* RFC 3394 4.1: 128-bit key data, 128-bit KEK */
+        static const uint8_t kek[16] = { 0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15 };
+        static const uint8_t c[24] = { 0x1F,0xA6,0x8B,0x0A,0x81,0x12,0xB4,0x47,0xAE,0xF3,0x4B,0xD8,0xFB,0x5A,0x7B,0x82,0x9D,0x3E,0x86,0x23,0x71,0xD2,0xCF,0xE5 };
+        static const uint8_t p[16] = { 0x00,0x11,0x22,0x33,0x44,0x55,0x66,0x77,0x88,0x99,0xAA,0xBB,0xCC,0xDD,0xEE,0xFF };
+        uint8_t o[16];
+        ok("AES key unwrap: RFC 3394's test vector", wpa_unwrap(kek, c, 2, o) && !memcmp(o, p, 16)); }
+    out[0] = 0; sim_keys = 0;
+    r = mt7902_join("HavenNet", "havenpass", line);
+    ok("4b: message 2's MIC verified by the router, carrying our RSN element", sim_msg2_ok && !sim_bad_mic);
+    ok("4b: message 3's MIC checked and its group key unwrapped", strstr(out, "Message 3 of 4 checks out (MIC good), group key received") != 0);
+    ok("4b: message 4 sent with a MIC the router accepts and message 3's replay counter", sim_msg4_ok);
+    {   uint8_t pmk[32], ptk[48], an[32];
+        for (int i = 0; i < 32; i++) an[i] = (uint8_t)(0xa0 + i);
+        wpa_pmk("havenpass", (const uint8_t *)"HavenNet", 8, pmk);
+        wpa_ptk(pmk, (const uint8_t *)"\x10\x20\x30\x40\x50\x01", sim_dev_mac, an, g_snonce, ptk);
+        ok("4b: the card is given the TK as the router's key and the GTK (id 2) as the group key",
+           (sim_keys & 3) == 3 && !(sim_keys & 0x80) && !memcmp(sim_ptk_key, ptk + 32, 16) && sim_gtk_key[0] == 0x60 && sim_gtk_id == 2); }
+    ok("4b: connected", r == 0 && strstr(out, "Connected to HavenNet with WPA2.") != 0);
+    out[0] = 0; sim_bad_mic = 0;
+    r = mt7902_join("HavenNet", "wrongpass1", line);
+    ok("4b: a wrong password: the router stays silent, said so after three tries", r < 0 && sim_bad_mic == 3 && strstr(out, "No message 3 came") != 0);
+    out[0] = 0;
+    r = mt7902_join("HavenNet", "short", line);
+    ok("4b: a password under 8 characters is refused before anything is sent", r < 0 && strstr(out, "8 to 63 characters") != 0);
 
     printf("\n%d/%d passed\n", total - fails, total);
     return fails != 0;

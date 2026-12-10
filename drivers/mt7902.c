@@ -1140,6 +1140,206 @@ static int roc_join(uint32_t ms)
     return g_roc_granted ? 0 : -1;
 }
 
+static int pick(const char *want);
+
+/* ── v0.9.15.13: step 4b, the WPA2 four-way handshake (802.11-2020 12.7.6)
+   PMK = PBKDF2-HMAC-SHA1(passphrase, SSID, 4096, 32)
+   PTK = PRF-384(PMK, "Pairwise key expansion", min/max(AA,SPA) || min/max(ANonce,SNonce))
+         = KCK (16) || KEK (16) || TK (16), for CCMP
+   Message 2 carries the SNonce and our RSN element, MIC'd with the KCK;
+   message 3's MIC is checked, its key data unwrapped with the KEK (RFC 3394)
+   for the group key; message 4 answers it. Then the TK goes to the card as
+   the router's pairwise key and the GTK as the network's group key
+   (STA_REC_KEY_V2, mt76_connac_mcu_sta_key_tlv). */
+#include "../third_party/bearssl/inc/bearssl_hash.h"
+#include "../third_party/bearssl/inc/bearssl_hmac.h"
+#include "../third_party/bearssl/inc/bearssl_block.h"
+extern uint32_t entropy_u32(void);
+
+static void hmac_sha1(const uint8_t *k, uint32_t kl, const uint8_t *d, uint32_t dl, uint8_t out[20])
+{
+    br_hmac_key_context kc; br_hmac_context c;
+    br_hmac_key_init(&kc, &br_sha1_vtable, k, kl);
+    br_hmac_init(&c, &kc, 0); br_hmac_update(&c, d, dl); br_hmac_out(&c, out);
+}
+void wpa_pmk(const char *pass, const uint8_t *ssid, uint32_t sl, uint8_t pmk[32])
+{
+    br_hmac_key_context kc; br_hmac_context c;
+    br_hmac_key_init(&kc, &br_sha1_vtable, pass, strlen(pass));
+    for (uint32_t blk = 1; blk <= 2; blk++) {
+        uint8_t u[20], t[20], s[36];
+        memcpy(s, ssid, sl); s[sl] = 0; s[sl + 1] = 0; s[sl + 2] = 0; s[sl + 3] = (uint8_t)blk;
+        br_hmac_init(&c, &kc, 0); br_hmac_update(&c, s, sl + 4); br_hmac_out(&c, u);
+        memcpy(t, u, 20);
+        for (int i = 1; i < 4096; i++) {
+            br_hmac_init(&c, &kc, 0); br_hmac_update(&c, u, 20); br_hmac_out(&c, u);
+            for (int k = 0; k < 20; k++) t[k] ^= u[k];
+        }
+        memcpy(pmk + (blk - 1) * 20, t, blk == 1 ? 20 : 12);
+    }
+}
+static void wpa_ptk(const uint8_t pmk[32], const uint8_t *aa, const uint8_t *spa,
+                    const uint8_t *an, const uint8_t *sn, uint8_t ptk[48])
+{
+    static const char lab[] = "Pairwise key expansion";
+    uint8_t d[sizeof lab + 6 + 6 + 32 + 32 + 1], h[20];
+    uint32_t o = 0;
+    memcpy(d, lab, sizeof lab); o = sizeof lab;               /* label and its 0 */
+    int ma = memcmp(aa, spa, 6) < 0, mn = memcmp(an, sn, 32) < 0;
+    memcpy(d + o, ma ? aa : spa, 6); o += 6; memcpy(d + o, ma ? spa : aa, 6); o += 6;
+    memcpy(d + o, mn ? an : sn, 32); o += 32; memcpy(d + o, mn ? sn : an, 32); o += 32;
+    for (int i = 0; i * 20 < 48; i++) {
+        d[o] = (uint8_t)i;
+        hmac_sha1(pmk, 32, d, o + 1, h);
+        memcpy(ptk + i * 20, h, (48 - i * 20) < 20 ? (uint32_t)(48 - i * 20) : 20);
+    }
+}
+/* RFC 3394 key unwrap; n 64-bit blocks of plain text. 0 if the check fails. */
+int wpa_unwrap(const uint8_t kek[16], const uint8_t *c, uint32_t n, uint8_t *p)
+{
+    br_aes_ct_cbcdec_keys k; uint8_t a[8], b[16], iv[16];
+    br_aes_ct_cbcdec_init(&k, kek, 16);
+    memcpy(a, c, 8); memcpy(p, c + 8, n * 8);
+    for (int j = 5; j >= 0; j--)
+        for (uint32_t i = n; i >= 1; i--) {
+            uint64_t t = (uint64_t)n * (uint64_t)j + i;
+            memcpy(b, a, 8);
+            for (int q = 0; q < 8; q++) b[7 - q] ^= (uint8_t)(t >> (8 * q));
+            memcpy(b + 8, p + (i - 1) * 8, 8);
+            memset(iv, 0, 16);
+            br_aes_ct_cbcdec_run(&k, iv, b, 16);
+            memcpy(a, b, 8); memcpy(p + (i - 1) * 8, b + 8, 8);
+        }
+    for (int q = 0; q < 8; q++) if (a[q] != 0xa6) return 0;
+    return 1;
+}
+
+static uint8_t g_rsn_ie[22]; static uint32_t g_rsn_len;     /* exactly what the association sent */
+static uint8_t g_ptk[48], g_gtk[32], g_gtk_len, g_gtk_id;
+static uint8_t g_snonce[32], g_replay[8];
+
+static void key_mic(uint8_t *e, uint32_t len)
+{
+    uint8_t h[20];
+    memset(e + 81, 0, 16);
+    hmac_sha1(g_ptk, 16, e, len, h);
+    memcpy(e + 81, h, 16);
+}
+static int send_eapol(uint8_t ver, uint16_t info, const uint8_t *nonce, const uint8_t *kd, uint32_t kdl)
+{
+    static uint8_t f[24 + 8 + 99 + 64];
+    const bss_t *b = g_jb;
+    memset(f, 0, sizeof f);
+    f[0] = 0x08; f[1] = 0x01;                                /* data, to the router */
+    memcpy(f + 4, b->bssid, 6); memcpy(f + 10, g_mac, 6); memcpy(f + 16, b->bssid, 6);
+    g_sn = (uint16_t)((g_sn + 1) & 0xfff);
+    f[22] = (uint8_t)(g_sn << 4); f[23] = (uint8_t)(g_sn >> 4);
+    static const uint8_t llc[8] = { 0xaa, 0xaa, 3, 0, 0, 0, 0x88, 0x8e };
+    memcpy(f + 24, llc, 8);
+    uint8_t *e = f + 32;
+    uint32_t len = 99 + kdl;
+    e[0] = ver; e[1] = 3; e[2] = (uint8_t)((len - 4) >> 8); e[3] = (uint8_t)(len - 4);
+    e[4] = 2;                                                /* RSN key descriptor */
+    e[5] = (uint8_t)(info >> 8); e[6] = (uint8_t)info;
+    memcpy(e + 9, g_replay, 8);
+    if (nonce) memcpy(e + 17, nonce, 32);
+    e[97] = (uint8_t)(kdl >> 8); e[98] = (uint8_t)kdl;
+    if (kdl) memcpy(e + 99, kd, kdl);
+    key_mic(e, len);
+    return tx_frame(f, 32 + len, WCID_AP, 1);
+}
+/* STA_REC_KEY_V2 for one CCMP key */
+static int install_key(int wcid, int pairwise, uint8_t id, const uint8_t *key)
+{
+    uint8_t r[8 + 44];
+    memset(r, 0, sizeof r);
+    r[0] = 0; r[1] = (uint8_t)wcid; r[2] = 1; r[4] = 1;
+    r[5] = pairwise ? 0 : 0x0e;                              /* muar: the router's, or "no station" */
+    r[8] = 17; r[10] = 44;                                   /* STA_REC_KEY_V2 */
+    r[12] = 1; r[13] = 1;                                    /* SET_KEY, one cipher */
+    r[16] = 5; r[17] = 36; r[18] = id; r[19] = 16;           /* AES-CCMP, key id, 16 bytes */
+    memcpy(r + 20, key, 16);
+    int n = mcu(0x03 | MCU_UNI, r, sizeof r, 1);
+    return n < 0 ? n : (n >= 8 && le32(g_ans + 36 + 4)) ? -5 : 0;
+}
+
+/* the handshake, from message 1 (already in g_eapol_buf) to message 4 */
+static int handshake(const char *pass, line_fn line)
+{
+    const bss_t *b = g_jb;
+    uint8_t pmk[32];
+    if (!pass || strlen(pass) < 8 || strlen(pass) > 63) { line("A WPA2 password is 8 to 63 characters."); return -1; }
+    line("Turning the password into the key (PBKDF2, 4096 rounds)...");
+    wpa_pmk(pass, (const uint8_t *)b->ssid, (uint32_t)strlen(b->ssid), pmk);
+    {   /* SNonce: the kernel's entropy, our MAC and the ANonce, through SHA-1 */
+        br_sha1_context c; uint8_t h[20]; uint32_t r[8];
+        for (int i = 0; i < 8; i++) r[i] = entropy_u32();
+        br_sha1_init(&c); br_sha1_update(&c, r, sizeof r); br_sha1_update(&c, g_mac, 6);
+        br_sha1_update(&c, g_eapol_buf + 17, 32); br_sha1_out(&c, h);
+        memcpy(g_snonce, h, 20);
+        for (int i = 0; i < 8; i++) r[i] = entropy_u32();
+        br_sha1_init(&c); br_sha1_update(&c, r, sizeof r); br_sha1_update(&c, h, 20); br_sha1_out(&c, h);
+        memcpy(g_snonce + 20, h, 12);
+    }
+    uint8_t anonce[32], ver = g_eapol_buf[0];
+    memcpy(anonce, g_eapol_buf + 17, 32);
+    memcpy(g_replay, g_eapol_buf + 9, 8);
+    wpa_ptk(pmk, b->bssid, g_mac, anonce, g_snonce, g_ptk);
+    memset(pmk, 0, sizeof pmk);
+
+    for (int tries = 0; tries < 3; tries++) {
+        g_eapol = 0;
+        if (send_eapol(ver, 0x010a, g_snonce, g_rsn_ie, g_rsn_len) < 0) { line("Message 2 did not leave the ring."); return -1; }
+        if (!tries) line("Sent message 2 of 4. Waiting for message 3...");
+        pump(1500, &g_eapol);
+        if (!g_eapol) continue;
+        uint8_t *e = g_eapol_buf;
+        uint16_t info = (uint16_t)(e[5] << 8 | e[6]);
+        if (!(info & 0x0100)) {                               /* no MIC: message 1 again */
+            memcpy(g_replay, e + 9, 8);
+            continue;
+        }
+        uint32_t len = 4u + (uint32_t)(e[2] << 8 | e[3]);
+        if (len > g_eapol_len || len < 99) { line("Message 3 is cut short."); return -1; }
+        uint8_t mic[16], h[20];
+        memcpy(mic, e + 81, 16); memset(e + 81, 0, 16);
+        hmac_sha1(g_ptk, 16, e, len, h);
+        if (memcmp(mic, h, 16)) {
+            line("Message 3's check (MIC) does not match: the password is wrong.");
+            return -2;
+        }
+        if (memcmp(e + 17, anonce, 32)) { line("Message 3 has a different ANonce than message 1."); return -1; }
+        memcpy(g_replay, e + 9, 8);
+        uint32_t kdl = (uint32_t)(e[97] << 8 | e[98]);
+        g_gtk_len = 0;
+        if ((info & 0x1000) && kdl >= 24 && kdl % 8 == 0 && 99 + kdl <= len) {   /* encrypted key data */
+            static uint8_t kd[256];
+            if (kdl - 8 > sizeof kd || !wpa_unwrap(g_ptk + 16, e + 99, (kdl - 8) / 8, kd)) { line("The group key did not unwrap."); return -1; }
+            for (uint32_t o = 0; o + 2 <= kdl - 8 && kd[o] != 0; o += 2u + kd[o + 1])
+                if (kd[o] == 0xdd && kd[o + 1] >= 6 + 16 && kd[o + 2] == 0x00 && kd[o + 3] == 0x0f && kd[o + 4] == 0xac && kd[o + 5] == 1) {
+                    g_gtk_id = kd[o + 6] & 3;
+                    g_gtk_len = (uint8_t)(kd[o + 1] - 6); if (g_gtk_len > 32) g_gtk_len = 32;
+                    memcpy(g_gtk, kd + o + 8, g_gtk_len);
+                }
+        }
+        SAY("Message 3 of 4 checks out (MIC good)%s.", g_gtk_len ? ", group key received" : "");
+        if (send_eapol(ver, 0x030a, 0, 0, 0) < 0) { line("Message 4 did not leave the ring."); return -1; }
+        line("Sent message 4 of 4.");
+        if (install_key(WCID_AP, 1, 0, g_ptk + 32) < 0) line("(the card did not confirm the pairwise key)");
+        if (g_gtk_len && install_key(0, 0, g_gtk_id, g_gtk) < 0) line("(the card did not confirm the group key)");
+        return 0;
+    }
+    line("No message 3 came. A photo of this helps.");
+    return -1;
+}
+
+int mt7902_net_security(const char *want, line_fn line)
+{
+    if (!g_nbss) { line("Scanning first..."); if (mt7902_scan(line) < 0) return -1; }
+    int i = pick(want);
+    return i < 0 ? -1 : g_bss[i].sec;
+}
+
 static int pick(const char *want)
 {
     int best = -1, num = 0;
@@ -1150,7 +1350,7 @@ static int pick(const char *want)
     return best;
 }
 
-int mt7902_join(const char *ssid, line_fn line)
+int mt7902_join(const char *ssid, const char *pass, line_fn line)
 {
     static char want[40];
     int k = 0;
@@ -1202,6 +1402,7 @@ int mt7902_join(const char *ssid, line_fn line)
             static const uint8_t rsn[] = { 48, 20, 1, 0, 0x00, 0x0f, 0xac, 4, 1, 0, 0x00, 0x0f, 0xac, 4, 1, 0, 0x00, 0x0f, 0xac, 2, 0, 0 };
             memcpy(f + o, rsn, sizeof rsn);
             if (b->group) f[o + 7] = b->group;
+            memcpy(g_rsn_ie, f + o, sizeof rsn); g_rsn_len = sizeof rsn;   /* message 2 repeats it exactly */
             o += (int)sizeof rsn;
         }
         if (tx_frame(f, (uint32_t)o, WCID_AP, 1) < 0) { line("The association frame did not leave the ring."); goto out; }
@@ -1223,9 +1424,13 @@ int mt7902_join(const char *ssid, line_fn line)
             uint16_t info = (uint16_t)(e[5] << 8 | e[6]);
             SAY("Handshake message 1 of 4: key info %04x, ANonce %02x%02x%02x%02x%02x%02x%02x%02x...",
                 info, e[17], e[18], e[19], e[20], e[21], e[22], e[23], e[24]);
-            line("Step 4a done: authenticated, associated, and the router started the WPA2 handshake.");
-            line("Next (4b): your password turns into the key and the handshake finishes.");
-            rc = 0;
+            if (!pass || !pass[0]) {
+                line("Step 4a done: authenticated, associated, and the router started the WPA2 handshake.");
+                line("(No password given, so it stops here.)");
+                rc = 0;
+            } else if ((rc = handshake(pass, line)) == 0) {
+                SAY("Connected to %s with WPA2. Step 4 of 5 done; next: an address (DHCP).", b->ssid);
+            }
         } else SAY("An EAPOL frame came, %u bytes, but not a key message.", g_eapol_len);
     }
 out:

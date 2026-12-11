@@ -1,5 +1,16 @@
 # HavenDOS v0.9.15.21 Beta "Chronos": HavenDOS in your browser
 
+> **HavenDOS 1.0 ships on 13 March 2027.** [Here's the plan](https://github.com/MGKFN/HavenDOS/blob/main/docs/roadmap/ROADMAP-1.0.md), and [the milestones](https://github.com/MGKFN/HavenDOS/milestones).
+> **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
+>
+> **New in the 0.9.15 line:**
+>
+> - **Wi-Fi** on the HP's MediaTek MT7902: scan, WPA2, DHCP, online. 0.9.15.20 adds big downloads and `wifi status`.
+> - **The browser demo**, plus the VMware absolute pointer for VMs.
+> - **Big USB disks** over 2 TB, and dates on FAT32 files.
+> - **Discord** in HavenDOS.
+
+
 > **Not tested on a real machine.** `make test` passes. The browser demo
 > was tested in Chromium at PC and phone sizes, landscape and portrait.
 

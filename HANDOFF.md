@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.17** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.18** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,13 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.18 (11 Dec) — WI-FI: KEYS WERE BEING DISABLED
+HP photo of 0.9.15.17 (11 Dec 18:08): connected (msg 3 on try 1), DHCP 2 sent / 0 back / 9 not decrypted, all
+"group, sec 0 CM, key id 1" even with the GTK on entries 19 and 1. Root cause: install_key() put 1 in
+sta_rec_sec.add -- Linux puts mac80211's enum set_key_cmd there, SET_KEY = 0, DISABLE_KEY = 1. So no key was ever
+installed (PTK nor GTK). Fixed to 0; sim now flags add != 0. Also net_set_ip(0,0,0) before Wi-Fi DHCP (a failed
+run kept the iPhone tether's 172.20.10.8). Keep: unicast DHCP flag, GTK on 19 and 1, PTK last.
 
 ## 0.9.15.17 (10 Dec) — WI-FI: UNICAST DHCP, GTK ON THE AP ENTRY TOO
 HP photo of 0.9.15.16 (14:02, 8A:83:94:98:3A:E4 ch 1, AID 27): msg 2 x3 then msg 3 OK, connected; PBKDF2 3 ms;

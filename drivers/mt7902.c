@@ -1311,7 +1311,7 @@ static int install_key(int wcid, int pairwise, uint8_t id, const uint8_t *key)
     r[0] = 0; r[1] = (uint8_t)wcid; r[2] = 1; r[4] = 1;
     r[5] = pairwise ? 0 : 0x0e;                              /* muar: the router's, or "no station" */
     r[8] = 17; r[10] = 44;                                   /* STA_REC_KEY_V2 */
-    r[12] = 1; r[13] = 1;                                    /* SET_KEY, one cipher */
+    r[12] = 0; r[13] = 1;   /* v0.9.15.18: add = mac80211 SET_KEY, which is 0 (1 is DISABLE_KEY!); one cipher */
     r[16] = 5; r[17] = 36; r[18] = id; r[19] = 16;           /* AES-CCMP, key id, 16 bytes */
     memcpy(r + 20, key, 16);
     int n = mcu(0x03 | MCU_UNI, r, sizeof r, 1);
@@ -1519,6 +1519,7 @@ extern int  netdev_register(const netdev_ops_t *ops, uint8_t kind, int unit);
 extern int  netdev_set_active(int i);
 extern int  dhcp_request(void);
 extern void dhcp_set_broadcast_flag(int on);
+extern void net_set_ip(uint32_t ip, uint32_t mask, uint32_t gw);
 extern uint32_t net_get_ip(void);
 extern uint32_t net_get_gw(void);
 
@@ -1531,6 +1532,7 @@ static void go_online(line_fn line)
     if (g_netdev < 0) { line("The network stack has no room for another NIC."); return; }
     netdev_set_active(g_netdev);
     line("Wi-Fi is now the network. Asking the router for an address (DHCP)...");
+    net_set_ip(0, 0, 0);                                  /* v0.9.15.18: forget the last NIC's address (the HP kept the iPhone's) */
     dhcp_set_broadcast_flag(0);                           /* v0.9.15.17: the answer to us, pairwise-encrypted */
     int got = dhcp_request();
     dhcp_set_broadcast_flag(1);

@@ -173,14 +173,16 @@
    decrypted" -- the interface's own WTBL entry is 19 (Linux), not 0. */
 /* v0.9.15.17: group frames "sec 0 CM key id 1" on the HP -- DHCP asks for
    a unicast answer over Wi-Fi; the GTK also on the router's entry. */
-#define HAVENDOS_VER_BUILD  17
+/* v0.9.15.18: the keys were never installed -- STA_REC_KEY_V2's "add" is
+   mac80211's SET_KEY, which is 0; HavenDOS sent 1, DISABLE_KEY. */
+#define HAVENDOS_VER_BUILD  18
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.15.17"
+#define HAVENDOS_VER_NUM    "0.9.15.18"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

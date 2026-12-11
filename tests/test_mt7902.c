@@ -101,6 +101,7 @@ int netdev_register(const netdev_ops_t *ops, uint8_t kind, int unit) { (void)uni
 int netdev_set_active(int i) { sim_nd_active = i; return 0; }
 static int sim_bcast_flag = 1;
 void dhcp_set_broadcast_flag(int on) { sim_bcast_flag = on; }
+void net_set_ip(uint32_t ip, uint32_t mask, uint32_t gw) { (void)ip; (void)mask; (void)gw; }
 uint32_t net_get_ip(void) { return sim_dhcp_ok ? 0x2a00a8c0u : 0; }     /* 192.168.0.42 */
 uint32_t net_get_gw(void) { return sim_dhcp_ok ? 0x0100a8c0u : 0; }
 int dhcp_request(void)
@@ -186,7 +187,7 @@ static void sim_cmd(const uint8_t *m, uint32_t len)
         if (ucid == 3 && m[48 + 8] == 17) {           /* STA_REC_KEY_V2 */
             if (m[48 + 1] == 1) { memcpy(sim_ptk_key, m + 48 + 20, 16); sim_keys |= m[48 + 18] ? 4 : 1; sim_last_key_id_ap = m[48 + 18]; }
             if (m[48 + 1] == 19) { memcpy(sim_gtk_key, m + 48 + 20, 16); sim_keys |= 2; sim_gtk_id = m[48 + 18]; }
-            if (m[48 + 16] != 5 || m[48 + 19] != 16 || m[48 + 12] != 1) sim_keys |= 0x80;
+            if (m[48 + 16] != 5 || m[48 + 19] != 16 || m[48 + 12] != 0) sim_keys |= 0x80;   /* add: SET_KEY = 0 */
         }
         else if (ucid == 3 && m[48 + 1] == 19) sim_bss_starec = m[48 + 5] == 0x0e && !memcmp(m + 48 + 8 + 12 + 4, "\x10\x20\x30\x40\x50\x01", 6);
         else if (ucid == 3) { sim_starec_n++; sim_starec_tlvs = m[48 + 2]; sim_starec_state = m[48 + 8 + 20 + 12 + 16 + 8];

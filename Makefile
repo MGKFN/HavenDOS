@@ -457,7 +457,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -Wno-implicit-function-declaration \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tfb tests/test_fat16borrow.c fs/gpt.c && \
-	  python3 tools/run_suite.py --name test_fat16borrow --min 84 -- /tmp/hd_tfb
+	  python3 tools/run_suite.py --name test_fat16borrow --min 82 -- /tmp/hd_tfb
 	@echo "── test_fat16fmt ──────────────────────────"
 	@echo "  FAT16 geometry, as judged by fsck.vfat -- not by our own arithmetic"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \

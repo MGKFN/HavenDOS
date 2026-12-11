@@ -917,9 +917,11 @@ static void login_screen_inner(void){
     extern int cfg_autologin(void);
     extern const char *cfg_autologin_user(void);
     extern int cfg_autologin_timeout(void);
-    if(cfg_autologin()){
-        int timeout=cfg_autologin_timeout();
-        const char *au=cfg_autologin_user();
+    extern int boot_is_demo(void) __attribute__((weak));
+    int demo = boot_is_demo && boot_is_demo();
+    if(cfg_autologin() || demo){                 /* v0.9.15.21: the web demo signs in as guest */
+        int timeout=demo ? 0 : cfg_autologin_timeout();
+        const char *au=demo ? "guest" : cfg_autologin_user();
         /* find the user first */
         int aidx=-1;
         for(int i=0;i<user_count;i++)

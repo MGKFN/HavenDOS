@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.20** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.21** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,18 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.21 (11 Dec) — THE BROWSER DEMO (v86)
+Kyan wants a HavenDOS demo on techhavenstudios.com, PC + phone; picked: the REAL OS in v86 (x86 in wasm).
+- tools/webdemo/: index.html (page), build_webdemo.py OUT (demo ISO + v86 + SeaBIOS + headless boot in
+  Playwright -> save_state at the desktop -> state.bin.zst ~3 MB + poster.png), README.txt (upload to
+  /products/havendos/demo/, needs application/wasm + byte ranges). Rebuild the folder every release: the
+  state only fits that exact ISO/BIOS/memory (128 MB, vga 16 MB).
+- kernel: `demo` cmdline (implies live, no setup wizard, autologin guest; boot_is_demo() is WEAK in
+  mouse.c/login.c because host suites link those files alone).
+- drivers/mouse.c: VMware absolute pointer (port 0x5658, cmds 10/39/40/41), polled from mouse_sync();
+  PS/2 movement ignored while on; probed only with demo or CPUID hypervisor bit.
+- Wi-Fi status at this point: 0.9.15.19 online on the HP (ping ok); 0.9.15.20 (A-MSDU) awaiting HTTPS test.
 
 ## 0.9.15.20 (11 Dec) — WI-FI: A-MSDU, AND A REAL `wifi status`
 0.9.15.19 ON THE HP: ONLINE. DHCP 192.168.2.14 (router .254), ping 1.1.1.1 4/4 at 15 ms. TXD7 was the TX bug.

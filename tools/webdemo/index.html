@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#13161c">
+<title>HavenDOS — live in your browser · Tech Haven Studios</title>
+<meta name="description" content="Run the real HavenDOS in your browser. An x86 emulator runs it on your own device, on a PC or a phone. Nothing is installed and nothing is saved.">
+<style>
+  :root{
+    --bg:#13161c; --panel:#1b1f27; --line:#2a303b; --ink:#e9e6df; --dim:#9aa1ad;
+    --red:#b8401f; --red2:#d0532f;
+    --mono: ui-monospace, "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--sans)}
+  body{display:flex;flex-direction:column;min-height:100dvh}
+  a{color:var(--ink)}
+  header{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none}
+  .mark{width:30px;height:30px;border-radius:6px;background:var(--red);display:grid;place-items:center;font:700 13px var(--sans);color:#fff;letter-spacing:.5px}
+  .brand b{font-weight:650;letter-spacing:.2px}
+  .brand span{color:var(--dim);font-size:13px}
+  .badge{font:12px var(--mono);color:var(--dim);border:1px solid var(--line);border-radius:999px;padding:3px 9px;white-space:nowrap}
+  .spacer{flex:1}
+  .tools{display:flex;gap:6px;flex-wrap:wrap}
+  button{font:500 13px var(--sans);color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 11px;cursor:pointer}
+  button:hover{border-color:#3a4250}
+  button:disabled{opacity:.45;cursor:default}
+  button.primary{background:var(--red);border-color:var(--red);color:#fff}
+  button.primary:hover{background:var(--red2)}
+  main{flex:1;display:flex;flex-direction:column;min-height:0}
+  #stage{flex:1;position:relative;display:grid;place-items:center;min-height:0;padding:12px;overflow:hidden}
+  #screen_container{position:relative;background:#000;border-radius:6px;overflow:hidden;box-shadow:0 10px 40px rgba(0,0,0,.45);outline:1px solid var(--line);touch-action:none;-webkit-user-select:none;user-select:none}
+  #screen_container canvas{display:block}
+  #screen_container .text{display:none}
+  #screen_container.focus{outline:2px solid var(--red)}
+
+  /* the start screen, over the stage */
+  #intro{position:absolute;inset:0;display:grid;place-items:center;padding:20px;background:radial-gradient(1200px 600px at 50% 30%,#1d222c,var(--bg))}
+  .card{max-width:560px;width:100%;text-align:center}
+  .card h1{font-size:clamp(26px,4.5vw,40px);margin:0 0 6px;letter-spacing:-.5px}
+  .card h1 em{font-style:normal;color:var(--red2)}
+  .card p{color:var(--dim);line-height:1.55;margin:8px auto 0;max-width:470px}
+  .poster{margin:22px auto 18px;width:min(100%,520px);aspect-ratio:16/10;border-radius:8px;outline:1px solid var(--line);background:#0e1015 center/cover no-repeat url("poster.png");box-shadow:0 10px 40px rgba(0,0,0,.45)}
+  .start{font-size:16px;padding:12px 22px;border-radius:10px}
+  .small{font:12px var(--mono);color:var(--dim);margin-top:12px}
+  .bar{height:6px;border-radius:3px;background:var(--panel);outline:1px solid var(--line);overflow:hidden;margin:18px auto 6px;max-width:360px;display:none}
+  .bar i{display:block;height:100%;width:0;background:var(--red);transition:width .15s}
+  #status{font:12px var(--mono);color:var(--dim);min-height:1.2em}
+
+  /* phone controls */
+  #keys{display:none;gap:6px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));border-top:1px solid var(--line);overflow-x:auto;-webkit-overflow-scrolling:touch}
+  #keys button{flex:0 0 auto;font:600 13px var(--mono);padding:9px 12px;min-width:44px}
+  #keys button.on{background:var(--red);border-color:var(--red);color:#fff}
+  #kbd{position:fixed;left:-1000px;top:0;width:10px;height:10px;opacity:0}
+  .hint{display:none;font-size:12px;color:var(--dim);text-align:center;padding:0 12px 8px}
+  body.touch #keys{display:flex}
+  body.touch .hint.portrait{display:block}
+  @media (orientation:landscape){ body.touch .hint.portrait{display:none} }
+  @media (max-width:640px){ .brand span,.badge{display:none} header{padding:8px 10px} button{padding:7px 9px} }
+
+  footer{padding:10px 16px;border-top:1px solid var(--line);color:var(--dim);font-size:12px;display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
+  body.running footer{display:none}
+  body:not(.running) .tools{display:none}
+  body.touch:not(.running) #keys{display:none}
+  body.touch.running .brand span, body.touch.running .badge, body.touch.running .lbl{display:none}
+  body.touch.running header{padding:4px 10px}
+  body.touch.running .mark{width:24px;height:24px;font-size:11px}
+  body.touch.running #keys{padding:5px 8px calc(5px + env(safe-area-inset-bottom))}
+  body.touch.running #keys button{padding:6px 10px;font-size:12px}
+  body.touch.running header{padding:6px 10px}
+</style>
+</head>
+<body>
+<header>
+  <a class="brand" href="/products/havendos/">
+    <div class="mark">TH</div>
+    <div><b>HavenDOS</b> <span>live in your browser</span></div>
+  </a>
+  <span class="badge" id="ver">v0.9.15.21 Beta</span>
+  <div class="spacer"></div>
+  <div class="tools">
+    <button id="b-kbd" disabled title="Show the keyboard">⌨<span class="lbl"> Keyboard</span></button>
+    <button id="b-restart" disabled title="Back to a fresh desktop">↺<span class="lbl"> Restart</span></button>
+    <button id="b-full" disabled title="Full screen">⛶<span class="lbl"> Full screen</span></button>
+  </div>
+</header>
+
+<main>
+  <div id="stage">
+    <div id="screen_container">
+      <div class="text"></div>
+      <canvas></canvas>
+    </div>
+    <div id="intro">
+      <div class="card">
+        <h1>The real <em>HavenDOS</em>, right here.</h1>
+        <p>This isn't a video or a copy. It's the actual operating system, written from scratch in C and x86 assembly, running on <b>your</b> device through an x86 emulator. Works on PCs and phones. Nothing is installed and nothing is saved.</p>
+        <div class="poster" role="img" aria-label="The HavenDOS desktop"></div>
+        <button class="primary start" id="b-start">▶ Start HavenDOS</button>
+        <div class="bar"><i id="prog"></i></div>
+        <div id="status"></div>
+        <div class="small" id="size">About 6 MB to download · the machine starts at the desktop</div>
+      </div>
+    </div>
+  </div>
+  <div class="hint portrait">Turn your phone sideways for a bigger screen.</div>
+  <div id="keys">
+    <button data-k="esc">Esc</button>
+    <button data-k="tab">Tab</button>
+    <button data-k="win" title="Start menu">⊞</button>
+    <button data-k="ctrl" class="mod">Ctrl</button>
+    <button data-k="alt" class="mod">Alt</button>
+    <button data-k="left">←</button>
+    <button data-k="up">↑</button>
+    <button data-k="down">↓</button>
+    <button data-k="right">→</button>
+    <button data-k="bksp">⌫</button>
+    <button data-k="enter">⏎</button>
+    <button data-k="rclick" title="Next tap is a right-click">Right-click</button>
+  </div>
+  <textarea id="kbd" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Keyboard for HavenDOS"></textarea>
+</main>
+
+<footer>
+  <span>Runs locally with <a href="https://github.com/copy/v86" target="_blank" rel="noopener">v86</a>. HavenDOS doesn't see your files, and closing the tab ends it.</span>
+  <span>© Tech Haven Studios · <a href="/products/havendos/">About HavenDOS</a> · <a href="/downloads/">Download the ISO</a></span>
+</footer>
+
+<script src="libv86.js"></script>
+<script>
+"use strict";
+/* ── What this page boots ──────────────────────────────────────────────
+   havendos.iso   the web-demo build: GRUB goes straight to the desktop
+                  ("demo": no setup, signed in as guest, VMware absolute
+                  pointer so the cursor sits exactly under your mouse or
+                  finger).
+   state.bin.zst  that machine, saved once it reached the desktop. Restoring
+                  it skips the 35-second boot, so the page shows the desktop
+                  within a few seconds. It only matches THIS iso, these BIOS
+                  files and this memory size; change one and regenerate it
+                  (see README.txt). */
+const W = 1280, H = 800;                         /* HavenDOS's framebuffer */
+const CONFIG = {
+  wasm_path: "v86.wasm",
+  memory_size: 128 * 1024 * 1024,
+  vga_memory_size: 16 * 1024 * 1024,
+  bios: { url: "bios/seabios.bin" },
+  vga_bios: { url: "bios/vgabios.bin" },
+  cdrom: { url: "havendos.iso", async: true, size: 0 /* filled in below */ },
+  autostart: true,
+  disable_speaker: true,
+};
+const ISO_SIZE = 0;      /* set by build.sh; 0 means "download the ISO whole" */
+const STATE_URL = "state.bin.zst";
+
+const $ = s => document.querySelector(s);
+const container = $("#screen_container"), stage = $("#stage");
+const touch = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
+if (touch) document.body.classList.add("touch");
+
+let emu = null, stateBuf = null, focused = false;
+
+function setStatus(t){ $("#status").textContent = t; }
+
+async function fetchWithProgress(url, label, onp){
+  const r = await fetch(url);
+  if (!r.ok) throw new Error(label + ": HTTP " + r.status);
+  const total = +r.headers.get("content-length") || 0;
+  if (!r.body || !total) return await r.arrayBuffer();
+  const reader = r.body.getReader(), chunks = []; let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value); got += value.length; onp(got / total);
+  }
+  const out = new Uint8Array(got); let o = 0;
+  for (const c of chunks) { out.set(c, o); o += c.length; }
+  return out.buffer;
+}
+
+function fit(){
+  /* the biggest 16:10 box that fits the stage */
+  const r = stage.getBoundingClientRect();
+  const pad = touch ? 4 : 24;
+  const s = Math.min((r.width - pad) / W, (r.height - pad) / H);
+  const w = Math.max(1, Math.floor(W * s)), h = Math.max(1, Math.floor(H * s));
+  container.style.width = w + "px"; container.style.height = h + "px";
+  if (emu) emu.screen_set_scale(w / W, h / H);   /* v86 sizes its own canvas */
+}
+addEventListener("resize", fit);
+addEventListener("orientationchange", () => setTimeout(fit, 250));
+
+function setFocus(on){
+  focused = on;
+  container.classList.toggle("focus", on && !touch);
+  if (emu) emu.keyboard_set_enabled(on);
+}
+
+async function start(){
+  const btn = $("#b-start");
+  btn.disabled = true; btn.textContent = "Starting…";
+  $(".bar").style.display = "block";
+  try {
+    setStatus("Downloading the machine…");
+    stateBuf = await fetchWithProgress(STATE_URL, "machine state", p => {
+      $("#prog").style.width = Math.round(p * 100) + "%";
+      setStatus("Downloading the machine… " + Math.round(p * 100) + "%");
+    });
+    setStatus("Starting the emulator…");
+    const cfg = Object.assign({}, CONFIG, { screen_container: container, initial_state: { buffer: stateBuf } });
+    if (ISO_SIZE) cfg.cdrom = { url: "havendos.iso", async: true, size: ISO_SIZE };
+    else cfg.cdrom = { url: "havendos.iso" };
+    emu = new V86(cfg);
+    emu.add_listener("screen-set-size", () => setTimeout(fit, 0));
+    emu.add_listener("emulator-ready", () => {
+      $("#intro").style.display = "none";
+      document.body.classList.add("running");
+      ["#b-kbd", "#b-restart", "#b-full"].forEach(s => $(s).disabled = false);
+      if (!touch) $("#b-kbd").style.display = "none";
+      fit();
+      setFocus(true);
+    });
+  } catch (e) {
+    btn.disabled = false; btn.textContent = "▶ Try again";
+    setStatus("Couldn't start: " + e.message);
+  }
+}
+$("#b-start").onclick = start;
+
+/* keyboard goes to HavenDOS only while the screen has focus */
+container.addEventListener("pointerdown", () => setFocus(true));
+document.addEventListener("pointerdown", e => {
+  if (!container.contains(e.target) && !e.target.closest("#keys") && e.target.id !== "b-kbd") setFocus(false);
+});
+
+/* ── Buttons ── */
+$("#b-restart").onclick = () => { if (emu && stateBuf) { emu.restore_state(stateBuf); setFocus(true); } };
+$("#b-full").onclick = () => {
+  const el = document.documentElement;
+  if (document.fullscreenElement) document.exitFullscreen();
+  else (el.requestFullscreen || el.webkitRequestFullscreen || (() => {})).call(el);
+  setTimeout(fit, 300);
+};
+document.addEventListener("fullscreenchange", () => setTimeout(fit, 100));
+
+/* ── Phones: scancodes for the keys a touch keyboard doesn't have ── */
+const SC = {
+  esc: [0x01], tab: [0x0f], enter: [0x1c], bksp: [0x0e],
+  up: [0xe0, 0x48], down: [0xe0, 0x50], left: [0xe0, 0x4b], right: [0xe0, 0x4d],
+  win: [0xe0, 0x5b], ctrl: [0x1d], alt: [0x38],
+};
+const mods = { ctrl: false, alt: false };
+function press(k){
+  if (!emu) return;
+  const down = SC[k], up = down.length === 2 ? [0xe0, down[1] | 0x80] : [down[0] | 0x80];
+  emu.keyboard_send_scancodes(down.concat(up));
+}
+function withMods(fn){
+  const held = Object.keys(mods).filter(m => mods[m]);
+  held.forEach(m => emu.keyboard_send_scancodes(SC[m]));
+  fn();
+  held.reverse().forEach(m => { emu.keyboard_send_scancodes([SC[m][0] | 0x80]); mods[m] = false; });
+  document.querySelectorAll("#keys .mod").forEach(b => b.classList.remove("on"));
+}
+let rightNext = false;
+document.querySelectorAll("#keys button").forEach(b => {
+  b.addEventListener("pointerdown", e => e.preventDefault());       /* keep the touch keyboard up */
+  b.addEventListener("click", () => {
+    const k = b.dataset.k;
+    if (!emu) return;
+    if (k === "ctrl" || k === "alt") { mods[k] = !mods[k]; b.classList.toggle("on", mods[k]); return; }
+    if (k === "rclick") { rightNext = !rightNext; b.classList.toggle("on", rightNext); return; }
+    withMods(() => press(k));
+  });
+});
+
+/* The touch keyboard. Its keys arrive as `input` events, which is what
+   phones actually send (Android reports most keydowns as key 229). */
+const kbd = $("#kbd");
+let keydownDidBksp = false;
+kbd.value = " ";
+$("#b-kbd").onclick = () => { kbd.focus(); setFocus(true); };
+kbd.addEventListener("keydown", e => {
+  if (!emu) return;
+  const map = { Backspace: "bksp", Enter: "enter", Tab: "tab", Escape: "esc",
+                ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right" };
+  if (map[e.key]) {
+    e.preventDefault(); withMods(() => press(map[e.key]));
+    if (e.key === "Backspace") keydownDidBksp = true;
+  }
+});
+kbd.addEventListener("input", e => {
+  if (!emu) return;
+  if (e.inputType === "deleteContentBackward") { if (!keydownDidBksp) withMods(() => press("bksp")); }
+  else if (e.inputType === "insertLineBreak") withMods(() => press("enter"));
+  else if (e.data) {
+    if (mods.ctrl || mods.alt) withMods(() => emu.keyboard_send_text(e.data));
+    else emu.keyboard_send_text(e.data);
+  }
+  keydownDidBksp = false;
+  kbd.value = " ";                 /* something to delete, so ⌫ keeps working */
+});
+
+/* Long press (or the Right-click toggle) = right-click. The emulator already
+   turns a tap into a left click at the exact spot. */
+let lpTimer = null, lpX = 0, lpY = 0;
+function rightClick(){
+  if (!emu) return;
+  emu.bus.send("mouse-click", [false, false, false]);
+  emu.bus.send("mouse-click", [false, false, true]);
+  setTimeout(() => emu.bus.send("mouse-click", [false, false, false]), 60);
+}
+container.addEventListener("touchstart", e => {
+  const t = e.touches[0]; lpX = t.clientX; lpY = t.clientY;
+  if (rightNext) {
+    rightNext = false; document.querySelector('[data-k="rclick"]').classList.remove("on");
+    setTimeout(rightClick, 30); return;
+  }
+  clearTimeout(lpTimer); lpTimer = setTimeout(rightClick, 600);
+}, { passive: true });
+container.addEventListener("touchmove", e => {
+  const t = e.touches[0];
+  if (Math.hypot(t.clientX - lpX, t.clientY - lpY) > 10) clearTimeout(lpTimer);
+}, { passive: true });
+container.addEventListener("touchend", () => clearTimeout(lpTimer), { passive: true });
+container.addEventListener("contextmenu", e => e.preventDefault());
+
+fit();
+</script>
+</body>
+</html>

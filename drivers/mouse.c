@@ -14,6 +14,7 @@
  */
 #include "../include/io.h"
 #include "../include/types.h"
+#include "../include/klog.h"
 /* v0.8.5.6: the pointer clamp needs the active grid. Declared rather
    than pulling in all of vga.h, which would drag the colour enum into
    a driver that draws nothing. */
@@ -60,6 +61,7 @@ static int mouse_x=40, mouse_y=12, mouse_btn=0;
 static int ps2_ready=0;      /* the PS/2 reset was acknowledged      */
 static int usb_pointers=0;   /* USB HID mice currently registered    */
 static int i2c_pointers=0;   /* I2C-HID trackpads (v0.8.8.11)        */
+static int vmm_on=0;         /* v0.9.15.21: VMware absolute pointer (v86, QEMU) */
 static uint8_t mouse_cycle=0;
 static int8_t  mouse_bytes[3];
 
@@ -331,6 +333,10 @@ void mouse_feed(uint8_t data){
         case 2:
             mouse_bytes[2]=(int8_t)data; mouse_cycle=0;
 
+            /* v0.9.15.21: with the absolute pointer on, PS/2 movement is the
+               same hand movement again, relative -- following both makes
+               the pointer jitter. The absolute one is the truth. */
+            if(vmm_on) break;
             /* Y axis: PS/2 positive = up, VGA = down. */
             mouse_apply(mouse_bytes[1], -mouse_bytes[2],
                         (uint8_t)mouse_bytes[0] & 0x03);
@@ -454,8 +460,10 @@ extern void usb_hid_poll(void);
 extern void i2c_hid_poll(void);
 static int mouse_in_sync = 0;
 
+static void vmm_poll(void);
 void mouse_sync(void)
 {
+    if(vmm_on) vmm_poll();
     /* Both polled buses, for the same reason: neither pushes. */
     if(usb_pointers <= 0 && i2c_pointers <= 0) return;
     if(mouse_in_sync) return;          /* see above */
@@ -568,7 +576,7 @@ void mouse_clamp_to_grid(void)
 /* THE one answer. Nothing else in the tree may ask a driver directly:
    the question is "can the user point at something", and neither
    driver knows that on its own. */
-int  mouse_is_ready(void)              { return ps2_ready
+int  mouse_is_ready(void)              { return ps2_ready || vmm_on
                                                 || usb_pointers > 0
                                                 || i2c_pointers > 0; }
 
@@ -619,3 +627,80 @@ int  mouse_get_clicks(void)            { mouse_sync();
 int  mouse_take_clicks(void)           { mouse_sync();
                                          if(!mouse_mine()) return 0;
                                          { int e=mouse_btn_edge; mouse_btn_edge=0; return e; } }
+
+/* ── v0.9.15.21: THE VMWARE ABSOLUTE POINTER ─────────────────────────────
+ * For the browser demo on techhavenstudios.com: v86 (and QEMU with
+ * vmmouse, and VMware) answer the "backdoor" port 0x5658 with the
+ * pointer's ABSOLUTE position, 0..65535 on each axis of the screen. A
+ * relative PS/2 mouse inside a browser page never lines up with the
+ * host's pointer -- the acceleration above is right for a real mouse and
+ * wrong for that -- and a finger on a phone is a position, not a
+ * movement. Same protocol as Linux's vmmouse driver:
+ *   eax = 0x564D5868 ('VMXh'), ecx = command, dx = 0x5658, `in eax, dx`
+ *   10 GETVERSION (ebx comes back as the magic)
+ *   41 COMMAND: ebx 0x45414552 enable, 0x53424152 request absolute
+ *   40 STATUS: eax low 16 bits = words queued, 0xffff0000 = error
+ *   39 DATA (ebx = 4): eax buttons (0x20 left, 0x10 right, 0x08 middle),
+ *      ebx x, ecx y, edx wheel
+ * Probed only under a hypervisor (CPUID.1:ECX bit 31) or with `demo`:
+ * on bare metal port 0x5658 belongs to nobody we know. */
+static void vmm_call(uint32_t cmd, uint32_t arg, uint32_t r[4])
+{
+    uint32_t a, b, c, d;
+    __asm__ volatile("inl %%dx, %%eax"
+                     : "=a"(a), "=b"(b), "=c"(c), "=d"(d)
+                     : "a"(0x564D5868u), "b"(arg), "c"(cmd), "d"(0x5658u)
+                     : "memory");
+    r[0] = a; r[1] = b; r[2] = c; r[3] = d;
+}
+static int under_hypervisor(void)
+{
+    uint32_t a = 1, b, c, d;
+    __asm__ volatile("cpuid" : "+a"(a), "=b"(b), "=c"(c), "=d"(d));
+    return (int)((c >> 31) & 1);
+}
+static void vmm_poll(void)
+{
+    uint32_t r[4];
+    for(int guard = 0; guard < 64; guard++){
+        vmm_call(40, 0, r);
+        if((r[0] & 0xffff0000u) == 0xffff0000u){       /* error: start it again */
+            vmm_call(41, 0x45414552u, r); vmm_call(41, 0x53424152u, r);
+            return;
+        }
+        if((r[0] & 0xffffu) < 4) return;
+        vmm_call(39, 4, r);
+        uint32_t st = r[0], ax = r[1] & 0xffffu, ay = r[2] & 0xffffu;
+        int btn = ((st & 0x20) ? 1 : 0) | ((st & 0x10) ? 2 : 0) | ((st & 0x08) ? 4 : 0);
+        int cw = 8, ch = 16, gw, gh;
+        vga_cell_px(&cw, &ch);
+        if(cw < 1) cw = 1;
+        if(ch < 1) ch = 1;
+        gw = vga_phys_cols() * cw; gh = vga_phys_rows() * ch;
+        if(gw < 1) gw = 1;
+        if(gh < 1) gh = 1;
+        long px = (long)((uint64_t)ax * (uint64_t)gw * 16u / 65536u);
+        long py = (long)((uint64_t)ay * (uint64_t)gh * 16u / 65536u);
+        int nx = (int)(px / (cw * 16)), ny = (int)(py / (ch * 16));
+        int fx = (int)(px - (long)nx * cw * 16), fy = (int)(py - (long)ny * ch * 16);
+        if(nx != mouse_x || ny != mouse_y || fx != accum_x || fy != accum_y) g_ptr_wanted = 1;
+        mouse_x = nx; mouse_y = ny; accum_x = fx; accum_y = fy;
+        mouse_apply(0, 0, btn);                          /* the button edges, where the pointer is now */
+    }
+}
+void mouse_vmm_init(void)
+{
+    extern int boot_is_demo(void) __attribute__((weak));   /* weak: host suites link this file alone */
+    uint32_t r[4];
+    if(!(boot_is_demo && boot_is_demo()) && !under_hypervisor()) return;
+    vmm_call(10, 0, r);
+    if(r[1] != 0x564D5868u) return;                      /* nobody answered */
+    vmm_call(41, 0x45414552u, r);                        /* enable */
+    vmm_call(40, 0, r);
+    if((r[0] & 0xffffu) != 1) return;
+    vmm_call(39, 1, r);
+    if(r[0] != 0x3442554au) return;                      /* the version word */
+    vmm_call(41, 0x53424152u, r);                        /* absolute, please */
+    vmm_on = 1;
+    klog(KLOG_OK, "mouse: VMware absolute pointer (browser demo / VM)");
+}

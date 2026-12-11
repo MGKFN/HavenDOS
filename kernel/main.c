@@ -277,6 +277,10 @@ static int g_fb_mapped = 0;        /* 0 none, 1 PSE-36, 2 PAE             */
    ------------------------------------------------------------------ */
 static int g_live = 0;
 int boot_is_live(void){ return g_live; }
+/* v0.9.15.21: `demo` -- the browser demo on techhavenstudios.com (v86).
+   No setup wizard, signed in as guest straight away. Implies live. */
+static int g_demo = 0;
+int boot_is_demo(void){ return g_demo; }
 
 static void diag_beep_short(void){
     diag_leds(0x07);
@@ -354,6 +358,7 @@ static void apply_cmdline(const char *s){
             if(nd == 8) blk_set_sysvol_serial(v);
         }
         else if(tok_eq(p,"live"))         g_live=1;
+        else if(tok_eq(p,"demo"))         { g_demo=1; g_live=1; }
         /* v0.8.5.2 -- the escape hatch for a firmware that will not hand
            the xHCI over. If SMM keeps its USB legacy emulation running,
            every keystroke arrives twice: once at port 0x60 and once
@@ -1013,6 +1018,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
     if(mouse_enabled&&boot_mode!=MODE_SAFE){
         extern int mouse_ps2_ready(void);
         mouse_init(); irq_enable_mouse();
+        { extern void mouse_vmm_init(void); mouse_vmm_init(); }   /* v0.9.15.21 */
         /* ── v0.8.8.1: AND IT NOW REPORTS WHAT HAPPENED ──────────────
            v0.8.8 corrected this line's IRQ claim and left the bigger
            one in it. mouse_init() returns silently when the aux device
@@ -1602,7 +1608,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
     reminders_load();
 
     /* First-boot after fresh install: run post-install setup wizard */
-    int first_boot = !cfg_setup_done();
+    int first_boot = !cfg_setup_done() && !g_demo;   /* the web demo skips setup */
 
     /* v0.9.6: tasks. After the heap and the console, before anything
        that can open an app. Not in safe mode, which keeps the 0.9.5

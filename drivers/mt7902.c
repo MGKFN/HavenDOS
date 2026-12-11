@@ -643,7 +643,8 @@ static const char *const SEC_NAME[] = { "open", "WEP", "WPA", "WPA2", "WPA3" };
 /* 0.9.15.9: what the frames were. On the HP four came in on ring 2 during
    a scan in which the card counted 16 beacons, and none parsed as one. */
 static void (*g_join_sink)(const uint8_t *f, uint32_t len, int rssi);   /* v0.9.15.11: while joining */
-static uint32_t g_last_d1;                         /* v0.9.15.15: the RXD word with the security state */
+static uint32_t g_last_d1;
+static uint32_t g_last_d4;   /* v0.9.15.20: RXD4 bits 1:0 = A-MSDU piece (3 first, 2 middle, 1 last) */                         /* v0.9.15.15: the RXD word with the security state */
 static uint8_t  g_txs_pid, g_txs_st[128];          /* v0.9.15.14, per PID: 0xff waiting, 0 ACKed, else error bits | 0x80 */
 static int      g_txs_n;
 static int g_ftype[16];                 /* frames by PKT_TYPE */
@@ -696,7 +697,7 @@ static void on_frame_(const uint8_t *b, uint32_t len, int ring)
         rssi = ((int)(v1 & 0xff) - 220) / 2;
     }
     p += 2 * ((d2 >> 14) & 3);                              /* header padding */
-    g_last_d1 = d1;
+    g_last_d1 = d1; g_last_d4 = le32(b + 16);
     if (g_join_sink && p + 24 <= b + len) { g_join_sink(p, (uint32_t)(b + len - p), rssi); return; }
     if (p + 36 > b + len) { g_fdrop[4]++; return; }
     const uint8_t *end = b + len;
@@ -1433,12 +1434,13 @@ static int handshake(const char *pass, line_fn line)
    frame from the router (FromDS), decrypted by the card -- mt7921_mac_
    fill_rx: SEC_MODE set and neither CM nor CLM means decrypted, IV and
    MIC stripped -- turned back into DA, SA, EtherType, payload. */
-#define WQ_N 16
+#define WQ_N 64   /* v0.9.15.20: a TLS answer is many frames at once */
 static uint8_t  g_wq[WQ_N][1536]; static uint16_t g_wql[WQ_N];
 static int      g_wqh, g_wqt, g_connected, g_netdev = -1;
 static uint32_t g_wrx, g_wtx, g_wdrop_enc;
 static char     g_wdrop_sum[4][64]; static int g_nwdrop;
 static uint32_t g_w_us, g_w_group, g_w_arp, g_w_ip, g_w_dhcp;   /* v0.9.15.19: what came back */
+static uint32_t g_w_amsdu;                                        /* v0.9.15.20: A-MSDU pieces taken */
 
 static void on_data_frame(const uint8_t *f, uint32_t len, int rssi)
 {
@@ -1469,14 +1471,37 @@ static void on_data_frame(const uint8_t *f, uint32_t len, int rssi)
         memcpy(g_eapol_buf, l + 8, g_eapol_len); g_eapol++;
         return;
     }
-    if (l[0] != 0xaa || l[1] != 0xaa || l[2] != 3) return;       /* only LLC/SNAP */
+    const uint8_t *da = f + 4, *sa = f + 16;                      /* DA = A1, SA = A3 */
     uint32_t pl = len - hl - 8;
+    /* v0.9.15.20: A-MSDU. Big downloads (TLS certificates, web pages) come as
+       A-MSDUs; the card splits them (MDP_DCR0 DAMSDU_EN) into one frame per
+       piece: header, 2 bytes of padding (mt7921_mac_fill_rx pulls them),
+       then the piece's own DA, SA, length, LLC/SNAP. Without this every big
+       answer was dropped: ping and DHCP worked, HTTPS failed. */
+    if ((fc0 & 0x80) && ((f[24] & 0x80) || (g_last_d4 & 3))) {
+        const uint8_t *q = 0;
+        for (uint32_t off = 0; off <= 2 && !q; off += 2) {           /* with or without the padding */
+            const uint8_t *c = f + hl + off;
+            if (c + 14 + 8 <= f + len && c[14] == 0xaa && c[15] == 0xaa && c[16] == 3) q = c;
+        }
+        if (!q) {   /* no piece header: plain LLC right after the padding */
+            if (len >= hl + 10 && f[hl + 2] == 0xaa && f[hl + 3] == 0xaa && f[hl + 4] == 3) { l = f + hl + 2; pl = len - hl - 10; }
+            else return;
+        } else {
+            uint32_t sl = (uint32_t)(q[12] << 8 | q[13]);
+            da = q; sa = q + 6; l = q + 14;
+            if (sl < 8 || q + 14 + sl > f + len) sl = (uint32_t)(f + len - (q + 14));
+            pl = sl - 8;
+        }
+        g_w_amsdu++;
+    }
+    if (l[0] != 0xaa || l[1] != 0xaa || l[2] != 3) return;       /* only LLC/SNAP */
     if (pl + 14 > 1536) return;
     int nx = (g_wqh + 1) % WQ_N;
     if (nx == g_wqt) return;                                      /* full: dropped */
     uint8_t *e = g_wq[g_wqh];
-    memcpy(e, f + 4, 6);                                          /* DA = A1 */
-    memcpy(e + 6, f + 16, 6);                                     /* SA = A3 */
+    memcpy(e, da, 6);
+    memcpy(e + 6, sa, 6);
     memcpy(e + 12, l + 6, 2 + pl);                                /* EtherType + payload */
     g_wql[g_wqh] = (uint16_t)(14 + pl);
     g_wqh = nx; g_wrx++;
@@ -1537,7 +1562,7 @@ extern uint32_t net_get_gw(void);
 static void go_online(line_fn line)
 {
     g_connected = 1; g_wqh = g_wqt = 0; g_wrx = g_wtx = g_wdrop_enc = 0; g_nwdrop = 0;
-    g_w_us = g_w_group = g_w_arp = g_w_ip = g_w_dhcp = 0;
+    g_w_us = g_w_group = g_w_arp = g_w_ip = g_w_dhcp = g_w_amsdu = 0;
     g_join_sink = on_data_frame; g_frame_sink = on_frame; g_ev_hook = on_conn_event;
     if (g_netdev < 0) g_netdev = netdev_register(&WIFI_OPS, NET_BUS_WIFI, 0);
     if (g_netdev < 0) { line("The network stack has no room for another NIC."); return; }
@@ -1575,6 +1600,20 @@ static int pick(const char *want)
     for (int i = 0; i < g_nbss; i++)
         if (!strcmp(g_bss[i].ssid, want) && (best < 0 || g_bss[i].rssi > g_bss[best].rssi)) best = i;
     return best;
+}
+
+/* v0.9.15.20: `wifi status` -- the connection, not a fresh probe of a card
+   that is in use (probing it again could knock the connection over). */
+int mt7902_status(line_fn line)
+{
+    if (!g_connected || !g_jb) return -1;
+    uint32_t ip = net_get_ip(), gw = net_get_gw();
+    SAY("Connected to %s (%02x:%02x:%02x:%02x:%02x:%02x), channel %d, WPA2.", g_jb->ssid,
+        g_jb->bssid[0], g_jb->bssid[1], g_jb->bssid[2], g_jb->bssid[3], g_jb->bssid[4], g_jb->bssid[5], g_jb->ch);
+    SAY("Address %u.%u.%u.%u, router %u.%u.%u.%u.", ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24,
+        gw & 255, (gw >> 8) & 255, (gw >> 16) & 255, gw >> 24);
+    SAY("Frames: %u sent, %u received (%u in A-MSDU pieces), %u not decrypted.", g_wtx, g_wrx, g_w_amsdu, g_wdrop_enc);
+    return 0;
 }
 
 int mt7902_join(const char *ssid, const char *pass, line_fn line)

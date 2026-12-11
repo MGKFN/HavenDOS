@@ -2793,6 +2793,8 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         }
         else if(!strcmp(arg1,"scan")) mt7902_scan(acpi_line_out);
         else if(!strcmp(arg1,"firmware")) mt7902_fetch(acpi_line_out);
+        else if(!strcmp(arg1,"status")){ extern int mt7902_status(void (*line)(const char *s));
+            if(mt7902_status(acpi_line_out)<0) mt7902_probe(0, acpi_line_out); }
         else mt7902_probe(!strcmp(arg1,"reset"), acpi_line_out);
     }
     else if(!strcmp(cmd,"acpi")){

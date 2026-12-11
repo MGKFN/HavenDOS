@@ -177,14 +177,16 @@
    mac80211's SET_KEY, which is 0; HavenDOS sent 1, DISABLE_KEY. */
 /* v0.9.15.19: decryption works on the HP (24 back, 0 undecrypted), but no
    DHCP answer -- TXD7 TYPE/SUB_TYPE set as Linux does on PCIe. */
-#define HAVENDOS_VER_BUILD  19
+/* v0.9.15.20: online over Wi-Fi on the HP (ping 4/4), but HTTPS failed --
+   A-MSDU pieces were dropped. Taken now; wifi status shows the connection. */
+#define HAVENDOS_VER_BUILD  20
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.15.19"
+#define HAVENDOS_VER_NUM    "0.9.15.20"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

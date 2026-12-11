@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.19** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.20** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,14 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.20 (11 Dec) — WI-FI: A-MSDU, AND A REAL `wifi status`
+0.9.15.19 ON THE HP: ONLINE. DHCP 192.168.2.14 (router .254), ping 1.1.1.1 4/4 at 15 ms. TXD7 was the TX bug.
+But HTTPS: "the secure connection failed". Cause found: big answers come as A-MSDU; the card splits them
+(MDP_DCR0 DAMSDU_EN) into one frame per piece = QoS header (QoS bit 7 / RXD4 bits 1:0), 2 pad bytes, then
+DA SA LEN + LLC. on_data_frame wanted LLC right after the header -> dropped every piece. Now parsed (with/without
+the pad, sim covers it); RX queue 16 -> 64. `wifi status` now prints the connection (ssid, bssid, ch, IP,
+counters incl. A-MSDU) instead of re-probing a card in use. Sim 84/84.
 
 ## 0.9.15.19 (11 Dec) — WI-FI: TXD7 FOR DATA FRAMES
 HP photo of 0.9.15.18 (18:25, `wifi join 01` -> 82:83:94:98:3A:E3 ch 108, AID 8): connected; DHCP sent 4, got 24

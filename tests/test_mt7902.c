@@ -96,7 +96,7 @@ static const char *sim_pass = "havenpass";
 
 /* v0.9.15.15: the network stack, as far as the Wi-Fi driver touches it */
 static const netdev_ops_t *sim_nd_ops; static int sim_nd_kind, sim_nd_active = -1, sim_dhcp_ok, sim_data_prot;
-static uint8_t sim_eth_rx[1600]; static uint16_t sim_eth_rx_len;
+static uint8_t sim_eth_rx[1600]; static uint16_t sim_eth_rx_len; static int sim_amsdu_ok;
 int netdev_register(const netdev_ops_t *ops, uint8_t kind, int unit) { (void)unit; sim_nd_ops = ops; sim_nd_kind = kind; return 0; }
 int netdev_set_active(int i) { sim_nd_active = i; return 0; }
 static int sim_bcast_flag = 1;
@@ -110,12 +110,16 @@ int dhcp_request(void)
     if (!sim_nd_ops || sim_nd_ops->send(0, disc, sizeof disc) < 0) return 0;
     for (int i = 0; i < 50 && !sim_eth_rx_len; i++) sim_eth_rx_len = sim_nd_ops->recv(0, sim_eth_rx, sizeof sim_eth_rx);
     sim_dhcp_ok = sim_eth_rx_len == 14 + 5 && !memcmp(sim_eth_rx + 12, "\x08\x00OFFER", 7) && sim_bcast_flag == 0;
+    {   uint8_t b2[1600]; int n2 = 0;
+        for (int i = 0; i < 50 && n2 <= 0; i++) n2 = sim_nd_ops->recv(0, b2, sizeof b2);
+sim_amsdu_ok = n2 == 14 + 5 && !memcmp(b2 + 6, "\x66\x55\x44\x33\x22\x11", 6) && !memcmp(b2 + 12, "\x08\x00" "AMSDU", 7); }
     return sim_dhcp_ok;
 }
 uint32_t entropy_u32(void) { static uint32_t x = 12345; x = x * 1103515245u + 12345u; return x; }
 static int sim_uni[4], sim_ext[256], sim_scan_passive = -1, sim_scan_bssid_ff, sim_scan_len, sim_no_scan_done;
 static uint8_t sim_dev_mac[6];
 static int sim_scan_chtype = -1, sim_scan_nch, sim_scan_ch0, sim_scan_ch13;
+static uint32_t sim_d4;   /* RXD4 for the next frame (A-MSDU piece bits) */
 static void sim_air(const uint8_t *f, uint32_t flen, int ch, int rssi, uint32_t d1x, uint32_t d2x)
 {   /* one frame on RX ring 2, behind an RXD with group 3 (RCPI) */
     uint32_t base = sim_reg[(0xd4520u) / 4], n = sim_reg[(0xd4524u) / 4], cpu = sim_reg[(0xd4528u) / 4];
@@ -128,6 +132,7 @@ static void sim_air(const uint8_t *f, uint32_t flen, int ch, int rssi, uint32_t 
     memset(b, 0, 32);
     uint32_t d0 = len | (2u << 27), d1 = (1u << 13) | d1x, d2 = d2x, d3 = (uint32_t)ch << 8;
     memcpy(b, &d0, 4); memcpy(b + 4, &d1, 4); memcpy(b + 8, &d2, 4); memcpy(b + 12, &d3, 4);
+    memcpy(b + 16, &sim_d4, 4); sim_d4 = 0;
     uint32_t v1 = (uint32_t)(220 + 2 * rssi);
     memcpy(b + 28, &v1, 4);
     memcpy(b + 32, f, flen);
@@ -296,6 +301,16 @@ static void sim_router(const uint8_t *w, const uint8_t *f, uint32_t flen)
         memcpy(r + 24, pl, sizeof pl);
         sim_air(r, 24 + 13, 6, -48, 1u << 23 | 4u << 16, 0);      /* cipher mismatch: must be dropped */
         sim_air(r, 24 + 13, 6, -48, 4u << 16, 0);                 /* decrypted (SEC_MODE CCMP) */
+        {   /* an A-MSDU piece, as the card splits them: QoS header, 2 pad bytes, DA SA len, LLC */
+            uint8_t a[24 + 2 + 2 + 14 + 13]; memset(a, 0, sizeof a);
+            a[0] = 0x88; a[1] = 0x42; memcpy(a + 4, f + 10, 6); memcpy(a + 10, ap, 6); memcpy(a + 16, ap, 6);
+            a[24] = 0x80;                                          /* A-MSDU present */
+            uint8_t *q = a + 28;
+            memcpy(q, f + 10, 6); memcpy(q + 6, "\x66\x55\x44\x33\x22\x11", 6); q[12] = 0; q[13] = 13;
+            static const uint8_t pa[13] = { 0xaa, 0xaa, 3, 0, 0, 0, 0x08, 0x00, 'A', 'M', 'S', 'D', 'U' };
+            memcpy(q + 14, pa, 13);
+            sim_d4 = 3; sim_air(a, sizeof a, 6, -48, 4u << 16, 0);
+        }
     } else if (f[0] == 0x08 && flen >= 32 + 99 && f[30] == 0x88 && f[31] == 0x8e) {   /* EAPOL from the station */
         const uint8_t *e = f + 32;
         uint32_t len = 4u + (uint32_t)(e[2] << 8 | e[3]);
@@ -615,6 +630,11 @@ int main(void)
     ok("5: an Ethernet broadcast goes out as a protected ToDS data frame (LLC/SNAP, PROTECT_FRAME)", sim_data_prot);
     ok("5: the router's decrypted answer comes back as Ethernet; the undecryptable copy is dropped",
        sim_dhcp_ok && !memcmp(sim_eth_rx, "\x00\x0c\x43\x79\x02\x9a", 6) && !memcmp(sim_eth_rx + 6, "\x10\x20\x30\x40\x50\x01", 6));
+    ok("5: an A-MSDU piece (QoS bit 7, 2 pad bytes, its own DA/SA/length) comes back as Ethernet", sim_amsdu_ok);
+    {   char so[4096]; strcpy(so, out); out[0] = 0;
+        ok("5: wifi status shows the connection instead of probing the card again",
+           mt7902_status(line) == 0 && strstr(out, "Connected to HavenNet") && strstr(out, "1 in A-MSDU pieces"));
+        strcpy(out, so); }
     ok("5: the address is printed", strstr(out, "Address 192.168.0.42, router 192.168.0.1. Step 5 of 5 done") != 0);
     out[0] = 0; sim_bad_mic = 0;
     r = mt7902_join("HavenNet", "wrongpass1", line);

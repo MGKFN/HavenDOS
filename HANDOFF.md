@@ -1,6 +1,6 @@
 # HavenDOS — handoff, 7 December 2026
 
-Current release: **v0.9.15.18** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.19** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
@@ -50,6 +50,14 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.19 (11 Dec) — WI-FI: TXD7 FOR DATA FRAMES
+HP photo of 0.9.15.18 (18:25, `wifi join 01` -> 82:83:94:98:3A:E3 ch 108, AID 8): connected; DHCP sent 4, got 24
+back, 0 not decrypted => RX + keys WORK. No DHCP answer => TX of protected data suspected. Found: Linux on PCIe
+(mt76_is_mmio) sets TXD7 TYPE (21:20) / SUB_TYPE (19:16) for every 802.11-format frame; we left TXD7 = 0. Now set;
+sim checks it. Diagnostics: came back to-us/group, ARP/IPv4/DHCP-server counts; TXS also taken from ring 0.
+If still no answer: compare the rest of TXD for data (TID, no FIX_RATE for unicast data with RA), consider 802.3
+TX (HDR_FORMAT 802_3 + WTBL hdr_trans) as Linux actually uses (SUPPORTS_TX_ENCAP_OFFLOAD).
 
 ## 0.9.15.18 (11 Dec) — WI-FI: KEYS WERE BEING DISABLED
 HP photo of 0.9.15.17 (11 Dec 18:08): connected (msg 3 on try 1), DHCP 2 sent / 0 back / 9 not decrypted, all

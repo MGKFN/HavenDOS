@@ -981,6 +981,9 @@ static int tx_frame(const uint8_t *f, uint32_t len, int wcid, int fixed_rate)
     t[0] = ((len + 32) & 0xffffu) | (q << 25);               /* TX_BYTES, PKT_FMT CT, Q_IDX */
     t[1] = (1u << 31) | (2u << 16) | ((hl / 2) << 11) | ((uint32_t)wcid & 0x3ff);
     t[2] = ((uint32_t)type << 4) | sub;
+    t[7] = ((uint32_t)type << 20) | ((uint32_t)sub << 16);   /* v0.9.15.19: TXD7 TYPE/SUB_TYPE -- Linux sets them
+                                                                 on PCIe (mt76_is_mmio); without them a data
+                                                                 frame reads as management to the card */
     t[3] = 15u << 11;                                        /* REM_TX_COUNT */
     if (f[1] & 0x40) t[3] |= 1u << 1;                        /* v0.9.15.15: PROTECT_FRAME -- the card adds CCMP */
     if (fixed_rate) {
@@ -1056,7 +1059,7 @@ static void on_join_event(const uint8_t *b, uint32_t len)
     if (len >= 36 && b[28] == 0x27 && (b[30] & 2)) g_roc_granted = 1;   /* MCU_UNI_EVENT_ROC, unsolicited: granted */
     else {
         uint32_t ty = len >= 4 ? (le32(b) >> 27) & 0x1f : 0, fl = len >= 4 ? (le32(b) >> 16) & 0xf : 0;
-        if (ty == 8 || (ty == 7 && fl == 1)) on_frame_(b, len, 0);
+        if (ty == 8 || (ty == 7 && fl == 1) || ty == 0) on_frame_(b, len, 0);   /* frames, and TX status (0) */
     }
 }
 /* listen for ms, both rings, until *flag (if given) is set */
@@ -1435,6 +1438,7 @@ static uint8_t  g_wq[WQ_N][1536]; static uint16_t g_wql[WQ_N];
 static int      g_wqh, g_wqt, g_connected, g_netdev = -1;
 static uint32_t g_wrx, g_wtx, g_wdrop_enc;
 static char     g_wdrop_sum[4][64]; static int g_nwdrop;
+static uint32_t g_w_us, g_w_group, g_w_arp, g_w_ip, g_w_dhcp;   /* v0.9.15.19: what came back */
 
 static void on_data_frame(const uint8_t *f, uint32_t len, int rssi)
 {
@@ -1476,6 +1480,12 @@ static void on_data_frame(const uint8_t *f, uint32_t len, int rssi)
     memcpy(e + 12, l + 6, 2 + pl);                                /* EtherType + payload */
     g_wql[g_wqh] = (uint16_t)(14 + pl);
     g_wqh = nx; g_wrx++;
+    if (f[4] & 1) g_w_group++; else g_w_us++;
+    if (l[6] == 0x08 && l[7] == 0x06) g_w_arp++;
+    if (l[6] == 0x08 && l[7] == 0x00) {
+        g_w_ip++;
+        if (pl >= 28 && l[8 + 9] == 17 && l[8 + 20] == 0 && l[8 + 21] == 67) g_w_dhcp++;   /* UDP from port 67 */
+    }
 }
 static void on_conn_event(const uint8_t *b, uint32_t len) { on_join_event(b, len); }
 
@@ -1527,6 +1537,7 @@ extern uint32_t net_get_gw(void);
 static void go_online(line_fn line)
 {
     g_connected = 1; g_wqh = g_wqt = 0; g_wrx = g_wtx = g_wdrop_enc = 0; g_nwdrop = 0;
+    g_w_us = g_w_group = g_w_arp = g_w_ip = g_w_dhcp = 0;
     g_join_sink = on_data_frame; g_frame_sink = on_frame; g_ev_hook = on_conn_event;
     if (g_netdev < 0) g_netdev = netdev_register(&WIFI_OPS, NET_BUS_WIFI, 0);
     if (g_netdev < 0) { line("The network stack has no room for another NIC."); return; }
@@ -1543,6 +1554,8 @@ static void go_online(line_fn line)
     } else {
         SAY("No address from the router (sent %u frames, got %u back, %u not decrypted). A photo of this helps.", g_wtx, g_wrx, g_wdrop_enc);
         for (int i = 0; i < g_nwdrop; i++) SAY("  not decrypted: %s", g_wdrop_sum[i]);
+        SAY("  came back: %u to us, %u to everyone; %u ARP, %u IPv4, %u from a DHCP server", g_w_us, g_w_group, g_w_arp, g_w_ip, g_w_dhcp);
+        SAY("  last frame out: %s", txs_str(g_txs_pid));
         SAY("  keys given: pairwise on entry %u, group key id %u on entries %u and %u", (uint32_t)WCID_AP, (uint32_t)g_gtk_id, (uint32_t)WCID_BSS, (uint32_t)WCID_AP);
     }
 }

@@ -277,6 +277,8 @@ static void sim_router(const uint8_t *w, const uint8_t *f, uint32_t flen)
     sim_tx_frames++;
     if ((t0 & 0xffff) != flen + 32 || ((t0 >> 25) & 0x7f) != (f[0] == 0x08 ? 1u : 0x10u) || !(t1 >> 31) || ((t1 >> 16) & 3) != 2 ||
         ((t1 >> 11) & 31) != 12 || (t1 & 0x3ff) != 1 || !(t2 >> 31) || (t2 & 15) != ((f[0] >> 4) & 15)) sim_txd_ok = 0;
+    { uint32_t t7; memcpy(&t7, w + 28, 4);                 /* TXD7 TYPE/SUB_TYPE, as Linux on PCIe */
+      if (((t7 >> 20) & 3) != ((f[0] >> 2) & 3u) || ((t7 >> 16) & 15) != ((f[0] >> 4) & 15u)) sim_txd_ok = 0; }
     static const uint8_t ap[6] = { 0x10, 0x20, 0x30, 0x40, 0x50, 0x01 };
     static uint8_t r[200];
     memset(r, 0, sizeof r);

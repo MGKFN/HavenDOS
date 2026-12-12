@@ -1621,7 +1621,7 @@ static int wifi_send(int unit, const void *data, uint16_t len)
     g_wtx++;
     if (tx_frame(f, 30u + len - 12u, WCID_AP, 1) < 0) return -1;
     g_txs_data[g_txs_pid] = 1;                                    /* v0.9.15.23: count the router's ACKs */
-    return (int)len;
+    return 0;   /* v0.9.15.24: 0 on success, as every other NIC here; it was the length, and TCP read that as failure */
 }
 static uint16_t wifi_recv(int unit, void *buf, uint16_t max)
 {

@@ -105,10 +105,11 @@ void net_set_ip(uint32_t ip, uint32_t mask, uint32_t gw) { (void)ip; (void)mask;
 uint32_t net_get_ip(void) { return sim_dhcp_ok ? 0x2a00a8c0u : 0; }     /* 192.168.0.42 */
 uint32_t net_get_gw(void) { return sim_dhcp_ok ? 0x0100a8c0u : 0; }
 int icmp_ping_size(uint32_t d, uint16_t s, uint16_t n) { (void)d; (void)s; (void)n; return 0; }   /* v0.9.15.23: wifi sizes */
+static int sim_send_rc = -99;   /* v0.9.15.24: what the DHCP frame's send returned */
 int dhcp_request(void)
 {   /* a broadcast out through the NIC, the router's answer back */
     static const uint8_t disc[14 + 8] = { 0xff,0xff,0xff,0xff,0xff,0xff, 0,0x0c,0x43,0x79,0x02,0x9a, 0x08,0x00, 'D','I','S','C','O','V','E','R' };
-    if (!sim_nd_ops || sim_nd_ops->send(0, disc, sizeof disc) < 0) return 0;
+    if (!sim_nd_ops || (sim_send_rc = sim_nd_ops->send(0, disc, sizeof disc)) < 0) return 0;
     for (int i = 0; i < 50 && !sim_eth_rx_len; i++) sim_eth_rx_len = sim_nd_ops->recv(0, sim_eth_rx, sizeof sim_eth_rx);
     sim_dhcp_ok = sim_eth_rx_len == 14 + 5 && !memcmp(sim_eth_rx + 12, "\x08\x00OFFER", 7) && sim_bcast_flag == 0;
     {   uint8_t b2[1600]; int n2 = 0;
@@ -645,6 +646,9 @@ int main(void)
     ok("4b: the group key also on the router's entry, and the pairwise key given last (key 0 stays the TX key)", (sim_keys & 4) && sim_last_key_id_ap == 0);
     ok("4b: connected", r == 0 && strstr(out, "Connected to HavenNet with WPA2.") != 0);
     ok("5: Wi-Fi registered as a NIC of its own kind and made the active one", sim_nd_ops && sim_nd_kind == NET_BUS_WIFI && sim_nd_active == 0);
+    /* v0.9.15.24: include/netdev.h -- 0 on success. It returned the length, and
+       net/tcp.c read every data segment as a failed send ("send failed" on the HP). */
+    ok("5: a frame sent over Wi-Fi returns 0, as every NIC does", sim_send_rc == 0);
     ok("5: an Ethernet broadcast goes out as a protected ToDS data frame (LLC/SNAP, PROTECT_FRAME)", sim_data_prot);
     ok("5: the router's decrypted answer comes back as Ethernet; the undecryptable copy is dropped",
        sim_dhcp_ok && !memcmp(sim_eth_rx, "\x00\x0c\x43\x79\x02\x9a", 6) && !memcmp(sim_eth_rx + 6, "\x10\x20\x30\x40\x50\x01", 6));

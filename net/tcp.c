@@ -772,7 +772,13 @@ int tcp_send(int fd, const void *data, uint16_t len)
         uint16_t chunk = (uint16_t)(len - sent);
         if(chunk > TCP_MSS) chunk = TCP_MSS;
         uint32_t this_seq = s->seq;
-        if(seg_send_at(s, TCP_ACK|TCP_PSH, p + sent, chunk, this_seq) != 0) return -1;
+        /* v0.9.15.24: < 0, not != 0. include/netdev.h: "send returns <0 on
+           failure". The iPhone's driver returns 0 on success and the Wi-Fi
+           driver returned the length -- so over Wi-Fi every data segment
+           counted as a failure the moment it was SENT, and wget said "send
+           failed" while the router ACKed every frame (`wifi sizes`, 12 Dec:
+           17 of 17). The handshake has no data and never checked. */
+        if(seg_send_at(s, TCP_ACK|TCP_PSH, p + sent, chunk, this_seq) < 0) return -1;
 
         /* Arm retransmission for this segment. */
         memcpy(s->rtx_data, p + sent, chunk);

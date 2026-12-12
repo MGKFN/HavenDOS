@@ -1,10 +1,16 @@
 # HavenDOS — handoff, 12 December 2026
 
-Current release: **v0.9.15.23** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.24** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**0.9.15.24 (12 Dec, ~19:40):** `wifi sizes` on the HP: 64..1400 all came back, 17/17 ACKed,
+1516-byte frames in. Cause of "send failed": wifi_send() returned the LENGTH, tcp_send() tested
+`!= 0`. Netdev contract is <0 = failure. Fixed both (wifi returns 0; tcp `< 0`). test_mt7902 86.
+**Ask for:** `wget http://example.com` and `wget https://example.com` on Wi-Fi. If HTTPS works,
+Kyan wants the new chat (0.9.16 work) -- bundle + handoff.
 
 **0.9.15.23 (12 Dec, evening), on top of the state below:**
 - **Wi-Fi on 0.9.15.22, HP photo:** joined, DHCP 192.168.2.14. `wget https` -> "the secure

@@ -150,7 +150,7 @@ const cmddoc_t cmddb[] = {
       "mv chmod trash" },
 
     { "wifi", NULL, CDB_HW,
-      "wifi\nwifi reset\nwifi firmware\nwifi start\nwifi scan\nwifi join <name or number>",
+      "wifi\nwifi reset\nwifi firmware\nwifi start\nwifi scan\nwifi join <name or number>\nwifi status\nwifi sizes",
       "The MT7902 Wi-Fi card: scan, join, online",
       "The Wi-Fi driver, built a step at a time. `wifi` finds the HP's "
       "MediaTek MT7902, wakes it, takes it from its firmware and reads the "
@@ -987,12 +987,15 @@ const cmddoc_t cmddb[] = {
       "pair usb" },
 
     { "pair", NULL, CDB_HW,
-      "pair\npair session|show|forget",
+      "pair\npair session|show|forget|auto",
       "Pair with an iPhone",
-      "Asks a plugged-in, unlocked iPhone to trust this computer; tap "
-      "Trust on the phone and run pair again. The pairing record is "
-      "stored, so later sessions skip the key generation. session reuses "
-      "it, show prints it, forget deletes it.",
+      "Since 0.9.15.23 this happens by itself: plug the iPhone in with "
+      "Personal Hotspot on, tap Trust the first time, and tethering starts. "
+      "pair does it by hand: it asks a plugged-in, unlocked iPhone to trust "
+      "this computer; tap Trust on the phone and run pair again. The pairing "
+      "record is stored, so later sessions skip the key generation. session "
+      "reuses it, show prints it, forget deletes it, auto says what the "
+      "automatic tethering is doing.",
       NULL,
       "lockdown rsa usb" },
 

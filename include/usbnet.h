@@ -86,3 +86,4 @@ int usbnet_dump(void);
 
 /* How many were found, for the boot log and for `usb eth`. */
 int usbnet_count(void);
+int usbnet_uses_any(uint32_t mask);   /* v0.9.15.23 */

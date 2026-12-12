@@ -416,6 +416,19 @@ void usbnet_release(void)
     g_nn = 0;
 }
 
+/* v0.9.15.23: does a NIC sit on any of the USB core's table entries in
+   `mask`? Hot-plug now gives back only the devices on the ports that
+   changed, so the NIC is dropped only when its own device went -- not
+   whenever a mouse is unplugged. */
+int usbnet_uses_any(uint32_t mask)
+{
+    int k;
+    for (k = 0; k < USBNET_MAX; k++)
+        if (g_n[k].used && g_n[k].dev >= 0 && g_n[k].dev < 32 &&
+            ((mask >> g_n[k].dev) & 1u)) return 1;
+    return 0;
+}
+
 int usbnet_count(void) { return g_nn; }
 
 int usbnet_dump(void)

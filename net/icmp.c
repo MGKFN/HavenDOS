@@ -24,6 +24,39 @@ static volatile uint32_t last_reply_ip  = 0;
 #define PING_DATA_LEN 32
 static const char ping_data[PING_DATA_LEN] = "HAVENDOS-PING-0.6.2-TECHHAVEN--";
 
+/* v0.9.15.23: an echo of `size` bytes of payload (8..1472), for `wifi
+   sizes`: on the HP every frame over ~575 bytes vanished while small
+   ones got through, and an echo that grows step by step finds the size
+   where that starts. Same wait as icmp_ping(), but 1 s: a lost echo is
+   the expected answer here, and four of them should not take 12 s. */
+int icmp_ping_size(uint32_t dest_ip, uint16_t seq, uint16_t size)
+{
+    static uint8_t buf[sizeof(icmp_hdr_t) + 1472];
+    icmp_hdr_t *hdr = (icmp_hdr_t*)buf;
+    uint16_t n;
+
+    if(size < 8) size = 8;
+    if(size > 1472) size = 1472;
+    n = (uint16_t)(sizeof(icmp_hdr_t) + size);
+    hdr->type     = ICMP_ECHO_REQUEST;
+    hdr->code     = 0;
+    hdr->checksum = 0;
+    hdr->id       = htons(0xB007);
+    hdr->seq      = htons(seq);
+    for(uint16_t i = 0; i < size; i++)
+        buf[sizeof(icmp_hdr_t) + i] = (uint8_t)ping_data[i % (PING_DATA_LEN - 1)];
+    hdr->checksum = ip_checksum(buf, n);
+
+    last_reply_seq = 0xFFFF;
+    if(ip_send(dest_ip, IP_PROTO_ICMP, buf, n) < 0) return -2;
+    for(int i = 0; i < 200; i++){
+        net_poll();
+        if(last_reply_seq == seq && last_reply_ip == dest_ip) return i * 5;
+        sleep_ms(5);
+    }
+    return -1;
+}
+
 int icmp_ping(uint32_t dest_ip, uint16_t seq)
 {
     uint8_t buf[sizeof(icmp_hdr_t) + PING_DATA_LEN];

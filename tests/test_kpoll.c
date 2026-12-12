@@ -727,6 +727,27 @@ int  usb_enumerate(void){
                 }
     return sim_enum_result;
 }
+/* v0.9.15.23: the hot-plug client walks only the ports that changed.
+   The sim does the same table work as the whole-bus walk (so every
+   older check keeps its meaning) and also says which entries were on
+   those ports -- the ones the client must drop class state for. */
+static long     port_walks;
+static uint32_t sim_last_mask[2];
+static int      sim_nic_dev = -1, sim_mux_dev = -1;
+int usb_enumerate_ports(int c, uint32_t mask, uint32_t *removed){
+    uint32_t rm = 0;
+    port_walks++;
+    if(c >= 0 && c < 2) sim_last_mask[c] = mask;
+    for(int i = 0; i < sim_ndev; i++)
+        if(sim_devs[i].hc == c && ((mask >> sim_devs[i].port) & 1u)) rm |= 1u << i;
+    if(removed) *removed = rm;
+    (void)usb_enumerate();
+    return sim_enum_result;
+}
+int  usb_device_live(void){ return sim_enum_result; }
+int  usbnet_count(void){ return 1; }
+int  usbnet_uses_any(uint32_t mask){ return sim_nic_dev >= 0 && ((mask >> sim_nic_dev) & 1u); }
+int  usbmux_dev_index(void){ return sim_mux_dev; }
 int              usb_device_count(void){ return sim_ndev; }
 const usb_dev_t *usb_device(int i){ return (i >= 0 && i < sim_ndev) ? &sim_devs[i] : 0; }
 int  usb_hub_count(void){ return 0; }
@@ -842,10 +863,26 @@ static void clients_main(void)
 
     /* THE ORDER.  Every step is in usb/hotplug.c's header with the bug
        that put it there; a different order is a different program. */
-    ck("the sequence ran in order: release, forget, close, enumerate, "
-       "hid, msc, blk, probe",
-       !strcmp(rescan_order, "rlxehmbp"), 0);
+    /* v0.9.15.23: a plug event walks only its own port, and drops the
+       NIC, mux and lockdown connection only if THEIR device was on it --
+       so with no phone on the changed port the sequence is enumerate,
+       hid, msc, blk, probe. `usb rescan` still runs the full one. */
+    ck("the sequence ran in order: enumerate (that port), hid, msc, blk, probe",
+       !strcmp(rescan_order, "ehmbp"), 0);
     ck("  ... keyboards and mice re-bound, once (v0.9.6.6)", hid_inits == 1, hid_inits);
+    ck("  ... and only port 1 was walked (v0.9.15.23)",
+       port_walks == 1 && sim_last_mask[0] == 0x2, (long)sim_last_mask[0]);
+    ck("  ... nothing was released: the phone was not on it",
+       releases == 0 && forgets == 0 && closes == 0, releases + forgets + closes);
+
+    head("hot-plug: the full `usb rescan` keeps the whole sequence");
+    rescan_order_n = 0; rescan_order[0] = 0;
+    usb_rescan_all();
+    ck("release, forget, close, enumerate, hid, msc, blk, probe",
+       !strcmp(rescan_order, "rlxehmbp"), 0);
+    enumerates--;                          /* that walk was ours, not the client's */
+    releases = forgets = closes = 0;
+    usb_hotplug_baseline();
 
     head("hot-plug: ONE plug is ONE rescan");
     /* The bitmap is re-read after the rescan, deliberately, because
@@ -1327,4 +1364,40 @@ static void clients_main(void)
            net_carrier_events() == before + 1,
            net_carrier_events() - before);
     }
+    /* ════════════════════════════════════════════════════════════════
+       v0.9.15.23: unplugging something else leaves the phone alone
+       ════════════════════════════════════════════════════════════════
+       Kyan, 12 Dec: "when smth disconnects it still fails all other usb
+       devices". The tethered phone is on port 2 (table entry 2, the
+       NIC and the mux are on it); a stick on port 0 is pulled out. */
+    head("hot-plug: a stick pulled out does not take the phone's network");
+    kpoll_init();
+    sim_hc[0].ops = &ACK_OPS; sim_hc[0].index = 0;
+    sim_nhc = 1; sim_dead[0] = 0; sim_enum_result = 3; sim_walk_sets = 0;
+    sim_changed[0] = 0;
+    sim_ports[0] = 0x7; (void)usb_enumerate();      /* boot: entries 0, 1, 2 */
+    sim_nic_dev = 2; sim_mux_dev = 2;
+    usb_kpoll_register();
+    releases = forgets = closes = 0; port_walks = 0;
+    ticks(700); kernel_poll();                      /* quiet: past any storm window */
+    sim_ports[0] = 0x6;                             /* port 0: the stick, gone */
+    ticks(100); kernel_poll();
+    ck("one walk, of port 0 only", port_walks == 1 && sim_last_mask[0] == 0x1,
+       (long)sim_last_mask[0]);
+    ck("  ... the NIC was kept", releases == 0, releases);
+    ck("  ... and the mux and lockdown connection too", forgets == 0 && closes == 0,
+       forgets + closes);
+
+    head("hot-plug: the phone itself pulled out drops its network");
+    /* after the walk above the sim table is ports 1, 2 -> entries 0, 1 */
+    sim_nic_dev = 1; sim_mux_dev = 1;
+    ticks(700); kernel_poll();
+    sim_ports[0] = 0x2;                             /* port 2: the phone, gone */
+    ticks(100); kernel_poll();
+    ck("one walk, of port 2 only", sim_last_mask[0] == 0x4, (long)sim_last_mask[0]);
+    ck("  ... the NIC was released", releases == 1, releases);
+    ck("  ... the lockdown connection and the mux were dropped",
+       forgets == 1 && closes == 1, forgets + closes);
+    sim_nic_dev = sim_mux_dev = -1;
+
 }

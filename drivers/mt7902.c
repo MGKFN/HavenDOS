@@ -276,6 +276,13 @@ static void ring_reset_rx(void)
 static uint8_t  g_rxjoin[4 * RX_BUF];
 static int      g_rxd_pieces = 1;                   /* descriptors the frame in hand took */
 static uint32_t g_rx_joined, g_rx_biggest;           /* for wifi status */
+/* v0.9.15.23: frames off the air by size, as the ring hands them over
+   (descriptor included): <256, <512, <768, <1024, <1600, bigger */
+static uint32_t g_rx_size[6];
+static void rx_size_note(uint32_t n)
+{
+    g_rx_size[n < 256 ? 0 : n < 512 ? 1 : n < 768 ? 2 : n < 1024 ? 3 : n < 1600 ? 4 : 5]++;
+}
 static uint8_t *rxd_next(uint32_t *len)
 {
     mtdesc_t *e = &g_rxd[g_rxd_tail];
@@ -284,6 +291,7 @@ static uint8_t *rxd_next(uint32_t *len)
     g_rxd_pieces = 1;
     if (e->ctrl & LAST_SEC0) {
         if (*len > g_rx_biggest) g_rx_biggest = *len;
+        rx_size_note(*len);
         return g_rxdbuf[g_rxd_tail];
     }
     /* the first piece of a longer frame: wait until all of it is here */
@@ -299,6 +307,7 @@ static uint8_t *rxd_next(uint32_t *len)
         if (d->ctrl & LAST_SEC0) {
             g_rxd_pieces = k + 1; *len = tot; g_rx_joined++;
             if (tot > g_rx_biggest) g_rx_biggest = tot;
+            rx_size_note(tot);
             return g_rxjoin;
         }
     }
@@ -683,10 +692,13 @@ static uint32_t g_last_d1;
 static uint32_t g_last_d4;   /* v0.9.15.20: RXD4 bits 1:0 = A-MSDU piece (3 first, 2 middle, 1 last) */                         /* v0.9.15.15: the RXD word with the security state */
 static uint8_t  g_txs_pid, g_txs_st[128];          /* v0.9.15.14, per PID: 0xff waiting, 0 ACKed, else error bits | 0x80 */
 static int      g_txs_n;
+static uint8_t  g_txs_data[128];                   /* v0.9.15.23: PIDs that went out on data frames */
+static uint32_t g_wtx_ack, g_wtx_noack;            /* and what the router said about them */
 static int g_ftype[16];                 /* frames by PKT_TYPE */
 static int g_fdrop[6];                  /* 0 short, 1 type, 2 FCS/band, 3 802.3, 4 too short after header, 5 not beacon */
 static char g_fsum[6][72]; static int g_nfsum;
 
+static void (*g_hdrtrans_sink)(const uint8_t *e, uint32_t len, uint32_t d1);   /* v0.9.15.23 */
 static void on_frame_(const uint8_t *b, uint32_t len, int ring)
 {
     g_frames++;
@@ -712,15 +724,36 @@ static void on_frame_(const uint8_t *b, uint32_t len, int ring)
             uint32_t s0 = le32(x), s3 = le32(x + 12);
             uint8_t pid = (uint8_t)(s3 >> 24);
             if (pid < 128) g_txs_st[pid] = (s0 & (7u << 16)) ? (uint8_t)(0x80 | ((s0 >> 16) & 7)) : 0;
+            if (pid < 128 && g_txs_data[pid]) {             /* v0.9.15.23: a data frame of ours */
+                g_txs_data[pid] = 0;
+                if (s0 & (7u << 16)) g_wtx_noack++; else g_wtx_ack++;
+            }
             g_txs_n++;
         }
         return;
     }
     if (type != 2 && type != 8 && !(type == 7 && flag == 1)) { g_fdrop[1]++; return; }
     if (d1 & ((1u << 27) | (1u << 28))) { g_fdrop[2]++; return; }   /* FCS error / band 1 */
-    if (d2 & (1u << 13)) { g_fdrop[3]++; return; }          /* turned into 802.3: data, not a beacon */
     uint32_t total = d0 & 0xffffu;
     if (total && total < len) len = total;
+    if (d2 & (1u << 13)) {                                  /* turned into 802.3 by the card */
+        /* v0.9.15.23: these were thrown away -- right while scanning (a
+           data frame is not a beacon), wrong once connected: with
+           RX_HDR_TRANS_EN set (mac_init, as Linux does) the card may hand
+           a data frame over as DA, SA, EtherType, payload, and Linux's
+           mt7921_mac_fill_rx takes those as they are. */
+        g_fdrop[3]++;
+        if (g_hdrtrans_sink) {
+            const uint8_t *q = b + 24;
+            if (d1 & (1u << 14)) q += 16;
+            if (d1 & (1u << 11)) q += 16;
+            if (d1 & (1u << 12)) q += 8;
+            if (d1 & (1u << 13)) { q += 8; if (d1 & (1u << 15)) q += 72; }
+            q += 2 * ((d2 >> 14) & 3);
+            if (q + 14 <= b + len) g_hdrtrans_sink(q, (uint32_t)(b + len - q), d1);
+        }
+        return;
+    }
     const uint8_t *p = b + 24;                              /* 6 words */
     int rssi = 0;
     if (d1 & (1u << 14)) p += 16;                           /* group 4 */
@@ -1548,6 +1581,27 @@ static void on_data_frame(const uint8_t *f, uint32_t len, int rssi)
         if (pl >= 28 && l[8 + 9] == 17 && l[8 + 20] == 0 && l[8 + 21] == 67) g_w_dhcp++;   /* UDP from port 67 */
     }
 }
+/* v0.9.15.23: a data frame the card already turned into Ethernet */
+static uint32_t g_w_hdrtrans;
+static void on_data_hdrtrans(const uint8_t *e, uint32_t len, uint32_t d1)
+{
+    if (!g_jb || len < 14 || len - 14 + 14 > 1536) return;
+    if (d1 & ((1u << 23) | (1u << 24) | (1u << 25))) { g_wdrop_enc++; return; }   /* CM / CLM / ICV */
+    if (memcmp(e + 6, g_mac, 6) == 0) return;                     /* our own, reflected */
+    if (e[12] == 0x88 && e[13] == 0x8e) {                         /* EAPOL (rekey) */
+        g_eapol_len = len - 14; if (g_eapol_len > sizeof g_eapol_buf) g_eapol_len = sizeof g_eapol_buf;
+        memcpy(g_eapol_buf, e + 14, g_eapol_len); g_eapol++;
+        return;
+    }
+    int nx = (g_wqh + 1) % WQ_N;
+    if (nx == g_wqt) return;
+    memcpy(g_wq[g_wqh], e, len);
+    g_wql[g_wqh] = (uint16_t)len;
+    g_wqh = nx; g_wrx++; g_w_hdrtrans++;
+    if (e[0] & 1) g_w_group++; else g_w_us++;
+    if (e[12] == 0x08 && e[13] == 0x06) g_w_arp++;
+    if (e[12] == 0x08 && e[13] == 0x00) g_w_ip++;
+}
 static void on_conn_event(const uint8_t *b, uint32_t len) { on_join_event(b, len); }
 
 static int wifi_send(int unit, const void *data, uint16_t len)
@@ -1565,7 +1619,9 @@ static int wifi_send(int unit, const void *data, uint16_t len)
     memcpy(f + 24, snap, 6);
     memcpy(f + 30, e + 12, (uint32_t)len - 12);                   /* EtherType + payload */
     g_wtx++;
-    return tx_frame(f, 30u + len - 12u, WCID_AP, 1) < 0 ? -1 : (int)len;
+    if (tx_frame(f, 30u + len - 12u, WCID_AP, 1) < 0) return -1;
+    g_txs_data[g_txs_pid] = 1;                                    /* v0.9.15.23: count the router's ACKs */
+    return (int)len;
 }
 static uint16_t wifi_recv(int unit, void *buf, uint16_t max)
 {
@@ -1599,7 +1655,7 @@ static void go_online(line_fn line)
 {
     g_connected = 1; g_wqh = g_wqt = 0; g_wrx = g_wtx = g_wdrop_enc = 0; g_nwdrop = 0;
     g_w_us = g_w_group = g_w_arp = g_w_ip = g_w_dhcp = g_w_amsdu = 0;
-    g_join_sink = on_data_frame; g_frame_sink = on_frame; g_ev_hook = on_conn_event;
+    g_join_sink = on_data_frame; g_frame_sink = on_frame; g_ev_hook = on_conn_event; g_hdrtrans_sink = on_data_hdrtrans;
     if (g_netdev < 0) g_netdev = netdev_register(&WIFI_OPS, NET_BUS_WIFI, 0);
     if (g_netdev < 0) { line("The network stack has no room for another NIC."); return; }
     netdev_set_active(g_netdev);
@@ -1650,6 +1706,40 @@ int mt7902_status(line_fn line)
         gw & 255, (gw >> 8) & 255, (gw >> 16) & 255, gw >> 24);
     SAY("Frames: %u sent, %u received (%u in A-MSDU pieces), %u not decrypted.", g_wtx, g_wrx, g_w_amsdu, g_wdrop_enc);
     SAY("Big frames joined from pieces: %u; biggest frame %u bytes.", g_rx_joined, g_rx_biggest);
+    /* v0.9.15.23 */
+    SAY("Sent data frames the router ACKed: %u, not ACKed: %u. Came in as Ethernet: %u.",
+        g_wtx_ack, g_wtx_noack, g_w_hdrtrans);
+    SAY("Frames in by size: <256: %u, <512: %u, <768: %u, <1024: %u, <1600: %u, more: %u.",
+        g_rx_size[0], g_rx_size[1], g_rx_size[2], g_rx_size[3], g_rx_size[4], g_rx_size[5]);
+    SAY("Card: %u frames with a bad checksum (FCS) since the last look.",
+        rr(MIB[0] + 0x698u) >> 16);
+    return 0;
+}
+
+/* ── v0.9.15.23: `wifi sizes` ─────────────────────────────────────────
+   On the HP, 0.9.15.22: small frames get through both ways (DHCP, DNS,
+   ping, the TCP handshake), and no frame over 575 bytes ever came in --
+   so HTTP's answer and HTTPS's certificates never arrived. This finds
+   the size where it stops, with the router itself on the other end:
+   one echo per size, and for each whether it came back. */
+extern int icmp_ping_size(uint32_t dest_ip, uint16_t seq, uint16_t size);
+int mt7902_sizes(line_fn line)
+{
+    static const uint16_t sz[] = { 64, 200, 300, 400, 500, 600, 700, 900, 1200, 1400 };
+    uint32_t gw = net_get_gw();
+    if (!g_connected || !g_jb || !gw) { line("Not connected: wifi join first."); return -1; }
+    uint32_t big0 = g_rx_biggest, ack0 = g_wtx_ack, nack0 = g_wtx_noack;
+    rr(MIB[0] + 0x698u);                                       /* start the FCS count from here */
+    SAY("Pinging the router (%u.%u.%u.%u) with growing sizes:", gw & 255, (gw >> 8) & 255, (gw >> 16) & 255, gw >> 24);
+    for (uint32_t i = 0; i < sizeof sz / sizeof sz[0]; i++) {
+        int ok = -1;
+        for (int t = 0; t < 2 && ok < 0; t++) ok = icmp_ping_size(gw, (uint16_t)(0x5100 + i * 2 + t), sz[i]);
+        SAY("  %4u bytes: %s", (uint32_t)sz[i], ok >= 0 ? "came back" : ok == -2 ? "could not be sent" : "LOST");
+    }
+    SAY("Our frames the router ACKed: %u, not ACKed: %u. Biggest frame in: %u bytes (was %u).",
+        g_wtx_ack - ack0, g_wtx_noack - nack0, g_rx_biggest, big0);
+    SAY("Bad-checksum frames the card saw meanwhile: %u.", rr(MIB[0] + 0x698u) >> 16);
+    line("Send a photo of this screen.");
     return 0;
 }
 
@@ -1741,7 +1831,7 @@ int mt7902_join(const char *ssid, const char *pass, line_fn line)
         } else SAY("An EAPOL frame came, %u bytes, but not a key message.", g_eapol_len);
     }
 out:
-    g_ev_hook = 0; g_join_sink = 0; g_frame_sink = 0;
+    g_ev_hook = 0; g_join_sink = 0; g_frame_sink = 0; g_hdrtrans_sink = 0;
     return rc;
 }
 

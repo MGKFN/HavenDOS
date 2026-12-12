@@ -204,6 +204,16 @@ typedef struct usb_dev {
        super, or when it is on a root port. */
     uint32_t tt_slot;    /* the hub's slot id (xHCI), 0 if none          */
     uint8_t  tt_port;    /* its port, one-based, 0 if none               */
+
+    /* ── v0.9.15.23: WHICH PLUG-IN THIS IS ─────────────────────────
+       A number the core hands out once per successful attach, never
+       reused while the kernel runs. Hot-plug no longer rebuilds the
+       whole table, so an entry can outlive other devices coming and
+       going -- and something that remembers a device (the automatic
+       tethering in shell/paircmd.c) needs to tell "the same phone,
+       still plugged in" from "a phone in the same slot, plugged in
+       again". The index cannot say that; this can. */
+    uint32_t gen;
 } usb_dev_t;
 
 /* ── the host controller interface ──────────────────────────────────── */
@@ -357,6 +367,15 @@ int usb_init(void);
    and for the moment after a hub port settles. Returns the device count. */
 int usb_enumerate(void);
 
+/* v0.9.15.23: walk only the root ports in `mask` on controller `c`,
+   leaving every other device where it is (same index, same slot). Bits
+   of *removed_out name the table entries that were given back. Returns
+   devices brought up, or USB_EPARAM when only a whole-bus walk will do
+   (a hub is involved). See usb/core.c. */
+int usb_enumerate_ports(int c, uint32_t mask, uint32_t *removed_out);
+/* entries in the table that are valid: the table can have holes now */
+int usb_device_live(void);
+
 /* Register one controller. Called by the back-ends from their own init,
    which is what makes the order of registration theirs and not the core's:
    on a machine with both, the devices on each are found in the order the
@@ -423,6 +442,7 @@ typedef struct {
 } usb_rescan_t;
 
 void                usb_rescan_all(void);
+int                 usb_rescan_ports(const uint32_t *mask, int nhc);  /* v0.9.15.23 */
 const usb_rescan_t *usb_rescan_result(void);
 void                usb_kpoll_register(void);
 void                usb_hotplug_baseline(void);

@@ -104,6 +104,7 @@ void dhcp_set_broadcast_flag(int on) { sim_bcast_flag = on; }
 void net_set_ip(uint32_t ip, uint32_t mask, uint32_t gw) { (void)ip; (void)mask; (void)gw; }
 uint32_t net_get_ip(void) { return sim_dhcp_ok ? 0x2a00a8c0u : 0; }     /* 192.168.0.42 */
 uint32_t net_get_gw(void) { return sim_dhcp_ok ? 0x0100a8c0u : 0; }
+int icmp_ping_size(uint32_t d, uint16_t s, uint16_t n) { (void)d; (void)s; (void)n; return 0; }   /* v0.9.15.23: wifi sizes */
 int dhcp_request(void)
 {   /* a broadcast out through the NIC, the router's answer back */
     static const uint8_t disc[14 + 8] = { 0xff,0xff,0xff,0xff,0xff,0xff, 0,0x0c,0x43,0x79,0x02,0x9a, 0x08,0x00, 'D','I','S','C','O','V','E','R' };

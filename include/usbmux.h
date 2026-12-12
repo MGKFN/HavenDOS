@@ -196,6 +196,7 @@ void usbmux_close(void);
 
 /* Is one claimed right now. */
 int usbmux_present(void);
+int usbmux_dev_index(void);           /* v0.9.15.23: -1 when not open */
 
 /* ── stage 0: the version exchange ────────────────────────────────────
    Send VERSION, read what comes back, and send SETUP if the device

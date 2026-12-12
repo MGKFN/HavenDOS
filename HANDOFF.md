@@ -1,10 +1,38 @@
 # HavenDOS — handoff, 12 December 2026
 
-Current release: **v0.9.15.22** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.23** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**0.9.15.23 (12 Dec, evening), on top of the state below:**
+- **Wi-Fi on 0.9.15.22, HP photo:** joined, DHCP 192.168.2.14. `wget https` -> "the secure
+  connection failed"; `wget http` -> "send failed" (connect worked, the GET was never ACKed).
+  `wifi status`: 14 sent, 160 received, 0 A-MSDU, 0 not decrypted, 0 joined, **biggest frame
+  575 bytes**. So big frames never reach ring 2 at all; the pieces theory is out too.
+  - 0.9.15.23 adds `wifi sizes` (echoes to the router, 64..1400 bytes; `icmp_ping_size()` in
+    net/icmp.c), `wifi status` lines for data-frame TX status (ACKed / not), an RX size
+    histogram and MIB SDR3 FCS errors (MIB+0x698 >> 16, as mt792x_regs.h).
+  - Header-translated frames (RXD2 bit 13; MDP_DCR0 RX_HDR_TRANS_EN is set in mac_init) were
+    dropped as g_fdrop[3]. When connected they now go to `on_data_hdrtrans()` as Ethernet.
+  - **Ask for:** a `wifi sizes` photo and a `wifi status` photo. Leads if big echoes are LOST:
+    the AP sends RTS above a threshold and we never answer CTS; or something in RX filtering
+    by length. Linux sources are reachable with curl from raw.githubusercontent.com.
+- **USB hot-plug walks only the changed port** (`usb_enumerate_ports()` in usb/core.c,
+  `usb_rescan_ports()` in usb/hotplug.c). Entries keep their index; `usb_dev_t::gen` is new
+  and unique per attach. NIC/mux/lockdown are dropped only if their entry was on a changed
+  port (`usbnet_uses_any`, `usbmux_dev_index`). A hub on a changed port falls back to
+  `usb_rescan_all()`. `usb_device_count()` is now the table length; it can have holes
+  (`usb_device_live()` counts valid ones) -- every walker already skips !valid.
+- **Automatic tethering:** shell/paircmd.c `pair_auto_work()`, a 50 ms kpoll client
+  (registered in kernel/main.c beside usb_kpoll_register). New plug-in (by gen): stored
+  record -> StartSession (+TLS, failure ignored) -> `net_dhcp_retry_reset()`; no record ->
+  DevicePublicKey, two keygens one step per tick, Pair, re-sent every 3 s while Pending (2
+  min), save, session. Notifications via `notif_push`. `pair` sets `g_pair_busy`; `pair auto`
+  prints the state. Kyan asked for this (12 Dec, "Tethering should work OOB").
+- Kyan also asked (12 Dec): every release goes to GitHub so `update` works. The Release
+  workflow publishes on a push to main with a new version.
 
 **State on 12 Dec 2026 (end of the Wi-Fi chat):**
 - **THE PLAN NOW: HavenDOS 1.0 on 13 March 2027.** `docs/roadmap/ROADMAP-1.0.md`, generated from

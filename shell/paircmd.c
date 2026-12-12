@@ -380,7 +380,7 @@ static void pair_show(void)
                bn_bits(&g_store.root.n), bn_bits(&g_store.host.n));
 }
 
-void cmd_pair(const char *arg)
+static void cmd_pair_inner(const char *arg)
 {
     int r, status, have_stored = 0;
     uint32_t reqlen = 0;
@@ -661,5 +661,291 @@ void cmd_pair(const char *arg)
 
         vga_puts("\n");
         session_open();
+    }
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   v0.9.15.23: TETHERING WITHOUT A COMMAND
+
+   Kyan, 12 Dec: "tethering now requiring commands and stuff ...
+   Tethering should work OOB (out of box)".
+
+   Until now an iPhone plugged in did nothing until somebody typed
+   `pair` (and, before 0.8.8, `ifconfig dhcp`): iOS turns tethering on
+   only for a host it trusts, and it decides that a host is trusted when
+   the host opens a lockdown SESSION with a pair record the phone
+   remembers. Everything that needs was already here; nothing ran it.
+
+   This is a kpoll client that runs it. When a phone appears on the bus
+   (a new plug-in: usb_dev_t::gen, not the table index):
+
+     a stored record   StartSession with it, TLS as `pair session`
+                       does, then ask for an address. Seconds.
+     no record         what `pair` does, in the background: the device's
+                       key, our two 2048-bit keys ONE STEP PER TICK (a
+                       minute or so on the HP, and the desktop keeps
+                       running), the Pair request, and then -- while the
+                       phone shows Trust -- the request again every
+                       three seconds until it is tapped. Then the record
+                       is saved and the session opened as above, so the
+                       next plug-in is the seconds case.
+
+   Nothing is printed: this runs under whatever is on screen. What a
+   person needs to know goes to the notification list ("Tap Trust on
+   your iPhone", "iPhone tethering is on") and the rest to the log
+   (`dmesg | grep tether`). `pair` still works and takes over: while it
+   runs this client does nothing, because both use the same buffers.
+   ════════════════════════════════════════════════════════════════════ */
+#include "../include/usb.h"
+#include "../include/klog.h"
+
+extern void notif_push(const char *msg);
+extern void net_dhcp_retry_reset(void);
+
+enum { AT_IDLE, AT_START, AT_KEY_ROOT, AT_KEY_HOST, AT_PAIR, AT_WAIT, AT_DONE, AT_GAVE_UP };
+static int      g_at_state = AT_IDLE;
+static uint32_t g_at_gen;            /* the plug-in this is about           */
+static int      g_at_tries;
+static uint32_t g_at_next;           /* kpoll ticks: not before this         */
+static int      g_at_have_stored;
+static int      g_at_said_trust;
+static int      g_pair_busy;         /* `pair` is running: hands off         */
+static uint32_t g_at_ok, g_at_fail;  /* for `pair auto`                      */
+static char     g_at_last[64] = "nothing yet";
+
+static void at_note(int lvl, const char *msg)
+{
+    int i = 0;
+    while (msg[i] && i < (int)sizeof g_at_last - 1) { g_at_last[i] = msg[i]; i++; }
+    g_at_last[i] = 0;
+    klog(lvl, "tether: %s", msg);
+}
+
+/* The phone, if one is plugged in: Apple's vendor id and a mux
+   interface the core could find (usbmux_open() checks the rest). */
+static const usb_dev_t *at_phone(void)
+{
+    int n = usb_device_count();
+    for (int i = 0; i < n; i++) {
+        const usb_dev_t *d = usb_device(i);
+        if (d && d->valid && d->vendor == 0x05AC && d->product >= 0x1290 && d->product <= 0x12FF)
+            return d;
+    }
+    return 0;
+}
+
+static int at_store_load(void)
+{
+    int n;
+    if (!vfs_using_disk() || !vfs_exists(PAIR_STORE_FILE)) return 0;
+    n = vfs_read(PAIR_STORE_FILE, g_text, sizeof g_text);
+    if (n <= 0) return 0;
+    return pair_store_decode(g_text, (uint32_t)n, &g_store) == PAIR_OK;
+}
+
+static void at_store_save(void)
+{
+    uint32_t len = 0;
+    if (pair_store_encode(&g_store, g_text, sizeof g_text, &len) != PAIR_OK) return;
+    if (!vfs_using_disk()) { at_note(KLOG_WARN, "paired, but a live session cannot keep the record"); return; }
+    if (vfs_write(PAIR_STORE_FILE, g_text, len) < 0) at_note(KLOG_WARN, "the pair record would not save");
+}
+
+/* StartSession + TLS with the stored record. 1 on a session. */
+static int at_session(void)
+{
+    tls_client_cert_t cc;
+    int r = lockdown_start_session(g_store.rec.host_id, g_store.rec.system_buid);
+    if (r <= 0) return r == 0 && !strcmp(lockdown_error(), "InvalidHostID") ? -2 : -1;
+    if (lockdown_ssl_wanted()) {
+        memset(&cc, 0, sizeof cc);
+        cc.cert[0] = g_store.rec.host_cert; cc.cert_len[0] = g_store.rec.host_len;
+        cc.cert[1] = g_store.rec.root_cert; cc.cert_len[1] = g_store.rec.root_len;
+        cc.n = 2; cc.sign = pair_tls_sign; cc.sign_ctx = &g_store.host;
+        /* The session is what turns tethering on; on the HP, 0.8.9.9
+           tethered with this handshake failing. Tried, not required. */
+        if (lockdown_enable_ssl(&cc, entropy_u32()) < 0)
+            klog(KLOG_INFO, "tether: the session's TLS did not complete (tethering does not need it)");
+    }
+    return 1;
+}
+
+static void at_online(void)
+{
+    g_at_state = AT_DONE; g_at_ok++;
+    at_note(KLOG_OK, "session open -- iPhone tethering is on");
+    notif_push("iPhone tethering is on");
+    net_dhcp_retry_reset();          /* and an address, without `ifconfig dhcp` */
+}
+
+static void at_give_up(const char *why, const char *notif)
+{
+    g_at_state = AT_GAVE_UP; g_at_fail++;
+    at_note(KLOG_WARN, why);
+    if (notif) notif_push(notif);
+}
+
+/* Build the record and send the Pair request; act on the answer. */
+static void at_pair(uint32_t now)
+{
+    uint32_t reqlen = 0;
+    int r, status;
+
+    memset(&g_rec, 0, sizeof g_rec);
+    if (pair_build_certs(&g_root, &g_host, &g_devn, &g_deve, &g_rec) != PAIR_OK) {
+        at_give_up("the certificates would not build", 0); return;
+    }
+    if (g_at_have_stored) {
+        memcpy(g_rec.host_id, g_store.rec.host_id, sizeof g_rec.host_id);
+        memcpy(g_rec.system_buid, g_store.rec.system_buid, sizeof g_rec.system_buid);
+    } else {
+        /* once per pairing, not per retry: a new HostID is a new computer */
+        static char hid[sizeof g_rec.host_id], buid[sizeof g_rec.system_buid];
+        if (!hid[0] || g_at_tries == 0) {
+            pair_make_uuid(hid, sizeof hid); pair_make_uuid(buid, sizeof buid);
+        }
+        memcpy(g_rec.host_id, hid, sizeof hid);
+        memcpy(g_rec.system_buid, buid, sizeof buid);
+    }
+    if (pair_build_request(&g_rec, g_req, sizeof g_req, &reqlen) != PAIR_OK) {
+        at_give_up("the pair request would not build", 0); return;
+    }
+    if (lockdown_connect() < 0) {
+        if (++g_at_tries > 40) { at_give_up("lockdownd stopped answering", "iPhone: unplug it and plug it back in"); return; }
+        g_at_state = AT_WAIT; g_at_next = now + 300u; return;
+    }
+    lockdown_reply_budget(500);                    /* 5 s: it answers at once, Pending or not */
+    r = lockdown_request(g_req);
+    if (r != 1) {
+        if (++g_at_tries > 40) { at_give_up("the pair request got no reply", "iPhone: unplug it and plug it back in"); return; }
+        g_at_state = AT_WAIT; g_at_next = now + 300u; return;
+    }
+    status = pair_reply_status(lockdown_reply(), (uint32_t)lockdown_reply_len());
+    if (status == PAIR_R_SUCCESS) {
+        g_store.rec = g_rec;
+        bn_copy(&g_store.root.n, &g_root.n); bn_copy(&g_store.root.e, &g_root.e); bn_copy(&g_store.root.d, &g_root.d);
+        bn_copy(&g_store.host.n, &g_host.n); bn_copy(&g_store.host.e, &g_host.e); bn_copy(&g_store.host.d, &g_host.d);
+        at_store_save();
+        at_note(KLOG_OK, "the iPhone trusts this computer; record saved");
+        if (at_session() == 1) at_online();
+        else at_give_up("paired, but the session was refused", "iPhone: unplug it and plug it back in");
+        return;
+    }
+    if (status == PAIR_R_PENDING || status == PAIR_R_PASSWORD) {
+        if (!g_at_said_trust) {
+            g_at_said_trust = 1;
+            notif_push(status == PAIR_R_PASSWORD ? "Unlock your iPhone, then tap Trust"
+                                                 : "Tap Trust on your iPhone");
+            at_note(KLOG_INFO, "waiting for Trust on the phone");
+        }
+        if (++g_at_tries > 40) { at_give_up("nobody tapped Trust in two minutes", "iPhone: replug it to try tethering again"); return; }
+        g_at_state = AT_WAIT; g_at_next = now + 300u;
+        return;
+    }
+    if (status == PAIR_R_DENIED) { at_give_up("the phone said Don't Trust", "iPhone: Don't Trust was tapped -- replug to ask again"); return; }
+    at_give_up(pair_status_name(status), "iPhone tethering did not start: `pair` shows why");
+}
+
+static void at_key_step(pair_key_t *out, int next_state)
+{
+    int r = rsa_keygen_step(&g_kg);
+    if (r == RSA_KG_FAILED) { at_give_up("the key generator gave up", 0); return; }
+    if (r != RSA_KG_DONE) return;
+    if (bn_bits(&g_kg.n) != 2048) { at_give_up("a key came out the wrong size", 0); return; }
+    bn_copy(&out->n, &g_kg.n); bn_copy(&out->e, &g_kg.e); bn_copy(&out->d, &g_kg.d);
+    if (next_state == AT_KEY_HOST) {
+        if (rsa_keygen_begin(&g_kg, 2048) != 0) { at_give_up("the key generator would not start", 0); return; }
+    }
+    g_at_state = next_state;
+}
+
+static void pair_auto_work(void)
+{
+    uint32_t now = kpoll_ticks();
+    const usb_dev_t *ph;
+
+    if (g_pair_busy) return;
+    ph = at_phone();
+    if (!ph) {                                   /* unplugged: ready for the next one */
+        if (g_at_state != AT_IDLE) { g_at_state = AT_IDLE; g_at_gen = 0; }
+        return;
+    }
+    if (ph->gen != g_at_gen) {                   /* a new plug-in */
+        g_at_gen = ph->gen; g_at_state = AT_START; g_at_tries = 0; g_at_said_trust = 0;
+        g_at_next = now + 200u;                  /* 2 s: let it settle, and usbnet bind it */
+        at_note(KLOG_INFO, "an iPhone was plugged in");
+        return;
+    }
+    if (g_at_state == AT_DONE || g_at_state == AT_GAVE_UP || g_at_state == AT_IDLE) return;
+    if ((int32_t)(now - g_at_next) < 0) return;
+
+    switch (g_at_state) {
+    case AT_START: {
+        int r = lockdown_connect();
+        if (r < 0) {
+            /* locked, or still starting its USB side: a few more tries */
+            if (++g_at_tries > 10) at_give_up("lockdownd never answered", "iPhone: unlock it, then unplug and replug it");
+            else g_at_next = now + 300u;
+            return;
+        }
+        g_at_tries = 0;
+        g_at_have_stored = at_store_load();
+        if (g_at_have_stored) {
+            r = at_session();
+            if (r == 1) { at_online(); return; }
+            if (r != -2) { at_give_up("the session was refused", "iPhone tethering did not start: `pair` shows why"); return; }
+            /* InvalidHostID: the phone forgot us. Ask again, same keys. */
+            at_note(KLOG_INFO, "the phone no longer knows this computer -- asking it again");
+            bn_copy(&g_root.n, &g_store.root.n); bn_copy(&g_root.e, &g_store.root.e); bn_copy(&g_root.d, &g_store.root.d);
+            bn_copy(&g_host.n, &g_store.host.n); bn_copy(&g_host.e, &g_store.host.e); bn_copy(&g_host.d, &g_store.host.d);
+        }
+        if (lockdown_get_value(LOCKDOWN_KEY_DEVICE_PUBLIC) != 1 ||
+            rsa_pub_from_pem(lockdown_value(), (uint32_t)lockdown_value_len(),
+                             g_scratch, sizeof g_scratch, &g_devn, &g_deve) != DER_OK) {
+            at_give_up("the phone would not give its key", "iPhone: unlock it, then unplug and replug it");
+            return;
+        }
+        if (g_at_have_stored) { g_at_state = AT_PAIR; return; }
+        lockdown_close();                         /* idle for a minute: hang up (see `pair`) */
+        if (rsa_keygen_begin(&g_kg, 2048) != 0) { at_give_up("the key generator would not start", 0); return; }
+        notif_push("iPhone found: setting up tethering");
+        at_note(KLOG_INFO, "no pair record yet: making keys in the background");
+        g_at_state = AT_KEY_ROOT;
+        return;
+    }
+    case AT_KEY_ROOT: at_key_step(&g_root, AT_KEY_HOST); return;
+    case AT_KEY_HOST: at_key_step(&g_host, AT_PAIR); return;
+    case AT_PAIR:
+    case AT_WAIT:     at_pair(now); return;
+    default: return;
+    }
+}
+
+/* 50 ms: the keygen takes one bounded step per call. Every other state
+   paces itself with g_at_next, so idle it is one table walk. */
+void pair_auto_register(void)
+{
+    kpoll_register("iphone tether", 50, pair_auto_work);  /* kpoll-site-ok: the tethering client, once at boot; g_pair_busy keeps it off a running `pair` */
+}
+
+void cmd_pair(const char *arg)
+{
+    if (arg && !strcmp(arg, "auto")) {
+        static const char *nm[] = { "waiting for an iPhone", "starting", "making the first key",
+                                    "making the second key", "asking the phone", "waiting for Trust",
+                                    "tethering is on", "gave up (replug to try again)" };
+        vga_printf("  automatic tethering: %s\n", nm[g_at_state]);
+        vga_printf("  last: %s\n", g_at_last);
+        vga_printf("  %u started, %u gave up\n", g_at_ok, g_at_fail);
+        return;
+    }
+    g_pair_busy = 1;
+    cmd_pair_inner(arg);
+    g_pair_busy = 0;
+    /* `pair` did it by hand: the client leaves this plug-in alone */
+    {
+        const usb_dev_t *ph = at_phone();
+        if (ph) { g_at_gen = ph->gen; g_at_state = AT_DONE; }
+        else    { g_at_state = AT_IDLE; g_at_gen = 0; }
     }
 }

@@ -113,11 +113,14 @@ extern int  msc_rescan(void);
 extern int  blk_scan(void);
 extern void usbnet_release(void);
 extern int  usbnet_probe(void);
+extern int  usbnet_count(void);
 extern void lockdown_forget(void);
 extern void usbmux_close(void);
 extern void net_dhcp_retry_reset(void);
 extern int  usb_hid_init(void);       /* usb/hid.c, v0.9.6.6 */
 extern int  usb_hid_wanted(void);     /* kernel/main.c: `nousbhid` */
+extern int  usbnet_uses_any(uint32_t mask);   /* v0.9.15.23 */
+extern int  usbmux_dev_index(void);           /* v0.9.15.23 */
 
 /* What `usb rescan` and the poll client both report. */
 static usb_rescan_t g_last;
@@ -136,6 +139,72 @@ void usb_rescan_all(void)
     g_last.nics    = usbnet_probe();
     g_last.hubs    = usb_hub_count();
     g_last.behind  = usb_hub_devices();
+}
+
+/* ── v0.9.15.23: A PLUG EVENT TOUCHES ONLY ITS OWN PORT ───────────────
+ *
+ * Kyan, 12 Dec, on the HP: "when smth disconnects it still fails all
+ * other usb devices so hot-plug never rlly works".
+ *
+ * usb_rescan_all() above is still what `usb rescan` runs, and still the
+ * fallback. But a plug event no longer goes through it: the hot-plug
+ * client hands the ports that changed to usb_rescan_ports(), which
+ * walks only those (usb_enumerate_ports() in usb/core.c) and touches
+ * only the class-driver state that pointed at the devices that went:
+ *
+ *   the tethered phone   its NIC, mux and lockdown connection are
+ *                        dropped only if the PHONE was on a changed
+ *                        port. Unplugging a stick no longer takes the
+ *                        internet away.
+ *   keyboards and mice   rebound (usb_hid_init() walks the table; the
+ *                        devices that stayed have the same index and
+ *                        were never reset, so binding them again is a
+ *                        lookup, not a reset).
+ *   sticks and disks     msc_rescan() + blk_scan() as before: a disk
+ *                        that went must leave the picker.
+ *   a new phone          usbnet_probe() skips a NIC it already has.
+ *
+ * Returns 0 when the walk happened in place, or -1 after falling back
+ * to the whole-bus walk (a hub was involved). */
+int usb_rescan_ports(const uint32_t *mask, int nhc)
+{
+    uint32_t removed = 0;
+    int c, up = 0;
+
+    for(c = 0; c < nhc && c < USB_MAX_HC; c++){
+        uint32_t rm = 0;
+        int r;
+        if(!mask[c]) continue;
+        r = usb_enumerate_ports(c, mask[c], &rm);
+        removed |= rm;
+        if(r < 0){
+            /* A hub: the whole-bus walk is the one that knows how to
+               bring up what is behind it. Everything is rebound by it. */
+            klog(KLOG_INFO, "usb: a hub is involved -- walking the whole bus");
+            usb_rescan_all();
+            return -1;
+        }
+        up += r;
+    }
+    (void)up;
+
+    if(removed){
+        int mi = usbmux_dev_index();
+        if(usbnet_uses_any(removed)) usbnet_release();
+        if(mi >= 0 && mi < 32 && ((removed >> mi) & 1u)){
+            lockdown_forget();
+            usbmux_close();
+        }
+    }
+    g_last.devices = usb_device_live();
+    if(usb_hid_wanted()) usb_hid_init();
+    g_last.disks   = msc_rescan();
+    g_last.blkdevs = blk_scan();
+    usbnet_probe();
+    g_last.nics    = usbnet_count();
+    g_last.hubs    = usb_hub_count();
+    g_last.behind  = usb_hub_devices();
+    return 0;
 }
 
 /* ── the port bitmap ─────────────────────────────────────────────────
@@ -218,6 +287,7 @@ static uint32_t g_retries;
 static const uint32_t g_retry_gap[HP_RETRIES] = { 100u, 200u };   /* ticks */
 static int      g_retry_left;
 static uint32_t g_retry_at;
+static uint32_t g_missing[USB_MAX_HC];   /* v0.9.15.23: the ports a retry walks */
 
 uint32_t usb_hotplug_holds(void)  { return g_holds; }
 uint32_t usb_hotplug_retries(void){ return g_retries; }
@@ -311,6 +381,9 @@ static void usb_hotplug_work(void)
 {
     int nhc = usb_hc_count();
     int changed = 0;
+    uint32_t mask[USB_MAX_HC];
+
+    for(int c = 0; c < USB_MAX_HC; c++) mask[c] = 0;
 
     for(int c = 0; c < nhc && c < USB_MAX_HC; c++){
         const usb_hc_t *h = usb_hc(c);
@@ -326,6 +399,7 @@ static void usb_hotplug_work(void)
                 klog(KLOG_INFO, "usb: %s port %u: device unplugged and plugged back in",
                      usb_hc_name(h), (uint32_t)p);
             }
+            mask[c] |= back;
             changed = 1;
             continue;
         }
@@ -334,6 +408,7 @@ static void usb_hotplug_work(void)
            walk prints a dozen lines and the one fact worth having is
            which socket moved. */
         uint32_t diff = now ^ g_seen[c];
+        mask[c] |= diff;
         for(int p = 0; p < HP_MAX_PORTS; p++){
             if(!(diff & ((uint32_t)1u << p))) continue;
             g_changes++;
@@ -368,8 +443,9 @@ static void usb_hotplug_work(void)
             g_retry_owed = 0;
             g_retries++;
             klog(KLOG_WARN, "usb: a port is occupied and nothing on it "
-                            "answered -- walking the bus again (%d of %d)",
+                            "answered -- trying that port again (%d of %d)",
                  HP_RETRIES - g_retry_left, HP_RETRIES);
+            for(int c = 0; c < USB_MAX_HC; c++) mask[c] = g_missing[c];
         } else {
             if((int32_t)(now - g_hold_until) < 0) return;  /* held */
             if(storm_now(now)){
@@ -393,7 +469,7 @@ static void usb_hotplug_work(void)
     }
 
     g_rescans++;
-    usb_rescan_all();
+    usb_rescan_ports(mask, nhc);
     klog(KLOG_OK, "usb: %u device%s, %u disk%s, %u NIC%s after hot-plug",
          (uint32_t)g_last.devices, g_last.devices == 1 ? "" : "s",
          (uint32_t)g_last.disks,   g_last.disks   == 1 ? "" : "s",
@@ -410,11 +486,13 @@ static void usb_hotplug_work(void)
     if(changed) g_retry_left = HP_RETRIES;
     {
         int missing = 0;
+        for(int c = 0; c < USB_MAX_HC; c++) g_missing[c] = 0;
         for(int c = 0; c < nhc && c < USB_MAX_HC; c++){
             if(!g_have[c]) continue;
             for(int p = 0; p < HP_MAX_PORTS; p++)
                 if(((g_seen[c] >> p) & 1u) && !port_had_device(c, p)){
                     missing = 1;
+                    g_missing[c] |= (uint32_t)1u << p;
                     if(!g_retry_left)
                         klog(KLOG_WARN, "usb: %s port %u: something is plugged in "
                              "and does not answer -- unplug it and plug it back in",

@@ -260,8 +260,23 @@ static int       g_ndev;
    counter costs nothing and makes the `usb` listing readable. */
 static uint8_t   g_next_addr = 1;
 
+static uint32_t  g_gen_next = 1;     /* v0.9.15.23: see usb_dev_t::gen */
+
+/* v0.9.15.23: hot-plug no longer starts the numbering again from 1 for
+   the whole bus (see usb_enumerate_ports()), so a counter that wraps
+   could hand out an address a device that stayed plugged in still has.
+   Skip those. */
+static int addr_in_use(uint8_t a);
+
 uint8_t usb_core_next_address(void)
 {
+    int tries;
+    for (tries = 0; tries < 127; tries++) {
+        uint8_t a;
+        if (g_next_addr == 0 || g_next_addr > 127) g_next_addr = 1;
+        a = g_next_addr++;
+        if (!addr_in_use(a)) return a;
+    }
     if (g_next_addr == 0 || g_next_addr > 127) g_next_addr = 1;
     return g_next_addr++;
 }
@@ -290,6 +305,14 @@ const char *usb_hc_name(const usb_hc_t *h)
 {
     if (!h || !h->ops) return "none";
     return h->ops->name ? h->ops->name : "unknown";
+}
+
+static int addr_in_use(uint8_t a)
+{
+    int i;
+    for (i = 0; i < g_ndev; i++)
+        if (g_dev[i].valid && g_dev[i].addr == a) return 1;
+    return 0;
 }
 
 int             usb_device_count(void) { return g_ndev; }
@@ -800,6 +823,75 @@ static int attach_with_retries(usb_hc_t *h, int c, int p, usb_dev_t *d)
     return r;
 }
 
+/* Bring up the device on one root port into *d. Shared by the whole-bus
+   walk and, from v0.9.15.23, by the walk of only the ports that changed,
+   so the two cannot drift apart. Returns USB_OK with *d valid, or the
+   attach error with the reason already in the log. */
+static int attach_root(usb_hc_t *h, int c, int p, usb_dev_t *d)
+{
+    int r;
+
+    memset(d, 0, sizeof *d);
+    d->hc   = (uint8_t)c;
+    d->port = (uint8_t)p;
+
+    r = attach_with_retries(h, c, p, d);
+    if (r != USB_OK) {
+        /* THE CODE ALONE IS NOT AN ANSWER. -4 can mean the
+           controller is invalid, the command ring refused
+           ENABLE_SLOT, ADDRESS_DEVICE was rejected, or the
+           device never returned its descriptor -- four
+           different bugs. The HP printed "no answer (-4)" for
+           port 12 across five releases and it said nothing
+           about which. (v0.8.8.4) */
+        klog(KLOG_WARN, "USB %s hc%u port %u: no answer (%d)",
+             usb_hc_name(h), (uint32_t)c, (uint32_t)p, r);
+        if (h->kind == USB_HC_XHCI)
+            klog(KLOG_WARN, "    %s", xhci_attach_why());
+        return r;
+    }
+    /* attach() fills the addressing and device-descriptor fields.
+       The controller index is the core's and is set here, not
+       there, so a back-end cannot put a device on the wrong
+       controller by filling in its own number. */
+    d->hc    = (uint8_t)c;
+    d->port  = (uint8_t)p;
+    d->valid = 1;
+    d->gen   = g_gen_next++;
+    /* A root-port device's path, v0.8.6: route string empty,
+       tier 0, no parent, no transaction translator. Set here
+       rather than left zero by luck, because usb_attach_behind()
+       reads these off the PARENT to build a child's and a field
+       that is right only because memset ran is a field somebody
+       will move. */
+    d->route       = 0;
+    d->rootport    = (uint8_t)p;
+    d->tier        = 0;
+    d->parent      = -1;
+    d->parent_port = 0;
+    d->tt_slot     = 0;
+    d->tt_port     = 0;
+
+    r = setup_config(h, d);
+    if (r != USB_OK) {
+        /* A device that answered its device descriptor but not
+           its configuration is still worth listing -- `usb -vv`
+           showing it with no interface is how somebody finds out
+           why it does not work. */
+        klog(KLOG_WARN, "USB %s hc%u port %u: %4x:%4x configured "
+                        "badly (%d)", usb_hc_name(h),
+             (uint32_t)c, (uint32_t)p,
+             (uint32_t)d->vendor, (uint32_t)d->product, r);
+    }
+    klog(KLOG_OK, "USB %s hc%u port %u: %4x:%4x class %2x, "
+                  "address %u, %u endpoint(s)",
+         usb_hc_name(h), (uint32_t)c, (uint32_t)p,
+         (uint32_t)d->vendor, (uint32_t)d->product,
+         (uint32_t)(d->if_class ? d->if_class : d->dev_class),
+         (uint32_t)d->addr, (uint32_t)d->nep);
+    return USB_OK;
+}
+
 static int usb_enumerate_inner(void)
 {
     int c, p;
@@ -817,71 +909,13 @@ static int usb_enumerate_inner(void)
 
         for (p = 0; p < nports && g_ndev < USB_MAX_DEV; p++) {
             usb_dev_t d;
-            int r;
 
             if (h->ops->port_connected && !h->ops->port_connected(h, p))
                 continue;
             if (!h->ops->attach) continue;
 
-            memset(&d, 0, sizeof d);
-            d.hc   = (uint8_t)c;
-            d.port = (uint8_t)p;
-
-            r = attach_with_retries(h, c, p, &d);
-            if (r != USB_OK) {
-                /* THE CODE ALONE IS NOT AN ANSWER. -4 can mean the
-                   controller is invalid, the command ring refused
-                   ENABLE_SLOT, ADDRESS_DEVICE was rejected, or the
-                   device never returned its descriptor -- four
-                   different bugs. The HP printed "no answer (-4)" for
-                   port 12 across five releases and it said nothing
-                   about which. (v0.8.8.4) */
-                klog(KLOG_WARN, "USB %s hc%u port %u: no answer (%d)",
-                     usb_hc_name(h), (uint32_t)c, (uint32_t)p, r);
-                if (h->kind == USB_HC_XHCI)
-                    klog(KLOG_WARN, "    %s", xhci_attach_why());
-                continue;
-            }
-            /* attach() fills the addressing and device-descriptor fields.
-               The controller index is the core's and is set here, not
-               there, so a back-end cannot put a device on the wrong
-               controller by filling in its own number. */
-            d.hc    = (uint8_t)c;
-            d.port  = (uint8_t)p;
-            d.valid = 1;
-            /* A root-port device's path, v0.8.6: route string empty,
-               tier 0, no parent, no transaction translator. Set here
-               rather than left zero by luck, because usb_attach_behind()
-               reads these off the PARENT to build a child's and a field
-               that is right only because memset ran is a field somebody
-               will move. */
-            d.route       = 0;
-            d.rootport    = (uint8_t)p;
-            d.tier        = 0;
-            d.parent      = -1;
-            d.parent_port = 0;
-            d.tt_slot     = 0;
-            d.tt_port     = 0;
-
-            r = setup_config(h, &d);
-            if (r != USB_OK) {
-                /* A device that answered its device descriptor but not
-                   its configuration is still worth listing -- `usb -vv`
-                   showing it with no interface is how somebody finds out
-                   why it does not work. */
-                klog(KLOG_WARN, "USB %s hc%u port %u: %4x:%4x configured "
-                                "badly (%d)", usb_hc_name(h),
-                     (uint32_t)c, (uint32_t)p,
-                     (uint32_t)d.vendor, (uint32_t)d.product, r);
-            }
-
+            if (attach_root(h, c, p, &d) != USB_OK) continue;
             g_dev[g_ndev++] = d;
-            klog(KLOG_OK, "USB %s hc%u port %u: %4x:%4x class %2x, "
-                          "address %u, %u endpoint(s)",
-                 usb_hc_name(h), (uint32_t)c, (uint32_t)p,
-                 (uint32_t)d.vendor, (uint32_t)d.product,
-                 (uint32_t)(d.if_class ? d.if_class : d.dev_class),
-                 (uint32_t)d.addr, (uint32_t)d.nep);
         }
     }
 
@@ -892,6 +926,130 @@ static int usb_enumerate_inner(void)
     usb_hub_scan();
 
     return g_ndev;
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   v0.9.15.23: ONLY THE PORTS THAT CHANGED
+   ════════════════════════════════════════════════════════════════════
+
+   Kyan, 12 Dec, on the HP: "when smth disconnects it still fails all
+   other usb devices so hot-plug never rlly works".
+
+   Until now every plug event called usb_enumerate(): every device on
+   the bus was given back to the controller and every port was reset
+   and walked again -- the mouse, the keyboard and the iPhone included,
+   for a stick nobody else cared about. A device slow to come back from
+   that reset was lost (0.9.7.6 added retries for exactly this), the
+   tethered phone's mux and lockdown connection were dropped every time
+   (they hold a device that was just reset), and every class driver
+   rebound to a table that had been rebuilt under it. The handoff has
+   said since 0.9.7.6 what the real fix was: walk only the changed port.
+
+   This does that. For each root port in `mask` on controller `c`:
+   whatever was on it (and anything behind it) is given back and its
+   entry marked invalid; then, if the port is occupied, the new device
+   is brought up into a free entry. Every other entry is left exactly
+   where it was -- same index, same slot, same address -- so a NIC, a
+   HID binding or a mux connection holding an index into this table is
+   still holding the right device.
+
+   `removed_out` gets a bit per table index that was given back, so the
+   caller can drop exactly the class-driver state that pointed at those.
+
+   Returns the number of devices brought up, or USB_EPARAM when this
+   cannot be done in place and the caller must walk the whole bus: a hub
+   on (or arriving at) one of those ports, because usb_hub_scan() walks
+   every hub and would add the children of hubs that never moved a
+   second time. The HP has no hub; that path stays the old one. */
+static int usb_enumerate_ports_inner(int c, uint32_t mask,
+                                     uint32_t *removed_out)
+{
+    usb_hc_t *h;
+    int i, p, nports, up = 0;
+    uint32_t removed = 0;
+
+    if (removed_out) *removed_out = 0;
+    if (c < 0 || c >= g_nhc) return USB_EPARAM;
+    h = &g_hc[c];
+    if (!h->ops || !h->ops->attach) return USB_EPARAM;
+    nports = h->ops->port_count ? h->ops->port_count(h) : 0;
+    if (nports > 32) nports = 32;
+
+    /* Refuse up front if a hub hangs off a changed port: its children
+       are in the table too and the whole-bus walk is the path that
+       knows how to rebuild them. */
+    for (i = 0; i < g_ndev; i++) {
+        const usb_dev_t *d = &g_dev[i];
+        if (!d->valid || d->hc != (uint8_t)c) continue;
+        if (!((mask >> d->rootport) & 1u)) continue;
+        if (d->if_class == 9 || d->dev_class == 9) return USB_EPARAM;
+    }
+
+    /* Give back what was there, children before parents (the table is
+       built parents-first, so backwards). */
+    for (i = g_ndev - 1; i >= 0; i--) {
+        usb_dev_t *d = &g_dev[i];
+        if (!d->valid || d->hc != (uint8_t)c) continue;
+        if (!((mask >> d->rootport) & 1u)) continue;
+        if (h->ops->detach) h->ops->detach(h, d);
+        d->valid = 0;
+        removed |= 1u << i;
+    }
+    /* Trailing dead entries shrink the table, so a run of plug events
+       does not walk it towards USB_MAX_DEV. */
+    while (g_ndev > 0 && !g_dev[g_ndev - 1].valid) g_ndev--;
+
+    for (p = 0; p < nports; p++) {
+        usb_dev_t d;
+        int slot;
+
+        if (!((mask >> p) & 1u)) continue;
+        if (h->ops->port_connected && !h->ops->port_connected(h, p))
+            continue;
+
+        for (slot = 0; slot < g_ndev; slot++)
+            if (!g_dev[slot].valid) break;
+        if (slot == g_ndev && g_ndev >= USB_MAX_DEV) {
+            klog(KLOG_WARN, "USB %s hc%u port %u: the device table is full",
+                 usb_hc_name(h), (uint32_t)c, (uint32_t)p);
+            continue;
+        }
+        if (attach_root(h, c, p, &d) != USB_OK) continue;
+        if (d.if_class == 9 || d.dev_class == 9) {
+            /* A hub arrived: keep it (it is addressed and configured)
+               and let the caller walk the whole bus, which is the path
+               that brings up what is behind it. */
+            g_dev[slot] = d;
+            if (slot == g_ndev) g_ndev++;
+            if (removed_out) *removed_out = removed;
+            return USB_EPARAM;
+        }
+        g_dev[slot] = d;
+        if (slot == g_ndev) g_ndev++;
+        up++;
+    }
+
+    if (removed_out) *removed_out = removed;
+    return up;
+}
+
+int usb_enumerate_ports(int c, uint32_t mask, uint32_t *removed_out)
+{
+    int r;
+    kpoll_enter();
+    r = usb_enumerate_ports_inner(c, mask, removed_out);
+    kpoll_leave();
+    return r;
+}
+
+/* Devices in the table that are really there. usb_device_count() is the
+   table's length, which after a partial walk can include given-back
+   entries; everything that walks the table already skips !valid. */
+int usb_device_live(void)
+{
+    int i, n = 0;
+    for (i = 0; i < g_ndev; i++) if (g_dev[i].valid) n++;
+    return n;
 }
 
 /* usb_enumerate() is wrapped for the same reason usb_control() is, and
@@ -1018,6 +1176,7 @@ int usb_attach_behind(int hub, int port, uint8_t speed)
     d.parent      = (int8_t)hub;
     d.parent_port = (uint8_t)port;
     d.valid       = 1;
+    d.gen         = g_gen_next++;
 
     r = setup_config(h, &d);
     if (r != USB_OK)

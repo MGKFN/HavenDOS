@@ -257,6 +257,8 @@ static void survey_cb(void *ctx, uint8_t num, uint8_t alt, uint8_t nep,
 }
 
 int usbmux_present(void) { return g_m.open; }
+/* v0.9.15.23: the core table entry the mux is open on, or -1 */
+int usbmux_dev_index(void) { return g_m.open ? g_m.dev : -1; }
 
 int usbmux_open(void)
 {

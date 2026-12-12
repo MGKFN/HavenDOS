@@ -183,14 +183,16 @@
    the VMware absolute pointer (v86, QEMU vmmouse). */
 /* v0.9.15.22: HTTPS over Wi-Fi still failed (206 frames in, 0 A-MSDU) --
    frames past MAX_RX_LEN arrive in pieces; joined now. */
-#define HAVENDOS_VER_BUILD  22
+/* v0.9.15.23: hot-plug walks only the port that changed; iPhone tethering
+   starts by itself; `wifi sizes` -- no frame over 575 bytes arrives. */
+#define HAVENDOS_VER_BUILD  23
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.15.22"
+#define HAVENDOS_VER_NUM    "0.9.15.23"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

@@ -265,19 +265,55 @@ static void ring_reset_rx(void)
     wr(RXR(2) + Q_BASE, phys(g_rxd)); wr(RXR(2) + Q_SIZE, N_RX);
     wr(RXR(2) + Q_CPU, (uint32_t)g_rxd_cpu); wr(RXR(2) + Q_DMA, 0);
 }
-/* a frame from the air, or 0 */
+/* a frame from the air, or 0.
+   v0.9.15.22: a frame longer than MAX_RX_LEN (1536, set in mac_init as
+   Linux does) comes in PIECES: several descriptors, only the last with
+   LAST_SEC0 (mt76_dma_rx_process joins them: q->rx_head + frags). We
+   took every piece for a whole frame, so every full-size packet -- a
+   1500-byte TCP segment, i.e. any real download, a TLS certificate --
+   arrived cut short and the next piece as garbage. Ping and DHCP are
+   small: they worked. Pieces are joined here now. */
+static uint8_t  g_rxjoin[4 * RX_BUF];
+static int      g_rxd_pieces = 1;                   /* descriptors the frame in hand took */
+static uint32_t g_rx_joined, g_rx_biggest;           /* for wifi status */
 static uint8_t *rxd_next(uint32_t *len)
 {
     mtdesc_t *e = &g_rxd[g_rxd_tail];
     if (!(e->ctrl & DMA_DONE)) return 0;
     *len = (e->ctrl >> 16) & 0x3fffu;
-    return g_rxdbuf[g_rxd_tail];
+    g_rxd_pieces = 1;
+    if (e->ctrl & LAST_SEC0) {
+        if (*len > g_rx_biggest) g_rx_biggest = *len;
+        return g_rxdbuf[g_rxd_tail];
+    }
+    /* the first piece of a longer frame: wait until all of it is here */
+    uint32_t tot = 0;
+    for (int k = 0; k < 4; k++) {
+        int i = (g_rxd_tail + k) % N_RX;
+        if (i == g_rxd_cpu) return 0;                    /* past what the card owns */
+        mtdesc_t *d = &g_rxd[i];
+        if (!(d->ctrl & DMA_DONE)) return 0;            /* the rest isn't here yet */
+        uint32_t l = (d->ctrl >> 16) & 0x3fffu;
+        if (tot + l > sizeof g_rxjoin) l = sizeof g_rxjoin - tot;
+        memcpy(g_rxjoin + tot, g_rxdbuf[i], l); tot += l;
+        if (d->ctrl & LAST_SEC0) {
+            g_rxd_pieces = k + 1; *len = tot; g_rx_joined++;
+            if (tot > g_rx_biggest) g_rx_biggest = tot;
+            return g_rxjoin;
+        }
+    }
+    /* four pieces and no end: drop the first so the ring keeps moving */
+    *len = 0; g_rxd_pieces = 1;
+    return g_rxjoin;
 }
 static void rxd_done(void)
 {
-    g_rxd_tail = (g_rxd_tail + 1) % N_RX;
-    g_rxd[g_rxd_cpu].ctrl = SD_LEN0(RX_BUF);
-    g_rxd_cpu = (g_rxd_cpu + 1) % N_RX;
+    for (int k = 0; k < g_rxd_pieces; k++) {
+        g_rxd_tail = (g_rxd_tail + 1) % N_RX;
+        g_rxd[g_rxd_cpu].ctrl = SD_LEN0(RX_BUF);
+        g_rxd_cpu = (g_rxd_cpu + 1) % N_RX;
+    }
+    g_rxd_pieces = 1;
     wr(RXR(2) + Q_CPU, (uint32_t)g_rxd_cpu);
 }
 static void (*g_frame_sink)(const uint8_t *b, uint32_t len);   /* set while scanning */
@@ -1613,6 +1649,7 @@ int mt7902_status(line_fn line)
     SAY("Address %u.%u.%u.%u, router %u.%u.%u.%u.", ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24,
         gw & 255, (gw >> 8) & 255, (gw >> 16) & 255, gw >> 24);
     SAY("Frames: %u sent, %u received (%u in A-MSDU pieces), %u not decrypted.", g_wtx, g_wrx, g_w_amsdu, g_wdrop_enc);
+    SAY("Big frames joined from pieces: %u; biggest frame %u bytes.", g_rx_joined, g_rx_biggest);
     return 0;
 }
 

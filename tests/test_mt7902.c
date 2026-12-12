@@ -96,7 +96,7 @@ static const char *sim_pass = "havenpass";
 
 /* v0.9.15.15: the network stack, as far as the Wi-Fi driver touches it */
 static const netdev_ops_t *sim_nd_ops; static int sim_nd_kind, sim_nd_active = -1, sim_dhcp_ok, sim_data_prot;
-static uint8_t sim_eth_rx[1600]; static uint16_t sim_eth_rx_len; static int sim_amsdu_ok;
+static uint8_t sim_eth_rx[1600]; static uint16_t sim_eth_rx_len; static int sim_amsdu_ok, sim_big_ok;
 int netdev_register(const netdev_ops_t *ops, uint8_t kind, int unit) { (void)unit; sim_nd_ops = ops; sim_nd_kind = kind; return 0; }
 int netdev_set_active(int i) { sim_nd_active = i; return 0; }
 static int sim_bcast_flag = 1;
@@ -112,7 +112,10 @@ int dhcp_request(void)
     sim_dhcp_ok = sim_eth_rx_len == 14 + 5 && !memcmp(sim_eth_rx + 12, "\x08\x00OFFER", 7) && sim_bcast_flag == 0;
     {   uint8_t b2[1600]; int n2 = 0;
         for (int i = 0; i < 50 && n2 <= 0; i++) n2 = sim_nd_ops->recv(0, b2, sizeof b2);
-sim_amsdu_ok = n2 == 14 + 5 && !memcmp(b2 + 6, "\x66\x55\x44\x33\x22\x11", 6) && !memcmp(b2 + 12, "\x08\x00" "AMSDU", 7); }
+sim_amsdu_ok = n2 == 14 + 5 && !memcmp(b2 + 6, "\x66\x55\x44\x33\x22\x11", 6) && !memcmp(b2 + 12, "\x08\x00" "AMSDU", 7);
+        static uint8_t b3[1600]; n2 = 0;
+        for (int i = 0; i < 50 && n2 <= 0; i++) n2 = sim_nd_ops->recv(0, b3, sizeof b3);
+        sim_big_ok = n2 == 14 + 1500 && b3[14] == 'B' && b3[14 + 1499] == 'B'; }
     return sim_dhcp_ok;
 }
 uint32_t entropy_u32(void) { static uint32_t x = 12345; x = x * 1103515245u + 12345u; return x; }
@@ -120,24 +123,30 @@ static int sim_uni[4], sim_ext[256], sim_scan_passive = -1, sim_scan_bssid_ff, s
 static uint8_t sim_dev_mac[6];
 static int sim_scan_chtype = -1, sim_scan_nch, sim_scan_ch0, sim_scan_ch13;
 static uint32_t sim_d4;   /* RXD4 for the next frame (A-MSDU piece bits) */
+static uint32_t sim_split;   /* > 0: deliver the next frame in pieces of this many bytes */
 static void sim_air(const uint8_t *f, uint32_t flen, int ch, int rssi, uint32_t d1x, uint32_t d2x)
 {   /* one frame on RX ring 2, behind an RXD with group 3 (RCPI) */
     uint32_t base = sim_reg[(0xd4520u) / 4], n = sim_reg[(0xd4524u) / 4], cpu = sim_reg[(0xd4528u) / 4];
     static int dma2;
+    static uint8_t t[8192];
     if (!base) { dma2 = 0; return; }
-    if ((uint32_t)dma2 == cpu) return;
-    sdesc_t *d = (sdesc_t *)(uintptr_t)base + dma2;
-    uint8_t *b = (uint8_t *)(uintptr_t)d->buf0;
     uint32_t len = 24 + 8 + flen;
-    memset(b, 0, 32);
+    memset(t, 0, 32);
     uint32_t d0 = len | (2u << 27), d1 = (1u << 13) | d1x, d2 = d2x, d3 = (uint32_t)ch << 8;
-    memcpy(b, &d0, 4); memcpy(b + 4, &d1, 4); memcpy(b + 8, &d2, 4); memcpy(b + 12, &d3, 4);
-    memcpy(b + 16, &sim_d4, 4); sim_d4 = 0;
+    memcpy(t, &d0, 4); memcpy(t + 4, &d1, 4); memcpy(t + 8, &d2, 4); memcpy(t + 12, &d3, 4);
+    memcpy(t + 16, &sim_d4, 4); sim_d4 = 0;
     uint32_t v1 = (uint32_t)(220 + 2 * rssi);
-    memcpy(b + 28, &v1, 4);
-    memcpy(b + 32, f, flen);
-    d->ctrl = 0x80000000u | (len << 16) | 0x40000000u;
-    dma2 = (dma2 + 1) % (int)n;
+    memcpy(t + 28, &v1, 4);
+    memcpy(t + 32, f, flen);
+    uint32_t piece = sim_split ? sim_split : len; sim_split = 0;
+    for (uint32_t off = 0; off < len; off += piece) {   /* like the card past MAX_RX_LEN: pieces, LAST_SEC0 on the last */
+        if ((uint32_t)dma2 == cpu) return;
+        sdesc_t *d = (sdesc_t *)(uintptr_t)base + dma2;
+        uint32_t l = len - off < piece ? len - off : piece;
+        memcpy((uint8_t *)(uintptr_t)d->buf0, t + off, l);
+        d->ctrl = 0x80000000u | (l << 16) | (off + l >= len ? 0x40000000u : 0);
+        dma2 = (dma2 + 1) % (int)n;
+    }
     sim_reg[(0xd452cu) / 4] = (uint32_t)dma2;           /* the card's DMA index on ring 2 */
 }
 /* 0.9.15.9: a frame the firmware forwards on the answers ring (ring 0) as
@@ -310,6 +319,14 @@ static void sim_router(const uint8_t *w, const uint8_t *f, uint32_t flen)
             static const uint8_t pa[13] = { 0xaa, 0xaa, 3, 0, 0, 0, 0x08, 0x00, 'A', 'M', 'S', 'D', 'U' };
             memcpy(q + 14, pa, 13);
             sim_d4 = 3; sim_air(a, sizeof a, 6, -48, 4u << 16, 0);
+        }
+        {   /* a full-size frame in three pieces, as the card sends one longer than MAX_RX_LEN */
+            static uint8_t g[24 + 8 + 1500];
+            memset(g, 'B', sizeof g);
+            g[0] = 0x08; g[1] = 0x42; memcpy(g + 4, f + 10, 6); memcpy(g + 10, ap, 6); memcpy(g + 16, ap, 6);
+            static const uint8_t ll[8] = { 0xaa, 0xaa, 3, 0, 0, 0, 0x08, 0x00 };
+            memcpy(g + 24, ll, 8);
+            sim_split = 600; sim_air(g, sizeof g, 6, -48, 4u << 16, 0);
         }
     } else if (f[0] == 0x08 && flen >= 32 + 99 && f[30] == 0x88 && f[31] == 0x8e) {   /* EAPOL from the station */
         const uint8_t *e = f + 32;
@@ -630,6 +647,7 @@ int main(void)
     ok("5: an Ethernet broadcast goes out as a protected ToDS data frame (LLC/SNAP, PROTECT_FRAME)", sim_data_prot);
     ok("5: the router's decrypted answer comes back as Ethernet; the undecryptable copy is dropped",
        sim_dhcp_ok && !memcmp(sim_eth_rx, "\x00\x0c\x43\x79\x02\x9a", 6) && !memcmp(sim_eth_rx + 6, "\x10\x20\x30\x40\x50\x01", 6));
+    ok("5: a 1500-byte packet the card sends in three pieces comes back whole", sim_big_ok);
     ok("5: an A-MSDU piece (QoS bit 7, 2 pad bytes, its own DA/SA/length) comes back as Ethernet", sim_amsdu_ok);
     {   char so[4096]; strcpy(so, out); out[0] = 0;
         ok("5: wifi status shows the connection instead of probing the card again",

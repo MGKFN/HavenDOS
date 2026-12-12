@@ -1,10 +1,52 @@
-# HavenDOS — handoff, 7 December 2026
+# HavenDOS — handoff, 12 December 2026
 
-Current release: **v0.9.15.21** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.15.22** (Beta, a GitHub pre-release) (codename "Chronos"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**State on 12 Dec 2026 (end of the Wi-Fi chat):**
+- **THE PLAN NOW: HavenDOS 1.0 on 13 March 2027.** `docs/roadmap/ROADMAP-1.0.md`, generated from
+  `docs/roadmap/plan_1_0.py` by `tools/roadmap_sync.py` (`--github` = milestones + issues, made once,
+  matched by title). This replaces RM1005's dates up to 1.0.
+  - 0.9.16 Wi-Fi for everyone (12–24 Dec)
+  - 0.9.17 Sound (to 9 Jan)
+  - 0.9.18 Store + DOOM (to 23 Jan)
+  - 0.9.19 Haven Office (to 6 Feb)
+  - 0.9.20 Daily use, then the freeze (20 Feb)
+  - RC1 21 Feb, RC2 1 Mar, RC3 8 Mar
+  - 1.0 on 13 Mar
+  - 64-bit runs alongside on a `dev` channel and never blocks 1.0
+  - If time runs out, the cut order is in the plan.
+- **Wi-Fi (MT7902) WORKS on the HP since 0.9.15.19.** It joined WPA2, got 192.168.2.14 by DHCP, and
+  `ping 1.1.1.1` answered 4/4.
+  - HTTPS failed on 0.9.15.19. 0.9.15.20 handles A-MSDU pieces, which is the likely cause.
+  - **0.9.15.21 on the HP, 12 Dec:** `wget https://example.com` still failed with "the secure
+    connection failed". `wifi status` showed 26 frames sent, 206 received, 0 in A-MSDU pieces and
+    0 not decrypted, so A-MSDU was NOT the cause.
+  - **0.9.15.22** joins frames the card delivers in PIECES. Above MAX_RX_LEN (1536) a frame spans
+    several descriptors, and only the last one has LAST_SEC0. This is how mt76_dma_rx_process works
+    (rx_head + frags). Before the fix, every full-size TCP segment was cut short.
+    `wifi status` now prints how many frames were joined and the biggest frame size.
+  - **Ask for:** `wget https://example.com`, `wget http://example.com` (TLS vs TCP), and a
+    `wifi status` photo.
+- **0.9.16 work, in order:**
+  - `wifi disconnect`
+  - group rekey (EAPOL 1/2 with a new GTK)
+  - firmware rate control for data (no FIX_RATE)
+  - the Settings Wi-Fi page, quick-settings toggle, saved networks and auto-join
+    (store the password only on the install, never in logs)
+- **SECURITY:** Kyan once typed his Wi-Fi password into the chat. Never put it in files, commits,
+  docs or memory.
+- **The browser demo** (0.9.15.21) is live at techhavenstudios.com/products/havendos/demo/.
+  - Rebuild it for each release with `python3 tools/webdemo/build_webdemo.py OUT`; the saved state
+    only fits that exact ISO.
+  - Kyan uploads the folder himself.
+- **GitHub from this environment:** the REST API works (milestones, issues). Releases cannot be
+  edited directly. Notes come from `changelogs/CHANGELOG-v<ver>.md` through CI; to refresh the notes
+  of an existing release, run the workflow by hand with
+  `gh api repos/MGKFN/HavenDOS/actions/workflows/<file>/dispatches -f ref=main`.
 
 - **The plan is THS-RM-1005 REV E** (`docs/roadmap/HavenDOS-Roadmap-RM1005.pdf`,
   built from `docs/rm1005/`). It lays out every release from here to
@@ -50,6 +92,15 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 - **Careful:** `tests/test_chrome.c` is the desktop bars' 58-check suite.
   The window layout suite is `tests/test_window.c`. Don't create a file
   without checking it isn't already there.
+
+## 0.9.15.22 (12 Dec) — WI-FI: FRAMES IN PIECES
+0.9.15.21 on the HP: HTTPS still "the secure connection failed"; `wifi status` 26 sent, 206 received,
+0 A-MSDU, 0 not decrypted. Small packets work, big ones don't. rxd_next() took every descriptor for a
+whole frame, but past MAX_RX_LEN (MDP_DCR1/DMA_DCR0 = 1536, as Linux) the card spreads a frame over
+several descriptors with LAST_SEC0 only on the last (mt76: q->rx_head + skb frags). Now joined (up to
+4 pieces, g_rxjoin); rxd_done() returns every piece. Sim delivers a 1500-byte frame in 600-byte pieces:
+85/85. wifi status: "Big frames joined from pieces: N; biggest frame X bytes" -- if N stays 0 and X
+stays < 1536, the cause is elsewhere (then: TCP over Wi-Fi with `wget http://`, MSS, retransmits).
 
 ## 0.9.15.21 (11 Dec) — THE BROWSER DEMO (v86)
 Kyan wants a HavenDOS demo on techhavenstudios.com, PC + phone; picked: the REAL OS in v86 (x86 in wasm).

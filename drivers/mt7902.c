@@ -712,6 +712,12 @@ static int      g_rate_fixed, g_rate_fell_back, g_noack_run;
 #define NOACK_LOST     48
 static int      g_lost;                            /* the router went away: deauth, disassoc, beacons stopped */
 static uint16_t g_lost_reason;
+/* v0.9.16.1: the HP, 13 Dec: the firmware's beacon-loss event came ~30 s
+   after every join with the router at -39 dBm. It is a hint, not proof:
+   ask the router (ARP for it, over Wi-Fi) and give up only if 8 asks a
+   second apart bring nothing back. */
+static int      g_bcn_check, g_bcn_false;
+static uint32_t g_my_ip, g_my_gw;
 static int g_ftype[16];                 /* frames by PKT_TYPE */
 static int g_fdrop[6];                  /* 0 short, 1 type, 2 FCS/band, 3 802.3, 4 too short after header, 5 not beacon */
 static char g_fsum[6][72]; static int g_nfsum;
@@ -1695,7 +1701,10 @@ static void on_conn_event(const uint8_t *b, uint32_t len)
 {   /* v0.9.16: MCU_EVENT_BSS_BEACON_LOSS (eid 0x13, not a UNI event): the
        firmware stopped hearing the router -- mt7921_mcu_connection_loss_event */
     if (len >= 36 && ((le32(b) >> 27) & 0x1f) == 7 && ((le32(b) >> 16) & 0xf) != 1 && b[28] == 0x13 && !(b[30] & 2)) {
-        if (!g_lost) { g_lost = 1; g_lost_reason = 0xffff; }
+        if (!g_lost && !g_bcn_check) {
+            g_bcn_check = 1;
+            klog(KLOG_INFO, "wifi: the card says the router's beacons stopped; asking the router");
+        }
         return;
     }
     on_join_event(b, len);
@@ -1846,7 +1855,7 @@ extern uint32_t net_get_gw(void);
 /* after the handshake: the stack gets a NIC, and asks for an address */
 static int go_online(line_fn line)
 {
-    g_connected = 1; g_eapol = 0; g_wqh = g_wqt = 0; g_wrx = g_wtx = g_wdrop_enc = 0; g_nwdrop = 0;
+    g_connected = 1; g_eapol = 0; g_bcn_check = 0; g_wqh = g_wqt = 0; g_wrx = g_wtx = g_wdrop_enc = 0; g_nwdrop = 0;
     g_w_us = g_w_group = g_w_arp = g_w_ip = g_w_dhcp = g_w_amsdu = 0;
     g_join_sink = on_data_frame; g_frame_sink = on_frame; g_ev_hook = on_conn_event; g_hdrtrans_sink = on_data_hdrtrans;
     if (g_netdev < 0) g_netdev = netdev_register(&WIFI_OPS, NET_BUS_WIFI, 0);
@@ -1860,6 +1869,7 @@ static int go_online(line_fn line)
     dhcp_set_broadcast_flag(1);
     if (got) {
         uint32_t ip = net_get_ip(), gw = net_get_gw();
+        g_my_ip = ip; g_my_gw = gw;
         SAY("Address %u.%u.%u.%u, router %u.%u.%u.%u. Step 5 of 5 done: try ping 1.1.1.1 or wget.",
             ip & 255, (ip >> 8) & 255, (ip >> 16) & 255, ip >> 24, gw & 255, (gw >> 8) & 255, (gw >> 16) & 255, gw >> 24);
     } else {
@@ -1913,6 +1923,7 @@ int mt7902_status(line_fn line)
         g_rate_fixed ? "fixed at the lowest basic rate" : "chosen by the card",
         g_rate_fell_back ? " (fell back: the router stopped ACKing the card's choice)" : "");
     SAY("New keys from the router: %u group, %u pairwise (%u refused).", g_rekey_group, g_rekey_ptk, g_rekey_bad);
+    if (g_bcn_false) SAY("The card said the router's beacons stopped %u time(s), but the router still answered.", (uint32_t)g_bcn_false);
     return 0;
 }
 
@@ -2188,6 +2199,23 @@ int mt7902_service(uint16_t *reason)
        and every one ACKed, and nothing back -- the router had moved to new
        keys. Whatever the cause, sending with nothing coming back for
        20 looks (this runs once a second) is a connection to make again. */
+    if (g_bcn_check) {
+        static uint32_t brx0;
+        if (g_bcn_check == 1) brx0 = g_wrx;
+        else if (g_wrx != brx0) {
+            g_bcn_check = 0; g_bcn_false++;
+            klog(KLOG_INFO, "wifi: the router still answers; staying connected");
+        }
+        if (g_bcn_check && g_bcn_check > 8) { g_bcn_check = 0; if (!g_lost) { g_lost = 1; g_lost_reason = 0xffff; } }
+        else if (g_bcn_check) {
+            uint8_t a[42];                                    /* ARP who-has router, tell us */
+            memset(a, 0xff, 6); memcpy(a + 6, g_mac, 6); a[12] = 8; a[13] = 6;
+            a[14] = 0; a[15] = 1; a[16] = 8; a[17] = 0; a[18] = 6; a[19] = 4; a[20] = 0; a[21] = 1;
+            memcpy(a + 22, g_mac, 6); memcpy(a + 28, &g_my_ip, 4); memset(a + 32, 0, 6); memcpy(a + 38, &g_my_gw, 4);
+            wifi_send(0, a, sizeof a);
+            g_bcn_check++;
+        }
+    }
     {
         static uint32_t rx0, tx0; static int quiet;
         if (g_wrx != rx0) { rx0 = g_wrx; tx0 = g_wtx; quiet = 0; }

@@ -190,14 +190,16 @@
    reconnecting, new keys from the router answered, `wifi disconnect`,
    the card's own rates and 802.11n, Settings > Wi-Fi; tethering that
    asks for its address by itself. */
-#define HAVENDOS_VER_BUILD  0
+/* v0.9.16.1: the card's "beacons stopped" is checked with the router
+   before the connection is dropped (the HP dropped every ~30 s). */
+#define HAVENDOS_VER_BUILD  1
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.16"
+#define HAVENDOS_VER_NUM    "0.9.16.1"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"

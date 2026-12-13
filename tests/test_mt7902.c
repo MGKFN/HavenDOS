@@ -102,6 +102,7 @@ static uint8_t sim_eth_rx[1600]; static uint16_t sim_eth_rx_len; static int sim_
 int netdev_register(const netdev_ops_t *ops, uint8_t kind, int unit) { (void)unit; sim_nd_ops = ops; sim_nd_kind = kind; return 0; }
 int netdev_set_active(int i) { sim_nd_active = i; return 0; }
 static int sim_unpinned, sim_cfg_src = -1;
+static int sim_router_gone;   /* v0.9.16.1: the router hears nothing */
 void netdev_unpin(void) { sim_unpinned++; }
 void net_config_source_set(int s) { sim_cfg_src = s; }
 static int sim_bcast_flag = 1;
@@ -382,6 +383,7 @@ static void sim_eapol_from_sta(const uint8_t *f, uint32_t flen)
 static void sim_router(const uint8_t *w, const uint8_t *f, uint32_t flen)
 {
     uint32_t t0, t1, t2; memcpy(&t0, w, 4); memcpy(&t1, w + 4, 4); memcpy(&t2, w + 8, 4);
+    if (sim_router_gone) return;
     sim_tx_frames++;
     if ((t0 & 0xffff) != flen + 32 || ((t0 >> 25) & 0x7f) != (f[0] == 0x08 ? 1u : 0x10u) || !(t1 >> 31) || ((t1 >> 16) & 3) != 2 ||
         ((t1 >> 11) & 31) != 12 || (t1 & 0x3ff) != 1 || (t2 & 15) != ((f[0] >> 4) & 15)) sim_txd_ok = 0;
@@ -852,7 +854,15 @@ int main(void)
     {   uint16_t why = 0;
         sim_beacon_loss();
         int n = mt7902_service(&why);
-        ok("the firmware's beacon-loss event: lost", r == 0 && n == 1 && why == 0xffff && !mt7902_connected()); }
+        ok("the firmware's beacon-loss event alone does not drop the connection", r == 0 && n == 0 && mt7902_connected());
+        g_wrx++;                                     /* the router answered the ARP */
+        for (int i = 0; i < 12 && !n; i++) n = mt7902_service(&why);
+        ok("... and when the router still answers, it stays connected", n == 0 && mt7902_connected() && g_bcn_false == 1);
+        for (int i = 0; i < 3; i++) mt7902_service(&why);   /* what was still on the way in */
+        sim_beacon_loss(); sim_router_gone = 1;
+        for (int i = 0; i < 12 && !n; i++) n = mt7902_service(&why);
+        sim_router_gone = 0;
+        ok("... but if nothing comes back for 8 asks: lost (beacons stopped)", n == 1 && why == 0xffff && !mt7902_connected()); }
 
     r = mt7902_join("HavenNet", "havenpass", line);
     {   /* v0.9.16: the HP at ten minutes -- everything ACKed, nothing back */

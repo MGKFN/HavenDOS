@@ -1,10 +1,18 @@
 # HavenDOS — handoff, 13 December 2026
 
-Current release: **v0.9.16** (Beta, a GitHub pre-release) (codename "Aeolus"),
+Current release: **v0.9.16.1** (Beta, a GitHub pre-release) (codename "Aeolus"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**0.9.16.1 (13 Dec).** The HP on 0.9.16 confirmed that tethering starts by itself
+and saved networks auto-join and reconnect, but Wi-Fi dropped ~30 s after every
+join on the firmware's beacon-loss event (0x13) with the router at -39 dBm.
+That event is now only a hint: the driver ARPs the router over Wi-Fi once a
+second and drops only after 8 asks with nothing back (`g_bcn_check` in
+drivers/mt7902.c). Still to look at: dmesg showed "layout: Settings drew 6240
+cell(s) outside its 90x24 console" on the HP; not reproduced in QEMU (no card).
 
 **0.9.16 "Aeolus" (13 Dec), Wi-Fi for everyone.** On top of 0.9.15.24, which the HP
 confirmed (HTTPS wget, Discord live over Wi-Fi). What the HP showed on 13 Dec, and what

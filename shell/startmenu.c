@@ -800,7 +800,7 @@ void clock_flyout_run(void)
 }
 
 /* ── the quick panel: brightness, memory, processor, storage, uptime ── */
-static int Q_bar_x, Q_bar_w, Q_bri_y, Q_bri_h, Q_btn_x, Q_btn_y, Q_btn_w, Q_btn_h, Q_cpu;
+static int Q_bar_x, Q_bar_w, Q_bri_y, Q_bri_h, Q_btn_x, Q_btn_y, Q_btn_w, Q_btn_h, Q_cpu, Q_wifi_y, Q_wifi_h;
 
 static void q_meter(int x, int y, int w, int h, int pct, uint32_t bg)
 {
@@ -835,6 +835,17 @@ static void quick_paint(int x0, int y0, int x1, int y1)
     fly_frame(&bg);
     int y = F_y + pad;
     char v[48], n[12];
+    /* v0.9.16: Wi-Fi -- the row opens Settings' Wi-Fi page */
+    {
+        extern int mt7902_connected(void); extern const char *mt7902_ssid(void);
+        extern int wifimgr_is_off(void); extern int wifimgr_count(void);
+        const char *w;
+        if (mt7902_connected()) { strcpy(v, mt7902_ssid()); w = v; }
+        else w = wifimgr_is_off() ? "Off" : wifimgr_count() ? "Not connected" : "Set up in Settings";
+        Q_wifi_y = y;
+        q_row(&y, "net", "Wi-Fi", w, -3, bg);
+        Q_wifi_h = y - Q_wifi_y;
+    }
     /* brightness */
     {
         int b = backlight_get();
@@ -895,12 +906,12 @@ static void quick_paint(int x0, int y0, int x1, int y1)
 
 void quick_flyout_run(void)
 {
-    int done = 0, open_mon = 0;
+    int done = 0, open_mon = 0, open_wifi = 0;
     uint32_t next = 0;
     if (!vga_wm_on()) return;
     wm_busy(1);
     fp = vga_wm_font_px();
-    fly_place(fp * 22, fp * 17);
+    fly_place(fp * 22, fp * 20);
     cpu_busy_pct(); Q_cpu = 0;
     mouse_take_wm_clicks(0, 0);
     vga_wm_set_popup(F_x, F_y, F_w, F_h, quick_paint);
@@ -926,6 +937,7 @@ void quick_flyout_run(void)
             int in = cx >= F_x && cx < F_x + F_w && cy >= F_y && cy < F_y + F_h;
             if (!in) done = 1;
             else if (cx >= Q_btn_x && cx < Q_btn_x + Q_btn_w && cy >= Q_btn_y && cy < Q_btn_y + Q_btn_h) { done = 1; open_mon = 1; }
+            else if (cy >= Q_wifi_y && cy < Q_wifi_y + Q_wifi_h) { done = 1; open_wifi = 1; }
         }
         if (k == KEY_LEFT || k == KEY_RIGHT) {
             int b = backlight_get();
@@ -938,4 +950,5 @@ void quick_flyout_run(void)
     wm_busy(0);
     vga_wm_repaint_bar();
     if (open_mon) { chrome_leave_front(); desktop_open_app("system"); }
+    if (open_wifi) { extern void settings_next(const char *section); settings_next("wifi"); chrome_leave_front(); desktop_open_app("settings"); }
 }

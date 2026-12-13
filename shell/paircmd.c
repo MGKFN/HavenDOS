@@ -698,6 +698,8 @@ static void cmd_pair_inner(const char *arg)
    ════════════════════════════════════════════════════════════════════ */
 #include "../include/usb.h"
 #include "../include/klog.h"
+#include "../include/net.h"
+#include "../include/netdev.h"
 
 extern void notif_push(const char *msg);
 extern void net_dhcp_retry_reset(void);
@@ -709,6 +711,7 @@ static int      g_at_tries;
 static uint32_t g_at_next;           /* kpoll ticks: not before this         */
 static int      g_at_have_stored;
 static int      g_at_said_trust;
+static int      g_at_sess_tries;     /* v0.9.16 */
 static int      g_pair_busy;         /* `pair` is running: hands off         */
 static uint32_t g_at_ok, g_at_fail;  /* for `pair auto`                      */
 static char     g_at_last[64] = "nothing yet";
@@ -770,12 +773,32 @@ static int at_session(void)
     return 1;
 }
 
+/* v0.9.16: Kyan, 13 Dec, on 0.9.15.23: "I still need to do commands" --
+   `pair` and then `ifconfig dhcp`. Two reasons the address never came:
+     - net_dhcp_work() stops as soon as the address source is not
+       FALLBACK. After one tethering session (or Wi-Fi, or the boot's own
+       DHCP on another NIC) it was DHCP, so a new plug-in was "done"
+       before it began.
+     - a NIC chosen earlier (Wi-Fi pins itself) kept the network, so the
+       phone's NIC was never the one asked through.
+   So the phone's NIC is made the network's, the old address dropped,
+   and DHCP asked afresh. */
+static void at_take_network(void)
+{
+    int n = netdev_count();
+    for (int i = n - 1; i >= 0; i--)          /* the newest USB NIC: the phone just bound */
+        if (netdev_kind(i) == NET_BUS_USBNET) { netdev_set_active(i); break; }
+    net_set_ip(0, 0, 0);
+    net_config_source_set(NET_CFG_FALLBACK);
+    net_dhcp_retry_reset();
+}
+
 static void at_online(void)
 {
     g_at_state = AT_DONE; g_at_ok++;
     at_note(KLOG_OK, "session open -- iPhone tethering is on");
     notif_push("iPhone tethering is on");
-    net_dhcp_retry_reset();          /* and an address, without `ifconfig dhcp` */
+    at_take_network();               /* and an address, without `ifconfig dhcp` */
 }
 
 static void at_give_up(const char *why, const char *notif)
@@ -871,7 +894,7 @@ static void pair_auto_work(void)
         return;
     }
     if (ph->gen != g_at_gen) {                   /* a new plug-in */
-        g_at_gen = ph->gen; g_at_state = AT_START; g_at_tries = 0; g_at_said_trust = 0;
+        g_at_gen = ph->gen; g_at_state = AT_START; g_at_tries = 0; g_at_said_trust = 0; g_at_sess_tries = 0;
         g_at_next = now + 200u;                  /* 2 s: let it settle, and usbnet bind it */
         at_note(KLOG_INFO, "an iPhone was plugged in");
         return;
@@ -883,8 +906,11 @@ static void pair_auto_work(void)
     case AT_START: {
         int r = lockdown_connect();
         if (r < 0) {
-            /* locked, or still starting its USB side: a few more tries */
-            if (++g_at_tries > 10) at_give_up("lockdownd never answered", "iPhone: unlock it, then unplug and replug it");
+            /* locked, or still starting its USB side. v0.9.16: for two
+               minutes, not thirty seconds -- a phone plugged in locked is
+               the ordinary case, and it answers once it is unlocked */
+            if (g_at_tries == 3) notif_push("iPhone: unlock it to start tethering");
+            if (++g_at_tries > 40) at_give_up("lockdownd never answered", "iPhone: unlock it, then unplug and replug it");
             else g_at_next = now + 300u;
             return;
         }
@@ -893,7 +919,13 @@ static void pair_auto_work(void)
         if (g_at_have_stored) {
             r = at_session();
             if (r == 1) { at_online(); return; }
-            if (r != -2) { at_give_up("the session was refused", "iPhone tethering did not start: `pair` shows why"); return; }
+            if (r != -2) {
+                /* v0.9.16: a few times more before giving up -- right after
+                   plug-in (or unlock) lockdownd can refuse once */
+                lockdown_close();
+                if (++g_at_sess_tries < 5) { at_note(KLOG_INFO, "the session was refused; trying again"); g_at_next = now + 300u; return; }
+                at_give_up("the session was refused", "iPhone tethering did not start: `pair` shows why"); return;
+            }
             /* InvalidHostID: the phone forgot us. Ask again, same keys. */
             at_note(KLOG_INFO, "the phone no longer knows this computer -- asking it again");
             bn_copy(&g_root.n, &g_store.root.n); bn_copy(&g_root.e, &g_store.root.e); bn_copy(&g_root.d, &g_store.root.d);

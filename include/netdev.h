@@ -162,6 +162,7 @@ int      netdev_link_up(int i);
    plugging in the phone is the one who knows. */
 int  netdev_active(void);
 int  netdev_set_active(int i);
+void netdev_unpin(void);            /* v0.9.16: drop the choice; the preferred NIC again */
 int  netdev_preferred(void);
 
 /* Register every NIC the back-ends can find, in preference order, and

@@ -208,6 +208,14 @@ int netdev_set_active(int i)
     return 0;
 }
 
+/* v0.9.16: back to the preferred NIC -- a NIC that was chosen and has
+   since gone down (Wi-Fi disconnected) should not keep the network */
+void netdev_unpin(void)
+{
+    g_pinned = 0;
+    g_active = netdev_preferred();
+}
+
 /* ════════════════════════════════════════════════════════════════════
    The back-ends
    ════════════════════════════════════════════════════════════════════

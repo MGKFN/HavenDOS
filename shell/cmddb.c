@@ -150,7 +150,7 @@ const cmddoc_t cmddb[] = {
       "mv chmod trash" },
 
     { "wifi", NULL, CDB_HW,
-      "wifi\nwifi reset\nwifi firmware\nwifi start\nwifi scan\nwifi join <name or number>\nwifi status\nwifi sizes",
+      "wifi\nwifi reset\nwifi firmware\nwifi start\nwifi scan\nwifi join <name or number>\nwifi status\nwifi disconnect\nwifi connect\nwifi saved\nwifi forget <name>\nwifi auto on|off\nwifi fast on|off\nwifi rate auto|fixed\nwifi sizes",
       "The MT7902 Wi-Fi card: scan, join, online",
       "The Wi-Fi driver, built a step at a time. `wifi` finds the HP's "
       "MediaTek MT7902, wakes it, takes it from its firmware and reads the "
@@ -162,11 +162,21 @@ const cmddoc_t cmddb[] = {
       "channel and lists the networks around: name, channel, signal and "
       "security, numbered. `wifi join <name>` (or the number from that list) "
       "joins a network: authentication, association, and for WPA2 it asks "
-      "for the password (shown as stars, never stored) and does the "
+      "for the password (shown as stars; the password itself is never "
+      "stored -- the key made from it is, in .wifinets, so the network can "
+      "be joined again) and does the "
       "four-way handshake, then gives the card the keys. Then Wi-Fi "
       "becomes the network: it asks the router for an address (DHCP), "
-      "and ping, wget and the rest work over it. A photo of the output is "
-      "what the next step is built on.",
+      "and ping, wget and the rest work over it. From 0.9.16 a network "
+      "joined once is saved, and HavenDOS joins it by itself after boot "
+      "and again whenever the connection is lost (`wifi auto off` stops "
+      "that). `wifi disconnect` leaves the network and stays off until "
+      "`wifi connect` (the strongest saved network). `wifi saved` lists "
+      "the saved networks, `wifi forget <name>` removes one. New keys "
+      "from the router are taken as they come. `wifi fast off` stops "
+      "asking routers for 802.11n rates, `wifi rate fixed` sends at the "
+      "lowest rate (both for when something goes wrong). Settings > "
+      "Wi-Fi does all of this with the mouse.",
       NULL,
       "lspci acpi" },
 

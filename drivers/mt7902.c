@@ -120,9 +120,15 @@ int mt7902_probe(int do_reset, line_fn line)
     pci_enable(p, 1);
 
     uint32_t v;
-    if (hi) {
+    /* v0.9.16: once per boot. Every `wifi`, `wifi status` before joining
+       and `wifi start` mapped BAR0 again, each taking a window of its own;
+       on the HP the third one failed ("could not be mapped", 13 Dec) */
+    static uint32_t mapped_hi, mapped_lo, mapped_v;
+    if (hi && mapped_v && mapped_hi == hi && mapped_lo == lo) v = mapped_v;
+    else if (hi) {
         if (!highfb_map_io(hi, lo, MT_BAR_BYTES, &v)) { line("BAR0 is above 4 GB and could not be mapped."); return -3; }
         line("BAR0 is above 4 GB: paged in.");
+        mapped_hi = hi; mapped_lo = lo; mapped_v = v;
     } else v = lo;
     g_bar = (volatile uint8_t *)(uintptr_t)v;
 
@@ -677,6 +683,9 @@ typedef struct {
     uint8_t rates[16], nrates;          /* Supported + Extended Supported Rates, as sent */
     uint16_t bint, cap;                 /* beacon interval (TU), capability */
     uint8_t group, psk, dtim;           /* RSN group cipher suite type, AKM PSK offered, DTIM period */
+    /* v0.9.16: 802.11n, for the faster rates */
+    uint8_t ht, wmm, ht_ampdu, ht_mcs[2];   /* HT Capabilities seen, WMM seen, A-MPDU params, RX MCS 0-7 / 8-15 */
+    uint16_t ht_cap;                    /* the router's HT capability info */
 } bss_t;
 #define MAX_BSS 32
 static bss_t g_bss[MAX_BSS]; static int g_nbss;
@@ -694,6 +703,15 @@ static uint8_t  g_txs_pid, g_txs_st[128];          /* v0.9.15.14, per PID: 0xff 
 static int      g_txs_n;
 static uint8_t  g_txs_data[128];                   /* v0.9.15.23: PIDs that went out on data frames */
 static uint32_t g_wtx_ack, g_wtx_noack;            /* and what the router said about them */
+/* v0.9.16: data frames at the rate the card's own rate control picks (it
+   was the lowest basic rate, 6 Mb/s on the HP's 5 GHz router, for every
+   frame). If the router stops acknowledging them, back to the fixed rate;
+   if it stops acknowledging that too, the connection is gone. */
+static int      g_rate_fixed, g_rate_fell_back, g_noack_run;
+#define NOACK_FALLBACK 16
+#define NOACK_LOST     48
+static int      g_lost;                            /* the router went away: deauth, disassoc, beacons stopped */
+static uint16_t g_lost_reason;
 static int g_ftype[16];                 /* frames by PKT_TYPE */
 static int g_fdrop[6];                  /* 0 short, 1 type, 2 FCS/band, 3 802.3, 4 too short after header, 5 not beacon */
 static char g_fsum[6][72]; static int g_nfsum;
@@ -726,7 +744,13 @@ static void on_frame_(const uint8_t *b, uint32_t len, int ring)
             if (pid < 128) g_txs_st[pid] = (s0 & (7u << 16)) ? (uint8_t)(0x80 | ((s0 >> 16) & 7)) : 0;
             if (pid < 128 && g_txs_data[pid]) {             /* v0.9.15.23: a data frame of ours */
                 g_txs_data[pid] = 0;
-                if (s0 & (7u << 16)) g_wtx_noack++; else g_wtx_ack++;
+                if (s0 & (7u << 16)) {
+                    g_wtx_noack++; g_noack_run++;
+                    if (!g_rate_fixed && g_noack_run >= NOACK_FALLBACK) {
+                        g_rate_fixed = 1; g_rate_fell_back = 1; g_noack_run = 0;
+                        klog(KLOG_WARN, "wifi: %d data frames in a row not acknowledged at the card's rates; back to the fixed rate", NOACK_FALLBACK);
+                    } else if (g_noack_run >= NOACK_LOST && !g_lost) { g_lost = 1; g_lost_reason = 0xfffe; }
+                } else { g_wtx_ack++; g_noack_run = 0; }
             }
             g_txs_n++;
         }
@@ -777,11 +801,14 @@ static void on_frame_(const uint8_t *b, uint32_t len, int ring)
     int ch = (int)((d3 >> 8) & 0xff), sec = (cap & 0x10) ? SEC_WEP : SEC_OPEN;
     char ssid[33] = "";
     uint8_t rates[16], nrates = 0, group = 0, psk = 0, dtim = 1;
+    uint8_t ht = 0, wmm = 0, ht_ampdu = 0, ht_mcs0 = 0, ht_mcs1 = 0; uint16_t ht_cap = 0;   /* v0.9.16 */
     for (const uint8_t *ie = p + 36; ie + 2 <= end && ie + 2 + ie[1] <= end; ie += 2 + ie[1]) {
         uint8_t id = ie[0], l = ie[1];
         const uint8_t *v = ie + 2;
         if ((id == 1 || id == 50) && l) for (int k = 0; k < l && nrates < 16; k++) rates[nrates++] = v[k];
         if (id == 5 && l >= 2 && v[1]) dtim = v[1];
+        if (id == 45 && l >= 26) { ht = 1; ht_cap = (uint16_t)(v[0] | v[1] << 8); ht_ampdu = v[2]; ht_mcs0 = v[3]; ht_mcs1 = v[4]; }
+        if (id == 221 && l >= 5 && v[0] == 0x00 && v[1] == 0x50 && v[2] == 0xf2 && v[3] == 2) wmm = 1;
         if (id == 48 && l >= 8) {
             group = v[5];
             uint32_t npw2 = (uint32_t)(v[6] | v[7] << 8);
@@ -821,6 +848,7 @@ static void on_frame_(const uint8_t *b, uint32_t len, int ring)
     memcpy(n->rates, rates, nrates); n->nrates = nrates;
     n->bint = (uint16_t)(p[32] | p[33] << 8); n->cap = cap;
     n->group = group; n->psk = psk; n->dtim = dtim;
+    n->ht = ht; n->wmm = wmm; n->ht_cap = ht_cap; n->ht_ampdu = ht_ampdu; n->ht_mcs[0] = ht_mcs0; n->ht_mcs[1] = ht_mcs1;
 }
 
 static void on_frame(const uint8_t *b, uint32_t len) { on_frame_(b, len, 2); }
@@ -1018,6 +1046,10 @@ static const bss_t *g_jb;              /* the network being joined */
 static int g_roc_granted, g_auth_st = -1, g_assoc_st = -1, g_aid, g_eapol, g_got_auth, g_got_assoc;
 static uint8_t g_eapol_buf[256]; static uint32_t g_eapol_len;
 static int g_jrx;                      /* frames from the router seen while joining */
+/* v0.9.16: 802.11n. g_fast is the setting (`wifi fast`); g_ht_try is this
+   attempt asking for it; g_ht is what the router agreed to (its HT
+   Capabilities in the association response). */
+static int g_fast = 1, g_ht_try, g_ht, g_assoc_ht;
 
 /* mt76_rates hw_value of the lowest rate the router calls basic */
 static uint16_t mgmt_rate(const bss_t *b)
@@ -1112,6 +1144,9 @@ static void on_join_frame(const uint8_t *f, uint32_t len, int rssi)
     if (fc0 == 0xb0 && len >= 30) { g_auth_st = f[28] | f[29] << 8; g_got_auth = 1; }   /* authentication */
     else if ((fc0 == 0x10 || fc0 == 0x30) && len >= 30) {                    /* (re)association response */
         g_assoc_st = f[26] | f[27] << 8; g_aid = (f[28] | f[29] << 8) & 0x3fff; g_got_assoc = 1;
+        g_assoc_ht = 0;
+        for (const uint8_t *ie = f + 30; ie + 2 <= f + len && ie + 2 + ie[1] <= f + len; ie += 2 + ie[1])
+            if (ie[0] == 45 && ie[1] >= 26) g_assoc_ht = 1;
     }
     else if ((fc0 & 0x0c) == 0x08) {                                         /* data */
         uint32_t hl = (fc0 & 0x80) ? 26 : 24;
@@ -1146,7 +1181,7 @@ static void pump(uint32_t ms, volatile int *flag)
 /* mt76_connac_mcu_sta_cmd for the router: BASIC, PHY, RA, STATE, WTBL */
 static int sta_rec(int state, int aid)
 {
-    static uint8_t r[128];
+    static uint8_t r[160];
     const bss_t *b = g_jb;
     memset(r, 0, sizeof r);
     int o = 8;
@@ -1182,10 +1217,24 @@ static int sta_rec(int state, int aid)
     /* STA_REC_STATE */
     r[o] = 7; r[o + 2] = 12; r[o + 8] = (uint8_t)state;
     o += 12;
+    /* v0.9.16: 802.11n, once the router said yes to it (mt76_connac_mcu_sta_tlv:
+       STA_REC_HT with the router's HT capabilities; the RA's MCS bitmap and the
+       PHY's HT bit; WTBL_HT with its A-MPDU factor and density) */
+    int ht = state == 2 && g_ht;
+    if (ht) {
+        r[o - 12 - 16 + 6] = b->ht_mcs[0];                   /* STA_REC_RA rx_mcs_bitmask: MCS 0-7 */
+        r[o - 12 - 16 + 7] = g_nss > 1 ? b->ht_mcs[1] : 0;   /* 8-15 with two streams */
+        r[o - 12 - 16 - 12 + 6] |= 0x10;                     /* STA_REC_PHY phy_type |= HT */
+        r[o - 12 - 16 - 12 + 7] = (uint8_t)((b->ht_ampdu & 3) | ((b->ht_ampdu >> 2) & 7) << 2);   /* ampdu: factor, density */
+        r[o] = 0x09; r[o + 2] = 8;                           /* STA_REC_HT */
+        uint16_t hc = (uint16_t)(b->ht_cap & 0x016c);        /* SMPS, short GI 20, RX STBC: what both sides do */
+        r[o + 4] = (uint8_t)hc; r[o + 5] = (uint8_t)(hc >> 8);
+        o += 8;
+    }
     /* STA_REC_WTBL: header, GENERIC, RX, HDR_TRANS */
     int w = o;
     r[o] = 13; o += 4;
-    r[o] = WCID_AP; r[o + 1] = 1; r[o + 2] = 3; o += 8;      /* wlan idx, RESET_AND_SET, 3 TLVs */
+    r[o] = WCID_AP; r[o + 1] = 1; r[o + 2] = (uint8_t)(ht ? 4 : 3); o += 8;   /* wlan idx, RESET_AND_SET, TLVs */
     r[o] = 0; r[o + 2] = 20; memcpy(r + o + 4, b->bssid, 6);
     r[o + 16] = (uint8_t)aid; r[o + 17] = (uint8_t)(aid >> 8);         /* partial_aid */
     o += 20;
@@ -1193,8 +1242,12 @@ static int sta_rec(int state, int aid)
     o += 12;
     r[o] = 6; r[o + 2] = 8; r[o + 4] = 1; r[o + 6] = 1;       /* to_ds, no_rx_trans */
     o += 8;
+    if (ht) {                                                /* WTBL_HT: ht, ldpc, af, mm */
+        r[o] = 2; r[o + 2] = 8; r[o + 4] = 1; r[o + 6] = (uint8_t)(b->ht_ampdu & 3); r[o + 7] = (uint8_t)((b->ht_ampdu >> 2) & 7);
+        o += 8;
+    }
     r[w + 2] = (uint8_t)(o - w);
-    r[2] = 5;                                                /* tlv_num */
+    r[2] = (uint8_t)(ht ? 6 : 5);                            /* tlv_num */
     int n = mcu(0x03 | MCU_UNI, r, (uint32_t)o, 1);
     return n < 0 ? n : (n >= 8 && le32(g_ans + 36 + 4)) ? -5 : 0;
 }
@@ -1220,13 +1273,13 @@ static int sta_rec_bss(void)
 }
 
 /* mt76_connac_mcu_uni_add_bss (BASIC + QBSS) and uni_set_chctx (RLM) */
-static int bss_join(void)
+static int bss_join_(int active)
 {
     const bss_t *b = g_jb;
     uint8_t r[4 + 32 + 8];
     memset(r, 0, sizeof r);
     r[4] = 0; r[6] = 32;
-    r[8] = 1;                                                /* active */
+    r[8] = (uint8_t)active;                                  /* active (v0.9.16: 0 to leave) */
     uint32_t ct = 0x10001; memcpy(r + 12, &ct, 4);           /* CONNECTION_INFRA_STA */
     r[16] = 0;                                               /* conn_state: connected */
     memcpy(r + 18, b->bssid, 6);
@@ -1234,10 +1287,11 @@ static int bss_join(void)
     r[26] = (uint8_t)b->bint; r[27] = (uint8_t)(b->bint >> 8);
     r[28] = b->dtim;
     r[29] = b->ch <= 14 ? 0x06 : 0x01;                       /* phymode: B|G, or A */
+    if (g_ht) r[29] |= b->ch <= 14 ? 0x08 : 0x10;            /* v0.9.16: + GN, or + AN */
     r[32] = b->ch <= 14 ? 0x03 : 0x08;                       /* nonht_basic_phy */
     r[36] = 15; r[38] = 8;                                   /* QBSS, qos 0 */
     int n = mcu(0x02 | MCU_UNI, r, sizeof r, 1);
-    if (n < 0) return n;
+    if (n < 0 || !active) return n < 0 ? n : 0;
     uint8_t c[4 + 16];
     memset(c, 0, sizeof c);
     c[4] = 2; c[6] = 16;                                     /* RLM */
@@ -1246,6 +1300,26 @@ static int bss_join(void)
     c[14] = 1;                                               /* short slot */
     c[17] = b->ch <= 14 ? 0 : 1;                             /* nl80211 band */
     n = mcu(0x02 | MCU_UNI, c, sizeof c, 1);
+    return n < 0 ? n : 0;
+}
+
+static int bss_join(void) { return bss_join_(1); }
+
+/* v0.9.16: mt7921_mac_sta_remove for the router -- the network record off
+   (uni_add_bss, not active), then the station record with only BASIC,
+   conn_state DISCONNECT and extra_info VER (mt76_connac_mcu_sta_basic_tlv
+   with enable false) */
+static int sta_rec_remove(void)
+{
+    uint8_t r[8 + 20];
+    memset(r, 0, sizeof r);
+    r[0] = 0; r[1] = WCID_AP; r[2] = 1; r[4] = 1;
+    r[8] = 0; r[10] = 20;
+    uint32_t ct = 0x10002; memcpy(r + 12, &ct, 4);
+    r[16] = 0;                                               /* CONN_STATE_DISCONNECT */
+    memcpy(r + 20, g_jb->bssid, 6);
+    r[26] = 1;                                               /* EXTRA_INFO_VER, not NEW */
+    int n = mcu(0x03 | MCU_UNI, r, sizeof r, 1);
     return n < 0 ? n : 0;
 }
 
@@ -1345,12 +1419,18 @@ int wpa_unwrap(const uint8_t kek[16], const uint8_t *c, uint32_t n, uint8_t *p)
 static uint8_t g_rsn_ie[22]; static uint32_t g_rsn_len;     /* exactly what the association sent */
 static uint8_t g_ptk[48], g_gtk[32], g_gtk_len, g_gtk_id;
 static uint8_t g_snonce[32], g_replay[8], g_pmk_keep[32];
+/* v0.9.16: kept while connected, for a new pairwise key (a 4-way handshake
+   the router starts again) and for `wifi` to save the network. Zeroed on
+   disconnect. Never printed, never logged. */
+static uint8_t g_pmk[32]; static int g_have_pmk;
+static const uint8_t *g_kck = g_ptk;                        /* the KCK the next MIC is made with */
+static int g_eapol_protect;                                 /* 1: EAPOL goes out encrypted (connected) */
 
 static void key_mic(uint8_t *e, uint32_t len)
 {
     uint8_t h[20];
     memset(e + 81, 0, 16);
-    hmac_sha1(g_ptk, 16, e, len, h);
+    hmac_sha1(g_kck, 16, e, len, h);
     memcpy(e + 81, h, 16);
 }
 static int send_eapol(uint8_t ver, uint16_t info, const uint8_t *nonce, const uint8_t *kd, uint32_t kdl)
@@ -1358,7 +1438,7 @@ static int send_eapol(uint8_t ver, uint16_t info, const uint8_t *nonce, const ui
     static uint8_t f[24 + 8 + 99 + 64];
     const bss_t *b = g_jb;
     memset(f, 0, sizeof f);
-    f[0] = 0x08; f[1] = 0x01;                                /* data, to the router */
+    f[0] = 0x08; f[1] = g_eapol_protect ? 0x41 : 0x01;       /* data, to the router (v0.9.16: encrypted once keys are in) */
     memcpy(f + 4, b->bssid, 6); memcpy(f + 10, g_mac, 6); memcpy(f + 16, b->bssid, 6);
     g_sn = (uint16_t)((g_sn + 1) & 0xfff);
     f[22] = (uint8_t)(g_sn << 4); f[23] = (uint8_t)(g_sn >> 4);
@@ -1393,17 +1473,25 @@ static int install_key(int wcid, int pairwise, uint8_t id, const uint8_t *key)
 
 /* the handshake, from message 1 (already in g_eapol_buf) to message 4 */
 static uint8_t g_eapol_buf_m1[256];
-static int handshake(const char *pass, line_fn line)
+/* the GTK KDE out of unwrapped key data */
+static void take_gtk(const uint8_t *kd, uint32_t n)
+{
+    for (uint32_t o = 0; o + 2 <= n && kd[o] != 0; o += 2u + kd[o + 1])
+        if (kd[o] == 0xdd && kd[o + 1] >= 6 + 16 && o + 2u + kd[o + 1] <= n &&
+            kd[o + 2] == 0x00 && kd[o + 3] == 0x0f && kd[o + 4] == 0xac && kd[o + 5] == 1) {
+            g_gtk_id = kd[o + 6] & 3;
+            g_gtk_len = (uint8_t)(kd[o + 1] - 6); if (g_gtk_len > 32) g_gtk_len = 32;
+            memcpy(g_gtk, kd + o + 8, g_gtk_len);
+        }
+}
+
+static int handshake(const uint8_t *pmk_in, line_fn line)
 {
     const bss_t *b = g_jb;
     uint8_t pmk[32];
     memcpy(g_eapol_buf_m1, g_eapol_buf, sizeof g_eapol_buf_m1);
-    if (!pass || strlen(pass) < 8 || strlen(pass) > 63) { line("A WPA2 password is 8 to 63 characters."); return -1; }
-    line("Turning the password into the key (PBKDF2, 4096 rounds)...");
-    extern uint32_t boot_ms(void) __attribute__((weak));
-    uint32_t t0 = boot_ms ? boot_ms() : 0;
-    wpa_pmk(pass, (const uint8_t *)b->ssid, (uint32_t)strlen(b->ssid), pmk);
-    if (boot_ms) SAY("  (%u characters, key in %u ms)", (uint32_t)strlen(pass), boot_ms() - t0);
+    memcpy(pmk, pmk_in, 32);
+    g_kck = g_ptk; g_eapol_protect = 0;
     /* v0.9.15.16: the router may have sent message 1 again while that ran, each
        time with a higher replay counter -- answer the newest, not the first */
     g_eapol = 0;
@@ -1466,12 +1554,7 @@ static int handshake(const char *pass, line_fn line)
         if ((info & 0x1000) && kdl >= 24 && kdl % 8 == 0 && 99 + kdl <= len) {   /* encrypted key data */
             static uint8_t kd[256];
             if (kdl - 8 > sizeof kd || !wpa_unwrap(g_ptk + 16, e + 99, (kdl - 8) / 8, kd)) { line("The group key did not unwrap."); return -1; }
-            for (uint32_t o = 0; o + 2 <= kdl - 8 && kd[o] != 0; o += 2u + kd[o + 1])
-                if (kd[o] == 0xdd && kd[o + 1] >= 6 + 16 && kd[o + 2] == 0x00 && kd[o + 3] == 0x0f && kd[o + 4] == 0xac && kd[o + 5] == 1) {
-                    g_gtk_id = kd[o + 6] & 3;
-                    g_gtk_len = (uint8_t)(kd[o + 1] - 6); if (g_gtk_len > 32) g_gtk_len = 32;
-                    memcpy(g_gtk, kd + o + 8, g_gtk_len);
-                }
+            take_gtk(kd, kdl - 8);
         }
         SAY("Message 3 of 4 checks out (MIC good)%s.", g_gtk_len ? ", group key received" : "");
         if (send_eapol(ver, 0x030a, 0, 0, 0) < 0) { line("Message 4 did not leave the ring."); return -1; }
@@ -1483,10 +1566,11 @@ static int handshake(const char *pass, line_fn line)
         if (g_gtk_len && install_key(WCID_BSS, 0, g_gtk_id, g_gtk) < 0) line("(the card did not confirm the group key)");
         if (g_gtk_len && install_key(WCID_AP, 1, g_gtk_id, g_gtk) < 0) line("(the card did not take the group key on the router's entry)");
         if (install_key(WCID_AP, 1, 0, g_ptk + 32) < 0) line("(the card did not confirm the pairwise key)");
+        memcpy(g_pmk, g_pmk_keep, 32); g_have_pmk = 1;      /* v0.9.16: for a rekey, and to save the network */
         memset(g_pmk_keep, 0, 32);
         return 0;
     }
-    SAY("No message 3 came; the router sent message 1 again %d times (password: %u characters).", repeats, (uint32_t)strlen(pass));
+    SAY("No message 3 came; the router sent message 1 again %d times.", repeats);
     if (repeats && g_txs_st[g_txs_pid] == 0)
         line("The router heard message 2 and did not accept it: most likely the password (capitals count). A photo of this helps.");
     else line("A photo of this helps.");
@@ -1516,6 +1600,11 @@ static void on_data_frame(const uint8_t *f, uint32_t len, int rssi)
     (void)rssi;
     if (!g_jb || len < 24) return;
     uint8_t fc0 = f[0], fc1 = f[1];
+    /* v0.9.16: the router sending us away (deauthentication, disassociation) */
+    if ((fc0 == 0xc0 || fc0 == 0xa0) && !memcmp(f + 10, g_jb->bssid, 6) && (!memcmp(f + 4, g_mac, 6) || (f[4] & 1))) {
+        if (!g_lost) { g_lost = 1; g_lost_reason = len >= 26 ? (uint16_t)(f[24] | f[25] << 8) : 0; }
+        return;
+    }
     if ((fc0 & 0x0c) != 0x08 || (fc1 & 3) != 2) return;          /* data, FromDS only */
     if (memcmp(f + 10, g_jb->bssid, 6)) return;                   /* from our router */
     if (!(f[4] & 1) && memcmp(f + 4, g_mac, 6)) return;           /* to us, or group */
@@ -1535,7 +1624,7 @@ static void on_data_frame(const uint8_t *f, uint32_t len, int rssi)
     }
     if ((fc0 & 0x40) || len < hl + 8) return;                     /* null data */
     const uint8_t *l = f + hl;
-    if (l[0] == 0xaa && l[1] == 0xaa && l[6] == 0x88 && l[7] == 0x8e && !(fc1 & 0x40)) {   /* EAPOL (rekey) */
+    if (l[0] == 0xaa && l[1] == 0xaa && l[6] == 0x88 && l[7] == 0x8e) {   /* EAPOL (rekey; v0.9.16: decrypted ones too) */
         g_eapol_len = len - hl - 8; if (g_eapol_len > sizeof g_eapol_buf) g_eapol_len = sizeof g_eapol_buf;
         memcpy(g_eapol_buf, l + 8, g_eapol_len); g_eapol++;
         return;
@@ -1602,7 +1691,110 @@ static void on_data_hdrtrans(const uint8_t *e, uint32_t len, uint32_t d1)
     if (e[12] == 0x08 && e[13] == 0x06) g_w_arp++;
     if (e[12] == 0x08 && e[13] == 0x00) g_w_ip++;
 }
-static void on_conn_event(const uint8_t *b, uint32_t len) { on_join_event(b, len); }
+static void on_conn_event(const uint8_t *b, uint32_t len)
+{   /* v0.9.16: MCU_EVENT_BSS_BEACON_LOSS (eid 0x13, not a UNI event): the
+       firmware stopped hearing the router -- mt7921_mcu_connection_loss_event */
+    if (len >= 36 && ((le32(b) >> 27) & 0x1f) == 7 && ((le32(b) >> 16) & 0xf) != 1 && b[28] == 0x13 && !(b[30] & 2)) {
+        if (!g_lost) { g_lost = 1; g_lost_reason = 0xffff; }
+        return;
+    }
+    on_join_event(b, len);
+}
+
+/* ── v0.9.16: new keys while connected ─────────────────────────────────
+   The router changes keys on a timer (hostapd: the group key every hour
+   by default, some routers every few minutes), and a station that does
+   not answer is thrown off -- with 0.9.15 the HP would drop off Wi-Fi
+   about an hour in. Two kinds (802.11-2020 12.7.6, 12.7.7):
+     group key handshake  message 1/2: MIC'd with the KCK, the new GTK
+                          wrapped with the KEK -> install it, answer 2/2
+     a new 4-way          message 1 again, pairwise: a new PTK from the
+                          PMK we kept, message 2; message 3 -> message 4,
+                          then the new keys go to the card
+   Both answers go out encrypted with the key in use, as Linux sends them.
+   Run from the receive path and from mt7902_service(), never inside
+   itself (install_key() talks to the card, which delivers more frames). */
+static uint8_t  g_ptk_new[48], g_anonce_new[32];
+static int      g_ptk_rekey, g_in_eapol;
+static uint32_t g_rekey_group, g_rekey_ptk, g_rekey_bad;
+static void eapol_connected(void)
+{
+    if (!g_eapol || g_in_eapol || !g_connected || !g_jb) return;
+    g_in_eapol = 1;
+    g_eapol = 0;
+    static uint8_t e[256]; uint32_t n = g_eapol_len;
+    memcpy(e, g_eapol_buf, n);
+    uint16_t info; uint8_t ver; uint32_t len;
+    if (n < 99 || e[1] != 3) goto out;
+    info = (uint16_t)(e[5] << 8 | e[6]); ver = (uint8_t)(info & 7);
+    len = 4u + (uint32_t)(e[2] << 8 | e[3]);
+    if (len > n || len < 99) goto out;
+    if (memcmp(e + 9, g_replay, 8) <= 0) { g_rekey_bad++; goto out; }   /* replayed (the counter is big-endian) */
+    if (info & 0x0008) {                                          /* pairwise: a new 4-way */
+        if (!(info & 0x0100)) {                                   /* message 1 */
+            if (!g_have_pmk) goto out;
+            {   br_sha1_context c; uint8_t h[20]; uint32_t r[8];
+                for (int i = 0; i < 8; i++) r[i] = entropy_u32();
+                br_sha1_init(&c); br_sha1_update(&c, r, sizeof r); br_sha1_update(&c, e + 17, 32); br_sha1_out(&c, h);
+                memcpy(g_snonce, h, 20);
+                for (int i = 0; i < 8; i++) r[i] = entropy_u32();
+                br_sha1_init(&c); br_sha1_update(&c, r, sizeof r); br_sha1_update(&c, h, 20); br_sha1_out(&c, h);
+                memcpy(g_snonce + 20, h, 12); }
+            memcpy(g_anonce_new, e + 17, 32);
+            memcpy(g_replay, e + 9, 8);
+            wpa_ptk(g_pmk, g_jb->bssid, g_mac, g_anonce_new, g_snonce, g_ptk_new);
+            g_kck = g_ptk_new; g_eapol_protect = 1;
+            send_eapol(e[0], (uint16_t)(0x0108 | ver), g_snonce, g_rsn_ie, g_rsn_len);
+            g_kck = g_ptk;
+            g_ptk_rekey = 1;
+            klog(KLOG_INFO, "wifi: the router started a new pairwise key");
+        } else if (g_ptk_rekey) {                                 /* message 3 */
+            uint8_t mic[16], h[20];
+            memcpy(mic, e + 81, 16); memset(e + 81, 0, 16);
+            hmac_sha1(g_ptk_new, 16, e, len, h);
+            if (memcmp(mic, h, 16) || memcmp(e + 17, g_anonce_new, 32)) { g_rekey_bad++; goto out; }
+            memcpy(g_replay, e + 9, 8);
+            uint32_t kdl = (uint32_t)(e[97] << 8 | e[98]);
+            g_gtk_len = 0;
+            if ((info & 0x1000) && kdl >= 24 && kdl % 8 == 0 && 99 + kdl <= len) {
+                static uint8_t kd[256];
+                if (kdl - 8 <= sizeof kd && wpa_unwrap(g_ptk_new + 16, e + 99, (kdl - 8) / 8, kd)) take_gtk(kd, kdl - 8);
+            }
+            g_kck = g_ptk_new; g_eapol_protect = 1;
+            send_eapol(e[0], (uint16_t)(0x0308 | ver), 0, 0, 0);
+            memcpy(g_ptk, g_ptk_new, 48);
+            g_kck = g_ptk;
+            memset(g_ptk_new, 0, sizeof g_ptk_new);
+            g_ptk_rekey = 0;
+            if (g_gtk_len) { install_key(WCID_BSS, 0, g_gtk_id, g_gtk); install_key(WCID_AP, 1, g_gtk_id, g_gtk); }
+            install_key(WCID_AP, 1, 0, g_ptk + 32);
+            g_rekey_ptk++;
+            klog(KLOG_OK, "wifi: new pairwise key installed");
+        }
+    } else if ((info & 0x0100) && (info & 0x0080)) {               /* group message 1/2: MIC, Ack */
+        uint8_t mic[16], h[20];
+        memcpy(mic, e + 81, 16); memset(e + 81, 0, 16);
+        hmac_sha1(g_ptk, 16, e, len, h);
+        if (memcmp(mic, h, 16)) { g_rekey_bad++; goto out; }
+        uint32_t kdl = (uint32_t)(e[97] << 8 | e[98]);
+        if (!(info & 0x1000) || kdl < 24 || kdl % 8 || 99 + kdl > len) { g_rekey_bad++; goto out; }
+        static uint8_t kd[256];
+        if (kdl - 8 > sizeof kd || !wpa_unwrap(g_ptk + 16, e + 99, (kdl - 8) / 8, kd)) { g_rekey_bad++; goto out; }
+        g_gtk_len = 0;
+        take_gtk(kd, kdl - 8);
+        memset(kd, 0, sizeof kd);
+        if (!g_gtk_len) { g_rekey_bad++; goto out; }
+        memcpy(g_replay, e + 9, 8);
+        g_kck = g_ptk; g_eapol_protect = 1;
+        send_eapol(e[0], (uint16_t)(0x0300 | ver), 0, 0, 0);    /* 2/2: MIC, Secure */
+        install_key(WCID_BSS, 0, g_gtk_id, g_gtk);
+        install_key(WCID_AP, 1, g_gtk_id, g_gtk);
+        g_rekey_group++;
+        klog(KLOG_OK, "wifi: new group key (id %u) installed", (uint32_t)g_gtk_id);
+    }
+out:
+    g_in_eapol = 0;
+}
 
 static int wifi_send(int unit, const void *data, uint16_t len)
 {
@@ -1619,7 +1811,7 @@ static int wifi_send(int unit, const void *data, uint16_t len)
     memcpy(f + 24, snap, 6);
     memcpy(f + 30, e + 12, (uint32_t)len - 12);                   /* EtherType + payload */
     g_wtx++;
-    if (tx_frame(f, 30u + len - 12u, WCID_AP, 1) < 0) return -1;
+    if (tx_frame(f, 30u + len - 12u, WCID_AP, g_rate_fixed) < 0) return -1;   /* v0.9.16: the card's rate control */
     g_txs_data[g_txs_pid] = 1;                                    /* v0.9.15.23: count the router's ACKs */
     return 0;   /* v0.9.15.24: 0 on success, as every other NIC here; it was the length, and TCP read that as failure */
 }
@@ -1632,6 +1824,7 @@ static uint16_t wifi_recv(int unit, void *buf, uint16_t max)
         while ((b = rx_next(&len))) { on_conn_event(b, len); rx_done(); }
         rxd_drain();
     }
+    if (g_eapol) eapol_connected();                              /* v0.9.16: a rekey */
     if (g_wqt == g_wqh) return 0;
     uint16_t n = g_wql[g_wqt] < max ? g_wql[g_wqt] : max;
     memcpy(buf, g_wq[g_wqt], n);
@@ -1651,18 +1844,19 @@ extern uint32_t net_get_ip(void);
 extern uint32_t net_get_gw(void);
 
 /* after the handshake: the stack gets a NIC, and asks for an address */
-static void go_online(line_fn line)
+static int go_online(line_fn line)
 {
-    g_connected = 1; g_wqh = g_wqt = 0; g_wrx = g_wtx = g_wdrop_enc = 0; g_nwdrop = 0;
+    g_connected = 1; g_eapol = 0; g_wqh = g_wqt = 0; g_wrx = g_wtx = g_wdrop_enc = 0; g_nwdrop = 0;
     g_w_us = g_w_group = g_w_arp = g_w_ip = g_w_dhcp = g_w_amsdu = 0;
     g_join_sink = on_data_frame; g_frame_sink = on_frame; g_ev_hook = on_conn_event; g_hdrtrans_sink = on_data_hdrtrans;
     if (g_netdev < 0) g_netdev = netdev_register(&WIFI_OPS, NET_BUS_WIFI, 0);
-    if (g_netdev < 0) { line("The network stack has no room for another NIC."); return; }
+    if (g_netdev < 0) { line("The network stack has no room for another NIC."); return -1; }
     netdev_set_active(g_netdev);
     line("Wi-Fi is now the network. Asking the router for an address (DHCP)...");
     net_set_ip(0, 0, 0);                                  /* v0.9.15.18: forget the last NIC's address (the HP kept the iPhone's) */
     dhcp_set_broadcast_flag(0);                           /* v0.9.15.17: the answer to us, pairwise-encrypted */
     int got = dhcp_request();
+    if (!got) got = dhcp_request();                       /* v0.9.16: once more, a router can be slow the first time */
     dhcp_set_broadcast_flag(1);
     if (got) {
         uint32_t ip = net_get_ip(), gw = net_get_gw();
@@ -1675,6 +1869,7 @@ static void go_online(line_fn line)
         SAY("  last frame out: %s", txs_str(g_txs_pid));
         SAY("  keys given: pairwise on entry %u, group key id %u on entries %u and %u", (uint32_t)WCID_AP, (uint32_t)g_gtk_id, (uint32_t)WCID_BSS, (uint32_t)WCID_AP);
     }
+    return got ? 0 : -1;
 }
 
 int mt7902_net_security(const char *want, line_fn line)
@@ -1713,6 +1908,11 @@ int mt7902_status(line_fn line)
         g_rx_size[0], g_rx_size[1], g_rx_size[2], g_rx_size[3], g_rx_size[4], g_rx_size[5]);
     SAY("Card: %u frames with a bad checksum (FCS) since the last look.",
         rr(MIB[0] + 0x698u) >> 16);
+    /* v0.9.16 */
+    SAY("Rates: %s, %s.%s", g_ht ? "802.11n (MCS)" : "802.11a/g (legacy)",
+        g_rate_fixed ? "fixed at the lowest basic rate" : "chosen by the card",
+        g_rate_fell_back ? " (fell back: the router stopped ACKing the card's choice)" : "");
+    SAY("New keys from the router: %u group, %u pairwise (%u refused).", g_rekey_group, g_rekey_ptk, g_rekey_bad);
     return 0;
 }
 
@@ -1743,27 +1943,43 @@ int mt7902_sizes(line_fn line)
     return 0;
 }
 
-int mt7902_join(const char *ssid, const char *pass, line_fn line)
+/* v0.9.16: off the network, here and in the card. send_deauth: we are
+   leaving (`wifi disconnect`); not when the router already sent us away. */
+extern void net_config_source_set(int s);
+extern void netdev_unpin(void);
+static void leave(int send_deauth)
 {
-    static char want[40];
-    int k = 0;
-    while (*ssid == ' ' || *ssid == '"') ssid++;
-    for (; ssid[k] && k < 39; k++) want[k] = ssid[k];
-    while (k && (want[k - 1] == ' ' || want[k - 1] == '"')) k--;
-    want[k] = 0;
-    if (!want[0]) { line("Which network? wifi join <name>, or wifi join <number> from the list."); return -1; }
-    if (!g_nbss) { line("Scanning first..."); if (mt7902_scan(line) < 0) return -1; }
-    int i = pick(want);
-    if (i < 0) { SAY("\"%s\" was not in the last scan. Check the name (capitals count), or scan again.", want); return -1; }
-    g_jb = &g_bss[i];
-    const bss_t *b = g_jb;
-    SAY("Joining %s: %s, channel %u, %d dBm, %s.", b->ssid[0] ? b->ssid : "(hidden)", mac_str(b->bssid), b->ch, b->rssi, SEC_NAME[b->sec]);
-    if (b->sec == SEC_WEP || b->sec == SEC_WPA || b->sec == SEC_WPA3) { SAY("%s networks are not supported yet: open and WPA2 first.", SEC_NAME[b->sec]); return -1; }
-    if (b->sec == SEC_WPA2 && !b->psk) { line("This WPA2 network does not offer a password login (PSK): not supported."); return -1; }
+    if (!g_jb) return;
+    int was = g_connected;
+    g_connected = 0;                                         /* wifi_link() says down from here */
+    g_ev_hook = on_join_event; g_join_sink = 0; g_hdrtrans_sink = 0;   /* the card's answers, nothing else */
+    if (send_deauth) {
+        uint8_t f[26];
+        mgmt_hdr(f, 0xc0, g_jb->bssid);
+        f[24] = 3; f[25] = 0;                                /* WLAN_REASON_DEAUTH_LEAVING */
+        tx_frame(f, sizeof f, WCID_AP, 1);
+        pump(20, 0);
+    }
+    bss_join_(0);
+    sta_rec_remove();
+    g_ev_hook = 0; g_frame_sink = 0;
+    memset(g_ptk, 0, sizeof g_ptk); memset(g_gtk, 0, sizeof g_gtk); memset(g_ptk_new, 0, sizeof g_ptk_new);
+    memset(g_pmk, 0, sizeof g_pmk); g_have_pmk = 0; g_ptk_rekey = 0;
+    g_eapol_protect = 0; g_kck = g_ptk;
+    if (was && g_netdev >= 0) {                              /* the stack: no address from a network we left */
+        net_set_ip(0, 0, 0);
+        net_config_source_set(0);                            /* NET_CFG_FALLBACK: DHCP may ask on the next NIC */
+        netdev_unpin();
+    }
+}
 
+/* the parts of a join that a retry repeats; the PMK is already made */
+static int join_once(const bss_t *b, const uint8_t *pmk, int want_hs, line_fn line)
+{
     g_auth_st = g_assoc_st = -1; g_aid = 0; g_eapol = 0; g_jrx = 0; g_got_auth = g_got_assoc = 0;
-    g_connected = 0;
+    g_connected = 0; g_lost = 0; g_noack_run = 0; g_ht = 0; g_assoc_ht = 0;
     g_ev_hook = on_join_event; g_join_sink = on_join_frame; g_frame_sink = on_frame;
+    g_eapol_protect = 0; g_kck = g_ptk;
     int rc = -1;
     if (sta_rec(0, 0) < 0) { line("The card did not take the router's station record."); goto out; }
     if (roc_join(3000) < 0) { line("The card did not move to the router's channel (no ROC grant)."); goto out; }
@@ -1781,7 +1997,7 @@ int mt7902_join(const char *ssid, const char *pass, line_fn line)
     line("Authenticated. Associating...");
 
     for (int tries = 0; tries < 3 && !g_got_assoc; tries++) {
-        static uint8_t f[160];
+        static uint8_t f[220];
         mgmt_hdr(f, 0x00, b->bssid);
         int o = 24;
         uint16_t cap = 0x0001 | (b->cap & 0x0420) | (b->sec != SEC_OPEN ? 0x0010 : 0);  /* ESS, short preamble/slot as the router, privacy */
@@ -1799,17 +2015,36 @@ int mt7902_join(const char *ssid, const char *pass, line_fn line)
             memcpy(g_rsn_ie, f + o, sizeof rsn); g_rsn_len = sizeof rsn;   /* message 2 repeats it exactly */
             o += (int)sizeof rsn;
         }
+        if (g_ht_try) {
+            /* v0.9.16: HT Capabilities -- 20 MHz, SM power save off, short GI,
+               A-MPDU up to 64 KB, MCS 0-7 (0-15 with two streams) -- and the
+               WMM element, without which hostapd and most routers treat a
+               station as 802.11g whatever else it says */
+            uint8_t *h = f + o;
+            memset(h, 0, 28);
+            h[0] = 45; h[1] = 26;
+            h[2] = 0x2c; h[3] = 0x01;                        /* SMPS disabled, SGI 20, RX STBC 1 */
+            h[4] = 0x03;                                     /* max A-MPDU 64 KB, no spacing */
+            h[5] = 0xff; h[6] = g_nss > 1 ? 0xff : 0x00;      /* RX MCS bitmask */
+            o += 28;
+            static const uint8_t wmm[9] = { 221, 7, 0x00, 0x50, 0xf2, 2, 0, 1, 0 };
+            memcpy(f + o, wmm, sizeof wmm); o += (int)sizeof wmm;
+        }
         if (tx_frame(f, (uint32_t)o, WCID_AP, 1) < 0) { line("The association frame did not leave the ring."); goto out; }
         pump(400, &g_got_assoc);
     }
-    if (g_assoc_st < 0) { line("No answer to the association request."); goto out; }
-    if (g_assoc_st) { SAY("The router refused the association: status %d.", g_assoc_st); goto out; }
-    SAY("Associated, AID %d.", g_aid);
+    if (g_assoc_st < 0) { line("No answer to the association request."); rc = -4; goto out; }
+    if (g_assoc_st) { SAY("The router refused the association: status %d.", g_assoc_st); rc = -4; goto out; }
+    g_ht = g_ht_try && g_assoc_ht;
+    SAY("Associated, AID %d%s.", g_aid, g_ht ? ", 802.11n" : "");
     if (bss_join() < 0) line("(the card did not confirm the network record)");
     if (sta_rec(2, g_aid) < 0) line("(the card did not confirm the station record)");
     if (sta_rec_bss() < 0) line("(the card did not confirm the network's own record)");
 
-    if (b->sec == SEC_OPEN) { line("Joined an open network. Step 4 of 5 done."); go_online(line); return 0; }
+    if (b->sec == SEC_OPEN) {
+        line("Joined an open network. Step 4 of 5 done.");
+        return go_online(line) < 0 ? -3 : 0;
+    }
     line("Waiting for the router's first handshake message (EAPOL 1 of 4)...");
     pump(3000, &g_eapol);
     if (!g_eapol) { line("No handshake message came. A photo of this helps."); goto out; }
@@ -1819,20 +2054,153 @@ int mt7902_join(const char *ssid, const char *pass, line_fn line)
             uint16_t info = (uint16_t)(e[5] << 8 | e[6]);
             SAY("Handshake message 1 of 4: key info %04x, ANonce %02x%02x%02x%02x%02x%02x%02x%02x...",
                 info, e[17], e[18], e[19], e[20], e[21], e[22], e[23], e[24]);
-            if (!pass || !pass[0]) {
+            if (!want_hs) {
                 line("Step 4a done: authenticated, associated, and the router started the WPA2 handshake.");
                 line("(No password given, so it stops here.)");
                 rc = 0;
-            } else if ((rc = handshake(pass, line)) == 0) {
+            } else if ((rc = handshake(pmk, line)) == 0) {
                 SAY("Connected to %s with WPA2. Step 4 of 5 done.", b->ssid);
-                go_online(line);
-                return 0;                                    /* keep listening: the sinks stay */
+                return go_online(line) < 0 ? -3 : 0;          /* keep listening: the sinks stay */
             }
         } else SAY("An EAPOL frame came, %u bytes, but not a key message.", g_eapol_len);
     }
 out:
     g_ev_hook = 0; g_join_sink = 0; g_frame_sink = 0; g_hdrtrans_sink = 0;
     return rc;
+}
+
+/* v0.9.16: the HT fallback is remembered per router for this boot */
+static uint8_t g_noht_bssid[4][6]; static int g_nnoht;
+static int noht(const uint8_t *bssid)
+{
+    for (int i = 0; i < g_nnoht && i < 4; i++) if (!memcmp(g_noht_bssid[i], bssid, 6)) return 1;
+    return 0;
+}
+
+/* pass (a password, turned into the PMK here) or pmk (a saved network's) */
+static int join_common(const char *ssid, const char *pass, const uint8_t *pmk_in, line_fn line)
+{
+    static char want[40];
+    int k = 0;
+    while (*ssid == ' ' || *ssid == '"') ssid++;
+    for (; ssid[k] && k < 39; k++) want[k] = ssid[k];
+    while (k && (want[k - 1] == ' ' || want[k - 1] == '"')) k--;
+    want[k] = 0;
+    if (!want[0]) { line("Which network? wifi join <name>, or wifi join <number> from the list."); return -1; }
+    if (!g_nbss) { line("Scanning first..."); if (mt7902_scan(line) < 0) return -1; }
+    int i = pick(want);
+    if (i < 0) { SAY("\"%s\" was not in the last scan. Check the name (capitals count), or scan again.", want); return -1; }
+    if (g_connected) { SAY("Leaving %s first.", g_jb->ssid); leave(1); }
+    static bss_t cur;                    /* v0.9.16: a copy -- a scan while connected re-sorts g_bss under it */
+    cur = g_bss[i];
+    g_jb = &cur;
+    const bss_t *b = g_jb;
+    SAY("Joining %s: %s, channel %u, %d dBm, %s.", b->ssid[0] ? b->ssid : "(hidden)", mac_str(b->bssid), b->ch, b->rssi, SEC_NAME[b->sec]);
+    if (b->sec == SEC_WEP || b->sec == SEC_WPA || b->sec == SEC_WPA3) { SAY("%s networks are not supported yet: open and WPA2 first.", SEC_NAME[b->sec]); return -1; }
+    if (b->sec == SEC_WPA2 && !b->psk) { line("This WPA2 network does not offer a password login (PSK): not supported."); return -1; }
+
+    uint8_t pmk[32]; int want_hs = 0;
+    memset(pmk, 0, sizeof pmk);
+    if (b->sec == SEC_WPA2) {
+        if (pmk_in) { memcpy(pmk, pmk_in, 32); want_hs = 1; }
+        else if (pass && pass[0]) {
+            if (strlen(pass) < 8 || strlen(pass) > 63) { line("A WPA2 password is 8 to 63 characters."); return -1; }
+            line("Turning the password into the key (PBKDF2, 4096 rounds)...");
+            extern uint32_t boot_ms(void) __attribute__((weak));
+            uint32_t t0 = boot_ms ? boot_ms() : 0;
+            wpa_pmk(pass, (const uint8_t *)b->ssid, (uint32_t)strlen(b->ssid), pmk);
+            if (boot_ms) SAY("  (%u characters, key in %u ms)", (uint32_t)strlen(pass), boot_ms() - t0);
+            want_hs = 1;
+        }
+    }
+    memcpy(g_pmk_keep, pmk, 32);
+    g_ht_try = g_fast && b->ht && b->wmm && !noht(b->bssid);
+    int rc = join_once(b, pmk, want_hs, line);
+    /* the faster rates are new: if the router would not associate with
+       them (-4), or nothing came back once connected (-3: no address),
+       once more without them. A failed handshake is not that -- the
+       handshake goes at the fixed legacy rate either way, and a wrong
+       password must not cost a network its 802.11n for the boot. */
+    if ((rc == -4 || rc == -3) && g_ht_try) {
+        line("Trying again without the 802.11n rates...");
+        if (g_connected || rc == -3) leave(0);
+        if (g_nnoht < 4) memcpy(g_noht_bssid[g_nnoht++], b->bssid, 6);
+        g_ht_try = 0;
+        memcpy(g_pmk_keep, pmk, 32);
+        rc = join_once(b, pmk, want_hs, line);
+    }
+    memset(pmk, 0, sizeof pmk); memset(g_pmk_keep, 0, 32);
+    return rc == -3 || rc == -4 ? -1 : rc;
+}
+
+int mt7902_join(const char *ssid, const char *pass, line_fn line) { return join_common(ssid, pass, 0, line); }
+int mt7902_join_pmk(const char *ssid, const uint8_t pmk[32], line_fn line) { return join_common(ssid, 0, pmk, line); }
+
+/* ── v0.9.16: what the rest of HavenDOS asks of the Wi-Fi ───────────── */
+int mt7902_disconnect(line_fn line)
+{
+    if (!g_connected || !g_jb) { line("Wi-Fi is not connected."); return -1; }
+    SAY("Disconnected from %s.", g_jb->ssid);
+    leave(1);
+    return 0;
+}
+int  mt7902_running(void)   { return g_fw_up; }
+int  mt7902_connected(void) { return g_connected && g_jb; }
+const char *mt7902_ssid(void) { return g_connected && g_jb ? g_jb->ssid : ""; }
+int  mt7902_signal(void)    { return g_connected && g_jb ? g_jb->rssi : 0; }
+int  mt7902_link_fast(void) { return g_connected && g_ht; }
+int  mt7902_netdev(void)    { return g_netdev; }
+/* the PMK of the network we are on, to save it (never the password) */
+int mt7902_current_pmk(uint8_t out[32])
+{
+    if (!g_connected || !g_have_pmk) return 0;
+    memcpy(out, g_pmk, 32);
+    return 1;
+}
+int mt7902_scan_count(void) { return g_nbss; }
+/* entry i of the last scan, strongest first: name, signal, 1 if it asks for a password, 1 if we can join it */
+int mt7902_scan_entry(int i, char name[33], int *rssi, int *locked, int *joinable)
+{
+    if (i < 0 || i >= g_nbss) return 0;
+    const bss_t *b = &g_bss[i];
+    memcpy(name, b->ssid, 33);
+    if (rssi) *rssi = b->rssi;
+    if (locked) *locked = b->sec != SEC_OPEN;
+    if (joinable) *joinable = b->sec == SEC_OPEN || (b->sec == SEC_WPA2 && b->psk);
+    return 1;
+}
+void mt7902_set_fast(int on) { g_fast = on ? 1 : 0; g_nnoht = 0; }
+int  mt7902_fast(void) { return g_fast; }
+void mt7902_set_rate_auto(int on) { g_rate_fixed = on ? 0 : 1; g_rate_fell_back = 0; g_noack_run = 0; }
+int  mt7902_rate_auto(void) { return !g_rate_fixed; }
+/* From a kpoll client: frames, rekeys, and whether the router went away.
+   Returns 1 once when the connection was lost (and leaves it), else 0. */
+int mt7902_service(uint16_t *reason)
+{
+    if (!g_connected || !g_jb) return 0;
+    if (!g_in_eapol) {
+        uint32_t len; uint8_t *b;
+        while ((b = rx_next(&len))) { on_conn_event(b, len); rx_done(); }
+        rxd_drain();
+        if (g_eapol) eapol_connected();
+    }
+    /* v0.9.16: the HP on 0.9.15.24, 13 Dec, ten minutes in: 5379 frames out
+       and every one ACKed, and nothing back -- the router had moved to new
+       keys. Whatever the cause, sending with nothing coming back for
+       20 looks (this runs once a second) is a connection to make again. */
+    {
+        static uint32_t rx0, tx0; static int quiet;
+        if (g_wrx != rx0) { rx0 = g_wrx; tx0 = g_wtx; quiet = 0; }
+        else if (g_wtx - tx0 >= 8 && ++quiet >= 20 && !g_lost) { g_lost = 1; g_lost_reason = 0xfffd; quiet = 0; }
+    }
+    if (!g_lost) return 0;
+    if (reason) *reason = g_lost_reason;
+    klog(KLOG_WARN, "wifi: lost %s (%s %u)", g_jb->ssid,
+         g_lost_reason == 0xffff ? "beacons stopped" : g_lost_reason == 0xfffe ? "no ACKs" :
+         g_lost_reason == 0xfffd ? "nothing came back" : "reason", (uint32_t)g_lost_reason);
+    leave(0);
+    g_lost = 0;
+    return 1;
 }
 
 #ifndef MT7902_TEST

@@ -1,10 +1,41 @@
-# HavenDOS — handoff, 12 December 2026
+# HavenDOS — handoff, 13 December 2026
 
-Current release: **v0.9.15.24** (Beta, a GitHub pre-release) (codename "Chronos"),
+Current release: **v0.9.16** (Beta, a GitHub pre-release) (codename "Aeolus"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**0.9.16 "Aeolus" (13 Dec), Wi-Fi for everyone.** On top of 0.9.15.24, which the HP
+confirmed (HTTPS wget, Discord live over Wi-Fi). What the HP showed on 13 Dec, and what
+0.9.16 does about it:
+- **After ~10 min nothing came back** (5379 frames out, all ACKed, ping timed out): the
+  router changed keys. `eapol_connected()` in drivers/mt7902.c answers a group key
+  handshake (1/2 -> install GTK -> 2/2) and a new 4-way (PTK from the PMK kept in
+  `g_pmk` while connected), both answers encrypted. Decrypted EAPOL is no longer passed
+  to the stack as data. `mt7902_service()` (kpoll, 1 s) also declares the link lost on
+  deauth/disassoc, the firmware's BSS_BEACON_LOSS (eid 0x13), 48 non-ACKed data frames,
+  or 20 s of sending with nothing received; shell/wifimgr.c then rejoins.
+- **Second `wifi start` -> "BAR0 ... could not be mapped"**: highfb windows ran out
+  (one per probe). BAR0 is mapped once per boot now.
+- **Tethering still needed `pair` + `ifconfig dhcp`**: net_dhcp_work() treats any
+  non-FALLBACK address source as done. `at_take_network()` in shell/paircmd.c makes the
+  phone's NIC active, clears the address, sets FALLBACK and resets the DHCP retry.
+  Locked phone: 40 tries (2 min) with a notification; a refused session retried 5x.
+- New: shell/wifimgr.c (saved networks as PMKs in `.wifinets`, hex; auto-join kpoll
+  client "wifi", backoff 5 s..5 min; `wifimgr_busy()` keeps it off `wifi` and Settings),
+  Settings > Wi-Fi (S_WIFI), the quick panel's Wi-Fi row (-> `settings_next("wifi")`),
+  `wifi disconnect|connect|saved|forget|auto|fast|rate|help`, data at the card's rates
+  (no FIX_RATE; back to fixed after 16 non-ACKs), 802.11n (HT cap + WMM in the assoc
+  request, STA_REC_HT, WTBL_HT, phymode GN/AN) with a retry without HT if association
+  (-4) or DHCP (-3) fails, remembered per BSSID for the boot. `g_jb` is now a copy
+  (a scan while connected re-sorted g_bss under it). test_mt7902 121.
+- **Ask for (HP):** see the test steps in the 0.9.16 thread: `update`, `wifi join`
+  once, reboot -> joins by itself; leave it 30+ min and `wifi status` (new keys
+  count); Settings > Wi-Fi; `wifi disconnect` / `wifi connect`; iPhone plugged in with
+  no commands (`pair auto`, `dmesg | grep tether` if not).
+- Left for 0.9.16.x: the tray icon showing signal strength; HT40/VHT; WPA3.
+
 
 **0.9.15.24 (12 Dec, ~19:40):** `wifi sizes` on the HP: 64..1400 all came back, 17/17 ACKed,
 1516-byte frames in. Cause of "send failed": wifi_send() returned the LENGTH, tcp_send() tested

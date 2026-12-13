@@ -2773,7 +2773,41 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         extern int mt7902_scan(void (*line)(const char *s));
         extern int mt7902_join(const char *ssid, const char *pass, void (*line)(const char *s));
         extern int mt7902_net_security(const char *want, void (*line)(const char *s));
+        extern void wifimgr_busy(int on);
+        wifimgr_busy(1);                                    /* v0.9.16: the automatic side waits */
         if(!strcmp(arg1,"start")) mt7902_start(acpi_line_out);
+        /* ── v0.9.16 ── */
+        else if(!strcmp(arg1,"disconnect")||!strcmp(arg1,"off")){
+            extern int wifimgr_disconnect(void (*line)(const char *s));
+            if(wifimgr_disconnect(acpi_line_out)==0) vga_puts("  Wi-Fi stays off until `wifi connect`, `wifi join` or Settings.\n"); }
+        else if(!strcmp(arg1,"connect")||!strcmp(arg1,"on")){
+            extern int wifimgr_connect_saved(void (*line)(const char *s));
+            extern void wifimgr_set_auto(int on); extern int wifimgr_auto(void);
+            if(wifimgr_connect_saved(acpi_line_out)==0) wifimgr_set_auto(wifimgr_auto()); }
+        else if(!strcmp(arg1,"saved")||!strcmp(arg1,"auto")){
+            extern void wifimgr_describe(void (*line)(const char *s)); extern void wifimgr_set_auto(int on);
+            if(!strcmp(arg2,"on")) wifimgr_set_auto(1);
+            else if(!strcmp(arg2,"off")) wifimgr_set_auto(0);
+            wifimgr_describe(acpi_line_out); }
+        else if(!strcmp(arg1,"forget")){
+            extern int wifimgr_forget(const char *ssid);
+            char nm[40]; int k=0; const char *q=arg2; while(*q==' '||*q=='"')q++;
+            while(q[k]&&k<39){nm[k]=q[k];k++;} while(k&&(nm[k-1]==' '||nm[k-1]=='"'))k--; nm[k]=0;
+            if(!nm[0]) vga_puts("Usage: wifi forget <network name>\n");
+            else if(wifimgr_forget(nm)==0) vga_printf("  Forgot %s.\n",nm);
+            else vga_printf("  %s is not a saved network (wifi saved lists them).\n",nm); }
+        else if(!strcmp(arg1,"fast")){
+            extern void wifimgr_set_fast(int on); extern int mt7902_fast(void);
+            if(!strcmp(arg2,"on")) wifimgr_set_fast(1); else if(!strcmp(arg2,"off")) wifimgr_set_fast(0);
+            vga_printf("  802.11n rates: %s (takes effect on the next join)\n", mt7902_fast()?"on":"off"); }
+        else if(!strcmp(arg1,"rate")){
+            extern void mt7902_set_rate_auto(int on); extern int mt7902_rate_auto(void);
+            if(!strcmp(arg2,"auto")) mt7902_set_rate_auto(1); else if(!strcmp(arg2,"fixed")) mt7902_set_rate_auto(0);
+            vga_printf("  data rate: %s\n", mt7902_rate_auto()?"chosen by the card":"fixed at the lowest basic rate"); }
+        else if(!strcmp(arg1,"help")){
+            vga_puts("Usage: wifi [start|scan|join <name>|disconnect|connect|status|saved|\n"
+                     "             forget <name>|auto on|off|fast on|off|rate auto|fixed|sizes|firmware|reset]\n"
+                     "  Settings > Wi-Fi does the same with the mouse.\n"); }
         else if(!strcmp(arg1,"join")){                                     /* v0.9.15.11: step 4a, .13: 4b */
             static char want[40], pw[64];
             int k=0; const char *q=arg2; while(*q==' '||*q=='"')q++;
@@ -2788,7 +2822,10 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
                 }
                 vga_putchar('\n');
             }
-            mt7902_join(want, pw, acpi_line_out);
+            if(mt7902_join(want, pw, acpi_line_out)==0){        /* v0.9.16: saved, for next time */
+                extern void wifimgr_remember(void); extern int mt7902_connected(void);
+                if(mt7902_connected()){ wifimgr_remember(); if(pw[0]) vga_puts("  Saved: HavenDOS joins it by itself from now on (wifi saved).\n"); }
+            }
             memset(pw, 0, sizeof pw);
         }
         else if(!strcmp(arg1,"scan")) mt7902_scan(acpi_line_out);
@@ -2798,6 +2835,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         else if(!strcmp(arg1,"status")){ extern int mt7902_status(void (*line)(const char *s));
             if(mt7902_status(acpi_line_out)<0) mt7902_probe(0, acpi_line_out); }
         else mt7902_probe(!strcmp(arg1,"reset"), acpi_line_out);
+        wifimgr_busy(0);
     }
     else if(!strcmp(cmd,"acpi")){
         extern void acpi_describe(void (*line)(const char *s));

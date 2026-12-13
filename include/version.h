@@ -34,7 +34,7 @@
 
 #define HAVENDOS_VER_MAJOR  0
 #define HAVENDOS_VER_MINOR  9
-#define HAVENDOS_VER_PATCH  15
+#define HAVENDOS_VER_PATCH  16
 /* A fourth number, for a patch release that fixes the release before it
    without adding a feature.  ver_cmp() in fs/update.c already parses four
    components, so 0.8.5.1 compares as newer than 0.8.5 and `update`
@@ -186,14 +186,18 @@
 /* v0.9.15.23: hot-plug walks only the port that changed; iPhone tethering
    starts by itself; `wifi sizes` -- no frame over 575 bytes arrives. */
 /* v0.9.15.24: Wi-Fi send returned the length, TCP took it for a failure. */
-#define HAVENDOS_VER_BUILD  24
+/* v0.9.16: Wi-Fi for everyone -- saved networks joined by themselves,
+   reconnecting, new keys from the router answered, `wifi disconnect`,
+   the card's own rates and 802.11n, Settings > Wi-Fi; tethering that
+   asks for its address by itself. */
+#define HAVENDOS_VER_BUILD  0
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.15.24"
+#define HAVENDOS_VER_NUM    "0.9.16"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"
@@ -225,7 +229,9 @@
 /* "Hermes", v0.9.14: the messenger -- updates that arrive over the air. */
 /* "Chronos", v0.9.15: time itself -- a 1 kHz timer and the TSC as the
    clock, an idle that halts, and a clock that opens a calendar. */
-#define HAVENDOS_CODENAME   "Chronos"
+/* "Aeolus", v0.9.16: the keeper of the winds -- the release that puts
+   HavenDOS on the air by itself. */
+#define HAVENDOS_CODENAME   "Aeolus"
 #define HAVENDOS_FULL       HAVENDOS_NAME " " HAVENDOS_VER " " HAVENDOS_CHANNEL \
                             " \"" HAVENDOS_CODENAME "\""
 

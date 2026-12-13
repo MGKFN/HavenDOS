@@ -1531,6 +1531,9 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
             pair_auto_register();        /* v0.9.15.23: tethering with no command */
         }
         gfx_monitor_register();          /* v0.9.6.3: HDMI, by itself */
+        {   extern void wifimgr_register(void);
+            wifimgr_register();          /* v0.9.16: saved Wi-Fi networks, joined by themselves */
+        }
         klog(KLOG_OK, "kpoll: %d periodic task(s) at %d Hz",
              kpoll_client_count(), KPOLL_HZ);
     }

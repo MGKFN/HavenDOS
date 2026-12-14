@@ -17,9 +17,9 @@ same file.
 | **0.9.18** Power, speed and Bluetooth | 5 Jan 2027 – 13 Jan 2027 | A laptop that sleeps, lasts, reacts on interrupts, never gets stuck on a bad update, and talks Bluetooth. |
 | **0.9.19** The desktop | 14 Jan 2027 – 22 Jan 2027 | A desktop that feels finished: dark mode, notifications, search, more desktops, a second screen, night light and a Task Manager. |
 | **0.9.20** SDK, Store and games | 23 Jan 2027 – 1 Feb 2027 | Apps that aren't built in: an SDK to make them on a PC, a Store to get them, and real games, DOOM first. |
-| **0.9.21** Haven Office and apps | 2 Feb 2027 – 10 Feb 2027 | An office suite for daily work, a video player, and the small apps a laptop is expected to have. |
-| **0.9.22** Online and everywhere | 11 Feb 2027 – 20 Feb 2027 | Mail and the web, five languages and keyboards, and every daily corner polished. Feature freeze at the end of this beta. |
-| **1.0 RC** Release candidates | 21 Feb 2027 – 10 Mar 2027 | Bug fixing only. RC1 21 Feb, RC2 1 Mar, RC3 8 Mar; each one tested on the HP. |
+| **0.9.21** Haven Office and apps | 2 Feb 2027 – 14 Feb 2027 | An office suite for daily work, a video player, and the small apps a laptop is expected to have. |
+| **0.9.22** Online and everywhere | 15 Feb 2027 – 27 Feb 2027 | Mail and the web, five languages and keyboards, and every daily corner polished. Feature freeze at the end of this beta. |
+| **1.0 RC** Release candidates | 28 Feb 2027 – 10 Mar 2027 | Bug fixing only. RC1 28 Feb, RC2 2 Mar, RC3 9 Mar; each one tested on the HP. |
 | **1.0** HavenDOS 1 (27H1 "Brandaris") | 11 Mar 2027 – 13 Mar 2027 | HavenDOS 1.0, Stable, on 13 March 2027. |
 | *64-bit dev channel* | 5 Jan 2027 – 13 Mar 2027, alongside | A 64-bit HavenDOS kernel on a separate 'dev' update channel. Experimental for 1.0; it becomes the default after 1.0 when it is as good as 32-bit. |
 
@@ -27,12 +27,12 @@ same file.
 
 - **Small Beta releases whenever there's something to test** (0.9.16.1, 0.9.16.2, …),
   each one tested on the HP. This is how Wi-Fi got working.
-- **A milestone Beta about every 9 to 10 days** (0.9.17 to 0.9.22). Each one has a
+- **A milestone Beta about every 9 to 10 days** (0.9.17 to 0.9.22; the last two get about 13 days). Each one has a
   GitHub milestone with an issue for every item. Everything is planned for
   1.0 (Kyan, 14 Dec 2026); the date stays on 13 March.
-- **Feature freeze on 20 February.** After that, only bug fixes go in.
-- **Three release candidates:** RC1 on 21 Feb, RC2 on 1 Mar and RC3 on
-  8 Mar. Then 1.0 on 13 March.
+- **Feature freeze on 27 February** (moved from 20 Feb, Kyan 14 Dec). After that, only bug fixes go in.
+- **Three release candidates:** RC1 on 28 Feb, RC2 on 2 Mar (a week of daily use
+  on the HP) and RC3 on 9 Mar. Then 1.0 on 13 March.
 
 ## 0.9.16: Wi-Fi for everyone
 
@@ -96,7 +96,7 @@ same file.
 
 ## 0.9.21: Haven Office and apps
 
-*2 Feb 2027 – 10 Feb 2027.* An office suite for daily work, a video player, and the small apps a laptop is expected to have.
+*2 Feb 2027 – 14 Feb 2027.* An office suite for daily work, a video player, and the small apps a laptop is expected to have.
 
 - **Haven Write.** Documents with headings, bold/italic/underline, lists, alignment, images; save as .hdoc, export .txt, .html and .pdf.
 - **Haven Sheets.** A grid with formulas (SUM, AVERAGE, MIN, MAX, IF, COUNT, cell ranges), number formats, sort; open and save .csv.
@@ -113,7 +113,7 @@ same file.
 
 ## 0.9.22: Online and everywhere
 
-*11 Feb 2027 – 20 Feb 2027.* Mail and the web, five languages and keyboards, and every daily corner polished. Feature freeze at the end of this beta.
+*15 Feb 2027 – 27 Feb 2027.* Mail and the web, five languages and keyboards, and every daily corner polished. Feature freeze at the end of this beta.
 
 - **Languages.** English, Dutch, German, French and Spanish across the desktop, Settings, installer and apps (decided 25 Nov).
 - **Keyboard layouts.** US, US-International, German, French and Spanish, switched in Settings and from the taskbar.
@@ -123,11 +123,11 @@ same file.
 - **Files polish.** Copy/move with progress, search, thumbnails for images, open with the right app.
 - **Settings complete.** Every setting in one place: display, sound, Wi-Fi, Bluetooth, power, language, users, updates, about.
 - **First-run and installer polish.** Installer and setup checked end to end on the HP and in QEMU, both BIOS and UEFI, in all five languages.
-- **Feature freeze.** From 20 Feb only bug fixes go in until 1.0.
+- **Feature freeze.** From 27 Feb only bug fixes go in until 1.0.
 
 ## 1.0 RC: Release candidates
 
-*21 Feb 2027 – 10 Mar 2027.* Bug fixing only. RC1 21 Feb, RC2 1 Mar, RC3 8 Mar; each one tested on the HP.
+*28 Feb 2027 – 10 Mar 2027.* Bug fixing only. RC1 28 Feb, RC2 2 Mar, RC3 9 Mar; each one tested on the HP.
 
 - **RC1 bug sweep.** Every app opened, every command run, crashes and hangs fixed; the full test suite and harness green.
 - **Ship checks.** Every app opened on the HP, a second tester on the friend's laptop, and SECURITY.md written.

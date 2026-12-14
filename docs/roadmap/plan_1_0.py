@@ -77,7 +77,7 @@ MILESTONES = [
     },
     {
         "version": "0.9.21", "name": "Haven Office and apps",
-        "from": "2027-02-02", "due": "2027-02-10",
+        "from": "2027-02-02", "due": "2027-02-14",
         "goal": "An office suite for daily work, a video player, and the small apps a laptop is expected to have.",
         "items": [
             ("Haven Write", "Documents with headings, bold/italic/underline, lists, alignment, images; save as .hdoc, export .txt, .html and .pdf."),
@@ -96,7 +96,7 @@ MILESTONES = [
     },
     {
         "version": "0.9.22", "name": "Online and everywhere",
-        "from": "2027-02-11", "due": "2027-02-20",
+        "from": "2027-02-15", "due": "2027-02-27",
         "goal": "Mail and the web, five languages and keyboards, and every daily corner polished. Feature freeze at the end of this beta.",
         "items": [
             ("Languages", "English, Dutch, German, French and Spanish across the desktop, Settings, installer and apps (decided 25 Nov)."),
@@ -107,13 +107,13 @@ MILESTONES = [
             ("Files polish", "Copy/move with progress, search, thumbnails for images, open with the right app."),
             ("Settings complete", "Every setting in one place: display, sound, Wi-Fi, Bluetooth, power, language, users, updates, about."),
             ("First-run and installer polish", "Installer and setup checked end to end on the HP and in QEMU, both BIOS and UEFI, in all five languages."),
-            ("Feature freeze", "From 20 Feb only bug fixes go in until 1.0."),
+            ("Feature freeze", "From 27 Feb only bug fixes go in until 1.0."),
         ],
     },
     {
         "version": "1.0 RC", "name": "Release candidates",
-        "from": "2027-02-21", "due": "2027-03-10",
-        "goal": "Bug fixing only. RC1 21 Feb, RC2 1 Mar, RC3 8 Mar; each one tested on the HP.",
+        "from": "2027-02-28", "due": "2027-03-10",
+        "goal": "Bug fixing only. RC1 28 Feb, RC2 2 Mar, RC3 9 Mar; each one tested on the HP.",
         "items": [
             ("RC1 bug sweep", "Every app opened, every command run, crashes and hangs fixed; the full test suite and harness green."),
             ("Ship checks", "Every app opened on the HP, a second tester on the friend's laptop, and SECURITY.md written."),

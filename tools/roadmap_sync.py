@@ -34,12 +34,12 @@ def markdown():
     L += ["", "## How releases come out", "",
           "- **Small Beta releases whenever there's something to test** (0.9.16.1, 0.9.16.2, …),",
           "  each one tested on the HP. This is how Wi-Fi got working.",
-          "- **A milestone Beta about every 9 to 10 days** (0.9.17 to 0.9.22). Each one has a",
+          "- **A milestone Beta about every 9 to 10 days** (0.9.17 to 0.9.22; the last two get about 13 days). Each one has a",
           "  GitHub milestone with an issue for every item. Everything is planned for",
           "  1.0 (Kyan, 14 Dec 2026); the date stays on 13 March.",
-          "- **Feature freeze on 20 February.** After that, only bug fixes go in.",
-          "- **Three release candidates:** RC1 on 21 Feb, RC2 on 1 Mar and RC3 on",
-          "  8 Mar. Then 1.0 on 13 March.", ""]
+          "- **Feature freeze on 27 February** (moved from 20 Feb, Kyan 14 Dec). After that, only bug fixes go in.",
+          "- **Three release candidates:** RC1 on 28 Feb, RC2 on 2 Mar (a week of daily use",
+          "  on the HP) and RC3 on 9 Mar. Then 1.0 on 13 March.", ""]
     for m in plan.MILESTONES + [plan.DEV64]:
         L += [f"## {m['version']}: {m['name']}", "", f"*{d(m['from'])} – {d(m['due'])}.* {m['goal']}", ""]
         L += [f"- **{t}.** {b}" for t, b in m["items"]]

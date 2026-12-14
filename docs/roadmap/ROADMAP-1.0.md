@@ -57,7 +57,7 @@ same file.
 - **Music app.** Library from USB sticks, CDs and disks, play/pause/next, a queue, keeps playing when its window is closed.
 - **CD support.** Read data CDs (ISO 9660 / Joliet) from USB and SATA drives; audio CD tracks if the drive allows it.
 - **USB headsets and sound cards.** USB Audio Class 1 output (and microphone input where cheap); pick the output device in quick settings.
-- **Video player.** Play simple video files with sound, full screen and windowed; the formats are an open question for Kyan.
+- **Video player.** MP4 (H.264 Baseline, e.g. the BSD-licensed h264bsd decoder, with AAC sound), MPEG-1 and animated GIF; full screen and windowed (Kyan, 14 Dec: MP4 too). Software decoding, so 720p is the aim on the HP.
 
 ## 0.9.18: Power, speed and Bluetooth
 
@@ -117,7 +117,7 @@ same file.
 
 - **Languages.** English, Dutch, German, French and Spanish across the desktop, Settings, installer and apps (decided 25 Nov).
 - **Keyboard layouts.** US, US-International, German, French and Spanish, switched in Settings and from the taskbar.
-- **Haven Mail.** Read and send mail over IMAP and SMTP with TLS, moved up from 27H2; sign-in method is an open question for Kyan.
+- **Haven Mail.** Read and send mail over IMAP and SMTP with TLS, moved up from 27H2. Sign-in with an app password (Gmail, Outlook and any IMAP provider; Kyan, 14 Dec). QR/OAuth sign-in after 1.0.
 - **Haven Web (lite browser).** HTML and CSS basics, images, links, forms, over HTTPS; no JavaScript.
 - **Files polish.** Copy/move with progress, search, thumbnails for images, open with the right app.
 - **Settings complete.** Every setting in one place: display, sound, Wi-Fi, Bluetooth, power, language, users, updates, about.

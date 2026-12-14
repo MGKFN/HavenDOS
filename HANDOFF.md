@@ -1,10 +1,15 @@
 # HavenDOS — handoff, 13 December 2026
 
-Current release: **v0.9.16.1** (Beta, a GitHub pre-release) (codename "Aeolus"),
+Current release: **v0.9.16.1** (Stable, GitHub's Latest) (codename "Aeolus"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**Every release is Stable from 14 Dec 2026** (Kyan: "from now on everything is
+stable release"). include/version.h has HAVENDOS_CHANNEL_ID 50 / "Stable", so the
+Release workflow publishes as a full release and marks it Latest. All earlier
+GitHub pre-releases were switched to full releases too.
 
 **0.9.16.1 (13 Dec).** The HP on 0.9.16 confirmed that tethering starts by itself
 and saved networks auto-join and reconnect, but Wi-Fi dropped ~30 s after every

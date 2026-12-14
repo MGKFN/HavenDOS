@@ -202,7 +202,7 @@
 #define HAVENDOS_VER_NUM    "0.9.16.1"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
-#define HAVENDOS_CHANNEL    "Beta"
+#define HAVENDOS_CHANNEL    "Stable"
 /* "Gaia", v0.9.3: the earth -- the ground an install stands on, and now
    all of it rather than the first 2047 MB. RM-1003 named it for 0.9.1;
    the display series ("Janus", 0.9.0-0.9.2.2) took those numbers first,
@@ -262,7 +262,10 @@
    it. A Beta system (0.9.7.5 and before) takes a Stable update. */
 /* v0.9.8: Beta again (CH20). A system following Stable takes it after
    `update channel beta`; fs/update.c says so when it refuses. */
-#define HAVENDOS_CHANNEL_ID  20
+/* v0.9.16.1 (14 Dec): Kyan: "from now on everything is stable release".
+   Stable (CH50) again from here: GitHub's "Latest", no pre-release flag.
+   A Beta system takes a Stable update, so nothing is cut off. */
+#define HAVENDOS_CHANNEL_ID  50
 #define HAVENDOS_LEVEL       2      /* 1 maintenance, 2 feature update, 3 the half-year release */
 #define HAVENDOS_VENDOR     "TechHaven Studios"
 

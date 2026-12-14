@@ -98,12 +98,12 @@ static int PX, PW;          /* the page: first column and width       */
 #define SIDE_W 16
 
 enum { S_APPEAR, S_DISPLAY, S_DESKTOP, S_SHELL, S_ACCOUNTS, S_WIFI, S_NETWORK,
-       S_STARTUP, S_ABOUT, S_N };
+       S_SOUND, S_STARTUP, S_ABOUT, S_N };
 static const char *sect_names[S_N] = {
-    "Appearance","Display","Desktop","Terminal","Accounts","Wi-Fi","Network","Startup","About"
+    "Appearance","Display","Desktop","Terminal","Accounts","Wi-Fi","Network","Sound","Startup","About"
 };
 static const char *sect_keys[S_N] = {
-    "appearance","display","desktop","shell","accounts","wifi","network","startup","about"
+    "appearance","display","desktop","shell","accounts","wifi","network","sound","startup","about"
 };
 
 static char g_msg[96];      /* one line of feedback under the page    */
@@ -771,6 +771,72 @@ static int page_wifi(int k, int *sel){
 /* ── Network ──────────────────────────────────────────────────────── */
 static void ip_s(uint32_t ip, char *o){ ip_to_str(ip,o); }
 
+/* ── Sound (v0.9.17) ─────────────────────────────────────────────── */
+#include "../include/sound.h"
+#include "../include/hda.h"
+#include "../include/pci.h"
+static int page_sound(int k, int *sel){
+    int ok=snd_ready();
+    if(k==KEY_UP && *sel>0) (*sel)--;
+    else if(k==KEY_DOWN && *sel<4) (*sel)++;
+    else if(*sel==0 && (k==KEY_LEFT||k==KEY_RIGHT||k=='+'||k=='-')){
+        snd_set_volume(snd_volume()+((k==KEY_RIGHT||k=='+')?5:-5));
+        if(snd_muted()) snd_set_muted(0);
+        cfg_save(); snd_system(SND_SYS_VOLUME);
+    }
+    else if(*sel==3 && (k==KEY_LEFT||k==KEY_RIGHT||k=='\n'||k=='\r'||k==' ')){
+        int n=snd_output_count();
+        if(n>1){ snd_output_select((snd_output_current()+(k==KEY_LEFT?n-1:1))%n);
+                 say(VGA_LIGHT_GREEN,"Output switched."); }
+        else say(VGA_YELLOW, n ? "There is one output. A USB headset adds another." : "No sound card is working.");
+    }
+    else if(k=='\n'||k=='\r'||k==' '){
+        if(*sel==0){ snd_system(SND_SYS_VOLUME); }
+        else if(*sel==1){ snd_set_muted(!snd_muted()); cfg_save(); say(VGA_LIGHT_GREEN, snd_muted()?"Muted.":"Sound on."); }
+        else if(*sel==2){ snd_set_system_sounds(!snd_system_sounds());
+                          say(VGA_LIGHT_GREEN, snd_system_sounds()?"Startup, notification and error sounds on.":"System sounds off."); }
+        else if(*sel==4){
+            if(!ok) say(VGA_YELLOW,"No sound card is working, so nothing can play.");
+            else { snd_system(SND_SYS_TEST); say(VGA_LIGHT_GREEN, snd_muted()?"Played -- but the sound is muted.":"Playing a test sound."); }
+        }
+    }
+    else if(k) return 0;
+
+    char b[48];
+    int y=3;
+    { int v=snd_volume(), n=0, bars=v/5;
+      b[n++]='<'; b[n++]=' ';
+      for(int i=0;i<20;i++) b[n++]= i<bars ? '#' : '.';
+      b[n++]=' '; char t[8]; utoa_s((uint32_t)v,t); for(char *c=t;*c;c++) b[n++]=*c;
+      b[n++]='%'; b[n++]=' '; b[n++]='>'; b[n]=0;
+      row(y++,*sel==0,"Volume",b,snd_muted()?VGA_DARK_GREY:VGA_WHITE); }
+    row(y++,*sel==1,"Mute",snd_muted()?"on":"off",snd_muted()?VGA_YELLOW:VGA_WHITE);
+    row(y++,*sel==2,"System sounds",snd_system_sounds()?"on":"off",VGA_WHITE);
+    { const char *o = ok ? snd_output_name(snd_output_current()) : "none";
+      strcpy(b,"< "); strncat(b,o,40); strcat(b," >");
+      row(y++,*sel==3,"Output",snd_output_count()>1?b:o,VGA_WHITE); }
+    row(y++,*sel==4,"Play a test sound",0,VGA_WHITE);
+    y++;
+    const pci_dev_t *p=(const pci_dev_t *)hda_pci();
+    if(p){
+        char id[24]; static const char hx[]="0123456789ABCDEF"; int n=0;
+        for(int sh=12;sh>=0;sh-=4) id[n++]=hx[(p->vendor>>sh)&15];
+        id[n++]=':';
+        for(int sh=12;sh>=0;sh-=4) id[n++]=hx[(p->device>>sh)&15];
+        id[n]=0;
+        info(y++,"Sound card",ok?"Intel HD Audio":"Intel HD Audio (not working)",ok?VGA_WHITE:VGA_YELLOW);
+        info(y++,"PCI id",id,VGA_DARK_GREY);
+        const hda_codec_t *c=hda_codec();
+        if(c){
+            n=0; for(int sh=28;sh>=0;sh-=4) id[n++]=hx[(c->vendor>>sh)&15]; id[n]=0;
+            info(y++,"Codec",id,VGA_DARK_GREY);
+        }
+    } else info(y++,"Sound card","none found",VGA_YELLOW);
+    if(!ok) put(PX+1,y+1,"`sound` in the Terminal says what was found and why it is not playing.",VGA_DARK_GREY,VGA_BLACK);
+    else put(PX+1,y+1,"The laptop's volume keys and quick settings change the volume too.",VGA_DARK_GREY,VGA_BLACK);
+    return 1;
+}
+
 static int page_network(int k, int *sel){
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<2) (*sel)++;
@@ -902,6 +968,7 @@ static const char *page_keys(int s){
     case S_ACCOUNTS: return "P password  A role  D delete  H hide  L auto-login  ESC back";
     case S_NETWORK:  return "Up/Down choose  Enter do it  Left back";
     case S_WIFI:     return "Up/Down choose  Enter join/switch  D forget  Left back";
+    case S_SOUND:    return "Up/Down choose  Left/Right volume  Enter change  ESC back";
     case S_STARTUP:  return "Up/Down choose  Enter/Left/Right change  ESC back";
     }
     return "Left or ESC back";
@@ -916,6 +983,7 @@ static int run_page(int s, int k, int *sel){
     case S_ACCOUNTS: return page_accounts(k,sel);
     case S_NETWORK:  return page_network(k,sel);
     case S_WIFI:     return page_wifi(k,sel);
+    case S_SOUND:    return page_sound(k,sel);
     case S_STARTUP:  return page_startup(k,sel);
     case S_ABOUT:    return page_about(k,sel);
     }

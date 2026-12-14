@@ -114,6 +114,7 @@ typedef struct {
     uint8_t   maxlun;       /* what the device reported, for the log    */
     uint8_t   readonly;
     uint8_t   removable;
+    uint8_t   cd;          /* v0.9.17: peripheral type 05, a CD/DVD drive */
     uint64_t  blocks;       /* in the device's own block size (v0.9.15.12: 64-bit) */
     uint32_t  bsize;        /* bytes per block, 512..4096              */
     uint32_t  per;          /* 512-byte sectors per device block        */
@@ -393,7 +394,7 @@ static int scsi_inquiry(msc_dev_t *m)
        block device and 0x0E a simplified one; 0x05 is a CD-ROM, which is
        a legal mass-storage device and not something to install onto. */
     { uint8_t type = d[0] & 0x1F;
-      if (type == 0x05) m->readonly = 1; }
+      if (type == 0x05) { m->readonly = 1; m->cd = 1; } }
     return USB_OK;
 }
 
@@ -608,6 +609,7 @@ int msc_probe(void)
         }
         if (d->if_subclass != MSC_SUB_SCSI &&
             d->if_subclass != MSC_SUB_SFF8070 &&
+            d->if_subclass != 0x02 &&          /* v0.9.17: MMC-5 (ATAPI) -- USB CD/DVD drives */
             d->if_subclass != MSC_SUB_RBC) {
             klog(KLOG_WARN, "USB MSC %4x:%4x: subclass %2x is not a SCSI "
                             "command set, not driven",
@@ -717,6 +719,7 @@ int msc_readonly(int i){
     if (i < 0 || i >= g_nmsc) return 1;
     return g_msc[i].readonly ? 1 : 0;
 }
+int msc_is_cd(int i){ return (i >= 0 && i < g_nmsc) ? g_msc[i].cd : 0; }   /* v0.9.17 */
 int msc_removable(int i){
     return (i >= 0 && i < g_nmsc) ? g_msc[i].removable : 0;
 }

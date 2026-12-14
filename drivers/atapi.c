@@ -232,3 +232,45 @@ int atapi_read_sectors(uint32_t lba, uint32_t count, uint8_t *buf) {
     }
     return (int)count;
 }
+
+/* ── v0.9.17: any packet command that reads data ────────────────────
+ * READ TOC and READ CD (audio tracks) for fs/cdvol.c. The drive says
+ * how many bytes each DRQ phase carries (LBA1/LBA2); read that many,
+ * until it stops asking. Returns the bytes read, or -1. */
+int atapi_packet_in(const uint8_t *pkt, uint8_t *buf, uint32_t max)
+{
+    if (!g_atapi_found) return -1;
+    outb(g_base + ATA_DRVSEL, g_slave ? 0xB0 : 0xA0);
+    atapi_spin(50000);
+    if (!atapi_wait_not_busy(g_base, g_ctrl)) return -1;
+    uint32_t bc = max > 0xFFFE ? 0xFFFE : max;
+    outb(g_base + ATA_ERR,  0x00);
+    outb(g_base + ATA_LBA1, (uint8_t)(bc & 0xFF));
+    outb(g_base + ATA_LBA2, (uint8_t)(bc >> 8));
+    outb(g_base + ATA_STATUS, ATAPI_CMD_PACKET);
+    if (!atapi_wait_drq(g_base, g_ctrl)) return -1;
+    for (int i = 0; i < 6; i++)
+        outw(g_base + ATA_DATA, (uint16_t)(pkt[i*2] | (pkt[i*2+1] << 8)));
+    atapi_400ns();
+    uint32_t got = 0;
+    for (;;) {
+        /* wait for the next data phase, or the end */
+        int i;
+        uint8_t st = 0;
+        for (i = 0; i < 2000000; i++) {
+            st = inb(g_base + ATA_STATUS);
+            if (!(st & ATA_SR_BSY)) break;
+        }
+        if (st & ATA_SR_ERR) return got ? (int)got : -1;
+        if (!(st & ATA_SR_DRQ)) break;
+        uint32_t n = inb(g_base + ATA_LBA1) | ((uint32_t)inb(g_base + ATA_LBA2) << 8);
+        if (!n) break;
+        for (uint32_t k = 0; k < n; k += 2) {
+            uint16_t w = inw(g_base + ATA_DATA);
+            if (got + 1 < max) { buf[got] = (uint8_t)w; buf[got + 1] = (uint8_t)(w >> 8); }
+            else if (got < max) buf[got] = (uint8_t)w;
+            got += 2;
+        }
+    }
+    return (int)(got > max ? max : got);
+}

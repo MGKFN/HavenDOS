@@ -43,6 +43,11 @@
 /* v0.9.10: Print Screen -- taken in keyboard_getchar() and saved as a PNG
    (shell/screenshot.c); no app ever reads it */
 #define KEY_PRTSC     0x1F3
+/* v0.9.17: the laptop's volume keys (E0 30, E0 2E, E0 20) -- taken in
+   keyboard_getchar() like PrtSc, so they work in every app */
+#define KEY_VOLUP     0x1F4
+#define KEY_VOLDN     0x1F5
+#define KEY_MUTE      0x1F6
 
 #define KEY_HOME      0x147
 #define KEY_UP        0x148

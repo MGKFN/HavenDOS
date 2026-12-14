@@ -137,6 +137,7 @@ extern void appx_paint(void);
 extern void appx_quiz(void);
 extern void appx_hacker(void);
 extern void appx_music(void);
+extern void app_music(void);         /* v0.9.17 */
 extern void appx_calendar(void);
 extern void app_system(void);       /* shell/sysapp.c, v0.9.5 */
 extern void app_images(void);       /* shell/images.c, v0.9.10 */
@@ -303,7 +304,9 @@ static const appreg_t appreg[]={
     {"memory",    "Memory",           "Me", app_memory,         CAT_GAMES},
 
     /* ---- Media ------------------------------------------------ */
-    {"music",     "Music Player",     "Mu", appx_music,         CAT_MEDIA, 0, TK_RUN},
+    /* v0.9.17: Music -- MP3 and WAV through the sound card (shell/music.c);
+       it plays on with the window closed, so it need not run behind */
+    {"music",     "Music",            "Mu", app_music,          CAT_MEDIA, 1},
     {"matrix",    "Matrix",           "Mx", app_matrix,         CAT_MEDIA},
     {"stars",     "Starfield",        "**", appx_stars,         CAT_MEDIA},
     {"pipes",     "Pipes",            "Pi", app_pipes,          CAT_MEDIA},
@@ -2977,7 +2980,7 @@ static void fm_open_file(const char *path){
     case 'e': app_texteditor_load(path); return;
     case 'r': { extern void retro_set_next(const char *); retro_set_next(path); desktop_open_app("retro"); return; }
     case 'h': strncpy(g_hex_next, path, 63); g_hex_next[63] = 0; desktop_open_app("hex"); return;
-    case 'm': toast_info("The Music Player plays from its own list -- open it from Apps"); desktop_open_app("music"); return;
+    case 'm': { extern void music_set_open(const char *); music_set_open(path); desktop_open_app("music"); return; }   /* v0.9.17 */
     default: {
         char m[72]; strcpy(m, "HavenDOS cannot open "); strcat(m, t->kind); strcat(m, " files yet");
         toast_info(m); return; }
@@ -3589,6 +3592,7 @@ int notif_get_count(void)  { return notif_count; }
 int notif_get_unread(void) { return notif_unread; }
 
 void notif_push(const char *msg){
+    { extern int snd_system(int which); snd_system(1); }   /* v0.9.17: SND_SYS_NOTIFY */
     if(notif_count < NOTIF_MAX){
         int j=0;
         while(msg[j]&&j<47){notif_msgs[notif_count][j]=msg[j];j++;}
@@ -4204,7 +4208,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         int cf = 0;
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
         if(fn == app_settings_v2 || fn == app_system) cf |= CHF_RESIZE_KEY;
-        if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
+        if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord || fn == app_music) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
         if(chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
             boxed = vga_viewport_active() && want_box;

@@ -97,7 +97,8 @@ void toast_push(toast_type_t type, const char *msg){
 void toast_info   (const char *m){ toast_push(TOAST_INFO,   m); }
 void toast_success(const char *m){ toast_push(TOAST_SUCCESS,m); }
 void toast_warning(const char *m){ toast_push(TOAST_WARNING,m); }
-void toast_error  (const char *m){ toast_push(TOAST_ERROR,  m); }
+void toast_error  (const char *m){ toast_push(TOAST_ERROR,  m);
+    { extern int snd_system(int which) __attribute__((weak)); if(snd_system) snd_system(2); } }   /* v0.9.17: SND_SYS_ERROR */
 
 void toast_tick(void){
     if(!toast_active) return;

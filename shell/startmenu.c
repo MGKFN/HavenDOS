@@ -801,6 +801,7 @@ void clock_flyout_run(void)
 
 /* ── the quick panel: brightness, memory, processor, storage, uptime ── */
 static int Q_bar_x, Q_bar_w, Q_bri_y, Q_bri_h, Q_btn_x, Q_btn_y, Q_btn_w, Q_btn_h, Q_cpu, Q_wifi_y, Q_wifi_h;
+static int Q_vol_y, Q_vol_h, Q_vol_bar, Q_out_y, Q_out_h;   /* v0.9.17 */
 
 static void q_meter(int x, int y, int w, int h, int pct, uint32_t bg)
 {
@@ -845,6 +846,32 @@ static void quick_paint(int x0, int y0, int x1, int y1)
         Q_wifi_y = y;
         q_row(&y, "net", "Wi-Fi", w, -3, bg);
         Q_wifi_h = y - Q_wifi_y;
+    }
+    /* v0.9.17: the volume -- the bar sets it, the row's name mutes, and
+       with more than one output (a USB headset) the line under it
+       switches between them */
+    {
+        extern int snd_ready(void); extern int snd_volume(void); extern int snd_muted(void);
+        extern int snd_output_count(void); extern int snd_output_current(void);
+        extern const char *snd_output_name(int i);
+        int ok = snd_ready(), vol = snd_volume();
+        if (!ok) strcpy(v, "no sound card");
+        else if (snd_muted()) strcpy(v, "Muted");
+        else { num(v, (uint32_t)vol); strcat(v, "%"); }
+        Q_vol_y = y;
+        q_row(&y, "music", "Volume", v, ok ? (snd_muted() ? 0 : vol) : -2, bg);
+        Q_vol_bar = Q_bar_x;
+        Q_vol_h = y - Q_vol_y;
+        Q_out_y = Q_out_h = 0;
+        if (ok) {
+            char o[64]; strcpy(o, "Output: "); strncat(o, snd_output_name(snd_output_current()), 40);
+            if (snd_output_count() > 1) strcat(o, "   (click to switch)");
+            y -= fp * 2 / 3;
+            Q_out_y = y;
+            px_text(F_x + pad, y, o, fp * 4 / 5, 0, dim, bg, F_w - 2 * pad);
+            y += px_text_h(fp, 0) + fp * 2 / 3;
+            Q_out_h = y - Q_out_y;
+        }
     }
     /* brightness */
     {
@@ -906,12 +933,12 @@ static void quick_paint(int x0, int y0, int x1, int y1)
 
 void quick_flyout_run(void)
 {
-    int done = 0, open_mon = 0, open_wifi = 0;
+    int done = 0, open_mon = 0, open_wifi = 0, vol_dirty = 0;
     uint32_t next = 0;
     if (!vga_wm_on()) return;
     wm_busy(1);
     fp = vga_wm_font_px();
-    fly_place(fp * 22, fp * 20);
+    fly_place(fp * 22, fp * 25);
     cpu_busy_pct(); Q_cpu = 0;
     mouse_take_wm_clicks(0, 0);
     vga_wm_set_popup(F_x, F_y, F_w, F_h, quick_paint);
@@ -933,11 +960,43 @@ void quick_flyout_run(void)
             vga_wm_repaint_popup(F_x, Q_bri_y, F_x + F_w, Q_bri_y + Q_bri_h);
             c = 0;
         }
+        /* v0.9.17: the volume bar, the same way */
+        {
+            extern int snd_ready(void); extern void snd_set_volume(int v);
+            extern int snd_muted(void); extern void snd_set_muted(int m);
+            int bar_top = Q_vol_y + px_text_h(fp, 1) + fp / 3 - fp / 2;
+            if (snd_ready() && (mouse_buttons_raw() & 1) && my >= bar_top && my < Q_vol_y + Q_vol_h &&
+                mx >= Q_vol_bar - fp && mx < Q_vol_bar + Q_bar_w + fp) {
+                int p = (mx - Q_vol_bar) * 100 / (Q_bar_w ? Q_bar_w : 1);
+                snd_set_volume(p);
+                if (snd_muted()) snd_set_muted(0);
+                vol_dirty = 1;
+                vga_wm_repaint_popup(F_x, Q_vol_y, F_x + F_w, Q_vol_y + Q_vol_h);
+                c = 0;
+            }
+        }
         if (c) {
             int in = cx >= F_x && cx < F_x + F_w && cy >= F_y && cy < F_y + F_h;
+            extern int snd_ready(void);
             if (!in) done = 1;
+            else if (snd_ready() && cy >= Q_vol_y && cy < Q_vol_y + px_text_h(fp, 1) + fp / 3) {
+                extern int snd_muted(void); extern void snd_set_muted(int m);
+                snd_set_muted(!snd_muted()); vol_dirty = 1;
+                vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h);
+            }
+            else if (Q_out_h && cy >= Q_out_y && cy < Q_out_y + Q_out_h) {
+                extern int snd_output_count(void); extern int snd_output_current(void);
+                extern int snd_output_select(int i);
+                if (snd_output_count() > 1) snd_output_select((snd_output_current() + 1) % snd_output_count());
+                vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h);
+            }
             else if (cx >= Q_btn_x && cx < Q_btn_x + Q_btn_w && cy >= Q_btn_y && cy < Q_btn_y + Q_btn_h) { done = 1; open_mon = 1; }
             else if (cy >= Q_wifi_y && cy < Q_wifi_y + Q_wifi_h) { done = 1; open_wifi = 1; }
+        }
+        if (k == KEY_UP || k == KEY_DOWN) {           /* v0.9.17: the volume */
+            extern int snd_volume(void); extern void snd_set_volume(int v);
+            snd_set_volume(snd_volume() + (k == KEY_UP ? 5 : -5)); vol_dirty = 1;
+            vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h);
         }
         if (k == KEY_LEFT || k == KEY_RIGHT) {
             int b = backlight_get();
@@ -949,6 +1008,7 @@ void quick_flyout_run(void)
     vga_wm_set_popup(0, 0, 0, 0, 0);
     wm_busy(0);
     vga_wm_repaint_bar();
+    if (vol_dirty) { extern void cfg_save(void); cfg_save(); }
     if (open_mon) { chrome_leave_front(); desktop_open_app("system"); }
     if (open_wifi) { extern void settings_next(const char *section); settings_next("wifi"); chrome_leave_front(); desktop_open_app("settings"); }
 }

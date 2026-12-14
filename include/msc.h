@@ -27,6 +27,7 @@ int      msc_count(void);          /* probes lazily if nothing has yet  */
 uint64_t msc_sectors(int i);       /* in 512-byte sectors               */
 int      msc_readonly(int i);
 int      msc_removable(int i);     /* the SCSI RMB bit                  */
+int      msc_is_cd(int i);         /* v0.9.17: a CD/DVD drive (type 05) */
 uint32_t msc_blocksize(int i);     /* the DEVICE's block size           */
 const char *msc_vendor(int i);
 const char *msc_product(int i);

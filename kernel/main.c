@@ -1534,6 +1534,9 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
         {   extern void wifimgr_register(void);
             wifimgr_register();          /* v0.9.16: saved Wi-Fi networks, joined by themselves */
         }
+        {   extern int snd_init(void);
+            snd_init();                  /* v0.9.17: HD Audio, and the mixer's client */
+        }
         klog(KLOG_OK, "kpoll: %d periodic task(s) at %d Hz",
              kpoll_client_count(), KPOLL_HZ);
     }

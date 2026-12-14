@@ -71,6 +71,7 @@
 #include "../include/highfb.h"
 
 extern void sleep_ms(uint32_t ms);
+extern uint32_t get_ticks(void);   /* v0.9.17: the isochronous stream's watchdog */
 
 /* ── capability registers, at BAR0 + 0 ─────────────────────────────── */
 /* How much of the BAR to map. Capability registers, then operational at
@@ -341,6 +342,15 @@ typedef struct {
     uint32_t cmd_status;
     uint32_t cmd_param;
     uint32_t cmd_control;   /* Enable Slot's reply carries the slot id here */
+
+    /* ── v0.9.17: the one isochronous OUT stream (a USB headset) ──── */
+    uint8_t  iso_slot;      /* 0: none */
+    uint8_t  iso_dci;
+    uint8_t  iso_cycle;
+    uint32_t iso_head;      /* next TRB to write                          */
+    uint32_t iso_tail;      /* first TRB not known to be finished         */
+    uint32_t iso_errs;      /* completions with an error code             */
+    uint32_t iso_last;      /* get_ticks() of the last completion seen    */
 } xhci_t;
 
 static xhci_t g_x[XHCI_MAX_HC];
@@ -411,6 +421,16 @@ static uint8_t  g_bounce[XHCI_MAX_HC][32768] __attribute__((aligned(32768)));   
 #define XHCI_ABUF_SZ 2048
 static uint8_t  g_abuf[XHCI_MAX_HC][XHCI_MAX_SLOTS + 1][XHCI_EP_RINGS]
                       [XHCI_ABUF_SZ] __attribute__((aligned(64)));
+
+/* v0.9.17: one isochronous OUT ring per controller, and a packet buffer
+   per TRB (256 bytes: 48 kHz 16-bit stereo is 192 a millisecond; a
+   buffer never crosses a 64 KB line because it is 256-aligned). */
+#define XHCI_ISO_TRBS 256
+#define XHCI_ISO_PKT  256
+static trb_t    g_isor  [XHCI_MAX_HC][XHCI_ISO_TRBS] __attribute__((aligned(64)));
+static uint8_t  g_isobuf[XHCI_MAX_HC][XHCI_ISO_TRBS][XHCI_ISO_PKT] __attribute__((aligned(256)));
+#define TRB_ISOCH         5
+#define TRB_SIA          (1u << 31)   /* start isoch ASAP                 */
 
 static uint32_t pa(const void *p) { return (uint32_t)(uintptr_t)p; }
 
@@ -603,6 +623,19 @@ static int evt_pump(xhci_t *x, int hcno)
         slot = (int)((c >> 24) & 0xFFu);
         dci  = (int)((c >> 16) & 0x1Fu);
         if (slot < 1 || slot > x->maxslots) continue;
+        /* v0.9.17: the isochronous stream's completions move its tail */
+        if (x->iso_slot && slot == x->iso_slot && dci == x->iso_dci) {
+            uint32_t cc = st >> 24, base = pa(g_isor[hcno]);
+            if (cc != CC_SUCCESS && cc != CC_SHORT_PACKET) x->iso_errs++;
+            if (cc == 14u || cc == 15u) {            /* ring under/overrun */
+                x->iso_tail = x->iso_head;
+            } else if (lo >= base && lo < base + (XHCI_ISO_TRBS - 1) * 16u) {
+                uint32_t t = (lo - base) / 16u + 1u;
+                x->iso_tail = t >= XHCI_ISO_TRBS - 1 ? 0 : t;
+            }
+            x->iso_last = get_ticks();
+            continue;
+        }
         ri = ring_slot_for_dci(x, slot, dci);
         if (ri < 0) continue;              /* an endpoint since torn down */
 
@@ -1438,6 +1471,7 @@ static void slot_give_back(xhci_t *x, int hcno, int slot)
             TRB_TYPE(TRB_DISABLE_SLOT) | ((uint32_t)slot << 24), 0);
 
     x->slot_used[slot] = 0;
+    if (x->iso_slot == slot) x->iso_slot = 0;      /* v0.9.17 */
     for (i = 0; i < XHCI_EP_RINGS; i++) {
         x->ep_dci[slot][i]    = 0;
         x->ep_idx[slot][i]    = 0;
@@ -1989,6 +2023,30 @@ static int x_configure(usb_hc_t *h, usb_dev_t *d)
         default:          continue;
         }
 
+        /* v0.9.17: an isochronous OUT endpoint gets the controller's
+           stream ring (one per controller) instead of a 16-TRB one, no
+           error retries (CErr must be 0 for isochronous), and its
+           interval in the xHCI unit -- 2^n x 125 us, where a full-speed
+           bInterval counts frames (2^(b-1) of them) and a high-speed one
+           is already that exponent plus one. */
+        if (eptype == 1) {
+            uint32_t ivl = (d->speed == USB_SPEED_FULL || d->speed == USB_SPEED_LOW)
+                         ? (uint32_t)(e->interval ? e->interval : 1) + 2u
+                         : (uint32_t)(e->interval ? e->interval : 1) - 1u;
+            if (x->iso_slot && x->iso_slot != slot) continue;   /* one stream */
+            ring_init(g_isor[hcno], XHCI_ISO_TRBS);
+            x->iso_slot = (uint8_t)slot; x->iso_dci = (uint8_t)dci;
+            x->iso_head = x->iso_tail = 0; x->iso_cycle = 1; x->iso_last = get_ticks();
+            iec = in_ep_ctx(x, hcno, dci);
+            ctx_set32(iec, 0, ivl << 16);
+            ctx_set32(iec, 1, (1u << 3) | ((uint32_t)e->mps << 16));
+            ctx_set32(iec, 2, pa(g_isor[hcno]) | 1u);
+            ctx_set32(iec, 3, 0);
+            ctx_set32(iec, 4, ((uint32_t)e->mps << 16) | (uint32_t)e->mps);
+            add |= (1u << dci);
+            continue;
+        }
+
         iec = in_ep_ctx(x, hcno, dci);
         ctx_set32(iec, 0, ((uint32_t)e->interval << 16));
         ctx_set32(iec, 1, ((uint32_t)eptype << 3) | (3u << 1) |
@@ -2046,10 +2104,82 @@ static int x_configure(usb_hc_t *h, usb_dev_t *d)
             int dci = (int)x->ep_dci[slot][i];
             if (dci < 2 || dci > 31)          continue;
             if (!(drop & (1u << dci)))        continue;
+            if (x->iso_slot == slot && x->iso_dci == dci) x->iso_slot = 0;   /* v0.9.17 */
             ring_free(x, slot, i);
         }
     }
     return r;
+}
+
+/* ── v0.9.17: the isochronous OUT stream ──────────────────────────────
+   Packets in flight are iso_head - iso_tail around the ring (the Link
+   TRB is not a slot). A completion is asked for on every fourth packet,
+   which keeps the event ring quiet (250 a second, not 1000); the tail
+   moves in steps of four because of it, which only makes the queue look
+   a little fuller than it is. If nothing has completed for longer than
+   everything queued could take, the controller has run dry or an event
+   was lost -- the queue is treated as empty, so a stall never wedges
+   the stream for good. */
+static int iso_inflight(xhci_t *x)
+{
+    int n = (int)x->iso_head - (int)x->iso_tail;
+    if (n < 0) n += XHCI_ISO_TRBS - 1;
+    return n;
+}
+
+static int iso_mine(usb_hc_t *h, const usb_dev_t *d, uint8_t ep, xhci_t **xo)
+{
+    xhci_t *x = &g_x[h->index];
+    if (!x->valid || !x->iso_slot || (int)d->slot != x->iso_slot) return 0;
+    if (dci_of(ep, 0) != x->iso_dci) return 0;
+    *xo = x;
+    return 1;
+}
+
+static int x_iso_queued(usb_hc_t *h, const usb_dev_t *d, uint8_t ep)
+{
+    xhci_t *x;
+    int n;
+    if (!iso_mine(h, d, ep, &x)) return USB_EPARAM;
+    evt_pump(x, h->index);
+    n = iso_inflight(x);
+    /* 10 ms units; one packet a millisecond at most */
+    if (n && get_ticks() - x->iso_last > (uint32_t)(n / 10 + 5)) {
+        x->iso_tail = x->iso_head;
+        x->iso_last = get_ticks();
+        n = 0;
+    }
+    return n;
+}
+
+static int x_iso_out(usb_hc_t *h, const usb_dev_t *d, uint8_t ep,
+                     const void *data, int len)
+{
+    xhci_t  *x;
+    int      hcno = h->index;
+    uint32_t i, ctl;
+    trb_t   *t;
+    if (!iso_mine(h, d, ep, &x)) return USB_EPARAM;
+    if (len < 0 || len > XHCI_ISO_PKT) return USB_EPARAM;
+    if (iso_inflight(x) >= XHCI_ISO_TRBS - 3) return 0;
+    if (!iso_inflight(x)) x->iso_last = get_ticks();
+    i = x->iso_head;
+    memcpy(g_isobuf[hcno][i], data, (size_t)len);
+    ctl = TRB_TYPE(TRB_ISOCH) | TRB_SIA | TRB_ISP | ((i & 3u) == 3u ? TRB_IOC : 0);
+    t = &g_isor[hcno][i];
+    t->lo = pa(g_isobuf[hcno][i]); t->hi = 0;
+    t->status = (uint32_t)len;
+    t->control = ctl | (x->iso_cycle ? TRB_C : 0);
+    x->iso_head++;
+    if (x->iso_head == XHCI_ISO_TRBS - 1) {
+        trb_t *lnk = &g_isor[hcno][XHCI_ISO_TRBS - 1];
+        lnk->lo = pa(g_isor[hcno]); lnk->hi = 0; lnk->status = 0;
+        lnk->control = TRB_TYPE(TRB_LINK) | TRB_TC | (x->iso_cycle ? TRB_C : 0);
+        x->iso_head = 0;
+        x->iso_cycle ^= 1;
+    }
+    ring_doorbell(x, (uint32_t)x->iso_slot, x->iso_dci);
+    return 1;
 }
 
 /* Designated, not positional. v0.8.5.1 added intr_poll in the middle of
@@ -2075,6 +2205,8 @@ static const usb_hc_ops_t XHCI_OPS = {
     .intr_poll      = x_intr_poll,
     .configure      = x_configure,
     .hub_info       = x_hub_info,
+    .iso_out        = x_iso_out,
+    .iso_queued     = x_iso_queued,
 };
 
 /* ── discovery ─────────────────────────────────────────────────────── */

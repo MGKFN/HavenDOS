@@ -25,7 +25,7 @@ extern void utoa(uint32_t, char*, int);
 extern int  atoi(const char*);
 
 #define CFG_FILE ".havendos_config"
-#define CFG_BUF  1024
+#define CFG_BUF  2048
 
 /* ── Config state ─────────────────────────────────────────────── */
 static int  g_setup_done           = 0;
@@ -80,6 +80,10 @@ static int  g_desk_info            = 1;    /* RAM/uptime strip           */
 static int  g_desk_small           = 0;    /* v0.9.7 (E-4): small desktop icons */
 static char g_wall_img[96]         = "";   /* v0.9.10: a PNG/BMP as the wallpaper */
 static int  g_perf_mode            = 0;    /* v0.9.10: best performance (no shadows, wallpaper, effects) */
+/* v0.9.17: sound -- volume 0..100, mute, the system sounds */
+static int  g_snd_volume           = 60;
+static int  g_snd_muted            = 0;
+static int  g_snd_system           = 1;
 
 /* Per-account hidden flags (index maps to login.c user order) */
 /* 0=admin 1=bootos 2=guest */
@@ -142,6 +146,12 @@ void cfg_load(void){
             g_console_rows=cfg_val_int(line,"console_rows");
         else if(cfg_startswith(line,"hostname="))
             cfg_val_str(line,"hostname",g_hostname,24);
+        else if(cfg_startswith(line,"snd_volume="))
+            g_snd_volume=cfg_val_int(line,"snd_volume");
+        else if(cfg_startswith(line,"snd_muted="))
+            g_snd_muted=cfg_val_int(line,"snd_muted")?1:0;
+        else if(cfg_startswith(line,"snd_system="))
+            g_snd_system=cfg_val_int(line,"snd_system")?1:0;
         else if(cfg_startswith(line,"desk_pattern="))
             g_desk_pattern=cfg_val_int(line,"desk_pattern");
         else if(cfg_startswith(line,"desk_info="))
@@ -203,6 +213,9 @@ void cfg_save(void){
     EMIT_KV("desk_small",           g_desk_small);
     EMIT_KS("wall_img",             g_wall_img);
     EMIT_KV("perf_mode",            g_perf_mode);
+    EMIT_KV("snd_volume",           g_snd_volume);
+    EMIT_KV("snd_muted",            g_snd_muted);
+    EMIT_KV("snd_system",           g_snd_system);
     /* -1 does not survive utoa, so "unset" is written as 99 and read
        back as out of range. */
     EMIT_KV("shell_fg",             g_shell_fg<0?99:g_shell_fg);
@@ -251,6 +264,12 @@ void        cfg_set_hostname(const char *h)   { strncpy(g_hostname,h,23); }
 int         cfg_acct_hidden(int idx)          { return (idx>=0&&idx<3)?g_acct_hidden[idx]:0; }
 void        cfg_set_acct_hidden(int idx,int v){ if(idx>=0&&idx<3)g_acct_hidden[idx]=v; }
 
+int         cfg_snd_volume(void)              { return g_snd_volume; }
+void        cfg_set_snd_volume(int v)         { g_snd_volume=(v<0)?0:(v>100?100:v); }
+int         cfg_snd_muted(void)               { return g_snd_muted; }
+void        cfg_set_snd_muted(int v)          { g_snd_muted=v?1:0; }
+int         cfg_snd_system(void)              { return g_snd_system; }
+void        cfg_set_snd_system(int v)         { g_snd_system=v?1:0; }
 int         cfg_desk_pattern(void)            { return g_desk_pattern; }
 void        cfg_set_desk_pattern(int v)       { g_desk_pattern=v?1:0; }
 const char *cfg_wall_img(void)                { return g_wall_img; }

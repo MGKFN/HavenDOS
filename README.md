@@ -6,9 +6,11 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 [**Download**](https://github.com/MGKFN/HavenDOS/releases) · [Report a bug](https://github.com/MGKFN/HavenDOS/issues)
 
-HavenDOS is in **Beta until 1.0 on 13 March 2027**. The newest Beta is the top pre-release on the releases page. `update channel beta` keeps a system on Betas.
+HavenDOS is heading for **1.0 on 13 March 2027**. Since 14 December 2026 every release is published as Stable, so the newest one is always "Latest" on the releases page.
 
-## Current version: 0.9.15.21 Beta "Chronos"
+## Current version: 0.9.17 "Orpheus": sound
+
+HavenDOS makes real sound: Intel HD Audio (speakers and headphones), USB headsets, volume and mute with the laptop's keys and in quick settings, startup and notification sounds, MP3 and WAV, a Music app that keeps playing with its window closed, and CDs as the folder `/CD`. See [the changelog](changelogs/CHANGELOG-v0.9.17.md).
 
 **HavenDOS 1.0 ships on 13 March 2027.** [The plan](docs/roadmap/ROADMAP-1.0.md)
 

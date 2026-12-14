@@ -414,7 +414,7 @@ static const char *shell_cmds[]={
     "screensaver","screenshot","script","selftest","perf","py","python","seq","set","settings","shutdown","snake","sort",
     "source","stars","stat","sysinfo","sysinfo-plus","sysmon","system","tail","tcpsend","tcptest",
     "tee","theme","font","time","timer","tls","tlsinfo","todo","touch",
-    "acpi","wifi","trash","tree","type","udpsend","unalias","uniq","unset","unzip","update",
+    "acpi","wifi","sound","trash","tree","type","udpsend","unalias","uniq","unset","unzip","update",
     "lockdown","uptime","usb","users","ver","version","watch","wc","wget",
     "which","whoami","write","yes","zip",
     NULL
@@ -3528,11 +3528,22 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     else if(!strcmp(cmd,"beep")){
         uint32_t freq=arg1[0]?(uint32_t)atoi(arg1):440u;
         uint32_t dur=arg2[0]?(uint32_t)atoi(arg2):200u;
-        speaker_beep(freq,dur);
+        { extern int snd_tone(uint32_t hz, uint32_t ms);   /* v0.9.17: the card first */
+          if(!snd_tone(freq,dur)) speaker_beep(freq,dur); }
         vga_printf("Beep: %uHz %ums\n",freq,dur);
     }
 
-    else if(!strcmp(cmd,"play")) music_boot_jingle();
+    /* v0.9.17: `play <file>` plays an MP3 or WAV through the sound card;
+       with nothing after it, the old jingle (on the card when there is one) */
+    else if(!strcmp(cmd,"play")){
+        extern void play_cmd(const char *path, const char *word);
+        if(!arg1[0]) music_boot_jingle();
+        else { char fp[128]; make_path(fp,arg1); play_cmd(fp,arg1); }
+    }
+    else if(!strcmp(cmd,"sound")){
+        extern void sound_cmd(const char *a1, const char *a2);
+        sound_cmd(arg1,arg2);
+    }
     else if(!strcmp(cmd,"matrix")){screensaver_run_matrix();vga_clear(); toast_clear();}
     else if(!strcmp(cmd,"stars")){screensaver_run_stars();vga_clear(); toast_clear();}
     else if(!strcmp(cmd,"pipes")){screensaver_run_pipes();vga_clear(); toast_clear();}

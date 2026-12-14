@@ -343,6 +343,21 @@ typedef struct {
        transparent (UHCI) does not supply it. */
     int  (*hub_info)(struct usb_hc *, const usb_dev_t *hub, int nports,
                      int think_time, int multi_tt);
+
+    /* ── ISOCHRONOUS OUT, v0.9.17 (USB headsets) ─────────────────────
+       Optional. A back-end keeps a ring of one-packet transfers for ONE
+       isochronous OUT endpoint per controller, set up by configure()
+       when an interface with one is claimed, and started "as soon as
+       possible" -- the controller sends one packet per service
+       interval, in order, and the driver keeps the ring topped up.
+
+       iso_out() copies one packet in and queues it: 1 queued, 0 the
+       ring is full, <0 not an endpoint this back-end streams to.
+       iso_queued() is how many packets are waiting to go, or <0.
+       Neither blocks. */
+    int  (*iso_out)(struct usb_hc *, const usb_dev_t *, uint8_t ep,
+                    const void *data, int len);
+    int  (*iso_queued)(struct usb_hc *, const usb_dev_t *, uint8_t ep);
 } usb_hc_ops_t;
 
 typedef struct usb_hc {
@@ -478,6 +493,10 @@ int  usb_bulk_poll(const usb_dev_t *d, uint8_t ep, int in, void *data,
 
 int  usb_interrupt(const usb_dev_t *d, uint8_t ep, int in, void *data,
                    int len, int mps);
+/* v0.9.17: isochronous OUT -- see usb_hc_ops_t.iso_out. USB_ENODEV on a
+   controller that cannot stream (UHCI). */
+int  usb_iso_out(const usb_dev_t *d, uint8_t ep, const void *data, int len);
+int  usb_iso_queued(const usb_dev_t *d, uint8_t ep);
 void usb_reset_toggle(const usb_dev_t *d, uint8_t ep, int in);
 
 /* Clear a halted endpoint: CLEAR_FEATURE(ENDPOINT_HALT) and then put the

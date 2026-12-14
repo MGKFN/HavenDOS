@@ -18,6 +18,7 @@
 #include "../include/blkdev.h"   /* v0.9.6: vol= */
 #include "../include/klog.h"
 #include "../include/usbvol.h"   /* v0.9.7.3: /USB */
+#include "../include/cdvol.h"    /* v0.9.17: /CD, read only */
 
 /* FAT12 API */
 extern int  fat12_init(void);
@@ -302,6 +303,7 @@ static int x_copy_delete(const char *from, const char *to){
 }
 
 int vfs_write(const char *name, const char *data, uint32_t size) {
+    { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return -1; }
     { const char *r; if (usbv_path(name, &r)) return usbv_write(r, data, size); }
     /* v0.9.4.1: the byte count on success, -1 on failure -- fs/fat16.c's
        convention, which every caller of vfs_write() is written against.
@@ -325,6 +327,7 @@ int vfs_write(const char *name, const char *data, uint32_t size) {
 }
 
 int vfs_read(const char *name, char *buf, uint32_t bufsz) {
+    { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return cdv_read(c_, buf, bufsz); }
     { const char *r; if (usbv_path(name, &r)) return usbv_read(r, buf, bufsz); }
     if (using_fat32) { F32_SYS(fat32_read(name, buf, bufsz)); }
     if (using_fat16 && fs_borrowed()) return -1;
@@ -335,6 +338,7 @@ int vfs_read(const char *name, char *buf, uint32_t bufsz) {
 }
 
 int vfs_delete(const char *name) {
+    { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return -1; }
     { const char *r; if (usbv_path(name, &r)) return usbv_delete(r); }
     /* v0.9.7.3: 0 or -1, as on FAT16 -- fat32_delete() says 1 or 0, and
        Files read a failed delete (0) as success */
@@ -355,6 +359,7 @@ void vfs_list(void (*cb)(const char*, int, uint32_t)) {
 }
 
 int vfs_exists(const char *name) {
+    { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return cdv_exists(c_); }
     { const char *r; if (usbv_path(name, &r)) return usbv_exists(r); }
     if (using_fat32) { F32_SYS_Q(fat32_exists(name)); }
     if (using_fat16 && fs_borrowed()) return 0;
@@ -365,6 +370,7 @@ int vfs_exists(const char *name) {
 }
 
 int vfs_rename(const char *old, const char *newname) {
+    { const char *c_; if ((cdv_path(old, &c_) || cdv_path(newname, &c_)) && cdv_present()) return -1; }
     {
         const char *r1, *r2;
         int u1 = usbv_path(old, &r1), u2 = usbv_path(newname, &r2);
@@ -383,6 +389,7 @@ int vfs_rename(const char *old, const char *newname) {
 }
 
 int vfs_mkdir(const char *name) {
+    { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return -1; }
     { const char *r; if (usbv_path(name, &r)) return usbv_mkdir(r); }
     if (using_fat32) {
         int r_;
@@ -417,6 +424,7 @@ extern int  ramfs_is_dir(const char*);
 extern void ramfs_list_dir(const char*, void(*)(const char*,int,uint32_t));
 
 int vfs_is_dir(const char *name) {
+    { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return cdv_is_dir(c_); }
     { const char *r; if (usbv_path(name, &r)) return usbv_is_dir(r); }
     if (using_fat32) { F32_SYS_Q(fat32_is_dir(name)); }
     if (using_fat16 && !fs_borrowed()) return fat16_is_dir_path(name);  /* v0.9.7.3 */
@@ -432,6 +440,7 @@ static void root_cb(const char *n, int d, uint32_t sz){
 }
 
 void vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t)) {
+    { const char *c_; if (cdv_path(dir, &c_) && cdv_present()) { cdv_list_dir(c_, cb); return; } }
     { const char *r; if (usbv_path(dir, &r)) { usbv_list_dir(r, cb); return; } }
     /* the root gets a USB folder while a stick is in, unless a real one
        of that name is already there (it would be unreachable anyway) */
@@ -441,6 +450,8 @@ void vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t)) {
         /* bus-label-ok: the folder's NAME is /USB, a path, not a label
            put on a disk -- the same word `cd /USB` is typed with */
         if (!g_root_has_usb && usbv_present()) cb("USB", 1, 0);
+        /* v0.9.17: and a CD folder while a disc is in a drive */
+        if (cdv_present()) cb("CD", 1, 0);
         return;
     }
     vfs_list_dir_sys(dir, cb);

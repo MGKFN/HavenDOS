@@ -100,6 +100,9 @@ static void process_sc(uint8_t sc){
                    to fall past this switch and be discarded, so the
                    key did nothing anywhere in the system. */
                 case 0x37: push_key(KEY_PRTSC); return;  /* PrtSc (E0 2A E0 37), v0.9.10 */
+                case 0x30: push_key(KEY_VOLUP); return; /* Volume up,   v0.9.17 */
+                case 0x2E: push_key(KEY_VOLDN); return; /* Volume down */
+                case 0x20: push_key(KEY_MUTE);  return; /* Mute        */
                 case 0x5B: push_key(KEY_SUPER); return; /* Left GUI  */
                 case 0x5C: push_key(KEY_SUPER); return; /* Right GUI */
             }
@@ -444,6 +447,9 @@ void keyboard_set_chrome_hook(int (*fn)(int)){ g_chook = fn; }
    so this file still links alone) */
 static int (*g_shot)(const char *);
 void keyboard_set_screenshot_hook(int (*fn)(const char *)){ g_shot = fn; }
+/* v0.9.17: the volume keys -- +5, -5, or 0 for mute (kernel/sound.c) */
+static void (*g_vol)(int);
+void keyboard_set_volume_hook(void (*fn)(int)){ g_vol = fn; }
 
 int keyboard_getchar(void){
     for(;;){
@@ -454,6 +460,10 @@ int keyboard_getchar(void){
             continue;
         }
         if(c == KEY_PRTSC){ if(g_shot) g_shot(0); continue; }
+        if(c == KEY_VOLUP || c == KEY_VOLDN || c == KEY_MUTE){
+            if(g_vol) g_vol(c == KEY_VOLUP ? 5 : c == KEY_VOLDN ? -5 : 0);
+            continue;
+        }
         if(g_chook) c = g_chook(c);
         if(g_mhook) c = g_mhook(c);
         return c;

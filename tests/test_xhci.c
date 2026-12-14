@@ -984,6 +984,7 @@ int highfb_map_io(uint32_t hi, uint32_t lo, uint32_t bytes, uint32_t *out){
 void pci_enable(const pci_dev_t *d, int bm){ (void)d; if(bm) g_pci_enabled_busmaster = 1; }
 
 void sleep_ms(uint32_t ms){ (void)ms; }
+uint32_t get_ticks(void){ return 0; }   /* v0.9.17 */
 void klog(int lvl, const char *fmt, ...){ (void)lvl; (void)fmt; }
 
 /* the UHCI back-end is not in this binary */

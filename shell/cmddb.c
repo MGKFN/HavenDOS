@@ -1056,11 +1056,33 @@ const cmddoc_t cmddb[] = {
       "play music" },
 
     { "play", NULL, CDB_HW,
-      "play",
-      "Play the startup jingle",
-      "Plays HavenDOS's startup tune on the PC speaker.",
-      NULL,
-      "beep music" },
+      "play\nplay <file>\nplay pause\nplay next\nplay prev\nplay stop",
+      "Play music: an MP3 or WAV file",
+      "Plays an MP3 or WAV file through the sound card, in the background: "
+      "the prompt comes back while it plays, and it keeps playing in apps "
+      "and on the desktop. `play pause` pauses and carries on, `play stop` "
+      "stops. The Music app does the same with a library and a queue. "
+      "`play` on its own plays the startup tune.",
+      "play USB/SONG.MP3\tplay a song from a USB stick",
+      "sound music beep" },
+
+    { "sound", NULL, CDB_HW,
+      "sound\nsound test\nsound volume <0-100>\nsound mute\nsound unmute\n"
+      "sound outputs\nsound use <n>\nsound pins\nsound codec\n"
+      "sound tone <hz> [ms]\nsound system on|off",
+      "The sound card, volume and outputs",
+      "Shows the sound card (Intel HD Audio), its codec and what plays "
+      "through it, the volume and whether it is muted. `sound test` plays "
+      "a chime. `sound volume 40` sets the volume, `sound mute` and "
+      "`sound unmute` mute it (the laptop's volume keys and quick settings "
+      "do the same). `sound outputs` lists what can play -- the speakers or "
+      "headphones, and a USB headset when one is plugged in -- and `sound "
+      "use <n>` picks one. `sound pins` shows the codec's output pins and "
+      "the path to each, `sound codec` every widget: a photo of those says "
+      "what a laptop's sound chip looks like. `sound system off` turns the "
+      "startup, notification and error sounds off.",
+      "sound test\ta chime, to check the speakers",
+      "play beep music" },
 
 /* ── Network ──────────────────────────────────────────────────────── */
 

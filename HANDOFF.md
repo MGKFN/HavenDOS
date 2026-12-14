@@ -1,10 +1,48 @@
-# HavenDOS — handoff, 13 December 2026
+# HavenDOS — handoff, 14 December 2026
 
-Current release: **v0.9.16.2** (Stable, GitHub's Latest) (codename "Aeolus"),
+Current release: **v0.9.17** (Stable, GitHub's Latest) (codename "Orpheus"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**0.9.17 "Orpheus" (14 Dec), sound.** Roadmap milestone 0.9.17, all seven items,
+built and checked in QEMU only (`harness/sound_0917.py` 22/22: the guest's audio is
+captured to WAV and checked by frequency; `make test` with three new suites).
+- **drivers/hda.c**: Intel HD Audio. Class 04/03, or Intel 04/01 / 04/80 with a memory
+  BAR (the HP's 8086:51C8 is cAVS/SOF class 04/01; its legacy HDA registers are used
+  the way Linux's dsp_driver=1 does). BAR above 4 GB via highfb_map_io. Intel: TCSEL and
+  DEVC NOSNOOP cleared. CORB/RIRB with RINTCTL on (QEMU stops answering after RINTCNT
+  responses otherwise), immediate-command fallback. The codec walk (host-tested in
+  tests/test_hda.c) finds analog output pins (line out, speaker, HP), BFS to a DAC
+  through mixers/selectors, unmutes at 0 dB, pin ctl 0x40 (+0x80 HP), EAPD. One output
+  stream (tag 1), 48 kHz 16-bit stereo, 1 s ring, BDL of 4. Jack sense (F09) moves
+  speaker <-> headphones (hda_service, ~2x a second).
+- **kernel/sound.c**: the mixer ("sound" kpoll client, 10 ms): fills 250 ms ahead of the
+  card's position, zeroes what was played (a stall is a gap, not a repeat), one stream
+  (player, any rate, resampled) + 8 effect voices (new ones mixed 10 ms ahead).
+  Volume v^2 in software, mute, system sounds on/off saved in config (snd_volume,
+  snd_muted, snd_system). Volume keys (E0 30/2E/20) -> snd_volume_step (toast + tick).
+- **usb/uaudio.c + xHCI isochronous OUT** (`iso_out`/`iso_queued` ops, one stream per
+  controller, 256-TRB ring, SIA, IOC every 4th, watchdog). UAC1 only, 48 kHz 16-bit
+  stereo setting required, no feedback endpoint (async devices may slip a ms now and
+  then), no mic. Probed once a second from snd_work; a new output is selected.
+  In QEMU (usb-audio on qemu-xhci) 5 of 6 harness runs played cleanly; one stayed
+  silent although the headset was found -- not reproduced since (`ONLY_USB=1
+  python3 harness/sound_0917.py` runs just that part and prints `sound` on failure).
+- **shell/player.c** (queue, MP3 via kernel/mp3.c = minimp3 CC0 with NO_SIMD on x87,
+  WAV 8/16/24/32/float/extensible, ID3v2 tags; files read whole, max 48 MB),
+  **shell/music.c** (the Music app), `play`, `sound` (shell/soundcmd.c), Settings > Sound,
+  the quick panel's Volume/Output rows.
+- **fs/cdvol.c**: /CD, read only. A USB CD drive first (usb/msc.c now keeps type 05 and
+  subclass 02), then the IDE/ATAPI one. ISO 9660 + Joliet. Audio CD tracks as
+  Track01.wav... (READ TOC + READ CD, ATAPI only). AHCI ATAPI is not read yet.
+- **Ask for (HP):** `update`, then `sound` and `sound pins` (photo), `sound test`, the
+  volume keys, an MP3 from a USB stick in Music, headphones in and out. If silent: does
+  `sound` name 8086:51C8 and a codec (Realtek ALC?), and do `sound pins` show a speaker
+  path? The HP may need its DSP firmware (SOF) for speakers on some models; legacy HDA
+  is the bet. Also still open from 0.9.16.x: the Wi-Fi beacon-loss fix on the HP.
+
 
 **0.9.16.2 (14 Dec), bug fixes:** `|` is a pipe (only ' . ' was), `dmesg` works in a pipe (klog_line_text), pipe
 buffers are 64 KB, scan diagnostics are logged only when a scan finds nothing.

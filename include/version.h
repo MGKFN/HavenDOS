@@ -34,7 +34,7 @@
 
 #define HAVENDOS_VER_MAJOR  0
 #define HAVENDOS_VER_MINOR  9
-#define HAVENDOS_VER_PATCH  16
+#define HAVENDOS_VER_PATCH  17
 /* A fourth number, for a patch release that fixes the release before it
    without adding a feature.  ver_cmp() in fs/update.c already parses four
    components, so 0.8.5.1 compares as newer than 0.8.5 and `update`
@@ -193,14 +193,16 @@
 /* v0.9.16.1: the card's "beacons stopped" is checked with the router
    before the connection is dropped (the HP dropped every ~30 s). */
 /* v0.9.16.2: `dmesg | grep` works; quieter scans; older pre-releases made full. */
-#define HAVENDOS_VER_BUILD  2
+/* v0.9.17: sound -- Intel HD Audio, USB headsets, volume and mute, system
+   sounds, MP3 and WAV, the Music app, CDs as /CD. */
+#define HAVENDOS_VER_BUILD  0
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.16.2"
+#define HAVENDOS_VER_NUM    "0.9.17"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"
@@ -234,7 +236,9 @@
    clock, an idle that halts, and a clock that opens a calendar. */
 /* "Aeolus", v0.9.16: the keeper of the winds -- the release that puts
    HavenDOS on the air by itself. */
-#define HAVENDOS_CODENAME   "Aeolus"
+/* "Orpheus", v0.9.17: the musician whose playing moved stones -- the
+   release in which HavenDOS makes real sound. */
+#define HAVENDOS_CODENAME   "Orpheus"
 #define HAVENDOS_FULL       HAVENDOS_NAME " " HAVENDOS_VER " " HAVENDOS_CHANNEL \
                             " \"" HAVENDOS_CODENAME "\""
 

@@ -97,8 +97,15 @@ static void play_melody(const note_t *melody){
     }
 }
 
-void music_boot_jingle(void) { play_melody(boot_jingle); }
-void music_startup(void)     { play_melody(startup_chime); }
-void music_error(void)       { play_melody(error_beep); }
-void music_gameover(void)    { play_melody(gameover); }
-void music_levelup(void)     { play_melody(levelup); }
+/* v0.9.17: through the sound card when there is one (kernel/sound.c),
+   which returns at once and mixes the sound in while things carry on;
+   the PC speaker -- which holds the CPU for the tune's length -- only
+   on a machine with no working card. */
+extern int snd_system(int which) __attribute__((weak));
+static int on_card(int which){ return snd_system && snd_system(which); }
+
+void music_boot_jingle(void) { if(!on_card(0)) play_melody(boot_jingle); }
+void music_startup(void)     { if(!on_card(0)) play_melody(startup_chime); }
+void music_error(void)       { if(!on_card(2)) play_melody(error_beep); }
+void music_gameover(void)    { if(!on_card(6)) play_melody(gameover); }
+void music_levelup(void)     { if(!on_card(5)) play_melody(levelup); }

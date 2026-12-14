@@ -393,6 +393,20 @@ int usb_interrupt(const usb_dev_t *d, uint8_t ep, int in, void *data,
     return h->ops->intr(h, d, ep, in, data, len, mps);
 }
 
+int usb_iso_out(const usb_dev_t *d, uint8_t ep, const void *data, int len)
+{
+    usb_hc_t *h = hc_of(d);
+    if (!h || !h->ops->iso_out) return USB_ENODEV;
+    return h->ops->iso_out(h, d, ep, data, len);
+}
+
+int usb_iso_queued(const usb_dev_t *d, uint8_t ep)
+{
+    usb_hc_t *h = hc_of(d);
+    if (!h || !h->ops->iso_queued) return USB_ENODEV;
+    return h->ops->iso_queued(h, d, ep);
+}
+
 void usb_reset_toggle(const usb_dev_t *d, uint8_t ep, int in)
 {
     usb_hc_t *h = hc_of(d);

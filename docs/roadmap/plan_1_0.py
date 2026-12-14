@@ -45,7 +45,7 @@ MILESTONES = [
             ("Safe updates", "Keep the previous kernel; if a new one doesn't reach the desktop twice, the next boot goes back to the old one and says so."),
             ("Task Manager", "Running apps with their memory and CPU, End task for a stuck app, and the live usage graphs."),
             ("Night light", "A warmer screen in the evening: on a schedule or by hand, from quick settings."),
-            ("Bluetooth", "The MediaTek card's Bluetooth over USB: scan, pair, and connect; what comes first (mice/keyboards or headphones) is an open question for Kyan."),
+            ("Bluetooth", "The MediaTek card's Bluetooth over USB: scan, pair and connect; mice, keyboards and headphones (A2DP with SBC) together (Kyan, 14 Dec)."),
         ],
     },
     {

@@ -78,6 +78,7 @@ same file.
 - **Multiple desktops and Alt+Tab.** Virtual desktops with a switcher; Alt+Tab shows window previews.
 - **Lock screen.** A lock screen with a big clock, the wallpaper and notifications; type or click to sign in.
 - **Extended desktop.** An external monitor as a second screen (not only mirrored); drag windows across.
+- **Translatable text.** A string table and a language setting; from 0.9.19 every new or rebuilt screen takes its text from it, so 0.9.22 only fills in the translations (Kyan, 14 Dec).
 - **Accessibility.** Screen zoom and bigger text, next to High Contrast.
 - **Night light.** A warmer screen in the evening: on a schedule or by hand, from quick settings.
 - **Task Manager.** Running apps with their memory and CPU, End task for a stuck app, and the live usage graphs.
@@ -115,7 +116,7 @@ same file.
 
 *15 Feb 2027 – 27 Feb 2027.* Mail and the web, five languages and keyboards, and every daily corner polished. Feature freeze at the end of this beta.
 
-- **Languages.** English, Dutch, German, French and Spanish across the desktop, Settings, installer and apps (decided 25 Nov).
+- **Languages.** Fill in the Dutch, German, French and Spanish translations across the desktop, Settings, installer and apps (decided 25 Nov); the strings are already translatable from 0.9.19 on.
 - **Keyboard layouts.** US, US-International, German, French and Spanish, switched in Settings and from the taskbar.
 - **C on HavenDOS.** TinyCC, an assembler and make running on HavenDOS itself, so apps can be built without a PC (moved here from 0.9.20).
 - **Haven Mail.** Read and send mail over IMAP and SMTP with TLS, moved up from 27H2. Sign-in with an app password (Gmail, Outlook and any IMAP provider; Kyan, 14 Dec). QR/OAuth sign-in after 1.0.

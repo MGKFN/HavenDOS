@@ -16,7 +16,7 @@ same file.
 | **0.9.17** Sound | 26 Dec 2026 – 4 Jan 2027 | Real sound through the speakers, headphones and USB headsets, and a music player for MP3s from USB, CD and disks. |
 | **0.9.18** Power, speed and Bluetooth | 5 Jan 2027 – 13 Jan 2027 | A laptop that sleeps, lasts, reacts on interrupts, never gets stuck on a bad update, and talks Bluetooth. |
 | **0.9.19** The desktop | 14 Jan 2027 – 22 Jan 2027 | A desktop that feels finished: dark mode, notifications, search, more desktops, a second screen, night light and a Task Manager. |
-| **0.9.20** SDK, Store and games | 23 Jan 2027 – 1 Feb 2027 | Apps that aren't built in: an SDK to make them, a Store to get them, and real games, DOOM first. |
+| **0.9.20** SDK, Store and games | 23 Jan 2027 – 1 Feb 2027 | Apps that aren't built in: an SDK to make them on a PC, a Store to get them, and real games, DOOM first. |
 | **0.9.21** Haven Office and apps | 2 Feb 2027 – 10 Feb 2027 | An office suite for daily work, a video player, and the small apps a laptop is expected to have. |
 | **0.9.22** Online and everywhere | 11 Feb 2027 – 20 Feb 2027 | Mail and the web, five languages and keyboards, and every daily corner polished. Feature freeze at the end of this beta. |
 | **1.0 RC** Release candidates | 21 Feb 2027 – 10 Mar 2027 | Bug fixing only. RC1 21 Feb, RC2 1 Mar, RC3 8 Mar; each one tested on the HP. |
@@ -84,9 +84,9 @@ same file.
 
 ## 0.9.20: SDK, Store and games
 
-*23 Jan 2027 – 1 Feb 2027.* Apps that aren't built in: an SDK to make them, a Store to get them, and real games, DOOM first.
+*23 Jan 2027 – 1 Feb 2027.* Apps that aren't built in: an SDK to make them on a PC, a Store to get them, and real games, DOOM first.
 
-- **SDK.** An app loader for separate app files, plus C, an assembler and make on HavenDOS (planned for 0.9.14, now back in).
+- **SDK.** An app loader for separate app files, and a toolchain to build HavenDOS apps on a PC (Windows, Linux, macOS) with headers, a template and docs (Kyan, 14 Dec: apps made on a PC first).
 - **Package format v2.** bpkg packages with an icon, a Start menu entry, file types they open, and a version, installed per system.
 - **App Store.** A Store app over HTTPS: catalogue, details, install, update and remove; apps signed like system updates (Ed25519).
 - **DOOM.** doomgeneric ported, with the shareware DOOM1.WAD from the Store; keyboard, mouse, sound effects and music; full screen.
@@ -117,6 +117,7 @@ same file.
 
 - **Languages.** English, Dutch, German, French and Spanish across the desktop, Settings, installer and apps (decided 25 Nov).
 - **Keyboard layouts.** US, US-International, German, French and Spanish, switched in Settings and from the taskbar.
+- **C on HavenDOS.** TinyCC, an assembler and make running on HavenDOS itself, so apps can be built without a PC (moved here from 0.9.20).
 - **Haven Mail.** Read and send mail over IMAP and SMTP with TLS, moved up from 27H2. Sign-in with an app password (Gmail, Outlook and any IMAP provider; Kyan, 14 Dec). QR/OAuth sign-in after 1.0.
 - **Haven Web (lite browser).** HTML and CSS basics, images, links, forms, over HTTPS; no JavaScript.
 - **Files polish.** Copy/move with progress, search, thumbnails for images, open with the right app.

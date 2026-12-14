@@ -64,9 +64,9 @@ MILESTONES = [
     {
         "version": "0.9.20", "name": "SDK, Store and games",
         "from": "2027-01-23", "due": "2027-02-01",
-        "goal": "Apps that aren't built in: an SDK to make them, a Store to get them, and real games, DOOM first.",
+        "goal": "Apps that aren't built in: an SDK to make them on a PC, a Store to get them, and real games, DOOM first.",
         "items": [
-            ("SDK", "An app loader for separate app files, plus C, an assembler and make on HavenDOS (planned for 0.9.14, now back in)."),
+            ("SDK", "An app loader for separate app files, and a toolchain to build HavenDOS apps on a PC (Windows, Linux, macOS) with headers, a template and docs (Kyan, 14 Dec: apps made on a PC first)."),
             ("Package format v2", "bpkg packages with an icon, a Start menu entry, file types they open, and a version, installed per system."),
             ("App Store", "A Store app over HTTPS: catalogue, details, install, update and remove; apps signed like system updates (Ed25519)."),
             ("DOOM", "doomgeneric ported, with the shareware DOOM1.WAD from the Store; keyboard, mouse, sound effects and music; full screen."),
@@ -101,6 +101,7 @@ MILESTONES = [
         "items": [
             ("Languages", "English, Dutch, German, French and Spanish across the desktop, Settings, installer and apps (decided 25 Nov)."),
             ("Keyboard layouts", "US, US-International, German, French and Spanish, switched in Settings and from the taskbar."),
+            ("C on HavenDOS", "TinyCC, an assembler and make running on HavenDOS itself, so apps can be built without a PC (moved here from 0.9.20)."),
             ("Haven Mail", "Read and send mail over IMAP and SMTP with TLS, moved up from 27H2. Sign-in with an app password (Gmail, Outlook and any IMAP provider; Kyan, 14 Dec). QR/OAuth sign-in after 1.0."),
             ("Haven Web (lite browser)", "HTML and CSS basics, images, links, forms, over HTTPS; no JavaScript."),
             ("Files polish", "Copy/move with progress, search, thumbnails for images, open with the right app."),

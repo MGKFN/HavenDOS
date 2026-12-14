@@ -167,9 +167,9 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 | 0.9.17 | 26 Dec – 4 Jan | **Sound.** Intel HD Audio, volume, system sounds, MP3, the Music app, CDs, USB headsets |
 | 0.9.18 | 5–13 Jan | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
 | 0.9.19 | 14–22 Jan | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
-| 0.9.20 | 23 Jan – 1 Feb | **SDK, Store and games.** The SDK, an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball |
+| 0.9.20 | 23 Jan – 1 Feb | **SDK, Store and games.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball |
 | 0.9.21 | 2–10 Feb | **Haven Office and apps.** Write, Sheets, Slides, PDF, .docx/.xlsx; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
-| 0.9.22 | 11–20 Feb | **Online and everywhere.** Five languages and keyboards, Mail, a lite browser, Files and Settings finished. Feature freeze |
+| 0.9.22 | 11–20 Feb | **Online and everywhere.** Five languages and keyboards, C on HavenDOS, Mail, a lite browser, Files and Settings finished. Feature freeze |
 | RC1–RC3 | 21 Feb – 10 Mar | Bug fixing only, with a week of daily use on the HP |
 | **1.0** | **13 Mar 2027** | **HavenDOS 1, 27H1 "Brandaris"**, Stable |
 | 64-bit | from Jan, alongside | An experimental 64-bit kernel on the `dev` update channel. It doesn't hold up 1.0 |

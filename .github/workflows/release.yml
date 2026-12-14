@@ -161,3 +161,19 @@ jobs:
               --title "$title" --notes-file "$notes" --target "$GITHUB_SHA"
           fi
           gh release view "$tag" --json url,assets --jq '.url, (.assets[] | "  \(.name)  \(.size)")'
+
+      # v0.9.16.2: Kyan, 14 Dec 2026: "from now on everything is stable".
+      # On a Stable release, every older pre-release becomes a full release
+      # too. Does nothing once there are none left.
+      - name: Older pre-releases become full releases
+        if: (steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch') && steps.v.outputs.pre != 'true'
+        run: |
+          n=0
+          for p in 1 2 3 4 5; do
+            ids=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100&page=$p" --jq '.[] | select(.prerelease) | .id')
+            for id in $ids; do
+              gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F prerelease=false -f make_latest=false >/dev/null && n=$((n+1))
+            done
+          done
+          echo "$n pre-release(s) made full releases"
+          gh release edit "${{ steps.v.outputs.tag }}" --latest

@@ -192,14 +192,15 @@
    asks for its address by itself. */
 /* v0.9.16.1: the card's "beacons stopped" is checked with the router
    before the connection is dropped (the HP dropped every ~30 s). */
-#define HAVENDOS_VER_BUILD  1
+/* v0.9.16.2: `dmesg | grep` works; quieter scans; older pre-releases made full. */
+#define HAVENDOS_VER_BUILD  2
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.16.1"
+#define HAVENDOS_VER_NUM    "0.9.16.2"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

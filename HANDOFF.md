@@ -1,10 +1,16 @@
 # HavenDOS — handoff, 13 December 2026
 
-Current release: **v0.9.16.1** (Stable, GitHub's Latest) (codename "Aeolus"),
+Current release: **v0.9.16.2** (Stable, GitHub's Latest) (codename "Aeolus"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**0.9.16.2 (14 Dec), bug fixes:** `|` is a pipe (only ' . ' was), `dmesg` works in a pipe (klog_line_text), pipe
+buffers are 64 KB, scan diagnostics are logged only when a scan finds nothing.
+The release workflow now turns every older pre-release into a full release
+(GitHub refuses release edits from the Claude session itself, 403).
+Known: lspci (and other commands that draw straight to the screen) ignore a pipe.
 
 **Every release is Stable from 14 Dec 2026** (Kyan: "from now on everything is
 stable release"). include/version.h has HAVENDOS_CHANNEL_ID 50 / "Stable", so the

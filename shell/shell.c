@@ -61,7 +61,7 @@ extern void cmd_rollback(void);
    ================================================================ */
 
 /* ---- Pipe / redirect buffer ---- */
-#define PIPE_BUF_SIZE 8192
+#define PIPE_BUF_SIZE 65536   /* v0.9.16.2: was 8192, a whole dmesg did not fit */
 static void acpi_line_out(const char *s){ vga_puts("  "); vga_puts(s); vga_puts("\n"); }   /* v0.9.15 */
 static char pipe_buf[PIPE_BUF_SIZE];
 static int  pipe_buf_len  = 0;
@@ -1944,6 +1944,13 @@ static int split_pipe_stages(char *line, char *stages[], int max){
             *p=0; /* terminate left segment */
             if(n<max) stages[n++]=p+2; /* right segment starts after '. ' */
         }
+        /* v0.9.16.2: and '|', which every keyboard HavenDOS reads can type
+           now -- `dmesg | grep wifi` ran dmesg alone and ignored the rest */
+        else if(*p=='|'){
+            *p=0;
+            char *r=p+1; while(*r==' ') r++;
+            if(n<max) stages[n++]=r;
+        }
     }
     return n;
 }
@@ -2440,6 +2447,12 @@ void cmd_dmesg_pager(void){
         extern int  klog_dropped(void);
         extern void klog_print_line(int);
         int total=klog_count();
+        if(pipe_mode){                     /* v0.9.16.2: `dmesg | grep wifi` */
+            extern int klog_line_text(int, char *, int);
+            char ln[200];
+            for(int i=0;i<total;i++){ klog_line_text(i,ln,sizeof ln); out_str(ln); out_char('\n'); }
+            return;
+        }
         /* A pager starts on a clean screen: otherwise the shell banner and
            the command line are still there and the first page scrolls off
            the top, which is the part worth reading. */
@@ -3770,7 +3783,7 @@ void shell_run(void){
     vga_set_color(VGA_DARK_GREY,VGA_BLACK);
     vga_set_color(VGA_DARK_GREY,VGA_BLACK);
     vga_puts("  Tab=complete  Up/Dn=history  Left/Right/Home/End=edit  ^R=search\n");
-    vga_puts("  .=pipe   try: neofetch  disk  usb  selftest  help\n\n");
+    vga_puts("  |=pipe   try: neofetch  disk  usb  selftest  help\n\n");
     vga_set_color(VGA_WHITE,VGA_BLACK);
     vga_set_color(VGA_WHITE,VGA_BLACK);
 

@@ -200,6 +200,28 @@ void klog_print_line(int i)
     echo_line(l->ms, l->level, l->text);
 }
 
+/* v0.9.16.2: one line as plain text, for `dmesg | grep tether` -- the
+   pager drew straight to the screen and a pipe got nothing. */
+int klog_line_text(int i, char *out, int size)
+{
+    klog_line_t *l = line_at(i);
+    int n = 0;
+    if (!l || size < 2) { if (size > 0) out[0] = 0; return 0; }
+    uint32_t sec = l->ms / 1000, frac = l->ms % 1000;
+    put_c(out, size, &n, '[');
+    if (sec < 1000) put_c(out, size, &n, ' ');
+    if (sec < 100)  put_c(out, size, &n, ' ');
+    if (sec < 10)   put_c(out, size, &n, ' ');
+    put_u(out, size, &n, sec, 10, 0);
+    put_c(out, size, &n, '.');
+    put_u(out, size, &n, frac, 10, 3);
+    put_c(out, size, &n, ']');
+    put_s(out, size, &n, tag_of(l->level));
+    put_s(out, size, &n, l->text);
+    out[n < size ? n : size - 1] = 0;
+    return n;
+}
+
 void klog_dump(void)
 {
     for (int i = 0; i < g_nlines; i++) {

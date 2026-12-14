@@ -85,6 +85,7 @@ const char *klog_text(int i);
 int         klog_dropped(void);
 void        klog_dump(void);        /* replay the lot */
 void        klog_print_line(int i); /* replay one, for a paged view */
+int         klog_line_text(int i, char *out, int size); /* v0.9.16.2: as text, for a pipe */
 
 /* Milliseconds since boot, from whichever of the two clocks is doing better.
    See kernel/pit.c -- both undercount in different circumstances and this is

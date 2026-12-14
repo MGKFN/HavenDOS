@@ -991,10 +991,15 @@ int mt7902_scan(line_fn line)
     rxd_drain();
     g_frame_sink = keep_sink ? on_frame : 0;                 /* connected: data keeps arriving */
     SAY("%s after %u ms: %u frames heard, %u networks.", g_scan_done ? "Scan done" : "No 'scan done' from the card", t, g_frames, g_nbss);
+    /* v0.9.16.2: the card's own numbers go to the screen, and to the log
+       only when nothing was found -- every auto-join scan put 15 lines of
+       them into dmesg. */
+    const int logd = !g_nbss;
+#define SAYD(...) do { klog_snprintf(g_l, sizeof g_l, __VA_ARGS__); line(g_l); if (logd) klog(KLOG_INFO, "wifi: %s", g_l); } while (0)
     /* what the card itself says it did (mt76_connac_hw_scan_done) */
     if (done_len >= 348) {
         uint32_t nch = done[4] > 64 ? 64 : done[4];
-        SAY("Card's report: %u channels done, %u beacons (%u at 2.4 GHz, %u at 5 GHz), state %u, country %c%c",
+        SAYD("Card's report: %u channels done, %u beacons (%u at 2.4 GHz, %u at 5 GHz), state %u, country %c%c",
             nch, le32(done + 8), le32(done + 340), le32(done + 344), done[5],
             done[17] >= 32 ? done[17] : '-', done[18] >= 32 ? done[18] : '-');
         static char cl[150]; int k = 0;
@@ -1003,26 +1008,27 @@ int mt7902_scan(line_fn line)
             while (cl[k]) k++;
         }
         cl[k] = 0;
-        if (nch) SAY("channel:beacons  %s", cl);
-    } else if (g_scan_done) SAY("Card's report: %u bytes, too short to read.", done_len);
-    SAY("air ring index %u -> %u, interrupt status %x -> %x, wake-RX signals %u",
+        if (nch) SAYD("channel:beacons  %s", cl);
+    } else if (g_scan_done) SAYD("Card's report: %u bytes, too short to read.", done_len);
+    SAYD("air ring index %u -> %u, interrupt status %x -> %x, wake-RX signals %u",
         dma2_before, rr(RXR(2) + Q_DMA), sta_before, rr(WFDMA0 + 0x200u), g_wake_rx);
     if (g_frames) {
         static char tl[120]; int k = 0;
         for (int i = 0; i < 16 && k < 110; i++)
             if (g_ftype[i]) { klog_snprintf(tl + k, (int)sizeof tl - k, "type %d: %d  ", i, g_ftype[i]); while (tl[k]) k++; }
         tl[k] = 0;
-        SAY("frames by kind: %s", tl);
-        SAY("left out: %d short, %d not a frame, %d bad FCS/band, %d data, %d cut short, %d not a beacon",
+        SAYD("frames by kind: %s", tl);
+        SAYD("left out: %d short, %d not a frame, %d bad FCS/band, %d data, %d cut short, %d not a beacon",
             g_fdrop[0], g_fdrop[1], g_fdrop[2], g_fdrop[3], g_fdrop[4], g_fdrop[5]);
-        for (int i = 0; i < g_nfsum; i++) SAY("  %s", g_fsum[i]);
+        for (int i = 0; i < g_nfsum; i++) SAYD("  %s", g_fsum[i]);
     }
     if (g_nev0) {
         static char el[100]; int k = 0;
         for (int i = 0; i < g_nev0 && k < 90; i++) { klog_snprintf(el + k, (int)sizeof el - k, "%02x x%d  ", g_ev0id[i], g_ev0[i]); while (el[k]) k++; }
         el[k] = 0;
-        SAY("other answers from the card: %s", el);
+        SAYD("other answers from the card: %s", el);
     }
+#undef SAYD
     g_join_sink = keep_sink;
     sort_bss();
     for (int i = 0; i < g_nbss; i++) {

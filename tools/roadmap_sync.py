@@ -34,8 +34,9 @@ def markdown():
     L += ["", "## How releases come out", "",
           "- **Small Beta releases whenever there's something to test** (0.9.16.1, 0.9.16.2, …),",
           "  each one tested on the HP. This is how Wi-Fi got working.",
-          "- **A milestone Beta every two weeks** (0.9.16, 0.9.17, …). Each one has a",
-          "  GitHub milestone with an issue for every item.",
+          "- **A milestone Beta about every 9 to 10 days** (0.9.17 to 0.9.22). Each one has a",
+          "  GitHub milestone with an issue for every item. Everything is planned for",
+          "  1.0 (Kyan, 14 Dec 2026); the date stays on 13 March.",
           "- **Feature freeze on 20 February.** After that, only bug fixes go in.",
           "- **Three release candidates:** RC1 on 21 Feb, RC2 on 1 Mar and RC3 on",
           "  8 Mar. Then 1.0 on 13 March.", ""]
@@ -49,7 +50,7 @@ def markdown():
     L += ["", "## After 1.0", "",
           "- **1.1:** whatever was cut, 64-bit by default once it's ready,",
           "  and more Store apps.",
-          "- **27H2 \"Lange Jaap\":** a full browser and email.", ""]
+          "- **27H2 \"Lange Jaap\":** a full browser with JavaScript.", ""]
     return "\n".join(L)
 
 
@@ -61,27 +62,46 @@ def gh(*args, data=None):
     return json.loads(r.stdout) if r.stdout.strip() else None
 
 
+def pages(path):
+    out, n = [], 1
+    while True:
+        got = gh(f"{path}{'&' if '?' in path else '?'}per_page=100&page={n}")
+        out += got
+        if len(got) < 100:
+            return out
+        n += 1
+
+
 def github():
-    have = {m["title"]: m for m in gh(f"repos/{REPO}/milestones?state=all&per_page=100")}
-    issues = {i["title"] for i in gh(f"repos/{REPO}/issues?state=all&per_page=100")}
+    """Milestones are matched by version, issues by item title, so a plan
+    change renames and moves them instead of making duplicates."""
+    have = {m["title"].split(" – ")[0]: m for m in pages(f"repos/{REPO}/milestones?state=all")}
+    issues = {}
+    for i in pages(f"repos/{REPO}/issues?state=all"):
+        if "pull_request" not in i and i["title"].startswith("[") and "] " in i["title"]:
+            issues[i["title"].split("] ", 1)[1]] = i
     for m in plan.MILESTONES + [plan.DEV64]:
         title = f"{m['version']} – {m['name']}"
-        body = m["goal"]
-        due = m["due"] + "T23:00:00Z"
-        if title in have:
-            ms = have[title]
-        else:
-            ms = gh(f"repos/{REPO}/milestones", "--method", "POST", "--input", "-",
-                    data={"title": title, "description": body, "due_on": due})
+        want = {"title": title, "description": m["goal"], "due_on": m["due"] + "T23:00:00Z"}
+        ms = have.get(m["version"])
+        if not ms:
+            ms = gh(f"repos/{REPO}/milestones", "--method", "POST", "--input", "-", data=want)
             print("milestone", title)
+        elif (ms["title"], ms["description"], ms["due_on"][:10]) != (title, m["goal"], m["due"]):
+            ms = gh(f"repos/{REPO}/milestones/{ms['number']}", "--method", "PATCH", "--input", "-", data=want)
+            print("milestone updated", title)
         for t, b in m["items"]:
             it = f"[{m['version']}] {t}"
-            if it in issues:
-                continue
-            gh(f"repos/{REPO}/issues", "--method", "POST", "--input", "-",
-               data={"title": it, "body": b + "\n\nPart of the road to HavenDOS 1.0 (docs/roadmap/ROADMAP-1.0.md).",
-                     "milestone": ms["number"]})
-            print("  issue", it)
+            body = b + "\n\nPart of the road to HavenDOS 1.0 (docs/roadmap/ROADMAP-1.0.md)."
+            old = issues.get(t)
+            if not old:
+                gh(f"repos/{REPO}/issues", "--method", "POST", "--input", "-",
+                   data={"title": it, "body": body, "milestone": ms["number"]})
+                print("  issue", it)
+            elif old["title"] != it or (old["milestone"] or {}).get("number") != ms["number"] or old["body"] != body:
+                gh(f"repos/{REPO}/issues/{old['number']}", "--method", "PATCH", "--input", "-",
+                   data={"title": it, "body": body, "milestone": ms["number"]})
+                print("  issue moved", it)
 
 
 if __name__ == "__main__":

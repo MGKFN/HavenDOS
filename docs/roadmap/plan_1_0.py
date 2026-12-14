@@ -36,21 +36,19 @@ MILESTONES = [
     {
         "version": "0.9.18", "name": "Power, speed and Bluetooth",
         "from": "2027-01-05", "due": "2027-01-13",
-        "goal": "A laptop that sleeps, lasts, never gets stuck on a bad update, and talks Bluetooth.",
+        "goal": "A laptop that sleeps, lasts, reacts on interrupts, never gets stuck on a bad update, and talks Bluetooth.",
         "items": [
             ("Battery and power", "Battery level and charging from ACPI in the tray; low-battery warning; lid close turns the screen off."),
             ("Sleep and wake", "Lid closed or Start > Sleep puts the laptop to sleep (S3 or s2idle, whichever the HP offers); opening it wakes to the lock screen with Wi-Fi rejoining."),
             ("Interrupts for USB and network", "xHCI and the network cards signal by interrupt (MSI) instead of being polled; the CPU halts when idle."),
             ("Safe updates", "Keep the previous kernel; if a new one doesn't reach the desktop twice, the next boot goes back to the old one and says so."),
-            ("Task Manager", "Running apps with their memory and CPU, End task for a stuck app, and the live usage graphs."),
-            ("Night light", "A warmer screen in the evening: on a schedule or by hand, from quick settings."),
             ("Bluetooth", "The MediaTek card's Bluetooth over USB: scan, pair and connect; mice, keyboards and headphones (A2DP with SBC) together (Kyan, 14 Dec)."),
         ],
     },
     {
         "version": "0.9.19", "name": "The desktop",
         "from": "2027-01-14", "due": "2027-01-22",
-        "goal": "A desktop that feels finished: dark mode, notifications, search, more desktops and a second screen.",
+        "goal": "A desktop that feels finished: dark mode, notifications, search, more desktops, a second screen, night light and a Task Manager.",
         "items": [
             ("Dark and light mode", "A system-wide dark and light theme with an accent colour, used by the desktop and every pxui app."),
             ("Notification centre", "Notifications kept in a list from the tray, cleared one by one or all; Do Not Disturb."),
@@ -59,6 +57,8 @@ MILESTONES = [
             ("Lock screen", "A lock screen with a big clock, the wallpaper and notifications; type or click to sign in."),
             ("Extended desktop", "An external monitor as a second screen (not only mirrored); drag windows across."),
             ("Accessibility", "Screen zoom and bigger text, next to High Contrast."),
+            ("Night light", "A warmer screen in the evening: on a schedule or by hand, from quick settings."),
+            ("Task Manager", "Running apps with their memory and CPU, End task for a stuck app, and the live usage graphs."),
         ],
     },
     {

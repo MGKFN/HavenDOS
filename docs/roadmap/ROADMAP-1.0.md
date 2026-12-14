@@ -14,8 +14,8 @@ same file.
 | --- | --- | --- |
 | **0.9.16** Wi-Fi for everyone | 12 Dec 2026 – 24 Dec 2026 | Wi-Fi without typing commands: pick a network, type the password once, and it connects by itself at every boot. |
 | **0.9.17** Sound | 26 Dec 2026 – 4 Jan 2027 | Real sound through the speakers, headphones and USB headsets, and a music player for MP3s from USB, CD and disks. |
-| **0.9.18** Power, speed and Bluetooth | 5 Jan 2027 – 13 Jan 2027 | A laptop that sleeps, lasts, never gets stuck on a bad update, and talks Bluetooth. |
-| **0.9.19** The desktop | 14 Jan 2027 – 22 Jan 2027 | A desktop that feels finished: dark mode, notifications, search, more desktops and a second screen. |
+| **0.9.18** Power, speed and Bluetooth | 5 Jan 2027 – 13 Jan 2027 | A laptop that sleeps, lasts, reacts on interrupts, never gets stuck on a bad update, and talks Bluetooth. |
+| **0.9.19** The desktop | 14 Jan 2027 – 22 Jan 2027 | A desktop that feels finished: dark mode, notifications, search, more desktops, a second screen, night light and a Task Manager. |
 | **0.9.20** SDK, Store and games | 23 Jan 2027 – 1 Feb 2027 | Apps that aren't built in: an SDK to make them, a Store to get them, and real games, DOOM first. |
 | **0.9.21** Haven Office and apps | 2 Feb 2027 – 10 Feb 2027 | An office suite for daily work, a video player, and the small apps a laptop is expected to have. |
 | **0.9.22** Online and everywhere | 11 Feb 2027 – 20 Feb 2027 | Mail and the web, five languages and keyboards, and every daily corner polished. Feature freeze at the end of this beta. |
@@ -60,19 +60,17 @@ same file.
 
 ## 0.9.18: Power, speed and Bluetooth
 
-*5 Jan 2027 – 13 Jan 2027.* A laptop that sleeps, lasts, never gets stuck on a bad update, and talks Bluetooth.
+*5 Jan 2027 – 13 Jan 2027.* A laptop that sleeps, lasts, reacts on interrupts, never gets stuck on a bad update, and talks Bluetooth.
 
 - **Battery and power.** Battery level and charging from ACPI in the tray; low-battery warning; lid close turns the screen off.
 - **Sleep and wake.** Lid closed or Start > Sleep puts the laptop to sleep (S3 or s2idle, whichever the HP offers); opening it wakes to the lock screen with Wi-Fi rejoining.
 - **Interrupts for USB and network.** xHCI and the network cards signal by interrupt (MSI) instead of being polled; the CPU halts when idle.
 - **Safe updates.** Keep the previous kernel; if a new one doesn't reach the desktop twice, the next boot goes back to the old one and says so.
-- **Task Manager.** Running apps with their memory and CPU, End task for a stuck app, and the live usage graphs.
-- **Night light.** A warmer screen in the evening: on a schedule or by hand, from quick settings.
 - **Bluetooth.** The MediaTek card's Bluetooth over USB: scan, pair and connect; mice, keyboards and headphones (A2DP with SBC) together (Kyan, 14 Dec).
 
 ## 0.9.19: The desktop
 
-*14 Jan 2027 – 22 Jan 2027.* A desktop that feels finished: dark mode, notifications, search, more desktops and a second screen.
+*14 Jan 2027 – 22 Jan 2027.* A desktop that feels finished: dark mode, notifications, search, more desktops, a second screen, night light and a Task Manager.
 
 - **Dark and light mode.** A system-wide dark and light theme with an accent colour, used by the desktop and every pxui app.
 - **Notification centre.** Notifications kept in a list from the tray, cleared one by one or all; Do Not Disturb.
@@ -81,6 +79,8 @@ same file.
 - **Lock screen.** A lock screen with a big clock, the wallpaper and notifications; type or click to sign in.
 - **Extended desktop.** An external monitor as a second screen (not only mirrored); drag windows across.
 - **Accessibility.** Screen zoom and bigger text, next to High Contrast.
+- **Night light.** A warmer screen in the evening: on a schedule or by hand, from quick settings.
+- **Task Manager.** Running apps with their memory and CPU, End task for a stuck app, and the live usage graphs.
 
 ## 0.9.20: SDK, Store and games
 

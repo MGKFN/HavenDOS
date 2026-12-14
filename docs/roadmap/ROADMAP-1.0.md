@@ -162,6 +162,13 @@ The date stays the same and the scope shrinks. Items are cut in this order:
 
 ## After 1.0
 
+**The goal (Kyan, 14 Dec 2026):** HavenDOS as an alternative to Windows and
+Linux, but simpler. 1.0 is the simple daily OS; 27H2 is where it becomes a
+real alternative.
+
 - **1.1:** whatever was cut, 64-bit by default once it's ready,
   and more Store apps.
-- **27H2 "Lange Jaap":** a full browser with JavaScript.
+- **27H2 "Lange Jaap": the alternative.**
+  - A real browser with JavaScript, so the modern web works (video sites, web apps, banking).
+  - Apps kept apart (memory protection and processes), so one app can't crash the system.
+  - More hardware: tested on more laptops and desktops, not only the HP.

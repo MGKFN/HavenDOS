@@ -13,11 +13,11 @@ same file.
 | Beta | Dates | What |
 | --- | --- | --- |
 | **0.9.16** Wi-Fi for everyone | 12 Dec 2026 – 24 Dec 2026 | Wi-Fi without typing commands: pick a network, type the password once, and it connects by itself at every boot. |
-| **0.9.17** Sound and video | 26 Dec 2026 – 4 Jan 2027 | Real sound through the speakers, headphones and USB headsets, a music player, and simple video. |
+| **0.9.17** Sound | 26 Dec 2026 – 4 Jan 2027 | Real sound through the speakers, headphones and USB headsets, and a music player for MP3s from USB, CD and disks. |
 | **0.9.18** Power, speed and Bluetooth | 5 Jan 2027 – 13 Jan 2027 | A laptop that sleeps, lasts, never gets stuck on a bad update, and talks Bluetooth. |
 | **0.9.19** The desktop | 14 Jan 2027 – 22 Jan 2027 | A desktop that feels finished: dark mode, notifications, search, more desktops and a second screen. |
 | **0.9.20** SDK, Store and games | 23 Jan 2027 – 1 Feb 2027 | Apps that aren't built in: an SDK to make them, a Store to get them, and real games, DOOM first. |
-| **0.9.21** Haven Office and apps | 2 Feb 2027 – 10 Feb 2027 | An office suite for daily work, plus the small apps a laptop is expected to have. |
+| **0.9.21** Haven Office and apps | 2 Feb 2027 – 10 Feb 2027 | An office suite for daily work, a video player, and the small apps a laptop is expected to have. |
 | **0.9.22** Online and everywhere | 11 Feb 2027 – 20 Feb 2027 | Mail and the web, five languages and keyboards, and every daily corner polished. Feature freeze at the end of this beta. |
 | **1.0 RC** Release candidates | 21 Feb 2027 – 10 Mar 2027 | Bug fixing only. RC1 21 Feb, RC2 1 Mar, RC3 8 Mar; each one tested on the HP. |
 | **1.0** HavenDOS 1 (27H1 "Brandaris") | 11 Mar 2027 – 13 Mar 2027 | HavenDOS 1.0, Stable, on 13 March 2027. |
@@ -46,9 +46,9 @@ same file.
 - **Quick settings Wi-Fi toggle.** On/off and the network name in the quick settings flyout; the tray icon shows signal.
 - **Saved networks and auto-join.** Remember networks (password stored only on the install, not in logs), join the strongest saved one at boot.
 
-## 0.9.17: Sound and video
+## 0.9.17: Sound
 
-*26 Dec 2026 – 4 Jan 2027.* Real sound through the speakers, headphones and USB headsets, a music player, and simple video.
+*26 Dec 2026 – 4 Jan 2027.* Real sound through the speakers, headphones and USB headsets, and a music player for MP3s from USB, CD and disks.
 
 - **Intel HD Audio driver.** HDA controller, CORB/RIRB, codec widget walk to the speaker and headphone pins, one output stream (48 kHz, 16-bit stereo).
 - **Volume and mute.** Master volume and mute in quick settings and with the laptop's keys; a sound in Settings to test.
@@ -57,7 +57,6 @@ same file.
 - **Music app.** Library from USB sticks, CDs and disks, play/pause/next, a queue, keeps playing when its window is closed.
 - **CD support.** Read data CDs (ISO 9660 / Joliet) from USB and SATA drives; audio CD tracks if the drive allows it.
 - **USB headsets and sound cards.** USB Audio Class 1 output (and microphone input where cheap); pick the output device in quick settings.
-- **Video player.** MP4 (H.264 Baseline, e.g. the BSD-licensed h264bsd decoder, with AAC sound), MPEG-1 and animated GIF; full screen and windowed (Kyan, 14 Dec: MP4 too). Software decoding, so 720p is the aim on the HP.
 
 ## 0.9.18: Power, speed and Bluetooth
 
@@ -97,7 +96,7 @@ same file.
 
 ## 0.9.21: Haven Office and apps
 
-*2 Feb 2027 – 10 Feb 2027.* An office suite for daily work, plus the small apps a laptop is expected to have.
+*2 Feb 2027 – 10 Feb 2027.* An office suite for daily work, a video player, and the small apps a laptop is expected to have.
 
 - **Haven Write.** Documents with headings, bold/italic/underline, lists, alignment, images; save as .hdoc, export .txt, .html and .pdf.
 - **Haven Sheets.** A grid with formulas (SUM, AVERAGE, MIN, MAX, IF, COUNT, cell ranges), number formats, sort; open and save .csv.
@@ -110,6 +109,7 @@ same file.
 - **Zip in Files.** Open, extract and make .zip archives from Files.
 - **Photo edits.** Crop, rotate and resize in Images, saved as a copy.
 - **Terminal tabs.** Several shells in one Terminal window.
+- **Video player.** MP4 (H.264 Baseline, e.g. the BSD-licensed h264bsd decoder, with AAC sound), MPEG-1 and animated GIF; full screen and windowed (Kyan, 14 Dec: MP4 too; moved here from 0.9.17 so sound is done first). Software decoding, so 720p is the aim on the HP.
 
 ## 0.9.22: Online and everywhere
 

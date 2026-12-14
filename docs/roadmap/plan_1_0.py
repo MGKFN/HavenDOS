@@ -20,9 +20,9 @@ MILESTONES = [
         ],
     },
     {
-        "version": "0.9.17", "name": "Sound and video",
+        "version": "0.9.17", "name": "Sound",
         "from": "2026-12-26", "due": "2027-01-04",
-        "goal": "Real sound through the speakers, headphones and USB headsets, a music player, and simple video.",
+        "goal": "Real sound through the speakers, headphones and USB headsets, and a music player for MP3s from USB, CD and disks.",
         "items": [
             ("Intel HD Audio driver", "HDA controller, CORB/RIRB, codec widget walk to the speaker and headphone pins, one output stream (48 kHz, 16-bit stereo)."),
             ("Volume and mute", "Master volume and mute in quick settings and with the laptop's keys; a sound in Settings to test."),
@@ -31,7 +31,6 @@ MILESTONES = [
             ("Music app", "Library from USB sticks, CDs and disks, play/pause/next, a queue, keeps playing when its window is closed."),
             ("CD support", "Read data CDs (ISO 9660 / Joliet) from USB and SATA drives; audio CD tracks if the drive allows it."),
             ("USB headsets and sound cards", "USB Audio Class 1 output (and microphone input where cheap); pick the output device in quick settings."),
-            ("Video player", "MP4 (H.264 Baseline, e.g. the BSD-licensed h264bsd decoder, with AAC sound), MPEG-1 and animated GIF; full screen and windowed (Kyan, 14 Dec: MP4 too). Software decoding, so 720p is the aim on the HP."),
         ],
     },
     {
@@ -79,7 +78,7 @@ MILESTONES = [
     {
         "version": "0.9.21", "name": "Haven Office and apps",
         "from": "2027-02-02", "due": "2027-02-10",
-        "goal": "An office suite for daily work, plus the small apps a laptop is expected to have.",
+        "goal": "An office suite for daily work, a video player, and the small apps a laptop is expected to have.",
         "items": [
             ("Haven Write", "Documents with headings, bold/italic/underline, lists, alignment, images; save as .hdoc, export .txt, .html and .pdf."),
             ("Haven Sheets", "A grid with formulas (SUM, AVERAGE, MIN, MAX, IF, COUNT, cell ranges), number formats, sort; open and save .csv."),
@@ -92,6 +91,7 @@ MILESTONES = [
             ("Zip in Files", "Open, extract and make .zip archives from Files."),
             ("Photo edits", "Crop, rotate and resize in Images, saved as a copy."),
             ("Terminal tabs", "Several shells in one Terminal window."),
+            ("Video player", "MP4 (H.264 Baseline, e.g. the BSD-licensed h264bsd decoder, with AAC sound), MPEG-1 and animated GIF; full screen and windowed (Kyan, 14 Dec: MP4 too; moved here from 0.9.17 so sound is done first). Software decoding, so 720p is the aim on the HP."),
         ],
     },
     {

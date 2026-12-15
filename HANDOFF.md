@@ -1,10 +1,15 @@
 # HavenDOS — handoff, 14 December 2026
 
-Current release: **v0.9.17** (Stable, GitHub's Latest) (codename "Orpheus"),
+Current release: **v0.9.17.1** (Stable, GitHub's Latest) (codename "Orpheus"),
 on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
 file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**0.9.17.1 (15 Dec).** Sound WORKS on the HP (Kyan). His MP3 stick is GPT with a
+200 MB ESP first and a 29 GB FAT32 data partition: usbvol took the first FAT32 volume
+(the ESP). `find()` in fs/usbvol.c now prefers non-ESP, then the biggest. Wi-Fi on
+0.9.17: drops once (not every 30 s); `dmesg | grep wifi` asked for.
 
 **0.9.17 "Orpheus" (14 Dec), sound.** Roadmap milestone 0.9.17, all seven items,
 built and checked in QEMU only (`harness/sound_0917.py` 22/22: the guest's audio is

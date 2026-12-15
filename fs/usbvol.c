@@ -48,18 +48,32 @@ static int v_wr(void *ctx, uint64_t lba, const uint8_t *buf){
     return inst_disk_write(d, lba, buf);
 }
 
-/* Find the first FAT32, else exFAT, volume on a removable disk. */
+/* Which volume on a removable disk is "the stick".
+   v0.9.17.1: not simply the first FAT32 one. A stick formatted on a Mac
+   (or by some Windows tools) is GPT with a 200 MB EFI System Partition
+   FIRST and the real data partition after it -- the HP showed /USB as
+   that EFI partition ("EFI", "System Volume Information") while the
+   MP3 sat on the 29 GB partition beside it. So: a partition that is not
+   an ESP beats one that is, then the bigger wins, and FAT32 beats exFAT
+   only on a tie (it can be written). */
+static int better(const fat32_vol_t *a, int ta, const fat32_vol_t *b, int tb){
+    if(!b) return 1;
+    if(a->is_esp != b->is_esp) return !a->is_esp;
+    if(a->sectors != b->sectors) return a->sectors > b->sectors;
+    return ta == 1 && tb != 1;
+}
 static int find(void){
-    fat32_vol_t v[FAT32_MAX_VOLS];
-    int n;
-    g_have = 0;
+    fat32_vol_t v[FAT32_MAX_VOLS], best;
+    int n, have = 0;
     n = fat32_scan_volumes(v, FAT32_MAX_VOLS);
     for(int i = 0; i < n; i++)
-        if(blk_removable(v[i].disk)){ g_vol = v[i]; g_have = 1; return 1; }
+        if(blk_removable(v[i].disk) && better(&v[i], 1, have ? &best : 0, have)){ best = v[i]; have = 1; }
     n = exfat_scan_volumes(v, FAT32_MAX_VOLS);
     for(int i = 0; i < n; i++)
-        if(blk_removable(v[i].disk)){ g_vol = v[i]; g_have = 2; return 1; }
-    return 0;
+        if(blk_removable(v[i].disk) && better(&v[i], 2, have ? &best : 0, have)){ best = v[i]; have = 2; }
+    g_have = have;
+    if(have) g_vol = best;
+    return have ? 1 : 0;
 }
 
 /* Mount it for one call. A cached volume that no longer mounts (the

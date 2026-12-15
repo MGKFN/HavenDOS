@@ -79,9 +79,9 @@ static int  g_hrow = -1, g_hcat = -1, g_hbtn = 0;  /* what the pointer is over *
 static char g_recent[8][16]; static int g_nrecent;
 /* v0.9.8.2: the power button opens a flyout, not the "Power and Reboot"
    app (Kyan: "Why are those apps???") */
-#define NPWR 4
-static const char *const pwr_name[NPWR] = { "Lock", "Switch user", "Restart", "Shut down" };
-static const char *const pwr_icon[NPWR] = { "_lock", "_user", "_restart", "power" };
+#define NPWR 5
+static const char *const pwr_name[NPWR] = { "Lock", "Switch user", "Sleep", "Restart", "Shut down" };
+static const char *const pwr_icon[NPWR] = { "_lock", "_user", "_bright", "_restart", "power" };
 static int  g_pwr, g_pwsel, g_pwh = -1;            /* open, chosen, under the pointer */
 
 /* geometry, from the screen */
@@ -339,6 +339,12 @@ static void bye_paint(int x0, int y0, int x1, int y1)
 static void power_do(int k)
 {
     if (k <= 1) { desktop_lock_screen(); return; }   /* Lock, Switch user: the sign-in screen */
+    if (k == 2) {                                    /* v0.9.18: Sleep (shell/powermgr.c) */
+        extern void powermgr_sleep(const char *why);
+        powermgr_sleep("Start > Sleep");
+        return;
+    }
+    k--;                                             /* 2 Restart, 3 Shut down, as before */
     g_bye = k == 2 ? "Restarting HavenDOS..." : "Shutting down HavenDOS...";
     vga_wm_set_popup(0, 0, vga_screen_w(), vga_screen_h(), bye_paint);
     kpoll_sleep_ms(700);
@@ -455,7 +461,7 @@ void startmenu_run(void)
             else if (what == 1) { launch = g_list[i]; done = 1; }
             else if (what == 2) { g_cat = i; g_qn = 0; g_q[0] = 0; g_sel = 0; g_top = 0; build(); dirty = 1; }
             else if (what == 3) { lock = 1; done = 1; }
-            else if (what == 4) { g_pwr = !g_pwr; g_pwsel = 3; g_pwh = -1; dirty = 1; }
+            else if (what == 4) { g_pwr = !g_pwr; g_pwsel = 4; g_pwh = -1; dirty = 1; }
         } else if (c) {
             what = sm_hit(cx, cy, &i);
             if (what == 0) done = 1;

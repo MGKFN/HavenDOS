@@ -3,6 +3,7 @@
 #include "../include/io.h"
 #include "../include/types.h"
 #include "../include/klog.h"
+extern void sleep_ms(uint32_t ms);
 
 extern void irq_register(int, void(*)(void));
 extern void vga_flush(void);
@@ -537,11 +538,16 @@ int keyboard_waitchar(void){
     int c;
     int idle=0;
     while((c=keyboard_getchar())==-1){
-        __asm__ volatile("pause");
+        /* v0.9.18: rest between looks (sleep_ms halts until the next tick)
+           instead of spinning, and let the power key or the lid put the
+           machine to sleep while something waits for a key. Weak, so the
+           suites that build this file without shell/powermgr.c link. */
+        { extern void powermgr_service(void) __attribute__((weak)); if (powermgr_service) powermgr_service(); }
+        sleep_ms(1);
         /* After ~2 seconds of no key activity, force-clear e0 and shift.
            On UTM SE TCG, USB key events can leave e0=1 or shift stuck
            if the break scancode was lost during a context switch.       */
-        if(++idle > 2000000){
+        if(++idle > 2000){
             idle=0;
             e0=0;
             /* Only clear shift if BOTH left AND right report stuck —

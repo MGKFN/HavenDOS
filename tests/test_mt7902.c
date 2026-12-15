@@ -498,6 +498,8 @@ int highfb_map_io(uint32_t h, uint32_t l, uint32_t b, uint32_t *v) { (void)h; (v
 static uint32_t slept;
 void sleep_ms(uint32_t ms) { slept += ms; }
 void klog(int lvl, const char *fmt, ...) { (void)lvl; (void)fmt; }
+/* v0.9.18: no local APIC in this suite, so the card stays polled. */
+int msi_enable(const pci_dev_t *p, const char *n, void (*a)(void *), void *g) { (void)p; (void)n; (void)a; (void)g; return -1; }
 int klog_snprintf(char *b, int cap, const char *fmt, ...)
 { va_list a; va_start(a, fmt); int n = vsnprintf(b, (size_t)cap, fmt, a); va_end(a); return n; }
 

@@ -107,6 +107,10 @@ __asm__(
 "IRQ  4  36\n"  "IRQ  5  37\n"  "IRQ  6  38\n"  "IRQ  7  39\n"
 "IRQ  8  40\n"  "IRQ  9  41\n"  "IRQ 10  42\n"  "IRQ 11  43\n"
 "IRQ 12  44\n"  "IRQ 13  45\n"  "IRQ 14  46\n"  "IRQ 15  47\n"
+/* v0.9.18: MSI vectors 0x50-0x57 (kernel/msi.c) and the APIC's spurious 0xFF */
+"IRQ 16  80\n"  "IRQ 17  81\n"  "IRQ 18  82\n"  "IRQ 19  83\n"
+"IRQ 20  84\n"  "IRQ 21  85\n"  "IRQ 22  86\n"  "IRQ 23  87\n"
+"IRQ 24 255\n"
 
 ".macro SAVE_ALL\n"
 "  pushq %rax\n  pushq %rbx\n  pushq %rcx\n  pushq %rdx\n"
@@ -185,6 +189,10 @@ __asm__(
 "IRQ  4  36\n"  "IRQ  5  37\n"  "IRQ  6  38\n"  "IRQ  7  39\n"
 "IRQ  8  40\n"  "IRQ  9  41\n"  "IRQ 10  42\n"  "IRQ 11  43\n"
 "IRQ 12  44\n"  "IRQ 13  45\n"  "IRQ 14  46\n"  "IRQ 15  47\n"
+/* v0.9.18: MSI vectors 0x50-0x57 (kernel/msi.c) and the APIC's spurious 0xFF */
+"IRQ 16  80\n"  "IRQ 17  81\n"  "IRQ 18  82\n"  "IRQ 19  83\n"
+"IRQ 20  84\n"  "IRQ 21  85\n"  "IRQ 22  86\n"  "IRQ 23  87\n"
+"IRQ 24 255\n"
 
 "isr_common_stub:\n"
 "  pusha\n"
@@ -293,6 +301,15 @@ extern void kpoll_tick(void); /* in kpoll.c -- counts and flags, no work */
  * cannot delay the flags.  tools/check_kpoll_sites.py refuses a call
  * to kernel_poll() from this file. */
 void irq_handler(regs_t *r) {
+    /* v0.9.18: MSI goes to the local APIC, never to the PIC -- so its EOI
+       goes there too, and the PIC's must not be sent. 0xFF is the APIC's
+       spurious vector, which takes no EOI at all. */
+    if(r->int_no >= 0x50 && r->int_no < 0x58){
+        extern void msi_dispatch(int slot);
+        msi_dispatch((int)r->int_no - 0x50);
+        return;
+    }
+    if(r->int_no == 0xFF) return;
     int irq = (int)r->int_no - 32;
     /* v0.9.15: the PIT runs at 1000 Hz now; kpoll keeps its 100 */
     if(irq == 0){ static uint32_t n; pit_tick(); if(++n % 10u == 0) kpoll_tick(); }
@@ -418,6 +435,9 @@ extern void irq6(void);  extern void irq7(void);  extern void irq8(void);
 extern void irq9(void);  extern void irq10(void); extern void irq11(void);
 extern void irq12(void); extern void irq13(void); extern void irq14(void);
 extern void irq15(void);
+extern void irq16(void); extern void irq17(void); extern void irq18(void);
+extern void irq19(void); extern void irq20(void); extern void irq21(void);
+extern void irq22(void); extern void irq23(void); extern void irq24(void);
 
 void idt_init(void) {
     /* Zero IDT */
@@ -445,6 +465,12 @@ void idt_init(void) {
     idt_set(42,(uintptr_t)irq10); idt_set(43,(uintptr_t)irq11);
     idt_set(44,(uintptr_t)irq12); idt_set(45,(uintptr_t)irq13);
     idt_set(46,(uintptr_t)irq14); idt_set(47,(uintptr_t)irq15);
+    /* v0.9.18: MSI (kernel/msi.c) */
+    idt_set(0x50,(uintptr_t)irq16); idt_set(0x51,(uintptr_t)irq17);
+    idt_set(0x52,(uintptr_t)irq18); idt_set(0x53,(uintptr_t)irq19);
+    idt_set(0x54,(uintptr_t)irq20); idt_set(0x55,(uintptr_t)irq21);
+    idt_set(0x56,(uintptr_t)irq22); idt_set(0x57,(uintptr_t)irq23);
+    idt_set(0xFF,(uintptr_t)irq24);
 
     /* Load IDT */
     idt_ptr.limit = sizeof(idt) - 1;

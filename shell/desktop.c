@@ -4720,6 +4720,14 @@ void desktop_run(void){
     /* Welcome toast + notification */
     toast_success("Welcome to HavenDOS " HAVENDOS_VER "!");
     notif_push("HavenDOS " HAVENDOS_VER " started");
+    /* v0.9.18: reaching here confirms an update (fs/safeboot.c), and a
+       rollback that just happened is said out loud. */
+    { extern void safeboot_reached(void);
+      extern const char *safeboot_notice(void);
+      extern void safeboot_notice_shown(void);
+      safeboot_reached();
+      const char *sn = safeboot_notice();
+      if(sn){ notif_push(sn); toast_warning(sn); safeboot_notice_shown(); } }
     while(1){
         if(needs_draw){
             full_draw(icon_sel,menu_state,top_sel,sub_sel);

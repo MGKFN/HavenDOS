@@ -31,6 +31,7 @@
  * mt7921/pci.c does: a fixed table for the common blocks, and an "L1
  * remap" window (0xfe24c selects which 64 KB of the chip appears at
  * 0x40000) for the rest, which is where the chip id lives. */
+#include "../include/msi.h"
 #include <stdint.h>
 #include "../include/pci.h"
 #include "../include/klog.h"
@@ -61,6 +62,7 @@ extern void sleep_ms(uint32_t ms);
 #define  WFSYS_SW_RST_B  (1u << 0)
 #define  WFSYS_INIT_DONE (1u << 4)
 
+static const pci_dev_t *g_wpci;          /* v0.9.18: for MSI */
 static volatile uint8_t *g_bar;
 
 #ifndef MT7902_TEST       /* tests/test_mt7902.c plays the chip instead */
@@ -111,6 +113,7 @@ int mt7902_probe(int do_reset, line_fn line)
         return -1;
     }
     SAY("MT7902 found at %x:%x.%u, class %x/%x", p->bus, p->dev, p->fn, p->class, p->subclass);
+    g_wpci = p;
 
     uint32_t hi = 0, lo = pci_bar_mem64(p, 0, &hi);
     SAY("BAR0 %x%s%x, %s", hi, hi ? ":" : "", lo, pci_bar_is_64(p, 0) ? "64-bit" : "32-bit");
@@ -343,6 +346,33 @@ static void rxd_drain(void)
     if (sw && sw != 0xffffffffu) { wr(WFDMA0 + 0x1f0u, sw); if (sw & 1) g_wake_rx++; }
     while ((b = rxd_next(&len))) { if (g_frame_sink) g_frame_sink(b, len); rxd_done(); }
 }
+
+/* ── v0.9.18: the card's interrupt, as MSI ─────────────────────────────
+   WFDMA0 HOST_INT_STA (+0x200, write 1 to clear) and HOST_INT_ENA (+0x204);
+   the PCIe MAC passes them on once MT_PCIE_MAC_INT_ENABLE (0x10188) is
+   set, as mt7921e_probe() does. Enabled: RX done on rings 0..2 and the
+   MCU's software interrupt (bit 29). The handler (interrupt context)
+   only clears the status; frames are still taken by the poll, which an
+   interrupt now wakes from its idle halt. `irq` shows the count. */
+static int g_wmsi = -1;
+#define WFDMA0_INT_STA    (WFDMA0 + 0x200u)
+#define WIFI_INT_BITS     (0x7u | (1u << 29))
+static void wifi_msi_ack(void *arg)
+{
+    (void)arg;
+    uint32_t st = *(volatile uint32_t *)(g_bar + WFDMA0_INT_STA);
+    if (st && st != 0xffffffffu) *(volatile uint32_t *)(g_bar + WFDMA0_INT_STA) = st;
+}
+static void wifi_irq_on(void)
+{
+    if (!g_wpci) return;
+    if (g_wmsi < 0) g_wmsi = msi_enable(g_wpci, "Wi-Fi", wifi_msi_ack, 0);
+    if (g_wmsi < 0) return;
+    wr(0x10188u, 0xffu);
+    wr(WFDMA0_INT_STA, 0xffffffffu);
+    wr(WFDMA0_INT_ENA, WIFI_INT_BITS);
+}
+int mt7902_msi_slot(void){ return g_wmsi; }
 
 /* mt792x_dma_disable(force) then the queues, then mt792x_dma_enable() */
 static int dma_setup(line_fn line)
@@ -592,6 +622,7 @@ int mt7902_start(line_fn line)
     }
 
     if (dma_setup(line) < 0) goto out;
+    wifi_irq_on();                                           /* v0.9.18 */
     wr(SWDEF_MODE, 0);                                       /* normal mode, before the download */
     {   /* mt7921e_driver_own(): the other own bit, then L0s off */
         uint32_t a = l1(TOP_LPCR_HOST);

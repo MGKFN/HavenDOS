@@ -96,15 +96,28 @@ static const char *CFG_TEXT =
        These are the same arguments fs/install.c writes into the grub.cfg
        on the HavenDOS partition, and tests/test_esp.c now asserts the two
        agree. */
-    "menuentry \"HavenDOS " HAVENDOS_VER " " HAVENDOS_CHANNEL "\" {\n"
+    /* v0.9.18: safe updates (fs/safeboot.c). /boot/try3 means the kernel
+       `update` wrote has failed to reach the desktop twice: boot the one
+       it replaced, which puts itself back and says so. */
+    "menuentry \"HavenDOS\" {\n"
     "    search --no-floppy --set=root --label HAVENDOS\n"
-    "    multiboot /boot/havendos.elf mode=desktop gfx=text\n"
+    "    if [ -f /boot/try3 -a -f /boot/havendos.bak ]; then\n"
+    "        multiboot /boot/havendos.bak mode=desktop gfx=text rollback=auto\n"
+    "    else\n"
+    "        multiboot /boot/havendos.elf mode=desktop gfx=text\n"
+    "    fi\n"
     "    boot\n"
     "}\n"
     "\n"
     "menuentry \"Windows Boot Manager\" {\n"
     "    search --no-floppy --set=root --file /EFI/Microsoft/Boot/bootmgfw.efi\n"
     "    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n"
+    "}\n"
+    "\n"
+    "menuentry \"HavenDOS (previous version)\" {\n"
+    "    search --no-floppy --set=root --label HAVENDOS\n"
+    "    multiboot /boot/havendos.bak mode=desktop gfx=text\n"
+    "    boot\n"
     "}\n"
     "\n"
     "menuentry \"Firmware setup\" {\n"
@@ -522,6 +535,50 @@ int esp_install(int disk, esp_report_t *rep, int havendos_part, int dry_run)
     r = esp_install_mounted(rep, havendos_part, dry_run);
     fat32_unmount();
     return r;
+}
+
+/* v0.9.18: an installed system brings its ESP menu up to date once, so
+   the safe-update logic (fs/safeboot.c) reaches installs made before it
+   existed. Only a menu HavenDOS wrote (first line), never one `migrate`
+   wrote (it names volumes by serial), and only one without the logic.
+   The old menu is copied to grub.old first and the new one read back. */
+static int has_sub(const char *h, uint32_t n, const char *needle)
+{
+    uint32_t m = cstrlen(needle);
+    for(uint32_t i = 0; i + m <= n; i++)
+        if(memcmp(h + i, needle, m) == 0) return 1;
+    return 0;
+}
+
+int esp_refresh_menu(void)
+{
+    extern int boot_is_live(void);
+    extern int inst_disk_count(void);
+    extern int inst_disk_is_boot(int i);
+    static char cur[8192];
+    if(boot_is_live()) return 0;
+    for(int d = 0; d < inst_disk_count(); d++){
+        if(!inst_disk_is_boot(d) || !inst_disk_has_gpt(d)) continue;
+        if(inst_disk_is_readonly(d)) return 0;
+        esp_report_t rep;
+        if(mount_esp(d, &rep, 1) != ESP_OK) return 0;
+        int r = 0;
+        uint32_t sz = fat32_exists(P_CFG) ? fat32_file_size(P_CFG) : 0;
+        if(sz > 21 && sz < sizeof cur &&
+           fat32_read(P_CFG, cur, sz) == (int)sz &&
+           memcmp(cur, "# Written by HavenDOS", 21) == 0 &&
+           !has_sub(cur, sz, "/boot/try3") && !has_sub(cur, sz, "vol=")){
+            if(write_verified("/EFI/HAVENDOS/grub.old", (const uint8_t *)cur, sz) == ESP_OK &&
+               write_verified(P_CFG, (const uint8_t *)CFG_TEXT, cstrlen(CFG_TEXT)) == ESP_OK &&
+               fat32_flush())
+                r = 1;
+            else
+                r = -1;
+        }
+        fat32_unmount();
+        return r;
+    }
+    return 0;
 }
 
 #endif /* ESP_NO_KERNEL_GLUE */

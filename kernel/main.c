@@ -358,6 +358,14 @@ static void apply_cmdline(const char *s){
             if(nd == 8) blk_set_sysvol_serial(v);
         }
         else if(tok_eq(p,"live"))         g_live=1;
+        /* v0.9.18: leave the ACPI interpreter out (battery, lid, sleep) */
+        else if(tok_eq(p,"noacpi"))       { extern void power_set_off(void); power_set_off(); }
+        /* v0.9.18: GRUB chose havendos.bak because the new kernel did not
+           reach the desktop twice (fs/safeboot.c). */
+        else if(tok_eq(p,"rollback=auto")){
+            extern void safeboot_set_rollback_boot(void);
+            safeboot_set_rollback_boot();
+        }
         else if(tok_eq(p,"demo"))         { g_demo=1; g_live=1; }
         /* v0.8.5.2 -- the escape hatch for a firmware that will not hand
            the xHCI over. If SMM keeps its USB legacy emulation running,
@@ -506,6 +514,12 @@ static void parse_mb2(uint32_t addr){
     mb2_tag_t *tag=(mb2_tag_t*)(addr+8);
     while((uint32_t)tag<addr+total&&tag->type!=0){
         if(tag->type==1&&tag->size>8) apply_cmdline(((mb2_cmd_t*)tag)->str);
+        /* v0.9.18: tags 14/15 are copies of the RSDP (ACPI 1 / 2+) -- the
+           one sure way to the ACPI tables on a UEFI machine. */
+        if((tag->type==14||tag->type==15)&&tag->size>=8+20){
+            extern void acpi_note_rsdp(const uint8_t *p, uint32_t len);
+            acpi_note_rsdp((const uint8_t*)tag+8, tag->size-8);
+        }
         /* Tag 8 is the framebuffer.  Multiboot 2 was being parsed for the
            command line and the memory map but not for this, so a kernel
            loaded by an MB2 loader had no console at all once text mode went
@@ -1564,6 +1578,11 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
         {   extern int snd_init(void);
             snd_init();                  /* v0.9.17: HD Audio, and the mixer's client */
         }
+        {   extern void power_init(void);
+            extern void powermgr_init(void);
+            power_init();                /* v0.9.18: ACPI -- battery, lid, power key */
+            powermgr_init();             /* ... and what to do about them */
+        }
         klog(KLOG_OK, "kpoll: %d periodic task(s) at %d Hz",
              kpoll_client_count(), KPOLL_HZ);
     }
@@ -1641,6 +1660,17 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
         vga_puts_at("Remove the ISO and reboot to try again.",21,13,VGA_DARK_GREY,VGA_BLUE);
         for(;;) __asm__ volatile("hlt");
     }
+
+    /* v0.9.18: safe updates -- count this start if a new kernel is on
+       trial, or put the old one back if GRUB says it failed twice. */
+    { extern void safeboot_boot(void);
+      if(installed && !g_live){
+          extern int esp_refresh_menu(void);
+          safeboot_boot();
+          int er = esp_refresh_menu();
+          if(er > 0) klog(KLOG_OK, "safe update: the EFI boot menu now goes back to the old kernel after two failed starts");
+          else if(er < 0) klog(KLOG_WARN, "safe update: could not update the EFI boot menu (grub.old kept)");
+      } }
 
     reminders_load();
 

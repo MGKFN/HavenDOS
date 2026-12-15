@@ -2214,6 +2214,33 @@ void vga_set_visible(int on)
 
 int       vga_visible(void)    { return g_vis; }
 
+/* v0.9.18: sleep and "lid closed: screen off" in the plain console (the
+   desktop puts a black window over everything instead). The console
+   keeps drawing into its shadow while blank; waking repaints every cell
+   from it. On VGA text hardware the sequencer's screen-off bit does it. */
+static int g_blanked, g_blank_vis;
+void vga_blank(int on)
+{
+    on = on ? 1 : 0;
+    if (on == g_blanked) return;
+    g_blanked = on;
+    if (on) {
+        g_blank_vis = g_vis;
+        g_vis = 0;
+        if (fbc_active && fbc_addr) {
+            for (uint32_t y = 0; y < fbc_h; y++)
+                for (uint32_t x = 0; x < fbc_w; x++) fbc_addr[y * fbc_pitch + x] = 0;
+            fbc_forget();
+        } else {
+            outb(0x3C4, 0x01); outb(0x3C5, (uint8_t)(inb(0x3C5) | 0x20));
+        }
+        return;
+    }
+    if (fbc_active && fbc_addr) { fbc_clear_margin(); fbc_forget(); }
+    else { outb(0x3C4, 0x01); outb(0x3C5, (uint8_t)(inb(0x3C5) & ~0x20)); }
+    vga_set_visible(g_blank_vis);
+}
+
 /* A task's buffer is about to be freed. If the screen last showed it,
    forget that -- the heap may hand the same address to the next task's
    console, and "the screen already shows this buffer" would then skip

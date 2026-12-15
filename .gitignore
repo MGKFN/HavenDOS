@@ -32,6 +32,7 @@ include/retro_images.h
 third_party/micropython/build/
 third_party/monocypher/build/
 third_party/bearssl/build/
+third_party/uacpi/build/
 # v0.9.12: a test build's update server (harness/esp_update.py --online)
 include/update_net_test.h
 include/net_test.h

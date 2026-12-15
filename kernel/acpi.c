@@ -165,6 +165,80 @@ void acpi_init(void)
 
 int acpi_can_poweroff(void) { return g_ok; }
 
+/* ── v0.9.18: the RSDP, for the interpreter (kernel/acpi_host.c) ──────
+   1. a copy handed over by a Multiboot 2 loader (tags 14/15);
+   2. the BIOS area, 0xE0000-0xFFFFF;
+   3. the memory map's ACPI regions, on 16-byte boundaries;
+   4. failing that, an XSDT or RSDT found in those regions, and an RSDP
+      built here pointing at it (GRUB's Multiboot 1 hand-over on UEFI
+      passes no RSDP, and the firmware's own copy may sit in memory the
+      map calls something else). */
+static uint8_t  g_rsdp_copy[40] __attribute__((aligned(16)));
+static uint32_t g_rsdp;
+static const char *g_rsdp_where = "not found";
+
+void acpi_note_rsdp(const uint8_t *p, uint32_t len)
+{
+    if (len > sizeof g_rsdp_copy) len = sizeof g_rsdp_copy;
+    if (len < 20 || p[0] != 'R' || p[1] != 'S' || p[2] != 'D') return;
+    for (uint32_t i = 0; i < len; i++) g_rsdp_copy[i] = p[i];
+    g_rsdp = (uint32_t)(uintptr_t)g_rsdp_copy;
+    g_rsdp_where = "the boot loader";
+}
+
+static int rsdp_ok(const uint8_t *p)
+{
+    if (p[0] != 'R' || p[1] != 'S' || p[2] != 'D' || p[3] != ' ' ||
+        p[4] != 'P' || p[5] != 'T' || p[6] != 'R' || p[7] != ' ') return 0;
+    return sum_ok(p, 20);
+}
+
+uint32_t acpi_rsdp(void)
+{
+    if (g_rsdp) return g_rsdp;
+    for (uint32_t a = 0xE0000; a < 0x100000; a += 16)
+        if (rsdp_ok((const uint8_t *)a)) { g_rsdp_where = "the BIOS area"; return g_rsdp = a; }
+    for (int r = 0; r < g_nreg; r++) {
+        uint32_t a = (g_reg[r].base + 15u) & ~15u, e = g_reg[r].base + g_reg[r].len;
+        if (e < a) e = 0xFFFFFFF0u;
+        for (; a + 36 <= e; a += 16)
+            if (rsdp_ok((const uint8_t *)a)) { g_rsdp_where = "an ACPI region"; return g_rsdp = a; }
+    }
+    for (int pass = 0; pass < 2; pass++) {
+        const char *sig = pass == 0 ? "XSDT" : "RSDT";
+        for (int r = 0; r < g_nreg; r++) {
+            uint32_t a = g_reg[r].base, e = g_reg[r].base + g_reg[r].len;
+            if (e < a) e = 0xFFFFFFF0u;
+            for (; a + 36 <= e; a += 4) {
+                if (!table_at(a, sig, 1u << 16)) continue;
+                uint8_t *q = g_rsdp_copy;
+                for (int i = 0; i < 36; i++) q[i] = 0;
+                const char *m = "RSD PTR HAVEND";
+                for (int i = 0; i < 14; i++) q[i] = (uint8_t)m[i];
+                q[15] = pass == 0 ? 2 : 0;
+                if (pass == 0) {
+                    q[16] = 0; q[17] = 0; q[18] = 0; q[19] = 0;
+                    q[20] = 36; q[24] = (uint8_t)a; q[25] = (uint8_t)(a >> 8);
+                    q[26] = (uint8_t)(a >> 16); q[27] = (uint8_t)(a >> 24);
+                } else {
+                    q[16] = (uint8_t)a; q[17] = (uint8_t)(a >> 8);
+                    q[18] = (uint8_t)(a >> 16); q[19] = (uint8_t)(a >> 24);
+                }
+                uint8_t sum = 0; for (int i = 0; i < 20; i++) sum = (uint8_t)(sum + q[i]);
+                q[8] = (uint8_t)(0 - sum);
+                if (pass == 0) {
+                    sum = 0; for (int i = 0; i < 36; i++) sum = (uint8_t)(sum + q[i]);
+                    q[32] = (uint8_t)(0 - sum);
+                }
+                g_rsdp_where = pass == 0 ? "an XSDT in an ACPI region" : "an RSDT in an ACPI region";
+                return g_rsdp = (uint32_t)(uintptr_t)q;
+            }
+        }
+    }
+    return 0;
+}
+const char *acpi_rsdp_where(void) { return g_rsdp_where; }
+
 void acpi_describe(void (*line)(const char *s))
 {
     static char b[160];

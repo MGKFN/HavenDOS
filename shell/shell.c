@@ -414,7 +414,7 @@ static const char *shell_cmds[]={
     "screensaver","screenshot","script","selftest","perf","py","python","seq","set","settings","shutdown","snake","sort",
     "source","stars","stat","sysinfo","sysinfo-plus","sysmon","system","tail","tcpsend","tcptest",
     "tee","theme","font","time","timer","tls","tlsinfo","todo","touch",
-    "acpi","wifi","sound","trash","tree","type","udpsend","unalias","uniq","unset","unzip","update",
+    "acpi","wifi","sound","battery","power","sleep","irq","bt","trash","tree","type","udpsend","unalias","uniq","unset","unzip","update",
     "lockdown","uptime","usb","users","ver","version","watch","wc","wget",
     "which","whoami","write","yes","zip",
     NULL
@@ -524,7 +524,7 @@ static int hist_search(char *buf, int max, const char *prompt){
         for(int i=0;i<40;i++) vga_putchar(' ');
 
         int c=-1;
-        while(c==-1){ c=keyboard_getchar(); if(c==-1){toast_tick();sleep_ms(10);} }
+        while(c==-1){ c=keyboard_getchar(); if(c==-1){toast_tick();{ extern void powermgr_service(void) __attribute__((weak)); if (powermgr_service) powermgr_service(); }sleep_ms(10);} }
 
         if(c=='\n'||c=='\r'){
             if(found>=0){ strncpy(buf,history[found%MAX_HIST],max-1); buf[max-1]=0; }
@@ -572,7 +572,7 @@ void shell_read_line(char *buf, int max, const char *prompt){
 
     while(1){
         int c=-1;
-        while(c==-1){ c=keyboard_getchar(); if(c==-1){toast_tick();sleep_ms(10);} }
+        while(c==-1){ c=keyboard_getchar(); if(c==-1){toast_tick();{ extern void powermgr_service(void) __attribute__((weak)); if (powermgr_service) powermgr_service(); }sleep_ms(10);} }
 
         if(c=='\n'||c=='\r'){ vga_putchar('\n'); buf[len]=0; return; }
         /* v0.9.6.6: the window's X arrives as ESC, and ESC here does
@@ -2854,6 +2854,12 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         extern void acpi_describe(void (*line)(const char *s));
         acpi_describe(acpi_line_out);
     }
+    /* v0.9.18: power (kernel/power.c, shell/powermgr.c) and interrupts */
+    else if(!strcmp(cmd,"battery")){ extern void battery_cmd(void); battery_cmd(); }
+    else if(!strcmp(cmd,"power")){ extern void power_cmd(const char*,const char*); power_cmd(arg1,arg2); }
+    else if(!strcmp(cmd,"sleep")){ extern void sleep_cmd(void); sleep_cmd(); }
+    else if(!strcmp(cmd,"irq")){ extern void irq_cmd(const char*); irq_cmd(arg1); }
+    else if(!strcmp(cmd,"bt")){ extern void bt_cmd(const char*,const char*); bt_cmd(arg1,arg2); }   /* v0.9.18: usb/btusb.c */
     /* v0.9.13: the Trash from the Shell. `rm` stays final. */
     else if(!strcmp(cmd,"trash")){
         extern int trash_move(const char*, const char**); extern int trash_count(void);
@@ -3787,6 +3793,14 @@ void shell_run(void){
     vga_set_color(VGA_WHITE,VGA_BLACK);
     vga_clear(); vga_flush();
     show_motd();
+    /* v0.9.18: the prompt counts as "started" for a safe update. */
+    { extern void safeboot_reached(void);
+      extern const char *safeboot_notice(void);
+      extern void safeboot_notice_shown(void);
+      safeboot_reached();
+      const char *sn = safeboot_notice();
+      if(sn){ vga_set_color(VGA_YELLOW,VGA_BLACK); vga_printf("%s\n", sn);
+              safeboot_notice_shown(); } }
     vga_set_color(VGA_LIGHT_GREEN,VGA_BLACK);
     { extern int vga_wm_on(void); extern int chrome_on(void);
       vga_printf("HavenDOS %s " HAVENDOS_VER "  [user: %s]\n",

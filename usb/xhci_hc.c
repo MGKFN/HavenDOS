@@ -62,6 +62,7 @@
  * them -- audio -- is 0.9.3 and will say so out loud.
  */
 
+#include "../include/msi.h"
 #include "../include/types.h"
 #include "../include/string.h"
 #include "../include/usb.h"
@@ -302,6 +303,7 @@ typedef struct {
     uint8_t  maxports;
     uint8_t  maxslots;
     uint8_t  valid;
+    int8_t   msi;         /* v0.9.18: kernel/msi.c slot, or -1          */
     uint32_t cmd_idx;     /* next command TRB to write                  */
     uint8_t  cmd_cycle;
     uint32_t evt_idx;
@@ -765,6 +767,62 @@ static int xhci_take_from_bios(xhci_t *x, uint32_t bar, uint32_t hcc1)
 
     return x->bios_handoff != XHCI_HANDOFF_REFUSED;
 }
+
+/* ── v0.9.18: interrupts ───────────────────────────────────────────────
+   Interrupter 0 raises an MSI when an event lands on the event ring.
+   The handler (interrupt context, kernel/msi.c) only acknowledges:
+   IMAN.IP and USBSTS.EINT are both write-1-to-clear. The events are
+   still read by the poll, which now asks xhci_events_maybe() first. */
+#define USBSTS_EINT      (1u << 3)
+#define IMAN_IP          (1u << 0)
+#define IMAN_IE          (1u << 1)
+static void xhci_msi_ack(void *arg)
+{
+    xhci_t *x = (xhci_t *)arg;
+    mmio_write32(x->rt, XRT_IMAN(0), IMAN_IE | IMAN_IP);
+    mmio_write32(x->op, XOP_USBSTS, USBSTS_EINT);
+}
+static int g_gate = 1;          /* `irq poll` turns it off */
+static int g_gate_misses;
+static void xhci_msi_on(xhci_t *x, const pci_dev_t *p)
+{
+    x->msi = -1;
+    if (!g_gate) return;
+    int s = msi_enable(p, "xHCI", xhci_msi_ack, x);
+    if (s < 0) return;
+    x->msi = (int8_t)s;
+    mmio_write32(x->rt, XRT_IMOD(0), 1000u);        /* 250 us apart at most */
+    mmio_write32(x->rt, XRT_IMAN(0), IMAN_IE | IMAN_IP);
+    mmio_write32(x->op, XOP_USBCMD, mmio_read32(x->op, XOP_USBCMD) | USBCMD_INTE);
+}
+/* 1: an event may be waiting (or interrupts are not trusted) -- poll.
+   0: every controller has a working MSI and none fired since last time. */
+int xhci_events_maybe(void)
+{
+    int any = 0;
+    if (!g_gate || g_nx == 0) return 1;
+    for (int i = 0; i < g_nx; i++) {
+        if (!g_x[i].valid) continue;
+        if (g_x[i].msi < 0) return 1;
+        if (msi_count(g_x[i].msi) == 0) return 1;  /* never seen one: don't trust it yet */
+        if (msi_take(g_x[i].msi)) any = 1;
+    }
+    return any;
+}
+/* The poll found data although no interrupt said so: after 20 such in a
+   row the interrupt is not believed any more, and USB is polled as before. */
+void xhci_gate_report(int found_without_irq)
+{
+    if (!g_gate) return;
+    if (!found_without_irq) { g_gate_misses = 0; return; }
+    if (++g_gate_misses >= 20) {
+        g_gate = 0;
+        klog(KLOG_WARN, "xHCI: data arrived without an interrupt 20 times; polling USB again");
+    }
+}
+void xhci_set_gate(int on){ g_gate = on ? 1 : 0; g_gate_misses = 0; }
+int  xhci_gate(void){ return g_gate; }
+int  xhci_msi_slot(int idx){ return (idx >= 0 && idx < g_nx) ? g_x[idx].msi : -1; }
 
 /* ── bring-up ──────────────────────────────────────────────────────── */
 /* `why` is set on every failure path. v0.8.5 logged "did not start" and
@@ -2297,6 +2355,7 @@ int xhci_hc_register(void)
              (uint32_t)g_x[g_nx].maxslots, (uint32_t)g_x[g_nx].ctxsz);
 
         if (usb_register_hc(&XHCI_OPS, g_nx, bar, USB_HC_XHCI) >= 0) reg++;
+        xhci_msi_on(&g_x[g_nx], p);
         g_nx++;
     }
     return reg;

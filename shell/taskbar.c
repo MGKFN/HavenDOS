@@ -34,7 +34,11 @@ extern void        rtc_get_time(uint8_t *h, uint8_t *m, uint8_t *s);
 extern void        rtc_get_date(uint8_t *d, uint8_t *mo, uint16_t *yr);
 
 #define TB_MAXI 32
-enum { TI_NONE, TI_START, TI_PIN, TI_WIN, TI_NOTIF, TI_CLOCK, TI_QUICK };
+enum { TI_NONE, TI_START, TI_PIN, TI_WIN, TI_NOTIF, TI_CLOCK, TI_QUICK, TI_BATT };
+/* v0.9.18: the battery (kernel/power.c), drawn rather than an icon */
+extern int power_battery_percent(void);
+extern int power_charging(void);
+extern int power_on_ac(void);
 typedef struct { int kind, idx, x0, x1; } tb_item_t;
 static tb_item_t g_it[TB_MAXI];
 static int       g_nit;
@@ -95,7 +99,10 @@ static void layout(void)
     cw += bh / 2;
     int kx1 = W - bh / 6, kx0 = kx1 - cw;
     int nx1 = kx0, nx0 = nx1 - cell;
-    int qx1 = nx0, qx0 = qx1 - cell;
+    int bx1 = nx0, bx0 = bx1;
+    int bpct = power_battery_percent();
+    if (bpct >= 0) bx0 = bx1 - (px_text_w("100%", fp * 4 / 5, 0) + tb_isz());
+    int qx1 = bx0, qx0 = qx1 - cell;
     for (i = 1; i < TASK_MAX && g_nit < TB_MAXI - 3; i++) {
         if (!vga_wm_is_open(i) || pin_of_slot(i) >= 0) continue;
         if (x + cell > qx0 - bh / 3) break;
@@ -103,6 +110,7 @@ static void layout(void)
         x += cell;
     }
     g_it[g_nit++] = (tb_item_t){ TI_QUICK, 0, qx0, qx1 };
+    if (bpct >= 0) g_it[g_nit++] = (tb_item_t){ TI_BATT, 0, bx0, bx1 };
     g_it[g_nit++] = (tb_item_t){ TI_NOTIF, 0, nx0, nx1 };
     g_it[g_nit++] = (tb_item_t){ TI_CLOCK, 0, kx0, kx1 };
 }
@@ -180,6 +188,27 @@ void taskbar_paint(int x0, int y0, int x1, int y1)
                         b, bs * 3 / 4, 1, 0xffffffu, wm_rgb(WMC_ACCENT), 0);
             }
             break; }
+        case TI_BATT: {
+            /* a battery outline filled to its level, a dot when charging,
+               and the percentage beside it */
+            int pct = power_battery_percent();
+            if (pct < 0) break;
+            int bw = isz * 7 / 10, bhh = isz * 2 / 5, sf = fp * 4 / 5;
+            int bx = it->x0 + bh / 8, by = y + (bh - bhh) / 2;
+            uint32_t low = pct <= 10 && !power_charging() ? 0xd04030u : fg;
+            px_fill(bx, by, bw, 1, fg); px_fill(bx, by + bhh - 1, bw, 1, fg);
+            px_fill(bx, by, 1, bhh, fg); px_fill(bx + bw - 1, by, 1, bhh, fg);
+            px_fill(bx + bw, by + bhh / 3, 2, bhh - 2 * (bhh / 3), fg);
+            int inner = (bw - 4) * pct / 100;
+            if (inner > 0) px_fill(bx + 2, by + 2, inner, bhh - 4, low);
+            if (power_charging() || power_on_ac() == 1)
+                px_fill(bx + bw / 2 - 1, by - 3, 3, 2, wm_rgb(WMC_ACCENT));
+            char pb[6]; int k = 0;
+            if (pct >= 100) pb[k++] = '1';
+            if (pct >= 10) pb[k++] = (char)('0' + (pct / 10) % 10);
+            pb[k++] = (char)('0' + pct % 10); pb[k++] = '%'; pb[k] = 0;
+            px_text(bx + bw + 5, y + (bh - px_text_h(sf, 0)) / 2, pb, sf, 0, low, ib, 0);
+            break; }
         case TI_CLOCK: {
             char t[8], d[12]; clock_text(t, d);
             int sf = fp * 4 / 5, th = px_text_h(fp, 0), dh = px_text_h(sf, 0);
@@ -207,6 +236,7 @@ int taskbar_hit(int x, int y, int *idx)
             case TI_NOTIF: return 4;
             case TI_CLOCK: return 5;
             case TI_QUICK: return 6;
+            case TI_BATT:  return 6;        /* the quick panel says more */
             }
         }
     return 0;
@@ -238,6 +268,8 @@ uint32_t taskbar_sig(void)
     sig = sig * 31u + (uint32_t)task_front();
     sig = sig * 31u + (uint32_t)notif_get_unread();
     sig = sig * 31u + (uint32_t)desktop_tbpin_count();
+    sig = sig * 31u + (uint32_t)(power_battery_percent() + 2) * 4u + (uint32_t)power_charging() * 2u
+                    + (uint32_t)(power_on_ac() == 1);
     for (int i = 1; i < TASK_MAX; i++)
         sig = sig * 31u + (uint32_t)(vga_wm_is_open(i) * 2 + vga_wm_is_min(i));
     for (int i = 0; i < desktop_tbpin_count(); i++)

@@ -1,10 +1,42 @@
-# HavenDOS — handoff, 14 December 2026
+# HavenDOS — handoff, 15 December 2026
 
-Current release: **v0.9.17.1** (Stable, GitHub's Latest) (codename "Orpheus"),
-on main of MGKFN/HavenDOS, published by the Release workflow. Paste this
-file into a new chat, with the bundle zip, to pick up where this left off.
+Current release: **v0.9.18** (Stable, GitHub's Latest) (codename "Hypnos"),
+on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
+beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
+bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**0.9.18 "Hypnos" (15 Dec): power, speed and Bluetooth step 1.** Kyan chose
+(card) to release now with Bluetooth in stages: step 1 (firmware, on, scan)
+here; 2 pairing, 3 mice/keyboards (HID, HOGP), 4 headphones (A2DP/SBC) in
+0.9.18.x, each confirmed on the HP first.
+- ACPI: uACPI vendored in third_party/uacpi (commit f685f42d), built into
+  libuacpi.a by both Makefiles. kernel/acpi_host.c = the uACPI kernel API,
+  polled and single-threaded (SCI handler run from the "power" kpoll client,
+  never IRQ 9). kernel/power.c: EC (ECDT or PNP0C09 _CRS ports, 0x80/0x81/0x84,
+  _Qxx), battery PNP0C0A (_BIX/_BIF/_BST), charger ACPI0003, lid PNP0C0D,
+  power button (fixed event + PNP0C0C + Intel HID 0xCE notify). `noacpi`.
+- shell/powermgr.c: s2idle sleep (LPS0 _DSM 3/4/5/6, backlight, mute,
+  wifimgr_sleep, vga_blank in the text console, PIT 100 Hz, hlt), wakes on
+  lid/power key/any key, then desktop_lock_screen. Requests are acted on in
+  idle waits only (kpoll idle hook, ui_idle, keyboard_waitchar, shell line
+  reader; weak symbol so test suites link). Battery warnings 20/10/5 %.
+  Tray battery item in shell/taskbar.c; Start power flyout has Sleep.
+- fs/safeboot.c + fs/esp.c: markers /boot/try1..3; ESP grub.cfg boots
+  havendos.bak with rollback=auto when try3 exists; esp_refresh_menu()
+  rewrites a HavenDOS-written ESP menu once at boot (old one kept as
+  /EFI/HAVENDOS/grub.old). BIOS installs: markers harmless (no `test`).
+- kernel/msi.c: local APIC on (LINT0 ExtINT kept), MSI and MSI-X (QEMU's
+  qemu-xhci is MSI-X only), vectors 0x50-0x57. xHCI gated polling with
+  20-miss fallback (xhci_gate_report); MT7902 Wi-Fi MSI acks only.
+- usb/btusb.c: MT7902 BT (0E8D:1EDE): WMT firmware download per btmtk.c
+  (FC6F out, vendor C0/01 val 0x30 in), EP reset opt, func on, HCI init,
+  inquiry + LE scan, remote names. /FIRMWARE/MT7902BT.BIN from the release
+  (firmware/mediatek/BT_RAM_CODE_MT7902_1_1_hdr.bin, sha 4f53b5e0...).
+  tests/test_bt.c simulates the card (36 checks).
+- QEMU: harness/power_0918.py (SSDT battery/charger/lid via -acpitable,
+  needs iasl) 10/10 on 32-bit and x64. Nothing of this run on the HP yet.
 
 **0.9.17.2 (15 Dec): the 64-bit beta uses RAM above 4 GB.** Kyan confirmed
 0.9.17.1-x64 live on the HP (desktop, Terminal, sound; mouse "way smoother",

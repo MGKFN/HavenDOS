@@ -80,6 +80,10 @@ EXEMPT = {
     "fs/esp.c", "fs/blkdev.c",
     "shell/shell.c", "shell/help.c", "shell/man.c", "shell/legal.c",
     "shell/chat.c", "shell/packages.c", "shell/bpkg.c",
+    # v0.9.18: `irq` and its help entry talk about the USB controller's
+    # interrupt, not about a disk.
+    "shell/powermgr.c", "shell/cmddb.c",
+    "usb/btusb.c",            # Bluetooth on USB: names the bus it is on
 }
 
 # A single line may opt out with `bus-label-ok: <reason>` in a comment on

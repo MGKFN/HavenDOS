@@ -74,7 +74,7 @@
 #define KPOLL_EOFF      4   /* switched off -- safe mode, or `kpoll off` */
 #define KPOLL_REASONS   5
 
-#define KPOLL_MAX_CLIENTS 8
+#define KPOLL_MAX_CLIENTS 16
 
 /* The tick rate the due arithmetic assumes, and the one pit_init() is
    called with.  Named here because an interval in MILLISECONDS has to

@@ -728,6 +728,14 @@ static void cmd_update_inner(void) {
         }
     }
     ok("Disk write verified.");
+    /* v0.9.18: safe update. The new kernel is on trial until it reaches
+       the desktop; two failed starts and GRUB boots the backup, which
+       puts itself back (fs/safeboot.c). */
+    {
+        extern int safeboot_mark_pending(const char *newver);
+        if (safeboot_mark_pending(man.version[0] ? man.version : g_iso_version))
+            ok("Safe update on: two failed starts bring this version back.");
+    }
 
     /* ── Done ── */
     vga_puts("\n");
@@ -802,6 +810,7 @@ static void cmd_rollback_inner(void) {
     vga_puts("\n");
     if (do_restore()) {
         vga_puts("\n");
+        { extern void safeboot_clear(void); safeboot_clear(); }
         UC_OK; vga_puts("  Rollback complete. Run 'reboot' to boot previous version.\n\n");
         UC_NORM;
         g_last_ok = 1;

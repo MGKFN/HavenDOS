@@ -189,6 +189,65 @@ const cmddoc_t cmddb[] = {
       NULL,
       "shutdown" },
 
+    { "battery", NULL, CDB_SYSTEM,
+      "battery",
+      "How full the battery is",
+      "Shows the battery level, whether it is charging or running on "
+      "battery, and about how long it will last. The taskbar shows the "
+      "level too. Read from the laptop's firmware (ACPI) and its embedded "
+      "controller; `power` shows the details.",
+      NULL,
+      "power sleep" },
+
+    { "power", NULL, CDB_SYSTEM,
+      "power\npower lid sleep|screen|nothing\npower key sleep|nothing\npower log",
+      "Battery, charger, lid and sleep",
+      "Shows what the firmware (ACPI) reports: the battery in detail, the "
+      "charger, the lid, the power key, and how sleep went last time. "
+      "`power lid screen` makes closing the lid only turn the screen off; "
+      "`power lid sleep` (the default) puts the laptop to sleep. `power key "
+      "nothing` stops the power key from putting it to sleep. `power log` "
+      "writes the ACPI interpreter's messages to `dmesg`. `noacpi` on the "
+      "boot line leaves ACPI out altogether.",
+      "power lid screen\tclosing the lid only turns the screen off",
+      "battery sleep acpi" },
+
+    { "sleep", NULL, CDB_SYSTEM,
+      "sleep",
+      "Put the laptop to sleep",
+      "The screen goes dark, sound and Wi-Fi stop and the processor rests. "
+      "Opening the lid, the power key or any key wakes it, to the lock "
+      "screen; Wi-Fi joins its network again by itself. Closing the lid "
+      "and the power key do the same (see `power`), and Start has Sleep.",
+      NULL,
+      "power battery" },
+
+    { "irq", NULL, CDB_HW,
+      "irq\nirq poll\nirq on",
+      "Device interrupts (MSI)",
+      "Shows which devices raise interrupts (MSI) instead of only being "
+      "polled -- the USB controller and the Wi-Fi card -- and how many each "
+      "has raised. With working interrupts, USB is only looked at when the "
+      "controller says something happened. `irq poll` goes back to polling "
+      "USB all the time (`irq on` undoes it); a photo of `irq` says whether "
+      "interrupts work on a machine.",
+      NULL,
+      "usb wifi" },
+
+    { "bt", NULL, CDB_HW,
+      "bt\nbt firmware\nbt start\nbt scan [seconds]\nbt list",
+      "Bluetooth (step 1: on and scanning)",
+      "The Bluetooth half of the MediaTek MT7902 card, on USB. `bt firmware` "
+      "downloads MediaTek's Bluetooth firmware from this release (checked "
+      "against its SHA-256) into /FIRMWARE, `bt start` loads it into the "
+      "card and turns Bluetooth on, and `bt scan` lists what is in range for "
+      "10 seconds (or the number given): classic devices and Bluetooth LE, "
+      "with their names and what kind of device each is. Put a mouse, "
+      "keyboard or headphones in pairing mode first. Pairing and connecting "
+      "come in the next steps.",
+      NULL,
+      "wifi usb" },
+
     { "trash", NULL, CDB_FILES,
       "trash [file]",
       "Move a file to the Trash",

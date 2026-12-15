@@ -216,6 +216,20 @@ int wifimgr_forget(const char *ssid)
 }
 
 /* a person said off (`wifi disconnect`, the switch in Settings) */
+/* v0.9.18: sleep (shell/powermgr.c). The network is left, but not
+   switched off: on waking the saved network is joined again at once. */
+static int g_slept;
+void wifimgr_sleep(void)
+{
+    g_busy = 1;
+    if (mt7902_connected()) { g_slept = 1; mt7902_disconnect(quiet); }
+}
+void wifimgr_wake(void)
+{
+    g_busy = 0;
+    if (g_slept) { g_slept = 0; g_next = 0; g_fails = 0; g_said_fail = 0; }
+}
+
 int wifimgr_disconnect(void (*line)(const char *s))
 {
     g_off = 1;

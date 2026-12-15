@@ -11,6 +11,9 @@ MPYLIB  := third_party/micropython/build/libmpy.a
 MONO    := third_party/monocypher/build/mono.o
 # v0.9.12: BearSSL (HTTPS), one library
 BEARLIB := third_party/bearssl/build/libbearssl.a
+# v0.9.18: uACPI, the ACPI interpreter (battery, lid, sleep), one library
+UACPILIB := third_party/uacpi/build/libuacpi.a
+UACPI_SRCS := $(wildcard third_party/uacpi/source/*.c)
 # -MMD -MP makes gcc write a .d file per object listing every header it
 # actually included, and those .d files are pulled in at the bottom of this
 # Makefile.  Before v0.7.20 the only headers any rule depended on were the
@@ -24,7 +27,7 @@ BEARLIB := third_party/bearssl/build/libbearssl.a
 # on the old version, reporting success throughout.
 CFLAGS  = -m32 -ffreestanding -fno-stack-protector -fno-pie -fno-pic \
           -fno-asynchronous-unwind-tables -MMD -MP \
-          -Wall -O2 -std=gnu99 -Iinclude -DHAVE_GRUB_EMBED -DHAVE_KERNEL_ELF \
+          -Wall -O2 -std=gnu99 -Iinclude -Ithird_party/uacpi/include -DHAVE_GRUB_EMBED -DHAVE_KERNEL_ELF \
           -DHAVE_GRUB_EFI_EMBED
 LDFLAGS = -m elf_i386 -T boot/linker.ld --oformat elf32-i386 \
           --strip-debug
@@ -110,7 +113,7 @@ include/grub_efi_embed.h:
 
 CFLAGS_PASS1 = -m32 -ffreestanding -fno-stack-protector -fno-pie -fno-pic \
                -fno-asynchronous-unwind-tables -MMD -MP \
-               -Wall -O2 -std=gnu99 -Iinclude -DHAVE_GRUB_EMBED \
+               -Wall -O2 -std=gnu99 -Iinclude -Ithird_party/uacpi/include -DHAVE_GRUB_EMBED \
                -DHAVE_GRUB_EFI_EMBED
 
 # Pass-1 objects (compiled without HAVE_KERNEL_ELF)
@@ -129,8 +132,8 @@ include/font8x8_ext.h: include/font8x8.h tools/make_font_ext.py
 include/retro_images.h: archive/retro/IMAGES.txt $(wildcard archive/retro/*.img) $(wildcard archive/retro/*.elf) $(wildcard archive/retro/*.cfg) tools/make_retro_images.py
 	python3 tools/make_retro_images.py include/retro_images.h
 
-havendos_pass1.elf: include/font8x8_ext.h include/retro_images.h include/grub_embed.h include/grub_efi_embed.h $(OBJS_PASS1) $(MPYLIB) $(MONO) $(BEARLIB)
-	$(LD) $(LDFLAGS) -o $@ $(OBJS_PASS1) $(MONO) $(MPYLIB) $(BEARLIB) $(LIBGCC)
+havendos_pass1.elf: include/font8x8_ext.h include/retro_images.h include/grub_embed.h include/grub_efi_embed.h $(OBJS_PASS1) $(MPYLIB) $(MONO) $(BEARLIB) $(UACPILIB)
+	$(LD) $(LDFLAGS) -o $@ $(OBJS_PASS1) $(MONO) $(MPYLIB) $(BEARLIB) $(UACPILIB) $(LIBGCC)
 
 include/kernel_elf.h: havendos_pass1.elf
 	python3 tools/make_kernel_embed.py havendos_pass1.elf include/kernel_elf.h
@@ -141,8 +144,20 @@ include/kernel_elf.h: havendos_pass1.elf
 %.o: %.S
 	$(CC) $(CFLAGS) -c $< -o $@
 
-havendos.elf: include/grub_embed.h include/kernel_elf.h include/grub_efi_embed.h $(OBJS) $(MPYLIB) $(MONO) $(BEARLIB)
-	$(LD) $(LDFLAGS) -o $@ $(OBJS) $(MONO) $(MPYLIB) $(BEARLIB) $(LIBGCC)
+havendos.elf: include/grub_embed.h include/kernel_elf.h include/grub_efi_embed.h $(OBJS) $(MPYLIB) $(MONO) $(BEARLIB) $(UACPILIB)
+	$(LD) $(LDFLAGS) -o $@ $(OBJS) $(MONO) $(MPYLIB) $(BEARLIB) $(UACPILIB) $(LIBGCC)
+
+# v0.9.18: uACPI. Its own flags: its headers only, its own mem* (so it
+# links whatever the kernel's string.h says), and no -Wall noise.
+UACPIFLAGS := -m32 -ffreestanding -fno-stack-protector -fno-pie -fno-pic \
+              -fno-asynchronous-unwind-tables -O2 -std=gnu11 -w \
+              -DUACPI_USE_BUILTIN_STRING -Ithird_party/uacpi/include
+UACPI_OBJS := $(patsubst third_party/uacpi/source/%.c,third_party/uacpi/build/%.o,$(UACPI_SRCS))
+third_party/uacpi/build/%.o: third_party/uacpi/source/%.c
+	@mkdir -p third_party/uacpi/build
+	$(CC) $(UACPIFLAGS) -c $< -o $@
+$(UACPILIB): $(UACPI_OBJS)
+	ar rcs $@ $^
 
 $(BEARLIB): third_party/bearssl/Makefile
 	$(MAKE) -C third_party/bearssl
@@ -679,6 +694,11 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -m32 -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -no-pie -o /tmp/hd_tmt tests/test_mt7902.c third_party/bearssl/build/libbearssl.a && \
 	  python3 tools/run_suite.py --name test_mt7902 --min 120 -- /tmp/hd_tmt
+	@echo "── test_bt ────────────────────────────────"
+	@echo "  v0.9.18: Bluetooth step 1 -- MediaTek's firmware over WMT, HCI up, a scan, against a pretend MT7902"
+	@$(TESTCC) -m32 -Wall -Wno-unused-function -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
+	           -no-pie -o /tmp/hd_tbt tests/test_bt.c && \
+	  python3 tools/run_suite.py --name test_bt --min 36 -- /tmp/hd_tbt
 	@echo "── test_png ───────────────────────────────"
 	@echo "  v0.9.10: PNG and BMP -- PIL's files, and our own round trips"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
@@ -922,7 +942,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 
 
 clean:
-	rm -rf third_party/micropython/build third_party/monocypher/build third_party/bearssl/build
+	rm -rf third_party/micropython/build third_party/monocypher/build third_party/bearssl/build third_party/uacpi/build
 	rm -f tests/appreg.inc $(OBJS) $(OBJS_PASS1) $(OBJS:.o=.d) $(OBJS_PASS1:.o=.d) \
 	      havendos.elf havendos_pass1.elf havendos.iso \
 	      HavenDOS-*.iso \

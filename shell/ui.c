@@ -663,6 +663,9 @@ void ui_idle(uint32_t ms)
            set by kernel/task.c, so ui.c does not need the task layer
            to link (four suites compile this file). */
         if(g_ui_yield) g_ui_yield();
+        /* v0.9.18: lid, power key and Start > Sleep are acted on here. Weak,
+           so the test suites that build ui.c without the power code link. */
+        { extern void powermgr_service(void) __attribute__((weak)); if (powermgr_service) powermgr_service(); }
         sleep_ms(step);
         done += step;
         mouse_get(&x, &y, &b);      /* pumps USB and I2C */

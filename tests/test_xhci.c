@@ -984,6 +984,11 @@ int highfb_map_io(uint32_t hi, uint32_t lo, uint32_t bytes, uint32_t *out){
 void pci_enable(const pci_dev_t *d, int bm){ (void)d; if(bm) g_pci_enabled_busmaster = 1; }
 
 void sleep_ms(uint32_t ms){ (void)ms; }
+/* v0.9.18: no local APIC here, so no MSI: the driver polls as before. */
+#include "../include/msi.h"
+int      msi_enable(const pci_dev_t *p, const char *n, void (*a)(void *), void *g){ (void)p; (void)n; (void)a; (void)g; return -1; }
+uint32_t msi_count(int s){ (void)s; return 0; }
+int      msi_take(int s){ (void)s; return 1; }
 uint32_t get_ticks(void){ return 0; }   /* v0.9.17 */
 void klog(int lvl, const char *fmt, ...){ (void)lvl; (void)fmt; }
 

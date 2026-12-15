@@ -98,6 +98,8 @@ int  kpoll_in_poll(void){ return g_in_poll; }
    than a call to task_yield(), so this file still links on its own --
    tests/test_kpoll.c compiles it with nothing else. */
 static int (*g_yield)(void);
+static void (*g_idle_hook)(void);
+void kpoll_set_idle_hook(void (*fn)(void)){ g_idle_hook = fn; }
 void kpoll_set_yield(int (*fn)(void)){ g_yield = fn; }
 
 void kpoll_set_enabled(int on){ g_on = on ? 1 : 0; }
@@ -180,6 +182,9 @@ void kpoll_sleep_ms(uint32_t ms)
     if(want == 0) want = 1;
     for(;;){
         kernel_poll();
+        /* v0.9.18: sleep asked for (lid, power key) is entered from an idle
+           wait like this one, never from inside a client */
+        if(g_idle_hook) g_idle_hook();
         /* v0.9.6: and let the other tasks run. Time spent in them counts
            against this sleep, because the clock is read, not summed. A
            task behind the front that keeps running -- the Stopwatch, the

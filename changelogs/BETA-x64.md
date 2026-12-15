@@ -20,6 +20,8 @@ kernel can be tried on real machines long before it becomes the default.
   the desktop draws its windows there (`kernel/hmem.c`); `mem` and
   `neofetch` show the whole machine. Drivers keep their buffers below 4 GB.
 - Everything else is the same source as the 32-bit kernel.
+- **0.9.18:** battery, lid, sleep and wake, safe updates, MSI and Bluetooth
+  step 1 work the same on 64-bit (QEMU: `harness/power_0918.py` 10/10).
 - Confirmed on Kyan's HP (live, 0.9.17.1): desktop, Terminal and sound work.
 
 ## What it does not do yet

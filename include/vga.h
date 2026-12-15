@@ -294,6 +294,7 @@ void      vga_ctx_save(vga_ctx_t *c);
 void      vga_ctx_load(vga_ctx_t *c);   /* v0.9.6.1: may re-lay it out */
 void      vga_set_visible(int on);
 int       vga_visible(void);
+void      vga_blank(int on);    /* v0.9.18: the console's screen off for sleep */
 uint16_t *vga_boot_cells(void);
 void      vga_forget_cells(const uint16_t *cells);
 /* v0.9.7.8: a theme's palette (drivers/vga.c). NULL = standard VGA. A

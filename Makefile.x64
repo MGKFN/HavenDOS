@@ -30,7 +30,7 @@ include Makefile.srcs
 ARCHFLAGS = -m64 -mno-red-zone -mcmodel=small -ffreestanding -fno-stack-protector \
             -fno-pie -fno-pic -fno-asynchronous-unwind-tables
 CFLAGS64  = $(ARCHFLAGS) -MMD -MP -Wall -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast \
-            -O2 -std=gnu99 -Iinclude -DHAVE_GRUB_EMBED -DHAVE_GRUB_EFI_EMBED -DHAVENDOS_X64
+            -O2 -std=gnu99 -Iinclude -Ithird_party/uacpi/include -DHAVE_GRUB_EMBED -DHAVE_GRUB_EFI_EMBED -DHAVENDOS_X64
 LDFLAGS64 = -m elf_x86_64 -T boot/linker64.ld -z max-page-size=0x1000 --strip-debug
 
 OBJS1 = $(B)/boot/boot64.o $(addprefix $(B)/,$(SRCS_C:.c=.pass1.o))
@@ -44,6 +44,9 @@ BEAR_OBJS := $(addprefix $(B)/bear/,$(BEAR_SRCS:.c=.o))
 LIBMPY    := $(B)/libmpy.a
 LIBBEAR   := $(B)/libbearssl.a
 MONO64    := $(B)/mono.o
+UACPI_SRCS := $(wildcard third_party/uacpi/source/*.c)
+UACPI_OBJS := $(patsubst third_party/uacpi/source/%.c,$(B)/uacpi/%.o,$(UACPI_SRCS))
+LIBUACPI  := $(B)/libuacpi.a
 
 SHARED_HDRS = include/font8x8_ext.h include/retro_images.h include/grub_embed.h \
               include/grub_disk_embed.h include/grub_efi_embed.h
@@ -70,14 +73,14 @@ $(B)/%.o: %.c include/version.h $(SHARED_HDRS) $(B)/kernel_elf.h
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS64) -DHAVE_KERNEL_ELF -c $< -o $@
 
-$(B)/havendos64_pass1.elf: $(OBJS1) $(LIBMPY) $(LIBBEAR) $(MONO64) boot/linker64.ld
-	$(LD) $(LDFLAGS64) -o $@ $(OBJS1) $(MONO64) $(LIBMPY) $(LIBBEAR) $(LIBGCC64)
+$(B)/havendos64_pass1.elf: $(OBJS1) $(LIBMPY) $(LIBBEAR) $(LIBUACPI) $(MONO64) boot/linker64.ld
+	$(LD) $(LDFLAGS64) -o $@ $(OBJS1) $(MONO64) $(LIBMPY) $(LIBBEAR) $(LIBUACPI) $(LIBGCC64)
 
 $(B)/kernel_elf.h: $(B)/havendos64_pass1.elf
 	python3 tools/make_kernel_embed.py $< $@
 
-$(B)/havendos64.elf: $(OBJS2) $(LIBMPY) $(LIBBEAR) $(MONO64) boot/linker64.ld
-	$(LD) $(LDFLAGS64) -o $@ $(OBJS2) $(MONO64) $(LIBMPY) $(LIBBEAR) $(LIBGCC64)
+$(B)/havendos64.elf: $(OBJS2) $(LIBMPY) $(LIBBEAR) $(LIBUACPI) $(MONO64) boot/linker64.ld
+	$(LD) $(LDFLAGS64) -o $@ $(OBJS2) $(MONO64) $(LIBMPY) $(LIBBEAR) $(LIBUACPI) $(LIBGCC64)
 	python3 tools/check_elf64.py $@
 
 # ── MicroPython, BearSSL, Monocypher: their own flags, plus ARCHFLAGS ──
@@ -105,6 +108,14 @@ $(B)/bear/%.o: third_party/bearssl/%.c
 	$(CC) $(BEARFLAGS) -c $< -o $@
 $(LIBBEAR): $(BEAR_OBJS)
 	@rm -f $@
+	ar rcs $@ $^
+
+UACPIFLAGS64 = $(ARCHFLAGS) -O2 -std=gnu11 -w -DUACPI_USE_BUILTIN_STRING \
+               -Ithird_party/uacpi/include
+$(B)/uacpi/%.o: third_party/uacpi/source/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(UACPIFLAGS64) -c $< -o $@
+$(LIBUACPI): $(UACPI_OBJS)
 	ar rcs $@ $^
 
 MONOFLAGS64 = $(ARCHFLAGS) -fbuiltin -Os -ffunction-sections -fdata-sections

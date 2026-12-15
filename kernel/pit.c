@@ -39,6 +39,20 @@ void pit_init(uint32_t hz){
     tsc_calibrate();                         /* v0.9.15 */
 }
 
+/* v0.9.18: the tick rate alone, for sleep (shell/powermgr.c): the TSC
+   clock is not re-measured, so time runs on unbroken. */
+void pit_set_rate(uint32_t hz){
+    uint32_t div = PIT_BASE_HZ / hz;
+    if(div == 0 || div > 65535) div = 65536;
+    uintptr_t fl; __asm__ volatile("pushf; pop %0; cli" : "=r"(fl));
+    g_pit_divisor = div;
+    outb(0x43, 0x36);
+    outb(0x40, (uint8_t)(div & 0xFF));
+    outb(0x40, (uint8_t)((div >> 8) & 0xFF));
+    last_pit_val = (uint16_t)(div & 0xFFFF);
+    __asm__ volatile("push %0; popf" :: "r"(fl));
+}
+
 /* ----------------------------------------------------------------
    Read current PIT channel 0 counter (counts DOWN from divisor)
    Returns a value 0..PIT_DIVISOR
@@ -90,6 +104,13 @@ static void tsc_calibrate(void){
     g_tsc_ok = 1;
 }
 uint32_t tsc_khz(void){ return g_tsc_ok ? g_tsc_khz : 0; }
+/* v0.9.18: for the ACPI interpreter's Timer opcode and timeouts */
+uint32_t boot_ms(void);
+uint64_t pit_ns_since_boot(void){
+    if(g_tsc_ok)
+        return (uint64_t)g_tsc_base_us * 1000u + (rdtsc64() - g_tsc_base) * 1000000u / g_tsc_khz;
+    return (uint64_t)boot_ms() * 1000000u;
+}
 
 static uint32_t pit_us(void){
     if(g_tsc_ok)
@@ -248,6 +269,12 @@ void sleep_ms(uint32_t ms){
         else     __asm__ volatile("pause");
     }
     g_idle_us += pit_us() - start;
+}
+
+/* v0.9.18: a short busy wait, in microseconds (ACPI's Stall) */
+void udelay(uint32_t us){
+    uint32_t t0 = pit_us();
+    while((pit_us() - t0) < us) __asm__ volatile("pause");
 }
 
 /* busy percent since the last call (a few hundred ms apart is best) */

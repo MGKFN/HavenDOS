@@ -453,6 +453,19 @@ void usb_hid_poll(void)
 {
     int i;
     uint8_t rep[64];
+    /* v0.9.18: with the xHCI's interrupt working, an idle poll that no
+       interrupt asked for is skipped -- but never for more than 20 ms,
+       and data found by such a poll counts against the interrupt
+       (xhci_gate_report). */
+    extern int  xhci_events_maybe(void);
+    extern void xhci_gate_report(int found_without_irq);
+    extern uint32_t get_ticks(void);
+    static uint32_t last_poll;
+    int asked = xhci_events_maybe();
+    uint32_t now = get_ticks();
+    if (!asked && (now - last_poll) < 2u) return;
+    last_poll = now;
+    int found = 0;
 
     for (i = 0; i < g_nhid; i++) {
         hid_t *h = &g_hid[i];
@@ -471,6 +484,7 @@ void usb_hid_poll(void)
            second for it on every poll. (v0.8.5.1) */
         r = usb_intr_poll(h->dev, h->ep, 1, rep, want, (int)h->mps);
         if (r <= 0) continue;
+        found = 1;
 
         if (h->proto == HID_PROTO_KEYBOARD) {
             if (r >= 8) keyboard_report(h, rep);
@@ -480,6 +494,7 @@ void usb_hid_poll(void)
             mouse_report(rep, r);
         }
     }
+    xhci_gate_report(found && !asked);
 }
 
 int usb_hid_count(void) { return g_nhid; }

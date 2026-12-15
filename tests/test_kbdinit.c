@@ -194,6 +194,7 @@ void usb_hid_poll(void){ }
 /* v0.8.8.11: drivers/mouse.c pumps both polled pointer buses. */
 void i2c_hid_poll(void){ }
 void vga_flush(void){ }
+void sleep_ms(uint32_t ms){ (void)ms; }   /* v0.9.18: keyboard_waitchar rests between looks */
 /* mouse.c clamps the pointer to the ACTIVE grid now, so it asks. */
 static int sim_cols = 80, sim_rows = 25;
 int vga_cols(void){ return sim_cols; }

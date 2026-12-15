@@ -509,7 +509,20 @@ static void cmd_update_inner(void) {
     }
 
     /* ── Version check ── */
-    if (strcmp(g_iso_version, "unknown") != 0) {
+    if ((man.arch == 64) != (HAVENDOS_ARCH_BITS == 64)) {
+        /* v0.9.17.2: Stable 32-bit <-> the 64-bit beta, whatever the
+           numbers -- often the same release built twice. */
+        UC_WARN;
+        vga_puts(man.arch == 64
+                 ? "  This switches the system to the 64-bit beta kernel.\n"
+                   "  `update channel stable` and `update` switch back.\n\n"
+                 : "  This switches the system back to the 32-bit Stable kernel.\n\n");
+        UC_NORM;
+        if (!confirm("  Switch kernels")) {
+            vga_puts("  Update cancelled.\n\n");
+            goto done;
+        }
+    } else if (strcmp(g_iso_version, "unknown") != 0) {
         int cmp = ver_cmp(g_iso_version, HAVENDOS_VERSION);
         if (cmp == 0) {
             UC_WARN;
@@ -914,6 +927,11 @@ int upd_check(upd_check_t *out)
         out->size = man.size;
         out->signed_ = man.have_sig;
         out->cmp = ver_cmp(out->version, HAVENDOS_VERSION);
+        /* v0.9.17.2: the same number built for the other architecture
+           (Stable 32-bit <-> the 64-bit beta) is a change worth taking,
+           not "up to date" -- it is how a system joins or leaves the beta. */
+        if (out->cmp == 0 && (man.arch == 64) != (HAVENDOS_ARCH_BITS == 64))
+            out->cmp = 1;
         out->channel_ok = ver_channel_accepts(ver_subscription(), man.channel);
         {
             extern int ver_arch_ok(int);

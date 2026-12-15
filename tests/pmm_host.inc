@@ -21,3 +21,8 @@ __attribute__((weak)) void pmm_free_contig(void *p, uint32_t n)
     g_pmm_live -= n;
     free(p);
 }
+/* v0.9.17.2: the window manager asks for its pixels through
+   pmm_alloc_big() (above 4 GB on the 64-bit kernel, kernel/hmem.c).
+   On the host it is the same counted allocator. */
+__attribute__((weak)) void *pmm_alloc_big(uint32_t n){ return pmm_alloc_contig(n); }
+__attribute__((weak)) void  pmm_free_big(void *p, uint32_t n){ pmm_free_contig(p, n); }

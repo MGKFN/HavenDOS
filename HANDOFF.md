@@ -6,6 +6,24 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
 
+**0.9.17.2 (15 Dec): the 64-bit beta uses RAM above 4 GB.** Kyan confirmed
+0.9.17.1-x64 live on the HP (desktop, Terminal, sound; mouse "way smoother",
+drawing "a bit slower", boot slower -- booted from Ventoy USB, so not a fair
+comparison; asked for `perf bench` photos of both). kernel/hmem.c: memory-map
+regions above 4 GB (hmem_note_region, from MB1/MB2 parsing) are identity-mapped
+with 2 MB pages in PDPT entries 4-63 (static hi_pd, 64 GB ceiling) and handed
+out in 64 KB chunks. ONLY CPU-only buffers go there: pmm_alloc_big/pmm_free_big
+(= pmm_alloc_contig on 32-bit), used by drivers/wm_core.inc for window surfaces,
+glyph tables, wallpaper. Never give a high pointer to a device: ahci run_cmd now
+refuses one. pmm_total/free_blocks include high memory on x64
+(pmm_low_*_blocks = below 4 GB). QEMU -m 8G: PMM 3071 MB + 5120 MB above 4 GB,
+`mem` 8 GB, desktop + perf bench fine. fs/update.c: same version but other
+arch (man.arch vs HAVENDOS_ARCH_BITS) = an update ("Switch kernels"), also in
+upd_check (cmp forced to 1). Kyan chose (card) to switch his NVMe install via
+`update channel beta` + `update` rather than a second install (installer
+refuses a 2nd HavenDOS per disk: INSTADD_E_ALREADY, same HAVENDOS label). Next for 64-bit: heap/ramfs above 4 GB
+would need their DMA users audited first.
+
 **64-bit beta (15 Dec).** Kyan: "make an 64 bit test version and publish that as
 beta so we have an real beta path". Started now instead of January (roadmap's
 "64-bit dev channel"), on the **Beta** channel rather than "dev".

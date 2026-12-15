@@ -443,6 +443,8 @@ static void parse_mb1(uint32_t addr){
             if(entry_sz<20) break;            /* malformed — stop, don't spin */
             { extern void acpi_note_region(uint64_t, uint64_t, uint32_t);
               acpi_note_region(base, len, type); }   /* v0.9.15: where the ACPI tables are */
+            if(type==1){ extern void hmem_note_region(uint64_t, uint64_t);
+              hmem_note_region(base, len); }        /* v0.9.17.2: RAM above 4 GB */
             if(type==1&&base<0x100000000ULL){ /* type 1 = usable RAM */
                 uint64_t top=base+len;
                 if(top>0x100000000ULL) top=0x100000000ULL;
@@ -541,6 +543,8 @@ static void parse_mb2(uint32_t addr){
                     uint64_t  a=*(uint64_t*)e;
                     uint64_t  l=*(uint64_t*)(e+8);
                     uint32_t  t=*(uint32_t*)(e+16);
+                    if(t==1){ extern void hmem_note_region(uint64_t, uint64_t);
+                              hmem_note_region(a, l); }     /* v0.9.17.2 */
                     if(t!=1||a>=0x100000000ULL) continue;   /* 1 = usable RAM */
                     uint64_t top=a+l;
                     if(top>0x100000000ULL) top=0x100000000ULL;
@@ -968,6 +972,20 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
             klog(KLOG_WARN, "PMM: at the 4 GB ceiling of a 32-bit flat "
                             "map; any memory above that is not reachable "
                             "without PAE or a 64-bit kernel");
+    }
+    {
+        /* v0.9.17.2: RAM above 4 GB. The 64-bit kernel maps it and the
+           window manager draws in it (kernel/hmem.c); the 32-bit kernel
+           can only say how much it is missing. */
+        extern int hmem_init(void);
+        extern uint32_t hmem_total_blocks(void), hmem_seen_mb(void);
+        hmem_init();
+        if(hmem_total_blocks())
+            klog(KLOG_OK, "PMM: %u MB above 4 GB, mapped (64-bit)",
+                 hmem_total_blocks() / 256u);
+        else if(hmem_seen_mb())
+            klog(KLOG_WARN, "PMM: %u MB above 4 GB not reachable by "
+                            "the 32-bit kernel", hmem_seen_mb());
     }
     heap_init();
     {

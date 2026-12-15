@@ -16,13 +16,16 @@ kernel can be tried on real machines long before it becomes the default.
 - **Device memory above 4 GB** (the HP's framebuffer, NVMe and Wi-Fi BARs)
   goes through the same window as on 32-bit, now in the long-mode tables.
 - `ver`, `neofetch`, the boot screen and the GRUB menu say "64-bit beta".
+- **All RAM is used (from 0.9.17.2).** RAM above 4 GB is mapped at boot and
+  the desktop draws its windows there (`kernel/hmem.c`); `mem` and
+  `neofetch` show the whole machine. Drivers keep their buffers below 4 GB.
 - Everything else is the same source as the 32-bit kernel.
+- Confirmed on Kyan's HP (live, 0.9.17.1): desktop, Terminal and sound work.
 
 ## What it does not do yet
 
-- **It still uses only the low 4 GB of RAM**, like the 32-bit kernel. Using
-  all 16 GB is the next step for the 64-bit line.
-- It has been tested in QEMU only. **Not tested on a real machine.**
+- Wi-Fi has not been tried on 64-bit yet.
+- Drawing is done by the processor, as on 32-bit (no GPU acceleration).
 
 ## How to try it
 

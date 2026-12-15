@@ -69,8 +69,8 @@ typedef struct {
 
 static int wm_lite;                                        /* v0.9.10 */
 static uint32_t *wm_wall; static uint32_t wm_wall_pg; static int wm_wall_w, wm_wall_h;
-extern void *pmm_alloc_contig(uint32_t nblocks);
-extern void  pmm_free_contig(void *p, uint32_t nblocks);
+extern void *pmm_alloc_big(uint32_t nblocks);   /* above 4 GB on 64-bit: CPU-only pixels */
+extern void  pmm_free_big(void *p, uint32_t nblocks);
 
 static wm_win_t  wm_w[WM_SLOTS];
 static uint16_t  wm_painted[WM_SLOTS][VGA_CELLS_MAX];
@@ -462,8 +462,8 @@ static void win_glyphs(wm_win_t *w)
     if (w->gl && w->gl_w == w->cw && w->gl_h == w->ch && w->gl_aa == aa) return;
     uint32_t cw = (uint32_t)w->cw, chh = (uint32_t)w->ch;
     uint32_t pg = (256u * cw * chh + 4095u) / 4096u;
-    if (w->gl && w->gl_pg < pg) { pmm_free_contig(w->gl, w->gl_pg); w->gl = 0; w->gl_pg = 0; }
-    if (!w->gl) { w->gl = (uint8_t *)pmm_alloc_contig(pg); w->gl_pg = w->gl ? pg : 0; }
+    if (w->gl && w->gl_pg < pg) { pmm_free_big(w->gl, w->gl_pg); w->gl = 0; w->gl_pg = 0; }
+    if (!w->gl) { w->gl = (uint8_t *)pmm_alloc_big(pg); w->gl_pg = w->gl ? pg : 0; }
     w->gl_w = w->gl_h = 0;
     if (!w->gl) return;                          /* nearest from the bitmap, no table */
     for (uint32_t g = 0; g < 256u; g++) {
@@ -569,17 +569,17 @@ static void surf_sync(wm_win_t *w, uint16_t *painted)
 }
 static void surf_drop(wm_win_t *w)
 {
-    if (w->surf) pmm_free_contig(w->surf, w->surf_pg);
-    if (w->gl)   pmm_free_contig(w->gl, w->gl_pg);
+    if (w->surf) pmm_free_big(w->surf, w->surf_pg);
+    if (w->gl)   pmm_free_big(w->gl, w->gl_pg);
     w->surf = 0; w->surf_pg = 0; w->gl = 0; w->gl_pg = 0; w->gl_w = w->gl_h = 0;
 }
 static void surf_make(wm_win_t *w)
 {
     uint32_t pg = ((uint32_t)w->pw * (uint32_t)w->ph * 4u + 4095u) / 4096u;
     if (w->surf && w->surf_pg >= pg) return;
-    if (w->surf) { pmm_free_contig(w->surf, w->surf_pg); w->surf = 0; w->surf_pg = 0; }
+    if (w->surf) { pmm_free_big(w->surf, w->surf_pg); w->surf = 0; w->surf_pg = 0; }
     if (!pg) return;
-    w->surf = (uint32_t *)pmm_alloc_contig(pg);
+    w->surf = (uint32_t *)pmm_alloc_big(pg);
     w->surf_pg = w->surf ? pg : 0;
 }
 
@@ -1929,10 +1929,10 @@ int vga_wm_lite(void){ return wm_lite; }
    when it is taken off. */
 int vga_wm_set_wallpaper(const uint32_t *img, int iw, int ih)
 {
-    if (wm_wall) { pmm_free_contig(wm_wall, wm_wall_pg); wm_wall = 0; wm_wall_pg = 0; }
+    if (wm_wall) { pmm_free_big(wm_wall, wm_wall_pg); wm_wall = 0; wm_wall_pg = 0; }
     if (img && iw > 0 && ih > 0 && fbc_active) {
         uint32_t WW = fbc_w, HH = fbc_h, pg = (WW * HH * 4u + 4095u) / 4096u;
-        wm_wall = (uint32_t *)pmm_alloc_contig(pg);
+        wm_wall = (uint32_t *)pmm_alloc_big(pg);
         if (!wm_wall) return -1;
         wm_wall_pg = pg; wm_wall_w = (int)WW; wm_wall_h = (int)HH;
         /* cover: the scale that fills both, the middle of the picture */

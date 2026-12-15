@@ -428,7 +428,7 @@ int main(void)
         /* the same window with no surface (no memory for one): cells drawn
            straight to the screen must give the same picture */
         wm_win_t *w = &wm_w[1];
-        pmm_free_contig(w->surf, w->surf_pg); w->surf = 0; w->surf_pg = 0;
+        pmm_free_big(w->surf, w->surf_pg); w->surf = 0; w->surf_pg = 0;
         g_pmm_refuse = 1;
         wm_invalidate_all(); wm_rebuild(); vga_wm_repaint_all();
         long diff = 0;

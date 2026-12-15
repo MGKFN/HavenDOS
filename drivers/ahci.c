@@ -177,6 +177,12 @@ static int run_cmd(int idx, uint8_t command, uint64_t lba, uint16_t count,
     cmd_tbl_t *t = &g_ctbl[idx];
     uint8_t *f = t->cfis;
 
+    /* v0.9.17.2: the PRDT below holds 32 bits of address. The 64-bit
+       kernel keeps every buffer it can hand a device below 4 GB, so
+       this only refuses a caller that broke that rule -- instead of
+       sending the transfer to the wrong physical page. */
+    if((uint64_t)(uintptr_t)buf + bytes > 0x100000000ULL) return 0;
+
     memset(t, 0, sizeof *t);
     memset(h, 0, sizeof *h);
 

@@ -116,5 +116,16 @@ void pmm_free_contig(void *p, uint32_t nblocks){
     }
 }
 uint32_t pmm_reserved_blocks(void){ return reserved_blocks; }
+/* v0.9.17.2: the 64-bit kernel counts the memory above 4 GB too
+   (kernel/hmem.c), so `mem`, neofetch and System show the whole
+   machine. pmm_low_*() are the part below 4 GB alone. */
+uint32_t pmm_low_free_blocks(void){ return free_blocks; }
+uint32_t pmm_low_total_blocks(void){ return total_blocks; }
+#ifdef HAVENDOS_X64
+extern uint32_t hmem_free_blocks(void), hmem_total_blocks(void);
+uint32_t pmm_free_blocks(void){ return free_blocks + hmem_free_blocks(); }
+uint32_t pmm_total_blocks(void){ return total_blocks + hmem_total_blocks(); }
+#else
 uint32_t pmm_free_blocks(void){ return free_blocks; }
 uint32_t pmm_total_blocks(void){ return total_blocks; }
+#endif

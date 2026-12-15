@@ -196,14 +196,15 @@
 /* v0.9.17: sound -- Intel HD Audio, USB headsets, volume and mute, system
    sounds, MP3 and WAV, the Music app, CDs as /CD. */
 /* v0.9.17.1: /USB is a stick's data partition, not its EFI partition. */
-#define HAVENDOS_VER_BUILD  1
+/* v0.9.17.2: the 64-bit beta uses all RAM (memory above 4 GB). */
+#define HAVENDOS_VER_BUILD  2
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.17.1"
+#define HAVENDOS_VER_NUM    "0.9.17.2"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

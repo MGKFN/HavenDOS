@@ -107,6 +107,13 @@ static void qpush(uint8_t b){
 static int  qempty(void){ return qh==qt; }
 static uint8_t qpop(void){ uint8_t b=q[qh]; qh=(qh+1)%QMAX; return b; }
 
+/* The kpoll_asm.h seam: kbd_poll() holds interrupts off around the poll
+   (15 Dec 2026). cli would fault in user space; counted instead. */
+#define KPOLL_ASM_H
+static int kbd_irq_saves;
+static inline uint32_t kpoll_irq_save(void){ kbd_irq_saves++; return 0x202u; }
+static inline void kpoll_irq_restore(uint32_t f){ (void)f; }
+
 #define IO_H
 static inline void io_wait(void){ rec(A_WAIT, 0x80, 0); }
 /* Part of the io.h seam too, since defining IO_H skips the real one.

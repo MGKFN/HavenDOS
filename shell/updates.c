@@ -90,7 +90,8 @@ static void describe(void) {
         break;
     default:
         strcpy(g_status, c->state == UPDC_NEWER ? "HavenDOS " : c->state == UPDC_SAME ? "Up to date: " :
-                         c->state == UPDC_OLDER ? "Older version offered: " : "Other channel: ");
+                         c->state == UPDC_OLDER ? "Older version offered: " :
+                         c->state == UPDC_ARCH ? "64-bit only: " : "Other channel: ");
         strncat(g_status, c->version, 20);
         if (c->codename[0]) { strcat(g_status, " \""); strncat(g_status, c->codename, 20); strcat(g_status, "\""); }
         if (c->state == UPDC_NEWER) strcat(g_status, " is ready to install");
@@ -105,6 +106,7 @@ static void describe(void) {
         strcat(g_detail, c->signed_ == 1 ? "signed by Tech Haven Studios" :
                          c->signed_ == 0 ? "not signed" : "damaged signature");
         if (c->state == UPDC_CHANNEL) strcpy(g_detail, "It is on a less stable channel than this system follows (update channel).");
+        if (c->state == UPDC_ARCH) strcpy(g_detail, "It is the 64-bit beta, and this processor cannot run 64-bit code.");
         break;
     }
 }

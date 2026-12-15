@@ -170,7 +170,9 @@ jobs:
         run: |
           n=0
           for p in 1 2 3 4 5; do
-            ids=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100&page=$p" --jq '.[] | select(.prerelease) | .id')
+            # 15 Dec 2026: the 64-bit beta's releases (x64-<version>) stay
+            # pre-releases -- they are the Beta path, not old Stable ones.
+            ids=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100&page=$p" --jq '.[] | select(.prerelease and (.tag_name | startswith("x64-") | not)) | .id')
             for id in $ids; do
               gh api -X PATCH "repos/$GITHUB_REPOSITORY/releases/$id" -F prerelease=false -f make_latest=false >/dev/null && n=$((n+1))
             done

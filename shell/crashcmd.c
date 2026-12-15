@@ -143,9 +143,15 @@ static void fault_stack(void)
        This is kept, not removed, because it is the only thing in the
        tree that demonstrates that limit instead of asserting it. It
        is labelled as what it is: a vector that requires a reboot. */
+#ifdef __x86_64__
+    __asm__ __volatile__(
+        "1: pushq $0\n"
+        "   jmp 1b\n");
+#else
     __asm__ __volatile__(
         "1: pushl $0\n"
         "   jmp 1b\n");
+#endif
 }
 
 static void explain_where(void)

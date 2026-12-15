@@ -105,6 +105,10 @@ typedef struct {
        never as "unsigned", so a damaged line cannot downgrade the check. */
     uint8_t  sig[64];
     int      have_sig;
+    /* 15 Dec 2026, the 64-bit beta: arch=x86_64 marks a manifest whose
+       kernel only runs in long mode. 0 when absent (every 32-bit release),
+       64 for x86_64. Updaters from before it ignore the key. */
+    int      arch;
 } upd_manifest_t;
 
 /* Parser return codes.  Each refusal is its own code because the failure

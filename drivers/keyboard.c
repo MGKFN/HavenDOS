@@ -1,3 +1,4 @@
+#include "../include/kpoll_asm.h"
 #include "../include/keys.h"
 #include "../include/io.h"
 #include "../include/types.h"
@@ -14,7 +15,7 @@ extern int  mouse_mid_packet(void);
 extern void usb_hid_poll(void);
 
 static char kbd_buf[KBD_BUF];
-static int  kbd_head=0, kbd_tail=0;
+static volatile int kbd_head=0, kbd_tail=0;   /* the IRQ writes kbd_head */
 static int  shift=0, shift_l=0, shift_r=0, ctrl=0, caps=0, e0=0;
 /* v0.9.6: Alt, for Alt+Tab. PS/2 left (38) and right (E0 38) tracked
    apart for the same reason the shifts are; USB reports its own in the
@@ -359,7 +360,18 @@ static void kbd_poll(void){
        take over after a second rather than leaving the machine with no
        keyboard at all. */
     if(g_irq_bytes > 0 && (get_ticks() - g_irq_last) < 100u) return;
+    /* 15 Dec 2026 (found by the 64-bit beta's Python test): interrupts
+       OFF while polling. The poll takes over after a second without an
+       IRQ -- between two typed lines, say -- and the next key then raises
+       IRQ1 as well. If it lands between this loop's read of 0x64 (OBF
+       set) and its read of 0x60, the handler takes the byte, and the
+       0x60 read here gets the same byte again: the 8042 keeps its last
+       value in the data port. That was the first letter of a line typed
+       twice ("iimport math"). With IRQ1 held off, the byte is read once,
+       here, and the handler finds OBF clear. */
+    uint32_t fl = kpoll_irq_save();
     kbc_drain(0);
+    kpoll_irq_restore(fl);
 }
 
 static void kbd_irq(void){ kbc_drain(1); }

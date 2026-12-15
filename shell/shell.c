@@ -2512,7 +2512,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     else if(!strcmp(cmd,"ver")||!strcmp(cmd,"version")){
         vga_set_color(VGA_LIGHT_CYAN,VGA_BLACK);
         { extern const char *ver_display(void);   /* v0.9.7: the one version string */
-          vga_printf("%s  (32-bit x86)\n", ver_display()); }
+          vga_printf("%s  (%s)\n", ver_display(), HAVENDOS_ARCH_BITS == 64 ? "64-bit x86-64" : "32-bit x86"); }
         vga_set_color(VGA_DARK_GREY,VGA_BLACK);
         vga_puts(HAVENDOS_VENDOR "\n");
         vga_set_color(VGA_WHITE,VGA_BLACK);

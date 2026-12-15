@@ -3,6 +3,37 @@
 #include "../include/vga.h"
 #include "../include/appguard.h"
 
+#ifdef __x86_64__
+/* The 64-bit beta: a long-mode gate is 16 bytes, with the upper half of
+   the handler address and an IST field the kernel leaves at 0. */
+typedef struct {
+    uint16_t low;
+    uint16_t sel;
+    uint8_t  ist;
+    uint8_t  flags;
+    uint16_t mid;
+    uint32_t high;
+    uint32_t zero;
+} __attribute__((packed)) idt_entry_t;
+
+typedef struct {
+    uint16_t limit;
+    uint64_t base;
+} __attribute__((packed)) idt_ptr_t;
+
+static idt_entry_t idt[256];
+static idt_ptr_t   idt_ptr;
+
+static void idt_set(int n, uintptr_t handler) {
+    idt[n].low   = handler & 0xFFFF;
+    idt[n].sel   = 0x08;
+    idt[n].ist   = 0;
+    idt[n].flags = 0x8E;   /* present, ring 0, 64-bit interrupt gate */
+    idt[n].mid   = (handler >> 16) & 0xFFFF;
+    idt[n].high  = (uint32_t)(handler >> 32);
+    idt[n].zero  = 0;
+}
+#else
 typedef struct {
     uint16_t low;
     uint16_t sel;
@@ -27,6 +58,98 @@ static void idt_set(int n, uint32_t handler) {
     idt[n].high  = (handler >> 16) & 0xFFFF;
 }
 
+#endif
+
+/* ---- ISR/IRQ stubs ---- */
+#ifdef __x86_64__
+/* The 64-bit beta's stubs. Same shape as the 32-bit ones below -- error
+   code (or 0) and vector pushed, then a common path -- with two
+   differences the 64-bit ABI forces:
+
+   - no pusha: fifteen pushes, then the frame pointer goes in %rdi;
+   - the SSE state is saved around the C handler. The x86-64 compiler
+     uses SSE registers for ordinary copies and for every float, so an
+     IRQ handler can clobber the XMM registers of whatever it
+     interrupted (the 32-bit kernel never used SSE at all, so it never
+     had to). fxsave needs 512 bytes, 16-byte aligned, which also leaves
+     the stack aligned for the call. */
+__asm__(
+".text\n"
+".macro ISR_NOERR num\n"
+".global isr\\num\n"
+"isr\\num:\n"
+"  pushq $0\n"
+"  pushq $\\num\n"
+"  jmp isr_common_stub\n"
+".endm\n"
+
+".macro ISR_ERR num\n"
+".global isr\\num\n"
+"isr\\num:\n"
+"  pushq $\\num\n"
+"  jmp isr_common_stub\n"
+".endm\n"
+
+".macro IRQ entry vec\n"
+".global irq\\entry\n"
+"irq\\entry:\n"
+"  pushq $0\n"
+"  pushq $\\vec\n"
+"  jmp irq_common_stub\n"
+".endm\n"
+
+"ISR_NOERR 0\n"  "ISR_NOERR 1\n"  "ISR_NOERR 2\n"  "ISR_NOERR 3\n"
+"ISR_NOERR 4\n"  "ISR_NOERR 5\n"  "ISR_NOERR 6\n"  "ISR_NOERR 7\n"
+"ISR_ERR   8\n"  "ISR_NOERR 9\n"  "ISR_ERR   10\n" "ISR_ERR   11\n"
+"ISR_ERR   12\n" "ISR_ERR   13\n" "ISR_ERR   14\n" "ISR_NOERR 15\n"
+
+"IRQ  0  32\n"  "IRQ  1  33\n"  "IRQ  2  34\n"  "IRQ  3  35\n"
+"IRQ  4  36\n"  "IRQ  5  37\n"  "IRQ  6  38\n"  "IRQ  7  39\n"
+"IRQ  8  40\n"  "IRQ  9  41\n"  "IRQ 10  42\n"  "IRQ 11  43\n"
+"IRQ 12  44\n"  "IRQ 13  45\n"  "IRQ 14  46\n"  "IRQ 15  47\n"
+
+".macro SAVE_ALL\n"
+"  pushq %rax\n  pushq %rbx\n  pushq %rcx\n  pushq %rdx\n"
+"  pushq %rsi\n  pushq %rdi\n  pushq %rbp\n"
+"  pushq %r8\n   pushq %r9\n   pushq %r10\n  pushq %r11\n"
+"  pushq %r12\n  pushq %r13\n  pushq %r14\n  pushq %r15\n"
+"  movq  %rsp, %rbx\n"
+"  subq  $512, %rsp\n"
+"  andq  $-16, %rsp\n"
+"  fxsave (%rsp)\n"
+"  cld\n"
+"  movq  %rbx, %rdi\n"
+".endm\n"
+".macro RESTORE_ALL\n"
+"  fxrstor (%rsp)\n"
+"  movq  %rbx, %rsp\n"
+"  popq %r15\n  popq %r14\n  popq %r13\n  popq %r12\n"
+"  popq %r11\n  popq %r10\n  popq %r9\n   popq %r8\n"
+"  popq %rbp\n  popq %rdi\n  popq %rsi\n"
+"  popq %rdx\n  popq %rcx\n  popq %rbx\n  popq %rax\n"
+"  addq  $16, %rsp\n"
+"  iretq\n"
+".endm\n"
+
+"isr_common_stub:\n"
+"  SAVE_ALL\n"
+"  call isr_handler\n"
+"  RESTORE_ALL\n"
+
+"irq_common_stub:\n"
+"  SAVE_ALL\n"
+"  call irq_handler\n"
+"  RESTORE_ALL\n"
+);
+
+/* ---- Registers struct (matches the 64-bit stub's frame) ---- */
+typedef struct {
+    uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
+    uint64_t rbp, rdi, rsi, rdx, rcx, rbx, rax;
+    uint64_t int_no, err_code;
+    uint64_t rip, cs, rflags, rsp, ss;
+} regs_t;
+#else
 /* ---- ISR/IRQ stubs ---- */
 /* Note: NO 'sti' before iret - iret restores eflags which re-enables IF */
 __asm__(
@@ -135,6 +258,7 @@ typedef struct {
     uint32_t int_no, err_code;
     uint32_t eip, cs, eflags, useresp, ss;
 } regs_t;
+#endif
 
 /* ---- IRQ handler table ---- */
 typedef void (*irq_cb_t)(void);
@@ -189,6 +313,11 @@ static const char *exc_names[] = {
     "Reserved"
 };
 
+#ifdef __x86_64__
+#define REG_IP(r) ((r)->rip)
+#else
+#define REG_IP(r) ((r)->eip)
+#endif
 void isr_handler(regs_t *r) {
     /* Disable interrupts and show panic screen */
     __asm__ volatile("cli");
@@ -205,7 +334,7 @@ void isr_handler(regs_t *r) {
        gone, and a recovery that needs a working stack cannot be the
        answer to not having one. That one still panics. */
     if(r->int_no != 8 && appguard_armed())
-        appguard_fault(r->int_no, r->eip);   /* does not return */
+        appguard_fault((uint32_t)r->int_no, (uint32_t)REG_IP(r));   /* does not return */
 
     vga_set_color(VGA_WHITE, VGA_RED);
     /* ── v0.8.8: THE WHOLE GRID, not 80x25 ────────────────────────────
@@ -228,6 +357,31 @@ void isr_handler(regs_t *r) {
         int tx = (w - 20) / 2;
         for(int i=0;t[i];i++) vga_putchar_at(t[i],tx+i,1,VGA_WHITE,VGA_RED);
     }
+#ifdef __x86_64__
+    vga_set_cursor(2,4);
+    if(r->int_no < 16)
+        vga_printf("Exception: %s  (#%u)", exc_names[r->int_no], (uint32_t)r->int_no);
+    else
+        vga_printf("Exception #%u", (uint32_t)r->int_no);
+    vga_set_cursor(2,6);
+    vga_printf("Error Code : 0x%x", (uint32_t)r->err_code);
+    vga_set_cursor(2,7);
+    vga_printf("RIP        : 0x%x%8x", (uint32_t)(r->rip >> 32), (uint32_t)r->rip);
+    vga_set_cursor(2,8);
+    vga_printf("CS         : 0x%x  RFLAGS: 0x%x  RSP: 0x%x", (uint32_t)r->cs,
+               (uint32_t)r->rflags, (uint32_t)r->rsp);
+    vga_set_cursor(2,10);
+    vga_printf("RAX=0x%x  RBX=0x%x  RCX=0x%x  RDX=0x%x",
+               (uint32_t)r->rax, (uint32_t)r->rbx, (uint32_t)r->rcx, (uint32_t)r->rdx);
+    vga_set_cursor(2,11);
+    vga_printf("RSI=0x%x  RDI=0x%x  RBP=0x%x  (low 32 bits, 64-bit beta)",
+               (uint32_t)r->rsi, (uint32_t)r->rdi, (uint32_t)r->rbp);
+    if(r->int_no == 14){
+        uintptr_t cr2; __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
+        vga_set_cursor(2,12);
+        vga_printf("CR2        : 0x%x%8x", (uint32_t)((uint64_t)cr2 >> 32), (uint32_t)cr2);
+    }
+#else
     vga_set_cursor(2,4);
     if(r->int_no < 16)
         vga_printf("Exception: %s  (#%u)", exc_names[r->int_no], r->int_no);
@@ -245,6 +399,7 @@ void isr_handler(regs_t *r) {
     vga_set_cursor(2,11);
     vga_printf("ESI=0x%x  EDI=0x%x  EBP=0x%x",
                r->esi, r->edi, r->ebp);
+#endif
     vga_set_cursor(2,14);
     vga_puts("System halted. Please reboot.");
     for(;;) __asm__ volatile("hlt");
@@ -272,28 +427,28 @@ void idt_init(void) {
     }
 
     /* Exceptions */
-    idt_set(0,(uint32_t)isr0);   idt_set(1,(uint32_t)isr1);
-    idt_set(2,(uint32_t)isr2);   idt_set(3,(uint32_t)isr3);
-    idt_set(4,(uint32_t)isr4);   idt_set(5,(uint32_t)isr5);
-    idt_set(6,(uint32_t)isr6);   idt_set(7,(uint32_t)isr7);
-    idt_set(8,(uint32_t)isr8);   idt_set(9,(uint32_t)isr9);
-    idt_set(10,(uint32_t)isr10); idt_set(11,(uint32_t)isr11);
-    idt_set(12,(uint32_t)isr12); idt_set(13,(uint32_t)isr13);
-    idt_set(14,(uint32_t)isr14); idt_set(15,(uint32_t)isr15);
+    idt_set(0,(uintptr_t)isr0);   idt_set(1,(uintptr_t)isr1);
+    idt_set(2,(uintptr_t)isr2);   idt_set(3,(uintptr_t)isr3);
+    idt_set(4,(uintptr_t)isr4);   idt_set(5,(uintptr_t)isr5);
+    idt_set(6,(uintptr_t)isr6);   idt_set(7,(uintptr_t)isr7);
+    idt_set(8,(uintptr_t)isr8);   idt_set(9,(uintptr_t)isr9);
+    idt_set(10,(uintptr_t)isr10); idt_set(11,(uintptr_t)isr11);
+    idt_set(12,(uintptr_t)isr12); idt_set(13,(uintptr_t)isr13);
+    idt_set(14,(uintptr_t)isr14); idt_set(15,(uintptr_t)isr15);
 
     /* IRQs (remapped to 0x20-0x2F) */
-    idt_set(32,(uint32_t)irq0);  idt_set(33,(uint32_t)irq1);
-    idt_set(34,(uint32_t)irq2);  idt_set(35,(uint32_t)irq3);
-    idt_set(36,(uint32_t)irq4);  idt_set(37,(uint32_t)irq5);
-    idt_set(38,(uint32_t)irq6);  idt_set(39,(uint32_t)irq7);
-    idt_set(40,(uint32_t)irq8);  idt_set(41,(uint32_t)irq9);
-    idt_set(42,(uint32_t)irq10); idt_set(43,(uint32_t)irq11);
-    idt_set(44,(uint32_t)irq12); idt_set(45,(uint32_t)irq13);
-    idt_set(46,(uint32_t)irq14); idt_set(47,(uint32_t)irq15);
+    idt_set(32,(uintptr_t)irq0);  idt_set(33,(uintptr_t)irq1);
+    idt_set(34,(uintptr_t)irq2);  idt_set(35,(uintptr_t)irq3);
+    idt_set(36,(uintptr_t)irq4);  idt_set(37,(uintptr_t)irq5);
+    idt_set(38,(uintptr_t)irq6);  idt_set(39,(uintptr_t)irq7);
+    idt_set(40,(uintptr_t)irq8);  idt_set(41,(uintptr_t)irq9);
+    idt_set(42,(uintptr_t)irq10); idt_set(43,(uintptr_t)irq11);
+    idt_set(44,(uintptr_t)irq12); idt_set(45,(uintptr_t)irq13);
+    idt_set(46,(uintptr_t)irq14); idt_set(47,(uintptr_t)irq15);
 
     /* Load IDT */
     idt_ptr.limit = sizeof(idt) - 1;
-    idt_ptr.base  = (uint32_t)&idt;
+    idt_ptr.base  = (uintptr_t)&idt;
     __asm__ volatile("lidt (%0)" :: "r"(&idt_ptr) : "memory");
 
     /* Remap PIC: IRQ0-7 -> INT 0x20-0x27, IRQ8-15 -> INT 0x28-0x2F */

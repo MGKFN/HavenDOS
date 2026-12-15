@@ -140,8 +140,17 @@ void appguard_fault(uint32_t exc_no, uint32_t eip) __attribute__((noreturn));
 /* v0.9.6: the guard's state, per task. kernel/task.c saves it when a
    task is switched out and loads the next task's, so each task's
    fault lands in its own frame. See kernel/appguard.c. */
+/* The 64-bit beta saves eight registers (rip rsp rbp rbx r12-r15), the
+   32-bit kernel six (eip esp ebp ebx esi edi). */
+#ifdef __x86_64__
+#define APPGUARD_JB_N 8
+typedef uint64_t appguard_word_t;
+#else
+#define APPGUARD_JB_N 6
+typedef uint32_t appguard_word_t;
+#endif
 typedef struct {
-    uint32_t    jb[6];
+    appguard_word_t jb[APPGUARD_JB_N];
     int         armed;
     const char *name;
 } appguard_ctx_t;

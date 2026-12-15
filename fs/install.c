@@ -104,6 +104,10 @@ static const uint32_t grub_core_img_size = 0;
    74/74 while eight of sixteen injected ESP bugs walked through it. */
 #ifdef INSTALL_KERNEL_PROVIDED
 #define KERNEL_ELF_AVAILABLE 1
+#elif defined(HAVE_KERNEL_ELF) && defined(__x86_64__)
+/* the 64-bit beta installs its own pass-1 kernel (Makefile.x64) */
+#include "../build64/kernel_elf.h"
+#define KERNEL_ELF_AVAILABLE 1
 #elif defined(HAVE_KERNEL_ELF)
 #include "../include/kernel_elf.h"
 #define KERNEL_ELF_AVAILABLE 1

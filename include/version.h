@@ -287,3 +287,23 @@
 
 #define HAVENDOS_EA_LINE1   "EARLY ACCESS -- BETA SOFTWARE"
 #define HAVENDOS_EA_LINE2   "Expect bugs. Do not keep anything here you cannot lose."
+
+/* ── THE 64-BIT BETA (x86-64) ─────────────────────────────────────────
+   15 Dec 2026, Kyan: "make an 64 bit test version and publish that as
+   beta". The same source, built by Makefile.x64 into a long-mode kernel.
+   It is on the Beta channel (CH20) whatever the 32-bit line is on, and
+   says it is 64-bit wherever the version is shown. The tools that read
+   this file (tools/release_names.py, make_version.py) take the FIRST
+   definition of each name, which is the 32-bit line's above; the beta's
+   own manifest is written by `make_iso_manifest.py --x64`. */
+#ifdef __x86_64__
+#undef  HAVENDOS_CHANNEL
+#define HAVENDOS_CHANNEL     "Beta (64-bit)"
+#undef  HAVENDOS_CHANNEL_ID
+#define HAVENDOS_CHANNEL_ID  20
+#define HAVENDOS_ARCH        "x86_64"
+#define HAVENDOS_ARCH_BITS   64
+#else
+#define HAVENDOS_ARCH        "i386"
+#define HAVENDOS_ARCH_BITS   32
+#endif

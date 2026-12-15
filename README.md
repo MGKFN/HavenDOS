@@ -174,7 +174,7 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 | 0.9.22 | 15–27 Feb | **Online and everywhere.** Five languages and keyboards, C on HavenDOS, Mail, a lite browser, Files and Settings finished. Feature freeze |
 | RC1–RC3 | 28 Feb – 10 Mar | Bug fixing only, with a week of daily use on the HP |
 | **1.0** | **13 Mar 2027** | **HavenDOS 1, 27H1 "Brandaris"**, Stable |
-| 64-bit | from Jan, alongside | An experimental 64-bit kernel on the `dev` update channel. It doesn't hold up 1.0 |
+| 64-bit | from 15 Dec, alongside | A 64-bit beta (`make x64`), published as `x64-<version>` pre-releases on the Beta channel. It doesn't hold up 1.0 |
 
 If time runs out, the date stays the same and the scope shrinks. The cut order is in the plan.
 

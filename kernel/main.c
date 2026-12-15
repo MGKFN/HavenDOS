@@ -924,13 +924,22 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
        them from memory.  The old boot log said "GDT: 256 descriptors" for
        years; boot.S defines three. */
     {
-        struct { uint16_t limit; uint32_t base; } __attribute__((packed)) g, i;
+        /* 6 bytes in 32-bit mode, 10 in 64-bit: sgdt writes the whole
+           base, and a 32-bit field here would be overrun on the beta */
+        struct { uint16_t limit; uintptr_t base; } __attribute__((packed)) g, i;
         __asm__ volatile("sgdt %0" : "=m"(g));
         __asm__ volatile("sidt %0" : "=m"(i));
+#ifdef __x86_64__
+        klog(KLOG_OK, "GDT: %u descriptors at 0x%x, 64-bit long mode",
+             (uint32_t)((g.limit + 1) / 8), (uint32_t)g.base);
+        klog(KLOG_OK, "IDT: %u gates at 0x%x, PIC remapped 0x20-0x2F",
+             (uint32_t)((i.limit + 1) / 16), (uint32_t)i.base);
+#else
         klog(KLOG_OK, "GDT: %u descriptors at 0x%x, flat 32-bit segments",
              (uint32_t)((g.limit + 1) / 8), g.base);
         klog(KLOG_OK, "IDT: %u gates at 0x%x, PIC remapped 0x20-0x2F",
              (uint32_t)((i.limit + 1) / 8), i.base);
+#endif
     }
     {
         extern uint32_t pit_hz_actual(void);

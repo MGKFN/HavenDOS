@@ -72,7 +72,18 @@ uint64_t highfb_pae_pde(uint32_t phys_hi, uint32_t phys_lo, uint32_t flags)
    machine.  4 KB alignment is architectural; the PAE PDPT needs 32.
    --------------------------------------------------------------- */
 HIGHFB_STATIC uint32_t pse_pd[1024]      __attribute__((aligned(4096)));
+#if defined(__x86_64__) && !defined(HIGHFB_TEST)
+/* The 64-bit beta: paging is already on, set up by boot/boot64.S with
+   four page directories of 2 MB pages for the low 4 GB -- the very
+   layout the PAE path below builds. So the PAE path simply uses them:
+   the tables count as built, and a window is a few entries rewritten
+   and a TLB flush. A long-mode 2 MB entry has the PAE layout. */
+extern uint64_t boot_pd[4][512];
+#define pae_pd boot_pd
+#define HIGHFB_LONG_MODE 1
+#else
 HIGHFB_STATIC uint64_t pae_pd[4][512]    __attribute__((aligned(4096)));
+#endif
 HIGHFB_STATIC uint64_t pae_pdpt[4]       __attribute__((aligned(32)));
 
 static int g_mech = 0;
@@ -125,7 +136,11 @@ static void cpuid1(uint32_t *edx)
     *edx = d;
 }
 
+#ifdef HIGHFB_LONG_MODE
+static int have_pse36(void){ return 0; }   /* long mode: PAE-format tables only */
+#else
 static int have_pse36(void){ uint32_t d; cpuid1(&d); return (d >> 17) & 1u; }
+#endif
 static int have_pae  (void){ uint32_t d; cpuid1(&d); return (d >>  6) & 1u; }
 static int have_pse  (void){ uint32_t d; cpuid1(&d); return (d >>  3) & 1u; }
 
@@ -234,6 +249,18 @@ static void enable_paging(uint32_t cr3, uint32_t cr4_bit)
 /* Reloading CR3 is the portable way to drop every non-global TLB entry; the
    new window's pages have no entries yet, but a stale negative entry for the
    same virtual address would otherwise survive. */
+#ifdef HIGHFB_LONG_MODE
+static void tlb_flush(void)
+{
+    __asm__ volatile("mov %%cr3, %%rax\n\tmov %%rax, %%cr3"
+                     ::: "rax", "memory");
+}
+/* never reached: the tables are built and paging is on from boot */
+static void enable_paging(uint32_t cr3, uint32_t cr4_bit)
+{
+    (void)cr3; (void)cr4_bit;
+}
+#else
 static void tlb_flush(void)
 {
     __asm__ volatile("mov %%cr3, %%eax\n\tmov %%eax, %%cr3"
@@ -253,6 +280,7 @@ static void enable_paging(uint32_t cr3, uint32_t cr4_bit)
         :: "r"(cr3), "r"(cr4_bit) : "eax", "memory");
 }
 #endif
+#endif
 
 /* One flag per mechanism.  Only one is ever used on a given machine --
    PSE-36 is preferred and PAE is the fallback -- but sharing a single flag
@@ -260,7 +288,11 @@ static void enable_paging(uint32_t cr3, uint32_t cr4_bit)
    build, which is the kind of thing that works until the day a CPU without
    PSE-36 turns up. */
 HIGHFB_STATIC int g_pse_built = 0;
+#ifdef HIGHFB_LONG_MODE
+HIGHFB_STATIC int g_pae_built = 1;
+#else
 HIGHFB_STATIC int g_pae_built = 0;
+#endif
 
 HIGHFB_STATIC int map_pse36(uint32_t hi, uint32_t lo, uint32_t bytes,
                      uint32_t *virt_out, uint32_t extra)
@@ -290,7 +322,7 @@ HIGHFB_STATIC int map_pse36(uint32_t hi, uint32_t lo, uint32_t bytes,
     }
 
     if(!g_pse_built){
-        enable_paging((uint32_t)pse_pd, 0x00000010u);  /* CR4.PSE */
+        enable_paging((uint32_t)(uintptr_t)pse_pd, 0x00000010u);  /* CR4.PSE */
         g_pse_built = 1;
     } else {
         tlb_flush();   /* paging is already on; the new entries need telling */
@@ -312,7 +344,7 @@ HIGHFB_STATIC int map_pae(uint32_t hi, uint32_t lo, uint32_t bytes,
                                           (uint32_t)phys,
                                           PDE_P | PDE_RW);
         }
-        pae_pdpt[d] = ((uint32_t)pae_pd[d]) | PDE_P;   /* PDPTE: P only */
+        pae_pdpt[d] = ((uint32_t)(uintptr_t)pae_pd[d]) | PDE_P;   /* PDPTE: P only */
     }
 
     uint32_t off   = lo & (PAE_PAGE - 1u);
@@ -329,7 +361,7 @@ HIGHFB_STATIC int map_pae(uint32_t hi, uint32_t lo, uint32_t bytes,
     }
 
     if(!g_pae_built){
-        enable_paging((uint32_t)pae_pdpt, 0x00000020u); /* CR4.PAE */
+        enable_paging((uint32_t)(uintptr_t)pae_pdpt, 0x00000020u); /* CR4.PAE */
         g_pae_built = 1;
     } else {
         tlb_flush();
@@ -409,7 +441,7 @@ int highfb_wc_low(uint32_t lo, uint32_t bytes)
         for (uint64_t a = lo & ~(uint64_t)(PSE_PAGE - 1u); a < end; a += PSE_PAGE)
             pse_pd[a >> 22] |= PDE_PAT;
         if (!g_pse_built) {
-            enable_paging((uint32_t)pse_pd, 0x00000010u);   /* CR4.PSE */
+            enable_paging((uint32_t)(uintptr_t)pse_pd, 0x00000010u);   /* CR4.PSE */
             g_pse_built = 1;
         } else {
             tlb_flush();

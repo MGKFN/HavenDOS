@@ -77,6 +77,7 @@ int upd_manifest_parse(const char *text, uint32_t len, upd_manifest_t *out)
         out->have_version = 0; out->have_kernel = 0;
         out->have_size = 0;    out->have_crc = 0;
         out->product = out->build = out->revision = out->level = out->channel = -1;
+        out->arch = 0;
         for(z = 0; z < sizeof out->release;  z++) out->release[z]  = 0;
         for(z = 0; z < sizeof out->codename; z++) out->codename[z] = 0;
         for(z = 0; z < sizeof out->sig; z++) out->sig[z] = 0;
@@ -228,6 +229,16 @@ int upd_manifest_parse(const char *text, uint32_t len, upd_manifest_t *out)
                 else if(key_is(text, ks, ke, "build"))    out->build    = v;
                 else if(key_is(text, ks, ke, "revision")) out->revision = v;
                 else                                      out->level    = v;
+                continue;
+            }
+            if(key_is(text, ks, ke, "arch")){
+                /* the 64-bit beta: "x86_64"; "i386" is the 32-bit line.
+                   Anything else is refused like a bad channel: a kernel
+                   for a machine nobody named is not one to install. */
+                uint32_t n = ve - vs;
+                if(n == 6 && !memcmp(text + vs, "x86_64", 6))      out->arch = 64;
+                else if(n == 4 && !memcmp(text + vs, "i386", 4))   out->arch = 0;
+                else return UPDM_E_VALUE;
                 continue;
             }
             if(key_is(text, ks, ke, "channel")){

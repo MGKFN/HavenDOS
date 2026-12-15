@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""x64_smoke.py -- the 64-bit beta boots to a shell and says it is 64-bit.
+
+    python3 harness/x64_smoke.py HavenDOS-<ver>-x64-beta.iso
+
+The gate the Beta workflow (.github/workflows/beta-x64.yml) puts in front
+of a publish: GRUB loads the ELF64, boot/boot64.S reaches long mode, the
+boot log completes, the shell answers, interrupts and the clock run (the
+prompt would not come back without them), and `ver` names the 64-bit
+build. Any harness runs against the beta the same way with
+HAVENDOS_QEMU=qemu-system-x86_64; this one sets it itself.
+"""
+import os
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+os.environ.setdefault("HAVENDOS_QEMU", "qemu-system-x86_64")
+import qemu as Q                       # noqa: E402
+from mouse_apps import boot_to_shell   # noqa: E402
+
+ISO = sys.argv[1] if len(sys.argv) > 1 else "build64/havendos64.iso"
+fails = 0
+
+
+def check(ok, what):
+    global fails
+    print("  %s  %s" % ("ok  " if ok else "FAIL", what))
+    if not ok:
+        fails += 1
+
+
+def main():
+    print("the 64-bit beta in QEMU (%s)" % os.path.basename(ISO))
+    Q.kill_stale()
+    with Q.Qemu(iso=ISO, mem=1024) as q:
+        boot_to_shell(q)
+        check(True, "GRUB loaded the ELF64 and the shell prompt came up")
+        q.line("ver"); time.sleep(3)
+        s = q.screen()
+        check("Beta (64-bit)" in s and "64-bit x86-64" in s, "`ver` names the 64-bit beta")
+        q.line("cls"); time.sleep(1)
+        q.line("dmesg | grep GDT"); time.sleep(3)
+        s = q.screen()
+        check("64-bit long mode" in s, "the boot log says long mode")
+        q.line("cls"); time.sleep(1)
+        q.line("mem"); time.sleep(3)
+        s = q.screen()
+        check("Free:" in s, "`mem` answers")
+    print("\n%s" % ("all passed" if not fails else "%d FAILED" % fails))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()

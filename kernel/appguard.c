@@ -50,7 +50,7 @@
    name, and a file-scope static has no symbol for them to reach.
    Declared nowhere else, so it is private in practice -- the
    compiler just cannot be told that and still emit the label. */
-uint32_t appguard_jb[6];
+appguard_word_t appguard_jb[APPGUARD_JB_N];
 static int         g_armed = 0;
 static const char *g_name = "(none)";
 static uint32_t    g_exc = 0, g_eip = 0;
@@ -70,6 +70,42 @@ static const char *exc_names[] = {
    by the time it runs, its own frame is on top and the compiler may
    have moved things. This is what setjmp is for and this is all
    setjmp is. */
+#ifdef __x86_64__
+/* The 64-bit beta: the same six moves, for the System V x86-64 ABI's
+   callee-saved set -- rbx, rbp and r12 to r15. 0:rip 1:rsp 2:rbp 3:rbx
+   4:r12 5:r13 6:r14 7:r15. */
+__asm__(
+".globl appguard_setjmp\n"
+"appguard_setjmp:\n"
+"   movq  (%rsp), %rax\n"
+"   movq  %rax, appguard_jb+0\n"
+"   movq  %rsp, appguard_jb+8\n"
+"   movq  %rbp, appguard_jb+16\n"
+"   movq  %rbx, appguard_jb+24\n"
+"   movq  %r12, appguard_jb+32\n"
+"   movq  %r13, appguard_jb+40\n"
+"   movq  %r14, appguard_jb+48\n"
+"   movq  %r15, appguard_jb+56\n"
+"   xorl  %eax, %eax\n"
+"   ret\n"
+);
+__asm__(
+".globl appguard_jump\n"
+"appguard_jump:\n"
+"   movq  appguard_jb+8,  %rsp\n"
+"   movq  appguard_jb+16, %rbp\n"
+"   movq  appguard_jb+24, %rbx\n"
+"   movq  appguard_jb+32, %r12\n"
+"   movq  appguard_jb+40, %r13\n"
+"   movq  appguard_jb+48, %r14\n"
+"   movq  appguard_jb+56, %r15\n"
+"   movq  appguard_jb+0,  %rax\n"
+"   movq  %rax, (%rsp)\n"
+"   sti\n"
+"   movl  $1, %eax\n"
+"   ret\n"
+);
+#else
 __asm__(
 ".globl appguard_setjmp\n"
 "appguard_setjmp:\n"
@@ -102,6 +138,8 @@ __asm__(
 "   movl  $1, %eax\n"              /* 1: we came back from a fault  */
 "   ret\n"
 );
+
+#endif
 
 extern void appguard_jump(void) __attribute__((noreturn));
 
@@ -178,21 +216,21 @@ void appguard_fault(uint32_t exc_no, uint32_t eip)
    guard was already armed. Now it is its own task with its own guard. */
 void appguard_ctx_save(appguard_ctx_t *c)
 {
-    for(int i = 0; i < 6; i++) c->jb[i] = appguard_jb[i];
+    for(int i = 0; i < APPGUARD_JB_N; i++) c->jb[i] = appguard_jb[i];
     c->armed = g_armed;
     c->name  = g_name;
 }
 
 void appguard_ctx_load(const appguard_ctx_t *c)
 {
-    for(int i = 0; i < 6; i++) appguard_jb[i] = c->jb[i];
+    for(int i = 0; i < APPGUARD_JB_N; i++) appguard_jb[i] = c->jb[i];
     g_armed = c->armed;
     g_name  = c->name ? c->name : "(none)";
 }
 
 void appguard_ctx_clear(appguard_ctx_t *c)
 {
-    for(int i = 0; i < 6; i++) c->jb[i] = 0;
+    for(int i = 0; i < APPGUARD_JB_N; i++) c->jb[i] = 0;
     c->armed = 0;
     c->name  = "(none)";
 }

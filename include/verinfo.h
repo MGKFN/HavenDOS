@@ -30,5 +30,8 @@ const char *ver_display(void);
 int         ver_channel(void);                   /* this build's */
 /* The subscription: /boot/channel.inf, else this build's own channel. */
 int         ver_subscription(void);
+int         ver_cpu_has_lm(void);                /* the CPU can run x86-64 */
+int         ver_arch_ok(int arch);               /* 0 (32-bit) or 64 runs here */
+int         ver_wants_x64(void);                 /* take the 64-bit beta's releases */
 int         ver_set_subscription(int ch);        /* 1 saved, 0 could not */
 #endif

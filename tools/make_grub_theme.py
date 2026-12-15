@@ -68,7 +68,7 @@ def ttf(path, size):
     return ImageFont.truetype(path, size)
 
 
-def background():
+def background(spec="THS-BOOT   32-BIT x86   BIOS + UEFI"):
     im = Image.new("RGB", (W, H))
     px = im.load()
     # The fade: graphite-raised at the top through graphite to a shade
@@ -100,7 +100,6 @@ def background():
     # The foot: a hairline and a spec line, as on a manual's cover.
     fy = round(H * 0.90)
     d.line([(L, fy), (W - L, fy)], fill=RULE, width=1)
-    spec = "THS-BOOT   32-BIT x86   BIOS + UEFI"
     f = ttf(MONO, 18)
     tw = d.textlength(spec, font=f)
     d.text((W - L - tw, fy + 14), spec, font=f, fill=FAINT)

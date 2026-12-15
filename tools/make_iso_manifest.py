@@ -31,9 +31,14 @@ def read_version(header):
 
 
 def main():
-    if len(sys.argv) != 4:
-        sys.exit("usage: make_iso_manifest.py <kernel.elf> <version.h> <out.inf>")
-    kernel, header, out = sys.argv[1], sys.argv[2], sys.argv[3]
+    # --x64: the 64-bit beta (Makefile.x64). Its manifest names the Beta
+    # channel and arch=x86_64 whatever the 32-bit line in version.h is on.
+    args = sys.argv[1:]
+    x64 = "--x64" in args
+    args = [a for a in args if a != "--x64"]
+    if len(args) != 3:
+        sys.exit("usage: make_iso_manifest.py [--x64] <kernel.elf> <version.h> <out.inf>")
+    kernel, header, out = args
 
     data = open(kernel, "rb").read()
     if data[:4] != b"\x7fELF":
@@ -57,7 +62,15 @@ def main():
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     import release_names
     f = release_names.fields(open(header, encoding="utf-8").read())
+    if x64:
+        if data[4] != 2 or data[18] != 0x3E:
+            sys.exit("make_iso_manifest: --x64 but %s is not an x86-64 ELF" % kernel)
+        f["channel"] = 20
     text += "channel=CH%02d\nlevel=%d\n" % (f["channel"], f["level"])
+    if x64:
+        # Updaters from before the 64-bit beta ignore this key; later ones
+        # refuse it on a CPU without long mode (fs/update.c).
+        text += "arch=x86_64\n"
     if f["product"] >= 1:
         text += ("product=%d\nrelease=%s\ncodename=%s\nbuild=%d\nrevision=%d\n"
                  % (f["product"], f["release"], f["codename"], f["build"], f["revision"]))

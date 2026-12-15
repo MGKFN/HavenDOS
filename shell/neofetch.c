@@ -170,7 +170,7 @@ void cmd_neofetch_v2(void)
 
     /* ── OS: the one place the codename belongs ── */
     { extern const char *ver_display(void); line("OS", ver_display(), acc); }   /* v0.9.7 */
-    line("Kernel", "x86 32-bit protected mode", acc);
+    line("Kernel", HAVENDOS_ARCH_BITS == 64 ? "x86-64 long mode (beta)" : "x86 32-bit protected mode", acc);
 
     /* ── uptime ── */
     {

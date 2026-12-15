@@ -43,7 +43,7 @@ static inline void machine_triple_fault(void)
 {
     static const struct {
         uint16_t limit;
-        uint32_t base;
+        uintptr_t base;   /* 10 bytes on the 64-bit beta */
     } __attribute__((packed)) null_idt = { 0, 0 };
 
     __asm__ volatile("cli\n\t"

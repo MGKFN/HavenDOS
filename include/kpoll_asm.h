@@ -30,6 +30,26 @@
 #include "types.h"
 
 /* Save EFLAGS and disable interrupts.  Returns the saved flags. */
+#ifdef __x86_64__
+/* The 64-bit beta: the same pair, 64-bit pushes; IF is bit 9 either way,
+   so the saved flags still fit the uint32_t the callers keep. */
+static inline uint32_t kpoll_irq_save(void)
+{
+    uint64_t f;
+    __asm__ volatile("pushfq\n\t"
+                     "popq %0\n\t"
+                     "cli"
+                     : "=r"(f) :: "memory");
+    return (uint32_t)f;
+}
+static inline void kpoll_irq_restore(uint32_t f)
+{
+    uint64_t f64 = f;
+    __asm__ volatile("pushq %0\n\t"
+                     "popfq"
+                     :: "r"(f64) : "memory", "cc");
+}
+#else
 static inline uint32_t kpoll_irq_save(void)
 {
     uint32_t f;
@@ -49,4 +69,5 @@ static inline void kpoll_irq_restore(uint32_t f)
                      :: "r"(f) : "memory", "cc");
 }
 
+#endif
 #endif

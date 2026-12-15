@@ -488,6 +488,26 @@ static void cmd_update_inner(void) {
         }
     }
 
+    /* ── 15 Dec 2026: the 64-bit beta ──
+       arch=x86_64 is a kernel that only starts in long mode. On a
+       processor without it the machine would not boot again, so it is
+       refused here, before anything is written. */
+    {
+        extern int ver_arch_ok(int);
+        if (man.arch == 64) {
+            UC_NORM; vga_puts("  Kernel  : ");
+            update_color(VGA_LIGHT_CYAN, VGA_BLACK);
+            vga_puts("64-bit (x86-64) beta\n\n"); UC_NORM;
+        }
+        if (!ver_arch_ok(man.arch)) {
+            update_color(VGA_LIGHT_RED, VGA_BLACK);
+            vga_puts("  This update is the 64-bit beta, and this processor cannot\n");
+            vga_puts("  run 64-bit code. Nothing was written.\n\n");
+            UC_NORM;
+            goto done;
+        }
+    }
+
     /* ── Version check ── */
     if (strcmp(g_iso_version, "unknown") != 0) {
         int cmp = ver_cmp(g_iso_version, HAVENDOS_VERSION);
@@ -895,9 +915,14 @@ int upd_check(upd_check_t *out)
         out->signed_ = man.have_sig;
         out->cmp = ver_cmp(out->version, HAVENDOS_VERSION);
         out->channel_ok = ver_channel_accepts(ver_subscription(), man.channel);
+        {
+            extern int ver_arch_ok(int);
+            if (!ver_arch_ok(man.arch)) { out->state = UPDC_ARCH; goto checked; }
+        }
         out->state = !out->channel_ok ? UPDC_CHANNEL : out->cmp > 0 ? UPDC_NEWER
                    : out->cmp == 0 ? UPDC_SAME : UPDC_OLDER;
     }
+checked:
     if (src->release) src->release();
     return out->state;
 }

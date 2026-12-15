@@ -52,10 +52,26 @@ static int net_probe(void)
 /* "tag_name": "v<a version>" -- the HIGHEST version among the newest few.
    Not simply the first: GitHub's list was seen (2 Dec) leaving a release
    out for minutes after it was published, and a release republished later
-   would sort above newer ones. */
+   would sort above newer ones.
+
+   15 Dec 2026, the 64-bit beta: its releases are tagged "x64-<version>"
+   and are GitHub pre-releases. Two lines in one list, and each system
+   takes one of them (ver_wants_x64): the 64-bit beta's on the Beta
+   channel with a processor that can run it, the ordinary ones otherwise.
+   An updater from before this compares "x64-..." as no version at all,
+   so it never prefers one over a real release among the five -- that is
+   why the prefix is a word and not a suffix on the number. */
 extern int ver_cmp(const char *a, const char *b);
+static const char *tag_ver(const char *t)
+{
+    if (t[0] == 'v') return t + 1;
+    if (!memcmp(t, "x64-", 4)) return t + 4;
+    return t;
+}
 static int find_tag(const char *j, int n)
 {
+    extern int ver_wants_x64(void);
+    int want64 = ver_wants_x64();
     static const char key[] = "\"tag_name\"";
     char cand[sizeof g_tag];
     int found = 0;
@@ -77,9 +93,9 @@ static int find_tag(const char *j, int n)
         }
         cand[k] = 0;
         if (bad || k == 0) continue;
-        /* compare without the leading "v" */
-        if (!found || ver_cmp(cand[0] == 'v' ? cand + 1 : cand,
-                              g_tag[0] == 'v' ? g_tag + 1 : g_tag) > 0) {
+        if ((k > 4 && !memcmp(cand, "x64-", 4)) != want64) continue;
+        /* compare without the leading "v" or "x64-" */
+        if (!found || ver_cmp(tag_ver(cand), tag_ver(g_tag)) > 0) {
             memcpy(g_tag, cand, (size_t)k + 1);
             found = 1;
         }

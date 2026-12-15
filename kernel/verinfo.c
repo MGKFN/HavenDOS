@@ -142,6 +142,40 @@ const char *ver_display(void)
 
 int ver_channel(void){ return HAVENDOS_CHANNEL_ID; }
 
+/* ── 15 Dec 2026: the 64-bit beta ───────────────────────────────────
+   Can this processor run the 64-bit kernel? CPUID 8000_0001 EDX bit 29
+   (long mode). The 64-bit kernel is running on one, so it says yes. */
+int ver_cpu_has_lm(void)
+{
+#ifdef __x86_64__
+    return 1;
+#else
+    uint32_t a, b, c, d;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x80000000u));
+    if(a < 0x80000001u) return 0;
+    __asm__ volatile("cpuid" : "=a"(a), "=b"(b), "=c"(c), "=d"(d) : "a"(0x80000001u));
+    return (d >> 29) & 1u;
+#endif
+}
+
+/* An update for `arch` (0: 32-bit, 64: x86_64) can run here. A 32-bit
+   kernel runs on every PC this tree supports. */
+int ver_arch_ok(int arch)
+{
+    return arch != 64 || ver_cpu_has_lm();
+}
+
+/* Which line of releases this system takes from GitHub (fs/update_net.c):
+   1 for the 64-bit beta's (tags "x64-<version>"), 0 for the ordinary ones.
+   The Beta channel and anything less stable IS the 64-bit beta, on a
+   processor that can run it; Stable is the 32-bit line -- also for a
+   64-bit beta system whose owner went back to Stable, which is how they
+   get off the beta. */
+int ver_wants_x64(void)
+{
+    return ver_subscription() < 50 && ver_cpu_has_lm();
+}
+
 int ver_subscription(void)
 {
     char b[64]; int n, ch;

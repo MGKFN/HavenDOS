@@ -6,6 +6,42 @@ file into a new chat, with the bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
 
+**64-bit beta (15 Dec).** Kyan: "make an 64 bit test version and publish that as
+beta so we have an real beta path". Started now instead of January (roadmap's
+"64-bit dev channel"), on the **Beta** channel rather than "dev".
+- `make x64` (or `make -f Makefile.x64`): build64/havendos64.elf and
+  HavenDOS-<ver>-x64-beta.iso, from the same source. Makefile.srcs holds the one
+  source list both Makefiles use. 32-bit build and `make test` are unchanged.
+- boot/boot64.S: Multiboot 32-bit entry -> long-mode check -> PML4/PDPT/4 PDs of
+  2 MB pages identity-mapping 0-4 GB (boot_pd) -> EFER.LME -> 64-bit GDT -> SSE
+  on -> kernel_main(edi, esi). Linked at 1 MB, -mcmodel=small -mno-red-zone, so
+  every pointer still fits the uint32_t the tree stores addresses in (heap and
+  DMA are below 4 GB). highfb.c's PAE path reuses boot_pd for windows above 4 GB.
+- `#ifdef __x86_64__` versions of: idt.c (16-byte gates, 15 pushes, fxsave
+  around the C handler, iretq), task.c (switch saves rbx rbp r12-r15 rflags),
+  appguard.c (8-slot jump buffer), kpoll_asm.h, pit.c, crashcmd.c, main.c sgdt.
+  version.h: on x86_64 CHANNEL_ID 20 "Beta (64-bit)", HAVENDOS_ARCH_BITS 64.
+- Updater: manifests may say `arch=x86_64` (refused without long mode). Tags
+  `x64-<ver>` are the 64-bit line: fs/update_net.c takes them only when the
+  system follows Beta (or below) AND the CPU has long mode (ver_wants_x64);
+  Stable systems skip them, and pre-beta updaters read "x64-..." as no version.
+  This reaches 32-bit installs only from the next Stable release.
+- .github/workflows/beta-x64.yml: on every push to main, if `x64-<ver>` has no
+  release, builds, runs harness/x64_smoke.py (QEMU), publishes a PRE-release
+  (never Latest): ISO, update.inf (CH20, arch=x86_64, signed), havendos.elf.
+  release.yml now leaves x64- pre-releases alone.
+- Any harness runs against the beta with HAVENDOS_QEMU=qemu-system-x86_64.
+  QEMU results: sound_0917 22/22, retro386 7/7, python_0910 15/15,
+  uefi_dualboot all passed (install beside Windows + boot the disk),
+  x64_smoke 4/4. appguard_boot 14/19 and mouse_apps 4/14 fail the SAME checks
+  on the 32-bit 0.9.17.1 ISO (those harnesses are out of date).
+- Found by the beta, fixed for both: drivers/keyboard.c's poll ran with
+  interrupts on, so IRQ1 could take a byte between the poll's status and data
+  reads and the poll read it again (first letter of a line doubled).
+- Not done yet: RAM above 4 GB (still the 32-bit 4 GB map), one ISO with both
+  kernels, not tested on a real machine.
+
+
 **0.9.17.1 (15 Dec).** Sound WORKS on the HP (Kyan). His MP3 stick is GPT with a
 200 MB ESP first and a 29 GB FAT32 data partition: usbvol took the first FAT32 volume
 (the ESP). `find()` in fs/usbvol.c now prefers non-ESP, then the biggest. Wi-Fi on

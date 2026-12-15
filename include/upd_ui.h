@@ -22,6 +22,7 @@ int upd_have_backup(void);
 #define UPDC_SAME          4
 #define UPDC_OLDER         5
 #define UPDC_CHANNEL       6   /* on a less stable channel than this system follows */
+#define UPDC_ARCH          7   /* the 64-bit beta, on a processor that cannot run it */
 
 typedef struct {
     int      state;

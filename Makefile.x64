@@ -1,0 +1,132 @@
+# Makefile.x64 -- the 64-bit (x86-64) beta of HavenDOS.
+#
+# 15 Dec 2026. The same source as the 32-bit kernel, built for long mode:
+#
+#     make -f Makefile.x64          # build64/havendos64.elf and the ISO
+#     make x64                      # the same, from the main Makefile
+#
+# Everything lands in build64/, so the 32-bit tree's objects, its
+# include/kernel_elf.h and its ISO are never touched. The generated headers
+# both kernels share (fonts, GRUB images, Retro PC's disks) are the main
+# Makefile's and are made by it first.
+#
+# HOW THE SAME C RUNS IN 64-BIT MODE
+#   boot/boot64.S identity-maps the low 4 GB and the kernel is linked at
+#   1 MB with -mcmodel=small; the heap and every DMA buffer come from the
+#   PMM below 4 GB. So a pointer still fits the uint32_t this tree has
+#   carried addresses in for its whole life, and the places the compiler
+#   warns about (-Wpointer-to-int-cast) are truncations of values whose
+#   top half is zero. Device memory above 4 GB goes through
+#   kernel/highfb.c's window, as it did on 32-bit. -mno-red-zone because
+#   interrupts arrive on the kernel's own stack.
+
+CC      = gcc
+LD      = ld
+B       = build64
+LIBGCC64 := $(shell $(CC) -m64 -print-libgcc-file-name)
+
+include Makefile.srcs
+
+ARCHFLAGS = -m64 -mno-red-zone -mcmodel=small -ffreestanding -fno-stack-protector \
+            -fno-pie -fno-pic -fno-asynchronous-unwind-tables
+CFLAGS64  = $(ARCHFLAGS) -MMD -MP -Wall -Wno-pointer-to-int-cast -Wno-int-to-pointer-cast \
+            -O2 -std=gnu99 -Iinclude -DHAVE_GRUB_EMBED -DHAVE_GRUB_EFI_EMBED -DHAVENDOS_X64
+LDFLAGS64 = -m elf_x86_64 -T boot/linker64.ld -z max-page-size=0x1000 --strip-debug
+
+OBJS1 = $(B)/boot/boot64.o $(addprefix $(B)/,$(SRCS_C:.c=.pass1.o))
+OBJS2 = $(B)/boot/boot64.o $(addprefix $(B)/,$(SRCS_C:.c=.o))
+
+# third-party libraries, built again for 64-bit
+MPY_SRCS  := $(shell cat third_party/micropython/SOURCES) port/havendos_port.c port/lib.c
+MPY_OBJS  := $(addprefix $(B)/mpy/,$(MPY_SRCS:.c=.o))
+BEAR_SRCS := $(shell cd third_party/bearssl && find src -name '*.c' | sort)
+BEAR_OBJS := $(addprefix $(B)/bear/,$(BEAR_SRCS:.c=.o))
+LIBMPY    := $(B)/libmpy.a
+LIBBEAR   := $(B)/libbearssl.a
+MONO64    := $(B)/mono.o
+
+SHARED_HDRS = include/font8x8_ext.h include/retro_images.h include/grub_embed.h \
+              include/grub_disk_embed.h include/grub_efi_embed.h
+
+VER := $(shell sed -n 's/^\#define[[:space:]]*HAVENDOS_VER_NUM[[:space:]]*"\([^"]*\)".*/\1/p' include/version.h)
+ISO64 := HavenDOS-$(VER)-x64-beta.iso
+
+.PHONY: all kernel iso clean
+all: iso
+kernel: $(B)/havendos64.elf
+
+$(SHARED_HDRS):
+	$(MAKE) -f Makefile $@
+
+$(B)/boot/boot64.o: boot/boot64.S
+	@mkdir -p $(dir $@)
+	$(CC) $(ARCHFLAGS) -c $< -o $@
+
+$(B)/%.pass1.o: %.c include/version.h $(SHARED_HDRS)
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS64) -c $< -o $@
+
+$(B)/%.o: %.c include/version.h $(SHARED_HDRS) $(B)/kernel_elf.h
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS64) -DHAVE_KERNEL_ELF -c $< -o $@
+
+$(B)/havendos64_pass1.elf: $(OBJS1) $(LIBMPY) $(LIBBEAR) $(MONO64) boot/linker64.ld
+	$(LD) $(LDFLAGS64) -o $@ $(OBJS1) $(MONO64) $(LIBMPY) $(LIBBEAR) $(LIBGCC64)
+
+$(B)/kernel_elf.h: $(B)/havendos64_pass1.elf
+	python3 tools/make_kernel_embed.py $< $@
+
+$(B)/havendos64.elf: $(OBJS2) $(LIBMPY) $(LIBBEAR) $(MONO64) boot/linker64.ld
+	$(LD) $(LDFLAGS64) -o $@ $(OBJS2) $(MONO64) $(LIBMPY) $(LIBBEAR) $(LIBGCC64)
+	python3 tools/check_elf64.py $@
+
+# ── MicroPython, BearSSL, Monocypher: their own flags, plus ARCHFLAGS ──
+MPYFLAGS = $(ARCHFLAGS) -std=gnu99 -fbuiltin -Os -DNDEBUG -U_FORTIFY_SOURCE \
+           -D_FORTIFY_SOURCE=0 -DMICROPY_ROM_TEXT_COMPRESSION=1 \
+           -Ithird_party/micropython/port -Ithird_party/micropython -w
+$(B)/mpy/lib/libm/%.o: third_party/micropython/lib/libm/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(MPYFLAGS) -U__FLT_EVAL_METHOD__ -D__FLT_EVAL_METHOD__=0 -c $< -o $@
+$(B)/mpy/%.o: third_party/micropython/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(MPYFLAGS) -c $< -o $@
+$(LIBMPY): $(MPY_OBJS)
+	@rm -f $@
+	ar rcs $@ $^
+
+BEARFLAGS = $(ARCHFLAGS) -fbuiltin -Os -ffunction-sections -fdata-sections \
+            -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -w \
+            -DBR_USE_URANDOM=0 -DBR_USE_GETENTROPY=0 -DBR_USE_UNIX_TIME=0 \
+            -DBR_USE_WIN32_RAND=0 -DBR_USE_WIN32_TIME=0 -DBR_RDRAND=0 \
+            -DBR_AES_X86NI=0 -DBR_SSE2=0 -DBR_POWER8=0 -DBR_INT128=0 -DBR_UMUL128=0 \
+            -Ithird_party/bearssl/inc -Ithird_party/bearssl/src
+$(B)/bear/%.o: third_party/bearssl/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(BEARFLAGS) -c $< -o $@
+$(LIBBEAR): $(BEAR_OBJS)
+	@rm -f $@
+	ar rcs $@ $^
+
+MONOFLAGS64 = $(ARCHFLAGS) -fbuiltin -Os -ffunction-sections -fdata-sections
+$(MONO64): third_party/monocypher/monocypher.c third_party/monocypher/monocypher-ed25519.c
+	@mkdir -p $(B)/mono
+	$(CC) $(MONOFLAGS64) -c third_party/monocypher/monocypher.c -o $(B)/mono/monocypher.o
+	$(CC) $(MONOFLAGS64) -c third_party/monocypher/monocypher-ed25519.c -o $(B)/mono/monocypher-ed25519.o
+	ld -m elf_x86_64 -r --gc-sections -e crypto_ed25519_check -u crypto_ed25519_check -u crypto_sha512 -u crypto_sha512_init -u crypto_sha512_update -u crypto_sha512_final \
+	   $(B)/mono/monocypher.o $(B)/mono/monocypher-ed25519.o -o $@
+
+# ── the ISO: the 32-bit isodir's menu, theme and files, this kernel ──
+iso: $(B)/havendos64.elf
+	python3 tools/make_isodir.py isodir
+	python3 tools/make_version.py include/version.h isodir
+	python3 tools/x64_isodir.py isodir $(B)/isodir $(B)/havendos64.elf
+	python3 tools/make_iso_manifest.py --x64 $(B)/isodir/boot/havendos.elf include/version.h $(B)/isodir/update.inf
+	grub-mkrescue -o $(ISO64) $(B)/isodir
+	@echo "64-bit beta ISO: $(ISO64) ($$(du -h $(ISO64) | cut -f1))"
+	python3 tools/check_iso_bootable.py $(ISO64)
+
+clean:
+	rm -rf build64
+	rm -f HavenDOS-*-x64-beta.iso
+
+-include $(OBJS2:.o=.d) $(OBJS1:.o=.d)

@@ -1,0 +1,115 @@
+# The 64-bit beta: build, check and publish an x86-64 HavenDOS as a GitHub
+# PRE-release, beside the 32-bit Stable releases. 15 Dec 2026, Kyan: "make
+# an 64 bit test version and publish that as beta so we have an real beta
+# path for HavenDOS".
+#
+# Every push to main runs this, like the Release workflow, and it publishes
+# when the version in include/version.h has no 64-bit beta yet -- so each
+# Stable release gets its 64-bit beta of the same source. Running it by hand
+# rebuilds the current one and replaces its files.
+#
+# The tag is x64-<version>, never v<version>: fs/update_net.c on a 32-bit
+# Stable system skips "x64-" tags, and every updater from before the beta
+# reads "x64-..." as no version at all, so the Stable update path never
+# offers this kernel. A system on the Beta channel with a 64-bit processor
+# takes these instead (ver_wants_x64 in kernel/verinfo.c).
+#
+# It never becomes "Latest" and the Release workflow leaves x64- tags as
+# pre-releases when it turns older ones into full releases.
+
+name: Beta (64-bit)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: beta-x64
+  cancel-in-progress: false
+
+jobs:
+  beta:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Which version is this
+        id: v
+        run: |
+          ver=$(sed -n 's/^#define[[:space:]]\+HAVENDOS_VER_NUM[[:space:]]\+"\([^"]*\)".*/\1/p' include/version.h)
+          [ -n "$ver" ] || { echo "::error::no HAVENDOS_VER_NUM in include/version.h"; exit 1; }
+          tag="x64-$ver"
+          echo "ver=$ver" >> "$GITHUB_OUTPUT"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" >/dev/null 2>&1; then echo "exists=1" >> "$GITHUB_OUTPUT"; else echo "exists=0" >> "$GITHUB_OUTPUT"; fi
+          echo "HavenDOS $ver 64-bit beta (tag $tag)"
+
+      - name: Already published
+        if: steps.v.outputs.exists == '1' && github.event_name == 'push'
+        run: echo "${{ steps.v.outputs.tag }} is already a release; nothing to do. Run the workflow by hand to rebuild it."
+
+      - name: Toolchain
+        if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            gcc-multilib make python3 python3-pip python3-pil \
+            grub-common grub-pc-bin grub-efi-amd64-bin xorriso mtools \
+            dosfstools gdisk openssl zip unzip qemu-system-x86
+          sudo pip3 install --break-system-packages -q hid-parser
+
+      - name: Build
+        if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
+        env:
+          HAVENDOS_SIGN_KEY: ${{ secrets.HAVENDOS_SIGN_KEY }}
+        run: |
+          # the headers both kernels share come from the main Makefile
+          make include/font8x8_ext.h include/retro_images.h include/grub_embed.h \
+               include/grub_disk_embed.h include/grub_efi_embed.h
+          make -f Makefile.x64 -j"$(nproc)" kernel
+          make -f Makefile.x64 iso
+
+      - name: Boots to a 64-bit shell
+        if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
+        run: python3 harness/x64_smoke.py "HavenDOS-${{ steps.v.outputs.ver }}-x64-beta.iso"
+
+      - name: Publish as a pre-release
+        if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
+        run: |
+          ver="${{ steps.v.outputs.ver }}"
+          tag="${{ steps.v.outputs.tag }}"
+          iso="HavenDOS-$ver-x64-beta.iso"
+          mkdir -p dist64
+          cp -f build64/isodir/update.inf dist64/update.inf
+          cp -f build64/isodir/boot/havendos.elf dist64/havendos.elf
+          grep -q '^arch=x86_64' dist64/update.inf || { echo "::error::update.inf does not say arch=x86_64"; exit 1; }
+          grep -q '^channel=CH20' dist64/update.inf || { echo "::error::update.inf is not on the Beta channel"; exit 1; }
+          notes=$(mktemp)
+          {
+            echo "**64-bit beta. Not the normal HavenDOS: that is the latest Stable release.**"
+            echo ""
+            echo "| File | For |"
+            echo "|---|---|"
+            echo "| \`$iso\` | Booting it live (a Ventoy stick is fine) or installing -- BIOS and UEFI, Secure Boot off, a 64-bit processor |"
+            echo "| \`update.inf\`, \`havendos.elf\` | What HavenDOS's updater downloads on the Beta channel (\`update channel beta\`) |"
+            echo ""
+            echo "---"
+            echo ""
+            cat changelogs/BETA-x64.md
+          } > "$notes"
+          files=("$iso" dist64/update.inf dist64/havendos.elf)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" "${files[@]}" --clobber
+            gh release edit "$tag" --notes-file "$notes" --prerelease --latest=false
+          else
+            gh release create "$tag" "${files[@]}" --prerelease --latest=false \
+              --title "HavenDOS $ver 64-bit beta" --notes-file "$notes" --target "$GITHUB_SHA"
+          fi
+          gh release view "$tag" --json url,isPrerelease,assets --jq '.url, .isPrerelease, (.assets[] | "  \(.name)  \(.size)")'

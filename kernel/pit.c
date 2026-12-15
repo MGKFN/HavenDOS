@@ -241,7 +241,7 @@ void sleep_ms(uint32_t ms){
        on, the processor halts until the next interrupt -- the 1 ms timer
        tick at the latest, a key or the mouse sooner -- instead of looping
        at full power. Without them it spins as before. */
-    uint32_t fl; __asm__ volatile("pushf; pop %0" : "=r"(fl));
+    uintptr_t fl; __asm__ volatile("pushf; pop %0" : "=r"(fl));
     int rest = g_tsc_ok && (fl & 0x200);
     while((pit_us() - start) < target){
         if(rest) __asm__ volatile("hlt");

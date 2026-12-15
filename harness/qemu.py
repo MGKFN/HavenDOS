@@ -25,7 +25,10 @@ def cell_px(cols, rows, sw=1280, sh=800):
 class Qemu:
     def __init__(self, iso=None, extra=None, mem=256, disk=None, usbstick=None,
                  audio=False, usb=True, sock="/tmp/hd_qmp.sock", boot=None,
-                 binary="qemu-system-i386", machine=None, gfx=True):
+                 binary=None, machine=None, gfx=True):
+        # HAVENDOS_QEMU=qemu-system-x86_64 runs any harness against the
+        # 64-bit beta's ISO (Makefile.x64); qemu-system-i386 cannot.
+        binary = binary or os.environ.get("HAVENDOS_QEMU", "qemu-system-i386")
         self.sockpath = sock
         self.gfx = gfx
         self._cols, self._rows = 80, 25

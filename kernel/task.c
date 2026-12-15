@@ -51,13 +51,22 @@ extern void     ui_set_yield(int (*fn)(void));
 
 #define FILL 0x5A5A5A5Au      /* unused stack, for the high-water mark */
 
+/* A saved stack pointer: 32 bits on the 32-bit kernel, 64 on the 64-bit
+   beta (its stacks come from the heap, below 4 GB, but a pointer is
+   kept whole rather than trusted to fit). */
+#ifdef __x86_64__
+typedef uint64_t task_sp_t;
+#else
+typedef uint32_t task_sp_t;
+#endif
+
 typedef struct {
     int         state;
     int         policy;
     int         opener;
     uint32_t    id;
     char        name[TASK_NAME];
-    uint32_t    esp;
+    task_sp_t   esp;
     uint32_t   *stack;         /* NULL for slot 0: the boot stack       */
     uint16_t   *cells;         /* NULL for slot 0: the boot console     */
     vga_ctx_t   vga;
@@ -83,6 +92,32 @@ static void   (*g_switcher)(int back);
 
 /* ── the switch ─────────────────────────────────────────────────────
    void task_switch_stack(uint32_t *save, uint32_t load); */
+#ifdef __x86_64__
+/* The 64-bit beta: the System V x86-64 callee-saved set (rbx, rbp,
+   r12-r15) and RFLAGS. The arguments arrive in rdi and rsi. */
+__asm__(
+".text\n"
+".globl task_switch_stack\n"
+"task_switch_stack:\n"
+"   pushq %rbp\n"
+"   pushq %rbx\n"
+"   pushq %r12\n"
+"   pushq %r13\n"
+"   pushq %r14\n"
+"   pushq %r15\n"
+"   pushfq\n"
+"   movq  %rsp, (%rdi)\n"
+"   movq  %rsi, %rsp\n"
+"   popfq\n"
+"   popq  %r15\n"
+"   popq  %r14\n"
+"   popq  %r13\n"
+"   popq  %r12\n"
+"   popq  %rbx\n"
+"   popq  %rbp\n"
+"   ret\n"
+);
+#else
 __asm__(
 ".text\n"
 ".globl task_switch_stack\n"
@@ -103,7 +138,8 @@ __asm__(
 "   popl  %ebp\n"
 "   ret\n"
 );
-extern void task_switch_stack(uint32_t *save, uint32_t load);
+#endif
+extern void task_switch_stack(task_sp_t *save, task_sp_t load);
 
 static int alive(int s)
 {
@@ -205,6 +241,24 @@ static void task_trampoline(void)
    trampoline's own return address, which it never uses. The dummy
    sits so that the trampoline is entered with esp+4 on a 16-byte
    boundary, as the i386 ABI promises a called function. */
+#ifdef __x86_64__
+static task_sp_t stack_build(uint32_t *base, uint32_t bytes)
+{
+    /* the trampoline is entered as if called: rsp+8 16-byte aligned */
+    uint64_t top = ((uint64_t)(uintptr_t)base + bytes) & ~(uint64_t)15;
+    uint64_t *sp = (uint64_t *)(uintptr_t)top;
+    *--sp = 0;                                     /* dummy return   */
+    *--sp = (uint64_t)(uintptr_t)task_trampoline;  /* ret            */
+    *--sp = 0;                                     /* rbp            */
+    *--sp = 0;                                     /* rbx            */
+    *--sp = 0;                                     /* r12            */
+    *--sp = 0;                                     /* r13            */
+    *--sp = 0;                                     /* r14            */
+    *--sp = 0;                                     /* r15            */
+    *--sp = 0x202;                                 /* RFLAGS, IF on  */
+    return (task_sp_t)(uintptr_t)sp;
+}
+#else
 static uint32_t stack_build(uint32_t *base, uint32_t bytes)
 {
     uint32_t top = ((uint32_t)(uintptr_t)base + bytes) & ~15u;
@@ -218,6 +272,7 @@ static uint32_t stack_build(uint32_t *base, uint32_t bytes)
     *--sp = 0x202;                                 /* EFLAGS, IF on  */
     return (uint32_t)(uintptr_t)sp;
 }
+#endif
 
 /* ── the gates the input drivers call ───────────────────────────────
    keyboard_getchar() asks before it reads: 1 = this task may have the

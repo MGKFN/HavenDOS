@@ -18,7 +18,23 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 os.environ.setdefault("HAVENDOS_QEMU", "qemu-system-x86_64")
 import qemu as Q                       # noqa: E402
-from mouse_apps import boot_to_shell   # noqa: E402
+
+# GRUB's menu waits a minute; a GitHub runner with no KVM takes far longer
+# than a workstation to show it, and keys sent before it is up are lost.
+GRUB_WAIT = float(os.environ.get("GRUB_WAIT", "25"))
+
+
+def boot_to_shell(q):
+    time.sleep(GRUB_WAIT)
+    q.key("down"); time.sleep(0.5)          # entry 1: Shell Mode
+    q.key("ret")
+    if q.wait_any(["System ready", "@havendos"], 420)[0] is None:
+        raise RuntimeError("the boot log never completed")
+    if q.wait_for("admin@havendos", 180) is None:
+        q.key("ret")
+        if q.wait_for("admin@havendos", 120) is None:
+            raise RuntimeError("no shell prompt")
+    time.sleep(1.0)
 
 ISO = sys.argv[1] if len(sys.argv) > 1 else "build64/havendos64.iso"
 fails = 0
@@ -34,8 +50,21 @@ def check(ok, what):
 def main():
     print("the 64-bit beta in QEMU (%s)" % os.path.basename(ISO))
     Q.kill_stale()
+    shots = os.environ.get("SHOTS", "/tmp/x64_smoke")
+    os.makedirs(shots, exist_ok=True)
     with Q.Qemu(iso=ISO, mem=1024) as q:
-        boot_to_shell(q)
+        try:
+            boot_to_shell(q)
+        except Exception as e:
+            # what the screen showed, for the workflow's artifact and log
+            q.shot(os.path.join(shots, "boot_failed.ppm"))
+            try:
+                print(q.screen())
+            except Exception as e2:
+                print("(screen unreadable: %s)" % e2)
+            check(False, "the shell prompt came up (%s)" % e)
+            print("\n1 FAILED")
+            sys.exit(1)
         check(True, "GRUB loaded the ELF64 and the shell prompt came up")
         q.line("ver"); time.sleep(3)
         s = q.screen()

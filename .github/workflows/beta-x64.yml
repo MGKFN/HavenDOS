@@ -78,7 +78,17 @@ jobs:
 
       - name: Boots to a 64-bit shell
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
+        env:
+          SHOTS: ${{ runner.temp }}/x64_smoke
         run: python3 harness/x64_smoke.py "HavenDOS-${{ steps.v.outputs.ver }}-x64-beta.iso"
+
+      - name: Keep the screen of a failed boot
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: x64-smoke-screens
+          path: ${{ runner.temp }}/x64_smoke
+          if-no-files-found: ignore
 
       - name: Publish as a pre-release
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'

@@ -1,10 +1,17 @@
 # HavenDOS — handoff, 15 December 2026
 
-Current release: **v0.9.18.2** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.3** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
+
+## v0.9.18.3 (15 Dec 2026): battery icon came and went on the HP
+
+Notify 0x81 cleared "present" and the re-read ran through a failing EC.
+Now g_ec_fails counts every failed EC access; any _STA/_BIX/_BST/_PSR/_LID
+answer computed while it moved is dropped (last good value kept), and
+"not present" must be seen twice. EC queries only when SCI_EVT is set.
 
 ## v0.9.18.2 (15 Dec 2026): the HP's embedded controller
 

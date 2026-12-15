@@ -114,16 +114,22 @@ static int ec_done(int ok)
 }
 static int ec_read_raw(uint8_t addr, uint8_t *v);
 static int ec_write_raw(uint8_t addr, uint8_t v);
+/* v0.9.18.3: every EC access that failed, refusals while resting too.
+   A method evaluated while this moved read garbage, so its answer is
+   thrown away and the last good one kept (see ec_mark/ec_clean). */
+static uint32_t g_ec_fails;
 static int ec_read(uint8_t addr, uint8_t *v)
 {
-    if (ec_resting()) return 0;
-    return ec_done(ec_read_raw(addr, v));
+    if (ec_resting() || !ec_done(ec_read_raw(addr, v))) { g_ec_fails++; *v = 0; return 0; }
+    return 1;
 }
 static int ec_write(uint8_t addr, uint8_t v)
 {
-    if (ec_resting()) return 0;
-    return ec_done(ec_write_raw(addr, v));
+    if (ec_resting() || !ec_done(ec_write_raw(addr, v))) { g_ec_fails++; return 0; }
+    return 1;
 }
+static uint32_t ec_mark(void) { return g_ec_fails; }
+static int ec_clean(uint32_t mark) { return g_ec_fails == mark; }
 static int ec_read_raw(uint8_t addr, uint8_t *v)
 {
     ec_flush();
@@ -185,9 +191,12 @@ static void ec_queries(void)
 {
     if (!g_ec_ok || !g_ec_node || ec_resting()) return;
     for (int n = 0; n < 8; n++) {
+        /* v0.9.18.3: query only while the EC itself says SCI_EVT, as
+           Linux does. The GPE alone is no reason: an EC with nothing
+           queued may never answer a query, and each one was a timeout. */
         uint8_t st = inb(g_ec_cmd);
-        if (!(st & EC_SCI) && !g_ec_event) break;
         g_ec_event = 0;
+        if (!(st & EC_SCI)) break;
         ec_flush();
         if (!ec_done(ec_wait(EC_IBF, 0))) break;
         outb(g_ec_cmd, EC_QR);
@@ -276,6 +285,8 @@ static uacpi_namespace_node *g_ac, *g_lid, *g_pbtn, *g_hidd;
 
 static struct {
     int      present;
+    int      gone_seen;         /* "not present" answers in a row */
+    int      info_dirty;        /* the firmware said the design data changed */
     uint32_t unit_mw;           /* 1 = mW/mWh, 0 = mA/mAh */
     uint32_t design, full, warn, low, voltage;
     uint32_t state, rate, remain;
@@ -315,7 +326,22 @@ static void pkg_str(uacpi_object_array *a, uacpi_size i, char *out, int max)
     out[k] = 0;
 }
 
+/* v0.9.18.3: the battery icon came and went on the HP. A notify 0x81
+   cleared "present" and the re-read ran while the EC was failing, so the
+   battery was "gone" until the next good read. Now nothing read through
+   a failing EC is believed, and "not present" must be said twice. */
+static void bat_info_raw(int i);
 static void bat_info(int i)
+{
+    typeof(g_b[0]) keep = g_b[i];
+    uint32_t m = ec_mark();
+    bat_info_raw(i);
+    if (!ec_clean(m)) { g_b[i] = keep; return; }          /* garbage: keep what we had */
+    if (!g_b[i].present && keep.present && ++keep.gone_seen < 2) { g_b[i] = keep; return; }
+    g_b[i].gone_seen = 0;
+    g_b[i].info_dirty = 0;
+}
+static void bat_info_raw(int i)
 {
     uacpi_object *o = 0;
     uacpi_object_array a;
@@ -354,10 +380,11 @@ static void bat_status(int i)
 {
     uacpi_object *o = 0;
     uacpi_object_array a;
-    if (!g_b[i].present) bat_info(i);
+    if (!g_b[i].present || g_b[i].info_dirty) bat_info(i);
     if (!g_b[i].present) return;
+    uint32_t m = ec_mark();
     if (uacpi_eval_simple_package(g_bat[i], "_BST", &o) == UACPI_STATUS_OK &&
-        uacpi_object_get_package(o, &a) == UACPI_STATUS_OK && a.count >= 4) {
+        uacpi_object_get_package(o, &a) == UACPI_STATUS_OK && a.count >= 4 && ec_clean(m)) {
         g_b[i].state  = pkg_int(&a, 0);
         g_b[i].rate   = pkg_int(&a, 1);
         g_b[i].remain = pkg_int(&a, 2);
@@ -370,13 +397,15 @@ static void bat_status(int i)
 static void read_ac(void)
 {
     uint64_t v;
-    if (g_ac && uacpi_eval_simple_integer(g_ac, "_PSR", &v) == UACPI_STATUS_OK)
+    uint32_t m = ec_mark();
+    if (g_ac && uacpi_eval_simple_integer(g_ac, "_PSR", &v) == UACPI_STATUS_OK && ec_clean(m))
         g_ac_online = v != 0;
 }
 static void read_lid(void)
 {
     uint64_t v;
-    if (g_lid && uacpi_eval_simple_integer(g_lid, "_LID", &v) == UACPI_STATUS_OK)
+    uint32_t m = ec_mark();
+    if (g_lid && uacpi_eval_simple_integer(g_lid, "_LID", &v) == UACPI_STATUS_OK && ec_clean(m))
         g_lid_closed = v == 0;
 }
 
@@ -384,7 +413,7 @@ static uacpi_status on_notify(uacpi_handle ctx, uacpi_namespace_node *node, uacp
 {
     (void)ctx;
     g_notifies++;
-    for (int i = 0; i < g_nbat; i++) if (node == g_bat[i]) { g_bat_dirty = 1; if (value == 0x81) g_b[i].present = 0; }
+    for (int i = 0; i < g_nbat; i++) if (node == g_bat[i]) { g_bat_dirty = 1; if (value == 0x81) g_b[i].info_dirty = 1; }
     if (node == g_ac)  { g_ac_dirty = 1; g_bat_dirty = 1; }
     if (node == g_lid) g_lid_dirty = 1;
     if (node == g_pbtn && value == 0x80) g_btn_presses++;

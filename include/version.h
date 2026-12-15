@@ -204,14 +204,16 @@
 /* v0.9.18.2: a slow embedded controller can no longer eat the CPU (HP at
    80% busy): 20 ms waits, stale bytes flushed, rests after 3 failures,
    battery events rate-limited, ACPI work held to ~5% of the CPU. */
-#define HAVENDOS_VER_BUILD  2
+/* v0.9.18.3: nothing read through a failing EC is believed (the HP's
+   battery icon came and went); EC queried only on SCI_EVT. */
+#define HAVENDOS_VER_BUILD  3
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.18.2"
+#define HAVENDOS_VER_NUM    "0.9.18.3"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

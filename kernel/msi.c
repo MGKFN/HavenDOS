@@ -189,7 +189,7 @@ static int msix_enable(const pci_dev_t *p, uint8_t cap, const char *name, void (
 
 int msi_enable(const pci_dev_t *p, const char *name, void (*ack)(void *), void *arg)
 {
-    if(!p || g_nslot >= MSI_SLOTS) return -1;
+    if(!p || g_nslot >= MSI_SLOTS - 1) return -1;   /* the last vector is the APIC timer's */
     if(lapic_init() != 1) return -1;
     uint8_t cap = find_cap(p, 0x05);
     if(!cap){
@@ -291,3 +291,78 @@ uint32_t    msi_count(int s){ return (s >= 0 && s < g_nslot) ? g_slot[s].count :
 int         msi_slots(void){ return g_nslot; }
 const char *msi_name(int s){ return (s >= 0 && s < g_nslot) ? g_slot[s].name : ""; }
 int         lapic_ok(void){ return g_lapic_ok == 1; }
+
+/* ── v0.9.18.1: the APIC timer, when the PIT stops ───────────────────
+   On the HP the 1 ms tick stopped the moment ACPI was switched on
+   (0.9.18): Intel's firmware gates the 8254 timer's clock when an OS
+   enters ACPI mode, because Windows and Linux do not use it. Nothing
+   woke the halted processor but a key, so everything crawled.
+
+   The local APIC has its own timer. It is measured against the TSC
+   (10 ms), then runs periodically on vector 0x57 -- the last MSI vector,
+   kept for it -- and kernel/idt.c treats that vector as IRQ0. The PIC's
+   IRQ0 is masked, so a PIT that comes back cannot tick twice. */
+#define LAPIC_LVT_TIMER 0x320
+#define LAPIC_TICR      0x380
+#define LAPIC_TCCR      0x390
+#define LAPIC_TDCR      0x3E0
+#define LAPIC_TIMER_VEC 0x57
+static uint32_t g_lt_per_ms;          /* APIC timer counts per millisecond (divide 16) */
+static int      g_lt_on;
+extern uint32_t tsc_khz(void);
+extern void     udelay(uint32_t us);
+
+int lapic_timer_active(void){ return g_lt_on; }
+uint32_t lapic_timer_per_ms(void){ return g_lt_per_ms; }
+
+int lapic_timer_set_rate(uint32_t hz)
+{
+    if(!g_lt_on || !hz) return 0;
+    uint32_t n = g_lt_per_ms * 1000u / hz;
+    if(n < 16) n = 16;
+    lw(LAPIC_TICR, n);
+    return 1;
+}
+
+int lapic_timer_start(uint32_t hz)
+{
+    if(lapic_init() != 1 || !tsc_khz() || !hz) return 0;
+    uintptr_t fl; __asm__ volatile("pushf; pop %0" : "=r"(fl));
+    lw(LAPIC_TDCR, 0x3);                          /* divide by 16 */
+    lw(LAPIC_LVT_TIMER, 0x10000u | LAPIC_TIMER_VEC);   /* masked, one-shot */
+    lw(LAPIC_TICR, 0xFFFFFFFFu);
+    udelay(10000);
+    uint32_t used = 0xFFFFFFFFu - lr(LAPIC_TCCR);
+    lw(LAPIC_TICR, 0);
+    if(used < 1000u){
+        klog(KLOG_WARN, "timer: the APIC timer did not count (%u in 10 ms)", used);
+        return 0;
+    }
+    g_lt_per_ms = used / 10u;
+    __asm__ volatile("cli");
+    outb(0x21, (uint8_t)(inb(0x21) | 0x01));      /* the PIT's IRQ0 off */
+    lw(LAPIC_LVT_TIMER, 0x20000u | LAPIC_TIMER_VEC);   /* periodic, unmasked */
+    g_lt_on = 1;
+    lapic_timer_set_rate(hz);
+    if(fl & 0x200) __asm__ volatile("sti");
+    klog(KLOG_OK, "timer: the APIC timer gives the %u Hz tick now (%u counts/ms)", hz, g_lt_per_ms);
+    return 1;
+}
+
+/* Is the PIT still ticking? 30 ms by the TSC with interrupts on; take
+   over with the APIC timer if not one tick arrived. */
+int g_test_pit_stop;   /* `pitstop` on the boot line: act out the HP (QEMU tests) */
+int lapic_timer_takeover(const char *when)
+{
+    extern uint32_t pit_irq_count(void);
+    if(g_lt_on || !tsc_khz()) return 0;
+    if(g_test_pit_stop) outb(0x21, (uint8_t)(inb(0x21) | 0x01));
+    uintptr_t fl; __asm__ volatile("pushf; pop %0" : "=r"(fl));
+    if(!(fl & 0x200)) return 0;                   /* cannot tell with interrupts off */
+    uint32_t a = pit_irq_count();
+    udelay(30000);
+    uint32_t b = pit_irq_count();
+    if(b - a >= 5) return 0;
+    klog(KLOG_WARN, "timer: the PIT stopped ticking %s (%u ticks in 30 ms)", when, b - a);
+    return lapic_timer_start(1000);
+}

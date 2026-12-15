@@ -267,8 +267,12 @@ int main(void)
         CHECK(bt_fw_sections(bad, sizeof bad) < 0, "no sections is refused");
     }
 
-    /* the whole start, with the card answering "nothing yet" 3 times first */
+    /* the whole start, with the card answering "nothing yet" 3 times first,
+       and (the HP, 0.9.18) an event of its own already waiting on the
+       control pipe before the first command */
     reset_sim(); sim_wait_polls = 3;
+    { uint8_t *e = sim_wmt_ev; e[0] = 0xE4; e[1] = 5; e[2] = 2; e[3] = 0x03; e[4] = 1; e[5] = 0; e[6] = 0;
+      sim_wmt_len = 7; sim_wmt_pending = 1; sim_wmt_skip = 0; }
     int r = bt_start_with(fw, sizeof fw, line);
     CHECK(r == 0, "bt_start_with succeeds (%d)", r);
     for (int i = 0; i < nlines; i++) printf("    | %s\n", lines[i]);
@@ -284,6 +288,7 @@ int main(void)
     CHECK(said("11:22:33:44:55:66"), "the address is shown most significant byte first");
     CHECK(said("Bluetooth 5.3"), "HCI version 12 is Bluetooth 5.3");
     CHECK(said("Chip 7902"), "the chip is named");
+    CHECK(g_wmt_stale == 1, "the event waiting before the first command was dropped (%u)", g_wmt_stale);
 
     /* a scan */
     nlines = 0;

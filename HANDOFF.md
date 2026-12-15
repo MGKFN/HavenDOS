@@ -1,11 +1,23 @@
 # HavenDOS — handoff, 15 December 2026
 
-Current release: **v0.9.18** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.1** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
 ## FOR A NEW CHAT: READ THIS FIRST
+
+**0.9.18.1 (15 Dec): HP facts from 0.9.18.** With ACPI on, the HP's 8254 PIT
+stops (firmware clock-gates it on entering ACPI mode): no IRQ0, hlt only woke
+on keys. kernel/msi.c lapic_timer_takeover() checks 30 ms of TSC for PIT ticks
+after uacpi_initialize and after GPE setup; if none, the LAPIC timer (TSC-
+calibrated, divide 16, periodic, vector 0x57 = last MSI slot, PIC IRQ0 masked)
+gives the 1 kHz tick; pit_set_rate reprograms it. Boot options `pitstop` (mask
+IRQ0 to act out the HP) and `apictimer` (force it). On the HP: MSI works (xHCI
+492, Wi-Fi 1456 interrupts). Bluetooth: chip 7902, ROM 8A00, firmware 3
+sections; WMT answers were one behind (something queued on the control pipe
+before the first command) -> wmt_drain + skip other-op answers + klog each.
+0.9.17/0.9.17.1 updaters parse "x64-0.9.18" as version 64 (pick the beta).
 
 **0.9.18 "Hypnos" (15 Dec): power, speed and Bluetooth step 1.** Kyan chose
 (card) to release now with Bluetooth in stages: step 1 (firmware, on, scan)

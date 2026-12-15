@@ -42,6 +42,9 @@ void pit_init(uint32_t hz){
 /* v0.9.18: the tick rate alone, for sleep (shell/powermgr.c): the TSC
    clock is not re-measured, so time runs on unbroken. */
 void pit_set_rate(uint32_t hz){
+    /* v0.9.18.1: when the APIC timer has taken over the tick (see
+       lapic_timer_takeover in kernel/msi.c), it is the one to slow down */
+    { extern int lapic_timer_set_rate(uint32_t hz); if(lapic_timer_set_rate(hz)) return; }
     uint32_t div = PIT_BASE_HZ / hz;
     if(div == 0 || div > 65535) div = 65536;
     uintptr_t fl; __asm__ volatile("pushf; pop %0; cli" : "=r"(fl));
@@ -74,6 +77,7 @@ static uint32_t us_frac        = 0;   /* 16.16 carry — see pit_us() */
 
 /* Called by IRQ0 when it fires (bonus accuracy if IRQs work) */
 void pit_tick(void){ pit_overflows++; }
+uint32_t pit_irq_count(void){ return pit_overflows; }
 
 /* Get microseconds elapsed since boot - pure polling, no IRQ needed */
 static uint32_t pit_us_polled(void);

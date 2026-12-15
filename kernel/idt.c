@@ -304,6 +304,17 @@ void irq_handler(regs_t *r) {
     /* v0.9.18: MSI goes to the local APIC, never to the PIC -- so its EOI
        goes there too, and the PIC's must not be sent. 0xFF is the APIC's
        spurious vector, which takes no EOI at all. */
+    if(r->int_no == 0x57){
+        /* v0.9.18.1: the APIC timer standing in for the PIT (kernel/msi.c) */
+        extern int lapic_timer_active(void);
+        extern void lapic_eoi(void);
+        if(lapic_timer_active()){
+            static uint32_t m; pit_tick(); if(++m % 10u == 0) kpoll_tick();
+            if(irq_handlers[0]) irq_handlers[0]();
+            lapic_eoi();
+            return;
+        }
+    }
     if(r->int_no >= 0x50 && r->int_no < 0x58){
         extern void msi_dispatch(int slot);
         msi_dispatch((int)r->int_no - 0x50);

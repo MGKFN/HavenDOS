@@ -377,21 +377,58 @@ static int hci_cmd(uint16_t op, const uint8_t *par, int plen, uint8_t *ret, int 
 }
 
 /* ── WMT: MediaTek's commands, answered on the control pipe ─────────── */
+/* v0.9.18.1: the HP's card answered ONE BEHIND -- every `bt start`
+   read the answer to the previous question (wrong op, or "already in
+   the card" for a section it was never asked about). Something was
+   already waiting on the control pipe before the first command, most
+   likely an event the chip sends by itself when it powers up. So:
+   anything waiting is read and dropped before a command goes out, and
+   an answer for another op is logged and skipped, not taken. */
+static int wmt_read(uint8_t *e, int cap)
+{
+    return usb_control(dev(), 0xC0, 0x01, 0x30, 0, e, (uint16_t)cap);
+}
+static void wmt_log(const char *what, const uint8_t *e, int n)
+{
+    klog(KLOG_INFO, "bt: wmt %s: %d bytes %2x %2x %2x %2x %2x %2x %2x %2x %2x", what, n,
+         n > 0 ? e[0] : 0, n > 1 ? e[1] : 0, n > 2 ? e[2] : 0, n > 3 ? e[3] : 0, n > 4 ? e[4] : 0,
+         n > 5 ? e[5] : 0, n > 6 ? e[6] : 0, n > 7 ? e[7] : 0, n > 8 ? e[8] : 0);
+}
+static uint32_t g_wmt_stale;
+static void wmt_drain(void)
+{
+    uint8_t e[64];
+    for (int i = 0; i < 16; i++) {
+        int n = wmt_read(e, sizeof e);
+        if (n <= 0) break;
+        g_wmt_stale++;
+        wmt_log("dropped (nobody asked)", e, n);
+    }
+}
+
 static int wmt(uint8_t op, uint8_t flag, const uint8_t *data, int dlen, int *status)
 {
     uint8_t c[5 + 250];
     if (dlen > 250) return -1;
+    wmt_drain();
     c[0] = 1; c[1] = op; le16(c + 2, (uint16_t)(dlen + 1)); c[4] = flag;
     if (dlen) memcpy(c + 5, data, (uint32_t)dlen);
     if (hci_send(0xFC6F, c, 5 + dlen) < 0) return -2;
     uint8_t e[64];
     int n = 0;
     for (int tries = 0; tries < 6000; tries++) {          /* ~3 s at 0.5 ms */
-        n = usb_control(dev(), 0xC0, 0x01, 0x30, 0, e, sizeof e);
+        n = wmt_read(e, sizeof e);
+        if (n >= 4 && e[0] == 0xE4 && e[3] != op) {       /* someone else's answer */
+            g_wmt_stale++;
+            wmt_log("skipped (another op)", e, n);
+            n = 0;
+        }
         if (n > 0) break;
         if (n < 0 && n != USB_ETIMEOUT && n != USB_ESTALL) return -3;
         udelay(500);
     }
+    if (n <= 0) { klog(KLOG_WARN, "bt: wmt op %2x flag %2x: no answer", op, flag); return -4; }
+    if (op != WMT_PATCH || flag == 0) wmt_log("answer", e, n);
     if (n < 7) return -4;
     /* [E4, len] [dir, op, dlen(2), flag] [status (2, big-endian)] */
     if (e[3] != op) return -5;
@@ -445,7 +482,7 @@ static int fw_download(const uint8_t *fw, uint32_t len, bt_line_fn line)
         memcpy(q + 1, s + FW_SEC_COMMON, FW_SEC_SEND);
         while (retry > 0) {
             int r = wmt(WMT_PATCH, 0, q, sizeof q, &st);
-            if (r < 0) { SAY("Section %d: the card did not answer (%d).", i + 1, r); return -1; }
+            if (r < 0) { SAY("Section %d: the card did not answer (%d). `dmesg | grep bt` has its answers.", i + 1, r); return -1; }
             if (st == WMT_ST_UNDONE) break;
             if (st == WMT_ST_DONE) break;
             sleep_ms(100); retry--;
@@ -488,7 +525,9 @@ int bt_start_with(const uint8_t *fw, uint32_t len, bt_line_fn line)
     if (uhw_write(0x74011890, 0x00010001) < 0) { line("The endpoint reset was refused."); return -1; }
     int st = 0;
     uint8_t one = 1;
-    if (wmt(WMT_FUNC, 0, &one, 1, &st) < 0) { line("The card did not answer \"Bluetooth on\"."); return -1; }
+    int fr = wmt(WMT_FUNC, 0, &one, 1, &st);
+    if (fr < 0) { SAY("The card did not answer \"Bluetooth on\" (%d). `dmesg | grep bt` has its answers.", fr); return -1; }
+    SAY("Bluetooth on: %s.", st == WMT_ON_DONE ? "done" : st == WMT_ON_PROGRESS ? "in progress" : "not done (trying HCI anyway)");
     if (st == WMT_ON_PROGRESS) sleep_ms(200);
     line("Firmware running. Resetting the controller ...");
     sleep_ms(50);

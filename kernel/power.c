@@ -377,6 +377,7 @@ void power_init(void)
         klog(KLOG_WARN, "power: %s", g_why);
         return;
     }
+    { extern int lapic_timer_takeover(const char *); lapic_timer_takeover("when ACPI was switched on"); }
     ec_setup_ecdt();
     st = uacpi_namespace_load();
     if (st != UACPI_STATUS_OK) {
@@ -390,6 +391,7 @@ void power_init(void)
         klog(KLOG_WARN, "power: device initialisation reported %s; carrying on", uacpi_status_to_string(st));
     ec_setup_gpe();
     uacpi_finalize_gpe_initialization();
+    { extern int lapic_timer_takeover(const char *); lapic_timer_takeover("after the firmware's start-up code"); }
 
     uacpi_find_devices("PNP0C0A", bat_found, 0);
     uacpi_find_devices("ACPI0003", one_found, &g_ac);

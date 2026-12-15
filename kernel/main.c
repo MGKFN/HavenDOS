@@ -21,6 +21,7 @@ extern int  mode13_try_enter(void);
 void idt_init(void);
 void irq_enable_basic(void);
 void irq_enable_mouse(void);
+static int g_force_apic_timer;   /* v0.9.18.1: `apictimer` on the boot line */
 void pit_init(uint32_t hz);
 #include "../include/kpoll.h"
 #include "../include/task.h"
@@ -360,6 +361,8 @@ static void apply_cmdline(const char *s){
         else if(tok_eq(p,"live"))         g_live=1;
         /* v0.9.18: leave the ACPI interpreter out (battery, lid, sleep) */
         else if(tok_eq(p,"noacpi"))       { extern void power_set_off(void); power_set_off(); }
+        else if(tok_eq(p,"apictimer"))    { g_force_apic_timer = 1; }   /* v0.9.18.1: test the APIC tick */
+        else if(tok_eq(p,"pitstop"))      { extern int g_test_pit_stop; g_test_pit_stop = 1; }   /* ... and the HP's dead PIT */
         /* v0.9.18: GRUB chose havendos.bak because the new kernel did not
            reach the desktop twice (fs/safeboot.c). */
         else if(tok_eq(p,"rollback=auto")){
@@ -1581,6 +1584,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
         {   extern void power_init(void);
             extern void powermgr_init(void);
             power_init();                /* v0.9.18: ACPI -- battery, lid, power key */
+            if (g_force_apic_timer) { extern int lapic_timer_start(uint32_t); lapic_timer_start(1000); }
             powermgr_init();             /* ... and what to do about them */
         }
         klog(KLOG_OK, "kpoll: %d periodic task(s) at %d Hz",

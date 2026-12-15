@@ -340,6 +340,8 @@ void irq_cmd(const char *a1)
     if (!strcmp(a1, "poll")) { xhci_set_gate(0); say("USB is polled every tick again (until the next boot)."); return; }
     if (!strcmp(a1, "on"))   { xhci_set_gate(1); say("USB waits for its interrupt again."); return; }
     vga_printf("local APIC    %s\n", lapic_ok() ? "on (MSI available)" : "off (everything is polled)");
+    { extern int lapic_timer_active(void);
+      vga_printf("timer tick    %s\n", lapic_timer_active() ? "the APIC timer (the PIT stopped)" : "the PIT"); }
     int n = 0;
     for (int s = 0; s < MSI_SLOTS; s++) {
         const char *nm = msi_name(s);

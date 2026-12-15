@@ -1,9 +1,20 @@
 # HavenDOS — handoff, 15 December 2026
 
-Current release: **v0.9.18.1** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.2** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
+
+
+## v0.9.18.2 (15 Dec 2026): the HP's embedded controller
+
+On 0.9.18.1 the HP sat at 80%+ CPU with ACPI on: `power` showed 507 EC
+timeouts and 435 firmware events (each a _Qxx that notifies the battery).
+EC waits are now 20 ms max (were ~100 ms), stale output bytes are flushed
+before each transaction, the EC rests 5 s after 3 failures in a row,
+battery events re-read at most every 2 s, and power_work waits 20x its
+own cost after a slow round. `power` shows wait failures and ACPI cost.
+Confirmed on the HP in 0.9.18.1: the APIC timer takes over (PIT stopped).
 
 ## FOR A NEW CHAT: READ THIS FIRST
 

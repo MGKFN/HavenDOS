@@ -62,17 +62,71 @@ static uacpi_namespace_node *g_ec_node;
 static uint32_t g_ec_timeouts, g_ec_queries;
 static volatile int g_ec_event;
 
+/* v0.9.18.1: an EC that does not answer must not cost the machine its
+   CPU. Kyan's HP sat at 80% busy with ACPI on: every wait was allowed
+   ~100 ms of spinning, several times a second. Now one wait is 20 ms at
+   most, and after 3 failed transactions in a row the EC is left alone
+   for 5 s (its reads fail at once) before it is tried again. */
+extern uint64_t pit_ns_since_boot(void);
+static uint32_t pit_us(void) { return (uint32_t)(pit_ns_since_boot() / 1000u); }
+static uint32_t g_ec_fail_run, g_ec_rest_until, g_ec_rests;
+static int ec_resting(void)
+{
+    if (!g_ec_rest_until) return 0;
+    if ((int32_t)(pit_us() - g_ec_rest_until) < 0) return 1;
+    g_ec_rest_until = 0;
+    return 0;
+}
+static uint32_t g_ec_to_in, g_ec_to_out, g_ec_flushed;
 static int ec_wait(uint8_t mask, uint8_t want)
 {
-    for (int i = 0; i < 20000; i++) {          /* ~100 ms */
+    for (int i = 0; i < 4000; i++) {           /* ~20 ms */
         if ((inb(g_ec_cmd) & mask) == want) return 1;
         udelay(5);
     }
     g_ec_timeouts++;
+    if (mask == EC_OBF) g_ec_to_out++; else g_ec_to_in++;
     return 0;
 }
+/* A byte left in the output buffer by a transaction that timed out (or
+   by the firmware's own SMM code) would be read as the answer to the
+   next one, and every later transaction would be one step out. Read it
+   away first, as Linux's EC driver does. */
+static void ec_flush(void)
+{
+    for (int i = 0; i < 16 && (inb(g_ec_cmd) & EC_OBF); i++) {
+        (void)inb(g_ec_data);
+        g_ec_flushed++;
+        udelay(5);
+    }
+}
+static int ec_done(int ok)
+{
+    if (ok) { g_ec_fail_run = 0; return 1; }
+    if (++g_ec_fail_run >= 3) {
+        g_ec_fail_run = 0;
+        g_ec_rest_until = pit_us() + 5000000u;
+        if (!g_ec_rest_until) g_ec_rest_until = 1;
+        if (g_ec_rests++ < 5)
+            klog(KLOG_WARN, "power: the embedded controller does not answer (%u timeouts); left alone for 5 s", g_ec_timeouts);
+    }
+    return 0;
+}
+static int ec_read_raw(uint8_t addr, uint8_t *v);
+static int ec_write_raw(uint8_t addr, uint8_t v);
 static int ec_read(uint8_t addr, uint8_t *v)
 {
+    if (ec_resting()) return 0;
+    return ec_done(ec_read_raw(addr, v));
+}
+static int ec_write(uint8_t addr, uint8_t v)
+{
+    if (ec_resting()) return 0;
+    return ec_done(ec_write_raw(addr, v));
+}
+static int ec_read_raw(uint8_t addr, uint8_t *v)
+{
+    ec_flush();
     if (!ec_wait(EC_IBF, 0)) return 0;
     outb(g_ec_cmd, EC_RD);
     if (!ec_wait(EC_IBF, 0)) return 0;
@@ -81,8 +135,9 @@ static int ec_read(uint8_t addr, uint8_t *v)
     *v = inb(g_ec_data);
     return 1;
 }
-static int ec_write(uint8_t addr, uint8_t v)
+static int ec_write_raw(uint8_t addr, uint8_t v)
 {
+    ec_flush();
     if (!ec_wait(EC_IBF, 0)) return 0;
     outb(g_ec_cmd, EC_WR);
     if (!ec_wait(EC_IBF, 0)) return 0;
@@ -128,14 +183,15 @@ static uacpi_interrupt_ret ec_gpe(uacpi_handle ctx, uacpi_namespace_node *dev, u
 /* The EC says it has something (SCI_EVT): ask what, and run _Qxx. */
 static void ec_queries(void)
 {
-    if (!g_ec_ok || !g_ec_node) return;
+    if (!g_ec_ok || !g_ec_node || ec_resting()) return;
     for (int n = 0; n < 8; n++) {
         uint8_t st = inb(g_ec_cmd);
         if (!(st & EC_SCI) && !g_ec_event) break;
         g_ec_event = 0;
-        if (!ec_wait(EC_IBF, 0)) break;
+        ec_flush();
+        if (!ec_done(ec_wait(EC_IBF, 0))) break;
         outb(g_ec_cmd, EC_QR);
-        if (!ec_wait(EC_OBF, EC_OBF)) break;
+        if (!ec_done(ec_wait(EC_OBF, EC_OBF))) break;
         uint8_t q = inb(g_ec_data);
         if (!q) break;
         static const char hx[] = "0123456789ABCDEF";
@@ -345,19 +401,55 @@ static uacpi_interrupt_ret on_power_button(uacpi_handle ctx)
 
 /* ── the poll ─────────────────────────────────────────────────────────── */
 static int g_in_work;
+/* v0.9.18.1: what the ACPI work costs, so `power` can say, and a budget:
+   after a slow round the next one waits 20x as long as it took, so the
+   firmware's methods get at most ~5% of the CPU whatever they do. */
+static uint32_t g_work_us, g_work_max_us, g_work_runs, g_work_since;
+static uint32_t g_part_us[4], g_part_max[4];     /* events, lid, charger, battery */
+static uint32_t g_work_next, g_slow_logged;
+static void part_done(int k, uint32_t *t)
+{
+    uint32_t n = pit_us(), d = n - *t;
+    g_part_us[k] += d;
+    if (d > g_part_max[k]) g_part_max[k] = d;
+    *t = n;
+}
 static void power_work(void)
 {
     if (g_state != 1 || g_in_work) return;
-    g_in_work = 1;
     uint32_t now = kpoll_ticks();               /* 10 ms each */
+    if (g_work_next && (int32_t)(now - g_work_next) < 0) return;
+    g_in_work = 1;
+    uint32_t t0 = pit_us(), t = t0;
+    if (!g_work_since) g_work_since = t0;
     acpi_host_poll_sci();
     ec_queries();
     acpi_host_run_work();
+    part_done(0, &t);
     if (g_lid && (g_lid_dirty || now - g_last_lid >= 50u)) { g_lid_dirty = 0; g_last_lid = now; read_lid(); }
+    part_done(1, &t);
     if (g_ac && (g_ac_dirty || now - g_last_ac >= 200u)) { g_ac_dirty = 0; g_last_ac = now; read_ac(); }
-    if (g_nbat && (g_bat_dirty || now - g_last_bat >= 1000u)) {
+    part_done(2, &t);
+    /* a firmware that keeps saying "the battery changed" gets one read
+       every 2 s, not one per round */
+    if (g_nbat && ((g_bat_dirty && now - g_last_bat >= 200u) || now - g_last_bat >= 1000u)) {
         g_bat_dirty = 0; g_last_bat = now;
         for (int i = 0; i < g_nbat; i++) bat_status(i);
+    }
+    part_done(3, &t);
+    uint32_t cost = t - t0;
+    g_work_us += cost; g_work_runs++;
+    if (cost > g_work_max_us) g_work_max_us = cost;
+    g_work_next = 0;
+    if (cost > 10000u) {
+        uint32_t wait = cost / 500u;             /* 20x the cost, in 10 ms ticks */
+        if (wait > 1000u) wait = 1000u;
+        g_work_next = now + wait;
+        if (!g_work_next) g_work_next = 1;
+        if (g_slow_logged++ < 5)
+            klog(KLOG_WARN, "power: ACPI work took %u ms (events %u, lid %u, charger %u, battery %u ms max); next in %u ms",
+                 cost / 1000u, g_part_max[0] / 1000u, g_part_max[1] / 1000u, g_part_max[2] / 1000u,
+                 g_part_max[3] / 1000u, wait * 10u);
     }
     g_in_work = 0;
 }
@@ -480,6 +572,14 @@ void power_describe(void (*line)(const char *s))
     P("embedded ctl  %s (ports %x/%x, GPE %d, %u queries, %u timeouts)",
       g_ec_ok ? "yes" : "no", (uint32_t)g_ec_data, (uint32_t)g_ec_cmd, g_ec_gpe,
       g_ec_queries, g_ec_timeouts);
+    P("  waits       %u for input, %u for an answer; %u stale bytes; rested %u x",
+      g_ec_to_in, g_ec_to_out, g_ec_flushed, g_ec_rests);
+    {   uint32_t span = pit_us() - g_work_since;
+        uint32_t pct10 = span / 1000u ? (uint32_t)((uint64_t)g_work_us * 1000u / span) : 0;
+        P("ACPI work     %u.%u%% of the CPU, %u rounds, slowest %u ms",
+          pct10 / 10u, pct10 % 10u, g_work_runs, g_work_max_us / 1000u);
+        P("  slowest     events %u ms, lid %u, charger %u, battery %u",
+          g_part_max[0] / 1000u, g_part_max[1] / 1000u, g_part_max[2] / 1000u, g_part_max[3] / 1000u); }
     for (int i = 0; i < g_nbat; i++) {
         const char *u = g_b[i].unit_mw ? "mWh" : "mAh";
         if (!g_b[i].present) { P("battery %d     not present", i + 1); continue; }

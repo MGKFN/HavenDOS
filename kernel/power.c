@@ -460,8 +460,9 @@ static void power_work(void)
     if (g_ac && (g_ac_dirty || now - g_last_ac >= 200u)) { g_ac_dirty = 0; g_last_ac = now; read_ac(); }
     part_done(2, &t);
     /* a firmware that keeps saying "the battery changed" gets one read
-       every 2 s, not one per round */
-    if (g_nbat && ((g_bat_dirty && now - g_last_bat >= 200u) || now - g_last_bat >= 1000u)) {
+       every 5 s, not one per round (v0.9.18.6: was 2 s; on the HP one
+       battery read takes ~52 ms and the events never stop) */
+    if (g_nbat && ((g_bat_dirty && now - g_last_bat >= 500u) || now - g_last_bat >= 1000u)) {
         g_bat_dirty = 0; g_last_bat = now;
         for (int i = 0; i < g_nbat; i++) bat_status(i);
     }

@@ -1,10 +1,19 @@
 # HavenDOS — handoff, 15 December 2026
 
-Current release: **v0.9.18.5** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.6** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
+
+## v0.9.18.6 (16 Dec 2026): trackpad polling, Bluetooth empty reads
+
+HP `save` files on 0.9.18.5: C10 + HWP on, kpoll tasks 3%, busy 69%.
+Cause (by reasoning, not yet measured): i2c_hid_poll ran every wait-loop
+turn (~1 ms), each a full report over 400 kHz I2C. Now every 6 ms while
+active, 16 ms when idle 250 ms; `kpoll` shows trackpad reads and CPU.
+BT: the MT7902 answers C0/01/0x30 with 64 zero bytes when empty; only
+0xE4 counts (test_bt simulates it). Battery dirty re-read min 5 s.
 
 ## v0.9.18.5 (16 Dec 2026): `>` captures everything, `save`
 

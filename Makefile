@@ -698,7 +698,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  v0.9.18: Bluetooth step 1 -- MediaTek's firmware over WMT, HCI up, a scan, against a pretend MT7902"
 	@$(TESTCC) -m32 -Wall -Wno-unused-function -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -no-pie -o /tmp/hd_tbt tests/test_bt.c && \
-	  python3 tools/run_suite.py --name test_bt --min 36 -- /tmp/hd_tbt
+	  python3 tools/run_suite.py --name test_bt --min 38 -- /tmp/hd_tbt
 	@echo "── test_png ───────────────────────────────"
 	@echo "  v0.9.10: PNG and BMP -- PIL's files, and our own round trips"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \

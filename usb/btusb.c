@@ -384,9 +384,16 @@ static int hci_cmd(uint16_t op, const uint8_t *par, int plen, uint8_t *ret, int 
    likely an event the chip sends by itself when it powers up. So:
    anything waiting is read and dropped before a command goes out, and
    an answer for another op is logged and skipped, not taken. */
+/* v0.9.18.6: on the HP the card answers this read with 64 zero bytes
+   when it has nothing to say -- not a stall, not a short read. 0.9.18.5
+   took those for answers: 47 "dropped" zero reads and then a zero
+   "answer" for FUNC_CTRL. Only a WMT event (0xE4) counts. */
+static uint32_t g_wmt_empty;
 static int wmt_read(uint8_t *e, int cap)
 {
-    return usb_control(dev(), 0xC0, 0x01, 0x30, 0, e, (uint16_t)cap);
+    int n = usb_control(dev(), 0xC0, 0x01, 0x30, 0, e, (uint16_t)cap);
+    if (n > 0 && e[0] != 0xE4) { g_wmt_empty++; return 0; }
+    return n;
 }
 static void wmt_log(const char *what, const uint8_t *e, int n)
 {

@@ -496,9 +496,32 @@ const ihid_dev_t *i2c_hid_dev(int i)
     return &g_dev[i];
 }
 
+/* v0.9.18.6: the HP sat 45-65% busy at rest, and `kpoll` put only 3% of
+   it in the background tasks. The rest was this: the trackpad was read
+   on every turn of every wait loop -- about once a millisecond -- and
+   each read is a whole input report (dozens of bytes) clocked out at
+   400 kHz, close to a millisecond of the processor waiting on the bus.
+   The trackpad reports about every 7-8 ms while a finger moves, so it
+   is now read every 6 ms while it is in use and every 16 ms when it has
+   been quiet for a quarter of a second. Without a clock (the native
+   tests) it is read every time, as before. */
+extern uint32_t boot_ms(void) __attribute__((weak));
+extern uint64_t pit_ns_since_boot(void) __attribute__((weak));
+static uint32_t g_ihid_last, g_ihid_active, g_ihid_us, g_ihid_reads;
+uint32_t i2c_hid_poll_us(void) { return g_ihid_us; }
+uint32_t i2c_hid_poll_reads(void) { return g_ihid_reads; }
 void i2c_hid_poll(void)
 {
     int i;
+    uint64_t t0 = 0;
+    if (boot_ms) {
+        uint32_t now = boot_ms();
+        uint32_t gap = (now - g_ihid_active < 250u) ? 6u : 16u;
+        if (g_ihid_reads && now - g_ihid_last < gap) return;
+        g_ihid_last = now;
+    }
+    if (pit_ns_since_boot) t0 = pit_ns_since_boot();
+    g_ihid_reads++;
     for (i = 0; i < g_ndev; i++) {
         ihid_dev_t *d = &g_dev[i];
         int n, dx = 0, dy = 0, btn = 0, have = 0;
@@ -510,7 +533,9 @@ void i2c_hid_poll(void)
             continue;
         if (have) mouse_feed_i2c(dx, dy, btn);
         if (d->wheel) mouse_wheel_add(d->wheel);
+        if (boot_ms) g_ihid_active = boot_ms();
     }
+    if (pit_ns_since_boot) g_ihid_us += (uint32_t)((pit_ns_since_boot() - t0) / 1000u);
 }
 
 /* ════════════════════════════════════════════════════════════════════

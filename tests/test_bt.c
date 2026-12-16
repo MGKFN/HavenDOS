@@ -196,8 +196,9 @@ int usb_control(const usb_dev_t *d, uint8_t rtype, uint8_t req, uint16_t val, ui
     }
     if (rtype == 0x20 && req == 0) { hci(b, len); return len; }
     if (rtype == 0xC0 && req == 0x01 && val == 0x30) {
-        if (!sim_wmt_pending) return 0;
-        if (sim_wmt_skip > 0) { sim_wmt_skip--; return 0; }
+        /* v0.9.18.6: the HP's card answers "nothing yet" with 64 zero bytes */
+        if (!sim_wmt_pending) { memset(b, 0, len); return len; }
+        if (sim_wmt_skip > 0) { sim_wmt_skip--; memset(b, 0, len); return len; }
         sim_wmt_pending = 0;
         memcpy(b, sim_wmt_ev, sim_wmt_len); return sim_wmt_len;
     }
@@ -289,6 +290,7 @@ int main(void)
     CHECK(said("Bluetooth 5.3"), "HCI version 12 is Bluetooth 5.3");
     CHECK(said("Chip 7902"), "the chip is named");
     CHECK(g_wmt_stale == 1, "the event waiting before the first command was dropped (%u)", g_wmt_stale);
+    CHECK(g_wmt_empty > 0, "the card's 64 zero bytes were read as \"nothing yet\" (%u)", g_wmt_empty);
 
     /* a scan */
     nlines = 0;

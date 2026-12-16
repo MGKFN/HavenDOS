@@ -956,6 +956,20 @@ void cmd_kpoll_v6(const char *arg1)
             utoa(p % 10u, b, 10); vga_puts(b); vga_puts("%"); }
         vga_putchar('\n');
     }
+    {   /* v0.9.18.6: the trackpad's reads are not a kpoll task but run in
+           every wait loop; they were the HP's missing 60% */
+        extern uint32_t i2c_hid_poll_us(void) __attribute__((weak));
+        extern uint32_t i2c_hid_poll_reads(void) __attribute__((weak));
+        static uint32_t last_tp_us, last_tp_reads;
+        if(i2c_hid_poll_us && i2c_hid_poll_reads && i2c_hid_poll_reads()){
+            uint32_t u = i2c_hid_poll_us() - last_tp_us, r = i2c_hid_poll_reads() - last_tp_reads;
+            last_tp_us = i2c_hid_poll_us(); last_tp_reads = i2c_hid_poll_reads();
+            uint32_t p = PCT10(u); char b[12];
+            vga_puts("  trackpad (I2C) reads      "); utoa(r, b, 10); vga_puts(b);
+            int w = 10; for(int k=0;b[k];k++) w--; while(w-- > 0) vga_putchar(' ');
+            utoa(p / 10u, b, 10); vga_puts(b); vga_putchar('.');
+            utoa(p % 10u, b, 10); vga_puts(b); vga_puts("%\n");
+        } }
     {   uint32_t idle = now_idle - last_idle; if(idle > span) idle = span;
         uint32_t busy = span - idle, other = busy > tasks_us ? busy - tasks_us : 0;
         char b[12];

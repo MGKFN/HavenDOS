@@ -1,10 +1,19 @@
 # HavenDOS — handoff, 15 December 2026
 
-Current release: **v0.9.18.4** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.5** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
+
+## v0.9.18.5 (16 Dec 2026): `>` captures everything, `save`
+
+vga_capture() in drivers/vga.c sends every vga_putchar() to the shell's
+pipe buffer while a pipe's first stage or a redirect runs, so commands that
+print with vga_printf (irq, power, kpoll) can be piped and saved. `save
+<command>` writes to /USB/<cmd>-HHMMSS.txt (current folder without a FAT32
+stick). Kyan uses `edit /USB/x.txt` and `cp` to the stick for school;
+both confirmed working on the HP.
 
 ## v0.9.18.4 (16 Dec 2026): deep idle, Speed Shift, CPU per task
 

@@ -2,6 +2,7 @@
 #include "../include/uimouse.h"
 #include "version.h"
 #include "../include/vga.h"
+#include "../include/klog.h"
 #include "../include/task.h"
 #include "../include/machine.h"
 #include "../include/nvme.h"
@@ -404,7 +405,7 @@ static const char *shell_cmds[]={
     "del","deluser","df","diff","dir","disk","dmesg","dns",
     "echo","edit","env","exfat","exit","export","fat16","fat32","fg","find","fortune","gfx","grep",
     "guide","h","hacker","hash","head","help","hex","history",
-    "kill","kpoll",
+    "kill","kpoll","save",
     "host","hplusplus","htop","i2c","i2chid","ifconfig","install","jobs","lock","log","ls",
     "uninstall",
     "layout","lspci","man","matrix","mem","migrate","mkdir","motd","mouse","music","mv",
@@ -1955,7 +1956,37 @@ static int split_pipe_stages(char *line, char *stages[], int max){
     return n;
 }
 
+/* v0.9.18.5: `save <command>` -- Kyan's quick way to keep test output:
+   runs the command and writes what it printed to the USB stick, named
+   after the command and the time (irq-091502.txt), or beside you when no
+   FAT32 stick is in. */
+static void run_pipeline(char *line);
+static int save_cmd(char *line){
+    char *p=line; while(*p==' ') p++;
+    if(strncmp(p,"save",4) || (p[4]!=' ' && p[4]!=0)) return 0;
+    p+=4; while(*p==' ') p++;
+    if(!*p){
+        vga_puts("usage: save <command>   e.g. save irq, save power, save dmesg | grep bt\n");
+        vga_puts("Writes what the command prints to the USB stick (/USB), named after it and the time.\n");
+        return 1;
+    }
+    extern int usbv_writable(void);
+    extern void rtc_get_time(uint8_t *h, uint8_t *m, uint8_t *s);
+    uint8_t h=0,m=0,s=0; rtc_get_time(&h,&m,&s);
+    char name[24]; int n=0;
+    for(const char *q=p; *q && *q!=' ' && *q!='|' && *q!='>' && n<12; q++)
+        name[n++] = (*q=='/'||*q=='\\'||*q=='.') ? '_' : *q;
+    name[n]=0;
+    char nl[256];
+    int usb = usbv_writable();
+    klog_snprintf(nl,sizeof nl,"%s > %s%s-%02u%02u%02u.txt",p,usb?"/USB/":"",name,
+                  (uint32_t)h,(uint32_t)m,(uint32_t)s);
+    if(!usb) vga_puts("No FAT32 USB stick found; saving here instead.\n");
+    run_pipeline(nl);
+    return 1;
+}
 static void run_pipeline(char *line){
+    if(save_cmd(line)) return;
     /* ── check for redirect first (takes priority over pipes for final output) ── */
     /* v0.7.6: the first of these two loops dereferenced *(p-1) with p==line,
        reading one byte BEFORE the buffer, and its result was then thrown away
@@ -2007,7 +2038,9 @@ static void run_pipeline(char *line){
         if(s==0){
             /* First stage: run into pipe_buf */
             pipe_buf_len=0; pipe_read_pos=0; pipe_mode=1;
+            vga_capture(pipe_putchar);        /* v0.9.18.5: vga_printf() output too */
             exec_cmd(cmd,a1,a2);
+            vga_capture(0);
             pipe_mode=0;
             pipe_buf[pipe_buf_len]=0;
         } else if(!is_last){
@@ -2114,12 +2147,20 @@ static void run_pipeline(char *line){
 
     /* Handle redirect of final pipe output */
     if(redir_fname[0]){
+        int wr = 0;
         if(redir_append){
             sh_append(redir_fname,pipe_buf,pipe_buf_len);
         } else {
-            vfs_write(redir_fname,pipe_buf,pipe_buf_len);
+            wr = vfs_write(redir_fname,pipe_buf,pipe_buf_len);
         }
-        vga_printf("Written to %s (%d bytes)\n",redir_fname,pipe_buf_len);
+        if(wr < 0){
+            vga_set_color(VGA_LIGHT_RED,VGA_BLACK);
+            vga_printf("Could not write /%s",redir_fname);
+            if(!strncmp(redir_fname,"USB/",4)) vga_puts(" (is a FAT32 stick plugged in?)");
+            vga_putchar('\n');
+            vga_set_color((vga_color_t)sh_fg,(vga_color_t)sh_bg);
+        } else
+            vga_printf("Written to /%s (%d bytes)\n",redir_fname,pipe_buf_len);
     }
     return;
 
@@ -3630,6 +3671,9 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     else if(!strcmp(cmd,"color"))    cmd_color(arg1,arg2);
     else if(!strcmp(cmd,"cowsay"))   cmd_cowsay(arg1[0]?arg1:arg2);
     else if(!strcmp(cmd,"man"))      cmd_man(arg1[0]?arg1:arg2);
+    else if(!strcmp(cmd,"save")){       /* v0.9.18.5: normally caught in run_pipeline */
+        char l[340]; klog_snprintf(l,sizeof l,"save %s %s",arg1,arg2); save_cmd(l);
+    }
     else if(!strcmp(cmd,"edit")||!strcmp(cmd,"notepad")){
         extern void shell_launch_editor(const char *fname);
         /* v0.9.4.1: resolved against the working directory like every

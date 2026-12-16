@@ -873,6 +873,16 @@ const cmddoc_t cmddb[] = {
       NULL,
       "resolution" },
 
+    { "save", NULL, CDB_FILES,
+      "save <command>",
+      "Save what a command prints to the USB stick",
+      "Runs the command and writes everything it prints to a text file on "
+      "the FAT32 USB stick (/USB), named after the command and the time, "
+      "e.g. irq-091502.txt. Without a stick the file goes in the current "
+      "folder. The same as `command > /USB/name.txt`.",
+      "save irq\tirq's output to /USB/irq-HHMMSS.txt\nsave dmesg | grep bt\tonly the Bluetooth lines",
+      "edit cp" },
+
     { "kpoll", NULL, CDB_SYSTEM,
       "kpoll\nkpoll on|off",
       "Background polling: status, on, off",

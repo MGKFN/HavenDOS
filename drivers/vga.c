@@ -1994,7 +1994,14 @@ void vga_scroll(void){
    rows between title bar and taskbar of a 48-row grid, so it wrote four
    lines below its window (dropped by vp_xlate) before it scrolled once,
    and the window showed every third line or so (Kyan's photo, 25 Nov). */
+/* v0.9.18.5: `irq > /USB/irq.txt` saved an empty file. Commands that
+   print with vga_printf() went to the screen, not the shell's pipe
+   buffer. While the shell captures (a pipe or a redirect), every
+   character of vga_putchar() goes to it instead of the screen. */
+static void (*g_vga_capture)(char);
+void vga_capture(void (*fn)(char)){ g_vga_capture = fn; }
 void vga_putchar(char c){
+    if(g_vga_capture){ g_vga_capture(c); return; }
     if(c=='\n'){cur_x=0;cur_y++;if(cur_y>=vga_rows())vga_scroll();update_hw_cursor();return;}
     if(c=='\r'){cur_x=0;update_hw_cursor();return;}
     if(c=='\b'){if(cur_x>0){cur_x--;vga_write(cur_x,cur_y,make_entry(' ',cur_fg,cur_bg));}update_hw_cursor();return;}

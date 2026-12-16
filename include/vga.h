@@ -259,6 +259,7 @@ void vga_begin_frame(void);   /* v0.7.6: atomic frame — see drivers/vga.c */
 void vga_end_frame(void);
 void vga_scroll(void);
 void vga_putchar(char c);
+void vga_capture(void (*fn)(char));   /* v0.9.18.5: 0 = back to the screen */
 void vga_puts(const char *s);
 void vga_printf(const char *fmt, ...);
 void vga_set_color(vga_color_t fg, vga_color_t bg);

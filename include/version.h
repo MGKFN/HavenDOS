@@ -206,14 +206,16 @@
    battery events rate-limited, ACPI work held to ~5% of the CPU. */
 /* v0.9.18.3: nothing read through a failing EC is believed (the HP's
    battery icon came and went); EC queried only on SCI_EVT. */
-#define HAVENDOS_VER_BUILD  3
+/* v0.9.18.4: the processor rests in deep C-states (MWAIT) and picks its
+   own speed (Speed Shift); `kpoll` shows CPU per task. */
+#define HAVENDOS_VER_BUILD  4
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.18.3"
+#define HAVENDOS_VER_NUM    "0.9.18.4"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

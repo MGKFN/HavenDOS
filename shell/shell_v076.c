@@ -917,8 +917,20 @@ void cmd_kpoll_v6(const char *arg1)
         return;
     }
 
+    /* v0.9.18.4: CPU per task, since the last `kpoll` (or boot). The HP
+       showed 45-65% busy at rest; this says which task it is, or that
+       it is none of them (then it is the desktop's own drawing). */
+    extern uint32_t kpoll_clock_us(void);
+    extern uint32_t cpu_idle_us(void);
+    static uint32_t last_t, last_idle, last_us[KPOLL_MAX_CLIENTS];
+    uint32_t now_t = kpoll_clock_us(), now_idle = cpu_idle_us();
+    uint32_t span = now_t - last_t;
+    if(!last_t) span = now_t;
+    if(!span) span = 1;
+    uint32_t tasks_us = 0;
+    #define PCT10(x) ((uint32_t)((uint64_t)(x) * 1000u / span))
     vga_set_color(VGA_DARK_GREY,VGA_BLACK);
-    vga_puts("\n  task           every     runs      late\n");
+    vga_puts("\n  task           every     runs      late      cpu\n");
     vga_set_color(VGA_WHITE,VGA_BLACK);
     for(int i = 0; i < n; i++){
         const char *nm = kpoll_client_name(i);
@@ -934,9 +946,29 @@ void cmd_kpoll_v6(const char *arg1)
         { char b[12]; utoa(kpoll_client_runs(i),b,10); vga_puts(b);
           int w = 10; for(int k=0;b[k];k++) w--;
           while(w-- > 0) vga_putchar(' '); }
-        { char b[12]; utoa(kpoll_client_late(i),b,10); vga_puts(b); }
+        { char b[12]; utoa(kpoll_client_late(i),b,10); vga_puts(b);
+          int w = 10; for(int k=0;b[k];k++) w--;
+          while(w-- > 0) vga_putchar(' '); }
+        {   uint32_t u = kpoll_client_us(i), d = u - last_us[i];
+            last_us[i] = u; tasks_us += d;
+            uint32_t p = PCT10(d); char b[12];
+            utoa(p / 10u, b, 10); vga_puts(b); vga_putchar('.');
+            utoa(p % 10u, b, 10); vga_puts(b); vga_puts("%"); }
         vga_putchar('\n');
     }
+    {   uint32_t idle = now_idle - last_idle; if(idle > span) idle = span;
+        uint32_t busy = span - idle, other = busy > tasks_us ? busy - tasks_us : 0;
+        char b[12];
+        vga_puts("\n  over the last "); utoa(span / 1000000u, b, 10); vga_puts(b);
+        vga_puts(" s: busy "); uint32_t p = PCT10(busy); utoa(p/10u,b,10); vga_puts(b);
+        vga_putchar('.'); utoa(p%10u,b,10); vga_puts(b);
+        vga_puts("%, these tasks "); p = PCT10(tasks_us); utoa(p/10u,b,10); vga_puts(b);
+        vga_putchar('.'); utoa(p%10u,b,10); vga_puts(b);
+        vga_puts("%, everything else "); p = PCT10(other); utoa(p/10u,b,10); vga_puts(b);
+        vga_putchar('.'); utoa(p%10u,b,10); vga_puts(b); vga_puts("%\n");
+        vga_puts("  (run `kpoll` again for the time since this one)\n"); }
+    #undef PCT10
+    last_t = now_t; last_idle = now_idle;
 
     vga_set_color(VGA_DARK_GREY,VGA_BLACK);
     vga_puts("\n  refusals, by reason\n");

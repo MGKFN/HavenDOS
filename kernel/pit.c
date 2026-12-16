@@ -256,7 +256,9 @@ extern void vga_present(void);
    do -- the quick panel's "processor busy" is what is left. */
 static uint32_t g_idle_us;
 uint32_t cpu_idle_us(void){ return g_idle_us; }
+uint32_t kpoll_clock_us(void){ return pit_us(); }   /* v0.9.18.4: kernel/kpoll.c */
 
+extern void cpu_rest(void);
 void sleep_ms(uint32_t ms){
     vga_present();
     if(ms == 0) return;
@@ -269,7 +271,7 @@ void sleep_ms(uint32_t ms){
     uintptr_t fl; __asm__ volatile("pushf; pop %0" : "=r"(fl));
     int rest = g_tsc_ok && (fl & 0x200);
     while((pit_us() - start) < target){
-        if(rest) __asm__ volatile("hlt");
+        if(rest) cpu_rest();      /* v0.9.18.4: hlt, or a deeper C-state (kernel/cpuidle.c) */
         else     __asm__ volatile("pause");
     }
     g_idle_us += pit_us() - start;

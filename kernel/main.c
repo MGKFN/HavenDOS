@@ -361,6 +361,8 @@ static void apply_cmdline(const char *s){
         else if(tok_eq(p,"live"))         g_live=1;
         /* v0.9.18: leave the ACPI interpreter out (battery, lid, sleep) */
         else if(tok_eq(p,"noacpi"))       { extern void power_set_off(void); power_set_off(); }
+        else if(tok_eq(p,"nomwait"))      { extern int g_no_mwait; g_no_mwait = 1; }   /* v0.9.18.4: rest with hlt only */
+        else if(tok_eq(p,"nohwp"))        { extern int g_no_hwp; g_no_hwp = 1; }       /* ... and leave Speed Shift off */
         else if(tok_eq(p,"apictimer"))    { g_force_apic_timer = 1; }   /* v0.9.18.1: test the APIC tick */
         else if(tok_eq(p,"pitstop"))      { extern int g_test_pit_stop; g_test_pit_stop = 1; }   /* ... and the HP's dead PIT */
         /* v0.9.18: GRUB chose havendos.bak because the new kernel did not
@@ -1585,6 +1587,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
             extern void powermgr_init(void);
             power_init();                /* v0.9.18: ACPI -- battery, lid, power key */
             if (g_force_apic_timer) { extern int lapic_timer_start(uint32_t); lapic_timer_start(1000); }
+            { extern void cpu_idle_init(void); cpu_idle_init(); }   /* v0.9.18.4: after the tick is settled */
             powermgr_init();             /* ... and what to do about them */
         }
         klog(KLOG_OK, "kpoll: %d periodic task(s) at %d Hz",

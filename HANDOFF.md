@@ -1,10 +1,19 @@
 # HavenDOS — handoff, 15 December 2026
 
-Current release: **v0.9.18.3** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.4** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
+
+## v0.9.18.4 (16 Dec 2026): deep idle, Speed Shift, CPU per task
+
+HP on 0.9.18.3: EC fixed (0 timeouts, ACPI 2.8%), but 45-55% busy and
+fans always on, also before ACPI. kernel/cpuidle.c: MWAIT with the deepest
+C-state CPUID leaf 5 lists (Intel only; C1 if the APIC timer is the tick
+and there is no ARAT), ECX=0 (QEMU #GPs on ECX=1). HWP on with EPP 0x80.
+Boot options nomwait, nohwp. `kpoll` has a CPU column (since last run);
+`irq` shows rest state and Speed Shift. Untested on the HP.
 
 ## v0.9.18.3 (15 Dec 2026): battery icon came and went on the HP
 

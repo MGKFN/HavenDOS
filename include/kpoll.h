@@ -120,6 +120,7 @@ int         kpoll_client_count(void);
 const char *kpoll_client_name(int i);
 uint32_t    kpoll_client_interval(int i);   /* in ticks                  */
 uint32_t    kpoll_client_runs(int i);
+uint32_t    kpoll_client_us(int i);     /* v0.9.18.4: time spent in it, us */
 uint32_t    kpoll_client_late(int i);   /* became due again before it ran */
 uint32_t    kpoll_refusals(int reason);
 const char *kpoll_reason_name(int reason);

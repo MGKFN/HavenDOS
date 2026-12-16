@@ -15,11 +15,16 @@ typedef struct {
     uint32_t    next_due;      /* tick at which it becomes due          */
     uint32_t    runs;
     uint32_t    late;          /* due again while still flagged due     */
+    uint32_t    us;            /* v0.9.18.4: time spent in fn, in us    */
     volatile uint8_t due;      /* written by the tick, cleared by poll  */
 } kpoll_client_t;
 
 static kpoll_client_t g_cli[KPOLL_MAX_CLIENTS];
 static int            g_ncli;
+
+/* v0.9.18.4: what each task costs. kernel/pit.c gives the real clock;
+   this weak one (always 0) is what the native tests link against. */
+__attribute__((weak)) uint32_t kpoll_clock_us(void){ return 0; }
 static int            g_ready;
 static int            g_on = 1;
 static int            g_in_poll;
@@ -153,7 +158,9 @@ int kernel_poll(void)
     for(int i = 0; i < n; i++){
         if(!run[i]) continue;
         g_cli[i].runs++;
+        uint32_t t0 = kpoll_clock_us();
         g_cli[i].fn();
+        g_cli[i].us += kpoll_clock_us() - t0;
     }
 
     g_in_poll = 0;
@@ -205,6 +212,9 @@ uint32_t kpoll_client_interval(int i){
 }
 uint32_t kpoll_client_runs(int i){
     return (i >= 0 && i < g_ncli) ? g_cli[i].runs : 0;
+}
+uint32_t kpoll_client_us(int i){
+    return (i >= 0 && i < g_ncli) ? g_cli[i].us : 0;
 }
 uint32_t kpoll_client_late(int i){
     return (i >= 0 && i < g_ncli) ? g_cli[i].late : 0;

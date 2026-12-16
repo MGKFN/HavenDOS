@@ -342,6 +342,15 @@ void irq_cmd(const char *a1)
     vga_printf("local APIC    %s\n", lapic_ok() ? "on (MSI available)" : "off (everything is polled)");
     { extern int lapic_timer_active(void);
       vga_printf("timer tick    %s\n", lapic_timer_active() ? "the APIC timer (the PIT stopped)" : "the PIT"); }
+    { extern int cpu_rest_cstate(void); extern uint32_t cpu_rest_hint(void);
+      extern int cpu_speed_shift(void); extern uint32_t cpu_speed_epp(void);
+      int cs = cpu_rest_cstate();
+      extern int cpu_rest_mwait(void);
+      if (cpu_rest_mwait()) vga_printf("cpu rest      C%d when idle (MWAIT %x)\n", cs, cpu_rest_hint());
+      else                  vga_printf("cpu rest      C1 when idle (hlt)\n");
+      if (cpu_speed_shift())
+          vga_printf("cpu speed     Speed Shift on%s\n", cpu_speed_epp() == 0x80 ? ", balanced" : "");
+      else vga_printf("cpu speed     fixed (no Speed Shift)\n"); }
     int n = 0;
     for (int s = 0; s < MSI_SLOTS; s++) {
         const char *nm = msi_name(s);

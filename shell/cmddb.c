@@ -151,7 +151,7 @@ const cmddoc_t cmddb[] = {
 
     { "wifi", NULL, CDB_HW,
       "wifi\nwifi reset\nwifi firmware\nwifi start\nwifi scan\nwifi join <name or number>\nwifi status\nwifi disconnect\nwifi connect\nwifi saved\nwifi forget <name>\nwifi auto on|off\nwifi fast on|off\nwifi rate auto|fixed\nwifi sizes",
-      "The MT7902 Wi-Fi card: scan, join, online",
+      "Wi-Fi (MT7902, Realtek USB): scan and join",
       "The Wi-Fi driver, built a step at a time. `wifi` finds the HP's "
       "MediaTek MT7902, wakes it, takes it from its firmware and reads the "
       "chip id. `wifi reset` also resets the Wi-Fi part of the chip. "
@@ -176,7 +176,12 @@ const cmddoc_t cmddb[] = {
       "from the router are taken as they come. `wifi fast off` stops "
       "asking routers for 802.11n rates, `wifi rate fixed` sends at the "
       "lowest rate (both for when something goes wrong). Settings > "
-      "Wi-Fi does all of this with the mouse.",
+      "Wi-Fi does all of this with the mouse. From 0.9.18.7 a Realtek "
+      "RTL8821CU USB adapter works too (the \"802.11ac USB NIC\" sticks): "
+      "its firmware is built in, so `wifi firmware` is not needed; plug it "
+      "in, then `wifi start`. If it shows up as a CD drive first, `wifi "
+      "start` switches it over. It joins open and WPA2 networks at up to "
+      "54 Mb/s on 20 MHz channels.",
       NULL,
       "lspci acpi" },
 

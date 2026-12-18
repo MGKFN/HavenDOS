@@ -50,20 +50,7 @@ extern int  vfs_write(const char *name, const char *data, uint32_t size);
 extern int  vfs_exists(const char *name);
 extern int  vfs_using_disk(void);
 
-extern int  mt7902_start(void (*line)(const char *s));
-extern int  mt7902_scan(void (*line)(const char *s));
-extern int  mt7902_join_pmk(const char *ssid, const uint8_t pmk[32], void (*line)(const char *s));
-extern int  mt7902_running(void);
-extern int  mt7902_connected(void);
-extern const char *mt7902_ssid(void);
-extern int  mt7902_netdev(void);
-extern int  mt7902_current_pmk(uint8_t out[32]);
-extern int  mt7902_scan_count(void);
-extern int  mt7902_scan_entry(int i, char name[33], int *rssi, int *locked, int *joinable);
-extern int  mt7902_service(uint16_t *reason);
-extern int  mt7902_disconnect(void (*line)(const char *s));
-extern void mt7902_set_fast(int on);
-extern int  mt7902_fast(void);
+#include "../include/wlan.h"         /* v0.9.18.7: MT7902 or Realtek USB */
 
 #define WIFI_STORE  ".wifinets"
 #define WM_MAX      8
@@ -75,7 +62,6 @@ static int      g_nnet, g_loaded;
 static int      g_auto = 1;          /* join saved networks by itself          */
 static int      g_busy;              /* a person is using Wi-Fi: hands off     */
 static int      g_off;               /* `wifi disconnect` / switched off       */
-static int      g_present = -1;      /* the card is in this machine            */
 static uint32_t g_next;              /* kpoll ticks: not before this           */
 static int      g_fails, g_said_fail, g_was_active;
 static uint32_t g_joins, g_lost_n;
@@ -143,7 +129,7 @@ void wifimgr_load(void)
     for (char *l = g_text; *l; ) {
         char *e = l; while (*e && *e != '\n') e++;
         if (!strncmp(l, "auto=", 5)) g_auto = l[5] == '1';
-        else if (!strncmp(l, "fast=", 5)) mt7902_set_fast(l[5] == '1');
+        else if (!strncmp(l, "fast=", 5)) wlan_set_fast(l[5] == '1');
         else if (!strncmp(l, "net=", 4) && g_nnet < WM_MAX) {
             wnet_t *w = &g_net[g_nnet];
             char *c = l + 4; while (c < e && *c != ':') c++;
@@ -160,7 +146,7 @@ static void save(void)
     if (!vfs_using_disk()) return;                 /* a live session: memory only */
     char *o = g_text;
     memcpy(o, "auto=", 5); o += 5; *o++ = g_auto ? '1' : '0'; *o++ = '\n';
-    memcpy(o, "fast=", 5); o += 5; *o++ = mt7902_fast() ? '1' : '0'; *o++ = '\n';
+    memcpy(o, "fast=", 5); o += 5; *o++ = wlan_fast() ? '1' : '0'; *o++ = '\n';
     for (int i = 0; i < g_nnet; i++) {
         memcpy(o, "net=", 4); o += 4;
         o = puthex(o, (const uint8_t *)g_net[i].ssid, (int)strlen(g_net[i].ssid));
@@ -182,7 +168,7 @@ int wifimgr_find(const char *ssid)
 }
 int wifimgr_auto(void)              { wifimgr_load(); return g_auto; }
 void wifimgr_set_auto(int on)       { wifimgr_load(); g_auto = on ? 1 : 0; if (on) { g_off = 0; g_next = 0; g_fails = 0; } save(); }
-void wifimgr_set_fast(int on)       { wifimgr_load(); mt7902_set_fast(on); save(); }
+void wifimgr_set_fast(int on)       { wifimgr_load(); wlan_set_fast(on); save(); }
 void wifimgr_busy(int on)           { g_busy = on; }
 int  wifimgr_is_off(void)           { return g_off; }
 
@@ -191,8 +177,8 @@ void wifimgr_remember(void)
 {
     uint8_t pmk[32];
     wifimgr_load();
-    if (!mt7902_connected() || !mt7902_current_pmk(pmk)) return;   /* open networks: nothing to keep */
-    const char *s = mt7902_ssid();
+    if (!wlan_connected() || !wlan_current_pmk(pmk)) return;   /* open networks: nothing to keep */
+    const char *s = wlan_ssid();
     int i = wifimgr_find(s);
     if (i < 0) i = g_nnet < WM_MAX ? g_nnet++ : WM_MAX - 1;
     for (; i > 0; i--) g_net[i] = g_net[i - 1];
@@ -222,7 +208,7 @@ static int g_slept;
 void wifimgr_sleep(void)
 {
     g_busy = 1;
-    if (mt7902_connected()) { g_slept = 1; mt7902_disconnect(quiet); }
+    if (wlan_connected()) { g_slept = 1; wlan_disconnect(quiet); }
 }
 void wifimgr_wake(void)
 {
@@ -233,7 +219,7 @@ void wifimgr_wake(void)
 int wifimgr_disconnect(void (*line)(const char *s))
 {
     g_off = 1;
-    return mt7902_disconnect(line);
+    return wlan_disconnect(line);
 }
 
 /* Start the card if it is not, scan, and join the strongest saved
@@ -242,15 +228,15 @@ int wifimgr_connect_saved(void (*line)(const char *s))
 {
     wifimgr_load();
     if (!g_nnet) { line("No saved networks yet: join one with a password first."); return -1; }
-    if (!mt7902_running() && mt7902_start(line) < 0) return -1;
-    if (mt7902_scan(line) < 0) return -1;
-    int n = mt7902_scan_count();
+    if (!wlan_running() && wlan_start(line) < 0) return -1;
+    if (wlan_scan(line) < 0) return -1;
+    int n = wlan_scan_count();
     for (int i = 0; i < n; i++) {                  /* strongest first */
         char name[33]; int joinable = 0;
-        if (!mt7902_scan_entry(i, name, 0, 0, &joinable) || !joinable || !name[0]) continue;
+        if (!wlan_scan_entry(i, name, 0, 0, &joinable) || !joinable || !name[0]) continue;
         int k = wifimgr_find(name);
         if (k < 0) continue;
-        if (mt7902_join_pmk(name, g_net[k].pmk, line) == 0) {
+        if (wlan_join_pmk(name, g_net[k].pmk, line) == 0) {
             g_off = 0;
             /* the newest-used first */
             if (k > 0) { wnet_t t = g_net[k]; for (; k > 0; k--) g_net[k] = g_net[k - 1]; g_net[0] = t; save(); }
@@ -266,17 +252,17 @@ int wifimgr_join_saved(const char *ssid, void (*line)(const char *s))
 {
     int k = wifimgr_find(ssid);
     if (k < 0) { line("That network is not saved."); return -1; }
-    if (!mt7902_running() && mt7902_start(line) < 0) return -1;
+    if (!wlan_running() && wlan_start(line) < 0) return -1;
     int seen = 0;
     for (int pass = 0; pass < 2 && !seen; pass++) {     /* the last scan, else a new one */
-        if (pass && mt7902_scan(line) < 0) return -1;
-        for (int i = 0; i < mt7902_scan_count(); i++) {
+        if (pass && wlan_scan(line) < 0) return -1;
+        for (int i = 0; i < wlan_scan_count(); i++) {
             char name[33];
-            if (mt7902_scan_entry(i, name, 0, 0, 0) && !strcmp(name, ssid)) { seen = 1; break; }
+            if (wlan_scan_entry(i, name, 0, 0, 0) && !strcmp(name, ssid)) { seen = 1; break; }
         }
     }
     if (!seen) { line("That network is not in range."); return -1; }
-    int r = mt7902_join_pmk(ssid, g_net[k].pmk, line);
+    int r = wlan_join_pmk(ssid, g_net[k].pmk, line);
     if (r == 0) g_off = 0;
     return r;
 }
@@ -285,7 +271,7 @@ int wifimgr_join_saved(const char *ssid, void (*line)(const char *s))
 static int other_network_up(void)
 {
     int a = netdev_active();
-    if (a < 0 || a == mt7902_netdev()) return 0;
+    if (a < 0 || a == wlan_netdev()) return 0;
     return netdev_link_up(a) && net_config_source() != NET_CFG_FALLBACK;
 }
 
@@ -295,14 +281,13 @@ static void wifi_work(void)
 {
     uint32_t now = kpoll_ticks();
     if (g_busy) return;
-    if (g_present < 0) g_present = pci_find_id(0x14C3, 0x7902) != 0;
-    if (!g_present) return;
+    if (!wlan_present()) return;          /* asked each time: a USB adapter can come and go */
 
-    if (mt7902_connected()) {
+    if (wlan_connected()) {
         uint16_t why = 0;
-        if (mt7902_service(&why)) {
+        if (wlan_service(&why)) {
             g_lost_n++;
-            strncpy(g_lost_ssid, mt7902_ssid()[0] ? mt7902_ssid() : g_net[0].ssid, 32);
+            strncpy(g_lost_ssid, wlan_ssid()[0] ? wlan_ssid() : g_net[0].ssid, 32);
             note(KLOG_WARN, why == 0xffff ? "the router's beacons stopped" :
                             why == 0xfffe ? "the router stopped acknowledging" :
                             why == 0xfffd ? "nothing came back from the router" : "the router sent us away");
@@ -314,7 +299,7 @@ static void wifi_work(void)
         }
         /* Wi-Fi became the network again (a phone was unplugged): the
            address it holds may be the other NIC's */
-        int act = netdev_active() == mt7902_netdev();
+        int act = netdev_active() == wlan_netdev();
         if (act && !g_was_active && net_config_source() == NET_CFG_FALLBACK) net_dhcp_retry_reset();
         g_was_active = act;
         return;
@@ -324,16 +309,16 @@ static void wifi_work(void)
     if (!g_auto || g_off || !g_nnet) return;
     if ((int32_t)(now - g_next) < 0) return;
     if (other_network_up()) { g_next = now + 1000u; return; }
-    if (!vfs_exists("/FIRMWARE/MT7902PA.BIN")) { g_next = now + 6000u; return; }   /* `wifi firmware` has not run */
+    if (!wlan_firmware_ready()) { g_next = now + 6000u; return; }   /* MT7902: `wifi firmware` has not run */
 
     note(KLOG_INFO, "joining a saved network by itself");
     if (wifimgr_connect_saved(quiet) == 0) {
         static char m[72];
         g_joins++; g_fails = 0; g_said_fail = 0;
-        klog_snprintf(m, sizeof m, "Wi-Fi connected to %s", mt7902_ssid());
+        klog_snprintf(m, sizeof m, "Wi-Fi connected to %s", wlan_ssid());
         notif_push(m);
         note(KLOG_OK, m);
-        g_was_active = netdev_active() == mt7902_netdev();
+        g_was_active = netdev_active() == wlan_netdev();
         return;
     }
     if (!g_said_fail) { g_said_fail = 1; notif_push("Wi-Fi: no saved network answered; trying again"); }

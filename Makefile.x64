@@ -65,6 +65,9 @@ $(B)/boot/boot64.o: boot/boot64.S
 	@mkdir -p $(dir $@)
 	$(CC) $(ARCHFLAGS) -c $< -o $@
 
+# v0.9.18.7: the built-in Realtek firmware (.incbin, unseen by -MMD)
+$(B)/drivers/rtw8821cu.o $(B)/drivers/rtw8821cu.pass1.o: firmware/realtek/rtw8821c_fw.bin include/rtw8821c_table.h
+
 $(B)/%.pass1.o: %.c include/version.h $(SHARED_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS64) -c $< -o $@

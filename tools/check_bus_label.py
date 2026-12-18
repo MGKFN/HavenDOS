@@ -84,6 +84,7 @@ EXEMPT = {
     # interrupt, not about a disk.
     "shell/powermgr.c", "shell/cmddb.c",
     "usb/btusb.c",            # Bluetooth on USB: names the bus it is on
+    "drivers/rtw8821cu.c",    # v0.9.18.7: a Wi-Fi adapter on USB, not a disk
 }
 
 # A single line may opt out with `bus-label-ok: <reason>` in a comment on

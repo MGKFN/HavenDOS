@@ -141,6 +141,11 @@ include/kernel_elf.h: havendos_pass1.elf
 %.o: %.c include/version.h include/grub_embed.h include/grub_disk_embed.h include/kernel_elf.h include/grub_efi_embed.h
 	$(CC) $(CFLAGS) -c $< -o $@
 
+# v0.9.18.7: the Realtek USB Wi-Fi firmware is built in with .incbin,
+# which -MMD does not see, so name it here.
+RTW_FW = firmware/realtek/rtw8821c_fw.bin
+drivers/rtw8821cu.o drivers/rtw8821cu.pass1.o: $(RTW_FW) include/rtw8821c_table.h
+
 %.o: %.S
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -694,6 +699,11 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -m32 -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -no-pie -o /tmp/hd_tmt tests/test_mt7902.c third_party/bearssl/build/libbearssl.a && \
 	  python3 tools/run_suite.py --name test_mt7902 --min 120 -- /tmp/hd_tmt
+	@echo "── test_rtw8821cu ─────────────────────────"
+	@echo "  v0.9.18.7: the Realtek USB Wi-Fi adapter -- against a pretend RTL8821CU and a WPA2 router"
+	@$(TESTCC) -m32 -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch -Wno-unused-variable \
+	           -no-pie -o /tmp/hd_trtw tests/test_rtw8821cu.c third_party/bearssl/build/libbearssl.a && \
+	  python3 tools/run_suite.py --name test_rtw8821cu --min 100 -- /tmp/hd_trtw
 	@echo "── test_bt ────────────────────────────────"
 	@echo "  v0.9.18: Bluetooth step 1 -- MediaTek's firmware over WMT, HCI up, a scan, against a pretend MT7902"
 	@$(TESTCC) -m32 -Wall -Wno-unused-function -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \

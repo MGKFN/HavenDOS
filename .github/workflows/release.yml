@@ -112,6 +112,19 @@ jobs:
             else echo "::warning::could not fetch $f from kernel.org to compare"; fi
           done
 
+      - name: Realtek RTL8821C firmware is linux-firmware's
+        # v0.9.18.7: built into the kernel for the RTL8821CU USB adapter
+        # (drivers/rtw8821cu.c); the copy came from a GitHub mirror of
+        # linux-firmware. Same rule as MediaTek's: a mismatch stops the
+        # release, an unreachable kernel.org only warns.
+        run: |
+          f=rtw8821c_fw.bin
+          base=https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git/plain/rtw88
+          if curl -fsSL --retry 3 -o "/tmp/$f" "$base/$f"; then
+            if cmp -s "/tmp/$f" "firmware/realtek/$f"; then echo "$f: identical to linux-firmware"
+            else echo "::error::$f differs from linux-firmware"; sha256sum "/tmp/$f" "firmware/realtek/$f"; exit 1; fi
+          else echo "::warning::could not fetch $f from kernel.org to compare"; fi
+
       - name: Bundle
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
         run: sudo python3 tools/make_release_bundle.py
@@ -153,6 +166,8 @@ jobs:
           files+=(firmware/mediatek/WIFI_MT7902_patch_mcu_1_1_hdr.bin firmware/mediatek/WIFI_RAM_CODE_MT7902_1.bin firmware/mediatek/LICENCE.mediatek)
           # v0.9.18: and its Bluetooth firmware, which `bt firmware` downloads (usb/btusb.c)
           files+=(firmware/mediatek/BT_RAM_CODE_MT7902_1_1_hdr.bin)
+          # v0.9.18.7: the notice for the Realtek firmware inside the kernel
+          files+=(firmware/realtek/LICENCE.rtlwifi_firmware.txt firmware/realtek/NOTICE.rtw88.txt)
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }; done
           preflag=(--prerelease=false --latest); [ "$pre" = "true" ] && preflag=(--prerelease)   # v0.9.16.1: Stable is Latest
           if gh release view "$tag" >/dev/null 2>&1; then

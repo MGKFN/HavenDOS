@@ -631,18 +631,8 @@ static int page_accounts(int k, int *sel){
    asked for once, then the network is saved), and the saved ones (D
    forgets). The work is shell/wifimgr.c's and the driver's; this page
    only asks them, and holds the automatic side off while it does. */
-extern int  mt7902_running(void);
-extern int  mt7902_connected(void);
-extern const char *mt7902_ssid(void);
-extern int  mt7902_signal(void);
-extern int  mt7902_link_fast(void);
-extern int  mt7902_netdev(void);
+#include "../include/wlan.h"         /* v0.9.18.7: MT7902 or Realtek USB */
 static void ip_s(uint32_t ip, char *o);
-extern int  mt7902_scan(void (*line)(const char *s));
-extern int  mt7902_scan_count(void);
-extern int  mt7902_scan_entry(int i, char name[33], int *rssi, int *locked, int *joinable);
-extern int  mt7902_join(const char *ssid, const char *pass, void (*line)(const char *s));
-extern int  mt7902_join_pmk(const char *ssid, const uint8_t pmk[32], void (*line)(const char *s));
 extern int  wifimgr_count(void);
 extern const char *wifimgr_name(int i);
 extern int  wifimgr_find(const char *ssid);
@@ -668,8 +658,8 @@ static const char *sig_word(int rssi){
 }
 static int g_wscanned;
 static int page_wifi(int k, int *sel){
-    int have=pci_find_id(0x14C3,0x7902)!=0;
-    int ns = g_wscanned ? mt7902_scan_count() : 0;
+    int have=wlan_present();
+    int ns = g_wscanned ? wlan_scan_count() : 0;
     int nsv = wifimgr_count();
     int room = H-4-12; if(room<2) room=2;                   /* rows the two lists may use */
     int shown = ns < room ? ns : room;
@@ -683,23 +673,23 @@ static int page_wifi(int k, int *sel){
     else if(have && (k=='\n'||k=='\r')){
         wifimgr_busy(1);
         if(*sel==0){
-            if(mt7902_connected()){ wifimgr_disconnect(wifi_line); say(VGA_LIGHT_GREEN,"Wi-Fi is off. Enter turns it back on."); }
-            else if(!nsv){ wifi_line("Searching..."); g_wscanned = mt7902_scan(wifi_line)==0; *sel=3; say(VGA_WHITE,"Choose a network below and press Enter."); }
-            else if(wifimgr_connect_saved(wifi_line)==0){ char m[64]; klog_snprintf(m,sizeof m,"Connected to %s.",mt7902_ssid()); say(VGA_LIGHT_GREEN,m); }
+            if(wlan_connected()){ wifimgr_disconnect(wifi_line); say(VGA_LIGHT_GREEN,"Wi-Fi is off. Enter turns it back on."); }
+            else if(!nsv){ wifi_line("Searching..."); g_wscanned = wlan_scan(wifi_line)==0; *sel=3; say(VGA_WHITE,"Choose a network below and press Enter."); }
+            else if(wifimgr_connect_saved(wifi_line)==0){ char m[64]; klog_snprintf(m,sizeof m,"Connected to %s.",wlan_ssid()); say(VGA_LIGHT_GREEN,m); }
             else say(VGA_YELLOW,g_wline);
         } else if(*sel==1){
             wifimgr_set_auto(!wifimgr_auto());
             say(VGA_LIGHT_GREEN,wifimgr_auto()?"Saved networks are joined by themselves.":"Wi-Fi joins only when you ask.");
         } else if(*sel==2){
             wifi_line("Searching for networks (a few seconds)...");
-            g_wscanned = mt7902_scan(wifi_line)==0;
+            g_wscanned = wlan_scan(wifi_line)==0;
             say(g_wscanned?VGA_LIGHT_GREEN:VGA_YELLOW, g_wscanned?"Done. Choose a network and press Enter.":g_wline);
         } else if(*sel<3+shown){
             char name[33]; int rssi=0, locked=0, ok=0;
-            mt7902_scan_entry(*sel-3,name,&rssi,&locked,&ok);
+            wlan_scan_entry(*sel-3,name,&rssi,&locked,&ok);
             if(!name[0]) say(VGA_YELLOW,"A network with no name cannot be joined from here.");
             else if(!ok) say(VGA_YELLOW,"That kind of network (WEP, WPA, WPA3, enterprise) is not supported yet.");
-            else if(mt7902_connected() && !strcmp(mt7902_ssid(),name)) say(VGA_WHITE,"Already connected to that network.");
+            else if(wlan_connected() && !strcmp(wlan_ssid(),name)) say(VGA_WHITE,"Already connected to that network.");
             else {
                 char pw[64]; int go=1; int r;
                 pw[0]=0;
@@ -707,9 +697,9 @@ static int page_wifi(int k, int *sel){
                 if(!go) say(VGA_WHITE,"Not joined.");
                 else{
                     if(locked && !pw[0]) r = wifimgr_join_saved(name, wifi_line);   /* saved: no password needed */
-                    else r = mt7902_join(name,pw,wifi_line);
+                    else r = wlan_join(name,pw,wifi_line);
                     memset(pw,0,sizeof pw);
-                    if(r==0 && mt7902_connected()){ char m[72]; wifimgr_remember(); klog_snprintf(m,sizeof m,"Connected to %s.",name); say(VGA_LIGHT_GREEN,m); }
+                    if(r==0 && wlan_connected()){ char m[72]; wifimgr_remember(); klog_snprintf(m,sizeof m,"Connected to %s.",name); say(VGA_LIGHT_GREEN,m); }
                     else if(r==-2) say(VGA_YELLOW,"The password is not right (capitals count).");
                     else say(VGA_YELLOW,g_wline[0]?g_wline:"Could not join.");
                 }
@@ -729,23 +719,23 @@ static int page_wifi(int k, int *sel){
     else if(k) return 0;
 
     /* draw (counts again: a join or a scan changed them) */
-    ns = g_wscanned ? mt7902_scan_count() : 0; nsv = wifimgr_count();
+    ns = g_wscanned ? wlan_scan_count() : 0; nsv = wifimgr_count();
     shown = ns < room ? ns : room;
     svshown = nsv < (room-shown>2?room-shown:2) ? nsv : (room-shown>2?room-shown:2);
     nrows = 3 + shown + svshown; if(*sel>=nrows) *sel=nrows-1;
     int y=3;
     if(!have){
         put(PX+1,y++,"This machine has no Wi-Fi card HavenDOS knows.",VGA_YELLOW,VGA_BLACK);
-        put(PX+1,y++,"Supported: the MediaTek MT7902 (the HP 15).",VGA_DARK_GREY,VGA_BLACK);
+        put(PX+1,y++,"Supported: MT7902 (HP 15), Realtek 8821CU USB stick.",VGA_DARK_GREY,VGA_BLACK);
         return 1;
     }
     char v[64];
-    if(mt7902_connected()){
-        klog_snprintf(v,sizeof v,"On: %s (%s%s)",mt7902_ssid(),sig_word(mt7902_signal()),mt7902_link_fast()?", 802.11n":"");
+    if(wlan_connected()){
+        klog_snprintf(v,sizeof v,"On: %s (%s%s)",wlan_ssid(),sig_word(wlan_signal()),wlan_link_fast()?", 802.11n":"");
         row(y++,*sel==0,"Wi-Fi",v,VGA_LIGHT_GREEN);
     } else row(y++,*sel==0,"Wi-Fi",wifimgr_is_off()?"Off (Enter: on)":nsv?"Not connected (Enter: join)":"Not connected (Enter: search)",VGA_YELLOW);
     row(y++,*sel==1,"Join saved ones by itself",wifimgr_auto()?"On":"Off",VGA_WHITE);
-    if(mt7902_connected() && netdev_active()==mt7902_netdev()){
+    if(wlan_connected() && netdev_active()==wlan_netdev()){
         char b[24]; ip_s(net_get_ip(),b); info(y++,"Address",b,VGA_WHITE);
     }
     row(y++,*sel==2,"Search for networks",0,VGA_WHITE);
@@ -753,8 +743,8 @@ static int page_wifi(int k, int *sel){
     put(PX+1,y++,g_wscanned?"Networks around":"Networks around: Search first",VGA_DARK_GREY,VGA_BLACK);
     for(int i=0;i<shown;i++){
         char name[33]; int rssi=0, locked=0, ok=0;
-        mt7902_scan_entry(i,name,&rssi,&locked,&ok);
-        int cur = mt7902_connected() && !strcmp(mt7902_ssid(),name);
+        wlan_scan_entry(i,name,&rssi,&locked,&ok);
+        int cur = wlan_connected() && !strcmp(wlan_ssid(),name);
         klog_snprintf(v,sizeof v,"%s%s%s",cur?"connected, ":wifimgr_find(name)>=0?"saved, ":"",sig_word(rssi),
                       !ok?", not supported":locked?", password":", open");
         row(y++,*sel==3+i,name[0]?name:"(no name)",v,ok?VGA_WHITE:VGA_DARK_GREY);
@@ -763,7 +753,7 @@ static int page_wifi(int k, int *sel){
     put(PX+1,y++,nsv?"Saved networks (D forgets one)":"Saved networks: none yet -- join one and it is kept",VGA_DARK_GREY,VGA_BLACK);
     for(int i=0;i<svshown;i++){
         const char *nm=wifimgr_name(i);
-        row(y++,*sel==3+shown+i,nm,mt7902_connected()&&!strcmp(mt7902_ssid(),nm)?"connected":"Enter joins",VGA_WHITE);
+        row(y++,*sel==3+shown+i,nm,wlan_connected()&&!strcmp(wlan_ssid(),nm)?"connected":"Enter joins",VGA_WHITE);
     }
     return 1;
 }

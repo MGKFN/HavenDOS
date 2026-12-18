@@ -844,10 +844,10 @@ static void quick_paint(int x0, int y0, int x1, int y1)
     char v[48], n[12];
     /* v0.9.16: Wi-Fi -- the row opens Settings' Wi-Fi page */
     {
-        extern int mt7902_connected(void); extern const char *mt7902_ssid(void);
+        extern int wlan_connected(void); extern const char *wlan_ssid(void);
         extern int wifimgr_is_off(void); extern int wifimgr_count(void);
         const char *w;
-        if (mt7902_connected()) { strcpy(v, mt7902_ssid()); w = v; }
+        if (wlan_connected()) { strcpy(v, wlan_ssid()); w = v; }
         else w = wifimgr_is_off() ? "Off" : wifimgr_count() ? "Not connected" : "Set up in Settings";
         Q_wifi_y = y;
         q_row(&y, "net", "Wi-Fi", w, -3, bg);

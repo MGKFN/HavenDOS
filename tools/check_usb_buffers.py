@@ -64,6 +64,10 @@ DRIVERS = [
      "a usbmux packet, sent with usb_bulk()"),
     ("usb/usbmux.c", "MUX_BUF", "async",
      "a usbmux packet, read with usb_bulk_poll()"),
+    ("drivers/rtw8821cu.c", "RTWU_TX_BUF", "sync",
+     "a Realtek USB Wi-Fi frame or firmware chunk, sent with usb_bulk()"),
+    ("drivers/rtw8821cu.c", "RTWU_RX_BUF", "async",
+     "a Realtek USB Wi-Fi receive, read with usb_bulk_poll()"),
 ]
 
 

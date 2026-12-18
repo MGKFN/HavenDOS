@@ -330,6 +330,15 @@ def main():
         if rms:
             shutil.copy2(os.path.join(rdir, rms[-1]), os.path.join(stage, "docs"))
 
+    # v0.9.18.7: the kernel carries Realtek's RTL8821C firmware, whose
+    # licence asks that its notice travel with every binary copy.
+    # The driver's own BSD-3 notice (from rtw88) goes with it.
+    for f in ("LICENCE.rtlwifi_firmware.txt", "NOTICE.rtw88.txt"):
+        p = os.path.join(ROOT, "firmware", "realtek", f)
+        if not os.path.exists(p):
+            fail("missing firmware/realtek/%s" % f)
+        shutil.copy2(p, os.path.join(stage, "docs"))
+
     upd_readme = os.path.join(ROOT, "rescue", "README-UPDATE.md")
     if os.path.exists(upd_readme):
         shutil.copy2(upd_readme, os.path.join(stage, "update"))

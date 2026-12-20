@@ -1,10 +1,26 @@
 # HavenDOS — handoff, 20 December 2026
 
-Current release: **v0.9.18.8** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.9** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
+
+## v0.9.18.9 (20 Dec 2026): three threads combined (Kyan asked for one release)
+
+- Menus and the X button (branch fix-menus-and-close-button, e6c06d0): menus
+  close on an outside click, right-click elsewhere moves the menu, X no longer
+  opens Start. harness/menus_09188.py 8/8.
+- Music without stutters + internet radio (branch music-radio-smooth, 2538f10):
+  timer-fed HDA from a 2 s decoded buffer, `radio` and Music > Radio.
+  test_sound floor fixed to 34 (the branch said 35 but has 34 checks).
+  harness/radio_09188.py: 12/13 here, the "no underrun during an 8 MB copy"
+  check fails in this container on the music branch alone too (220-327
+  underruns while the capture shows no gap).
+- Tethering (usb/ethernet.c): after 3 failed sends in a row the interface is
+  claimed again (bring_up -> SET_INTERFACE alt 1) and the frame retried, max 5
+  times; DHCP failure text shows the USB error. HP 20 Dec: link up, every DHCP
+  send -1. Cause unknown; asked for `save usb eth` + `save dmesg`.
 
 ## v0.9.18.8 (20 Dec 2026): home Wi-Fi, Realtek driver CD
 

@@ -356,7 +356,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  the mixer: decoded ahead, fed from the timer, no gap while the main path is busy"
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tsnd tests/test_sound.c && \
-	  python3 tools/run_suite.py --name test_sound --min 35 -- /tmp/hd_tsnd
+	  python3 tools/run_suite.py --name test_sound --min 34 -- /tmp/hd_tsnd
 	@echo "── test_radio ─────────────────────────────"
 	@echo "  internet radio: radio-browser.info's station list, read"
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \

@@ -13,7 +13,10 @@
 
    Keys: Space play/pause, Enter play, N next, P previous, Left/Right
    10 s back/forward, + and - volume, S shuffle, R repeat, F5 rescan,
-   Esc closes (the music goes on).
+   Tab Library/Radio, Esc closes (the music goes on).
+
+   v0.9.18.8: the Radio tab -- genres, a search by name, the stations
+   radio-browser.info knows (shell/radio.c); double click plays one.
    ════════════════════════════════════════════════════════════════════ */
 #include "../include/pxui.h"
 #include "../include/wm.h"
@@ -21,6 +24,7 @@
 #include "../include/toast.h"
 #include "../include/sound.h"
 #include "../include/player.h"
+#include "../include/radio.h"
 
 extern void  vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t));
 extern int   usbv_present(void);
@@ -85,6 +89,58 @@ static void walk(const char *dir, int depth)
 }
 
 static int g_mark = -1;                /* the row marked as playing */
+
+/* ── v0.9.18.8: the Radio tab ────────────────────────────────────── */
+static int  g_tab;                     /* 0 the library, 1 the radio */
+static char g_rrow[RADIO_MAX][140];
+static const char *g_ritems[RADIO_MAX];
+static int  g_rn, g_rsel, g_rtop, g_rfocus;
+static char g_rquery[48];
+static char g_rstatus[120] = "Pick a genre, or search for a station by name.";
+static const char *const g_genres[] = { "Metal", "Rock", "Pop", "Hip hop", "Dance", "Lo-fi", "Jazz", "Classical", "Dutch" };
+#define NGENRES ((int)(sizeof g_genres / sizeof g_genres[0]))
+
+static void radio_rows(void)
+{
+    g_rn = radio_count();
+    for (int i = 0; i < g_rn; i++) {
+        const radio_station_t *st = radio_get(i);
+        strcpy(g_rrow[i], player_is_radio() && !strcmp(player_radio_station(), st->name) ? "> " : "");
+        strncat(g_rrow[i], st->name, 70);
+        strcat(g_rrow[i], "    ");
+        strncat(g_rrow[i], st->info, 139 - strlen(g_rrow[i]));
+        g_ritems[i] = g_rrow[i];
+    }
+}
+
+/* kind 0 genre, 1 name, 2 country; the window says so first, as it blocks */
+static void radio_find(int kind, const char *what)
+{
+    int n = radio_search(kind, what);
+    g_rsel = 0; g_rtop = 0;
+    radio_rows();
+    if (n < 0) { strcpy(g_rstatus, "Could not get the station list: "); strncat(g_rstatus, radio_error(), 80); }
+    else if (n == 0) { strcpy(g_rstatus, "No MP3 stations found for \""); strncat(g_rstatus, what, 40); strcat(g_rstatus, "\"."); }
+    else {
+        utoa((uint32_t)n, g_rstatus, 10);
+        strcat(g_rstatus, n == 1 ? " station" : " stations");
+        strcat(g_rstatus, ", most listened-to first. Double click one to play it.");
+    }
+}
+
+static void radio_start(int i)
+{
+    if (!snd_ready()) { toast_error("No sound card is working: `sound` in the Shell says why"); return; }
+    if (radio_play(i) < 0) {
+        char m[140]; strcpy(m, "Cannot play this station: "); strncat(m, radio_error(), 100);
+        toast_error(m);
+        strncpy(g_rstatus, m, sizeof g_rstatus - 1);
+    } else {
+        strcpy(g_rstatus, "Playing ");
+        strncat(g_rstatus, radio_get(i)->name, 80);
+    }
+    radio_rows();
+}
 
 static void row_text(int i)
 {
@@ -245,14 +301,20 @@ void app_music(void)
 
         /* header */
         pxui_text_px(pad, pad, "Music", lh + 8, 1, t->text, t->bg, W / 2);
-        {
+        if (g_tab == 0) {
             char s[80]; utoa((uint32_t)g_n, s, 10);
             strcat(s, g_n == 1 ? " song" : " songs");
             if (!snd_ready()) strcat(s, "   -   no sound card is working");
             pxui_text(pad, pad + lh + 12, s, t->muted, t->bg, W - 2 * pad - 130);
         }
         prect_t b_scan = { W - pad - 120, pad + 4, 120, lh + 14 };
-        int act_scan = pxui_button(b_scan, "Rescan", 0, 1, &in);
+        int act_scan = g_tab == 0 ? pxui_button(b_scan, "Rescan", 0, 1, &in) : 0;
+        /* v0.9.18.8: Library | Radio */
+        int tabw = pxui_text_w("Library") + 30;
+        int tabx = pad + pxui_text_w("Music") * 2 + 40;
+        prect_t b_lib = { tabx, pad + 4, tabw, lh + 14 }, b_rad = { tabx + tabw + 6, pad + 4, tabw, lh + 14 };
+        int act_lib = pxui_button(b_lib, "Library", g_tab == 0, 1, &in);
+        int act_rad = pxui_button(b_rad, "Radio", g_tab == 1, 1, &in);
 
         /* the now-playing panel at the bottom */
         int ph = lh * 4 + 70;
@@ -263,11 +325,30 @@ void app_music(void)
         /* the library */
         int ly = pad + 2 * lh + 26;
         prect_t lr = { pad, ly, W - 2 * pad, H - ph - ly - pad };
-        int opened = 0;
-        if (g_n) opened = pxui_list(lr, g_items, g_n, &sel, &top, 1, &in);
+        int opened = 0, r_opened = 0, act_genre = -1, act_search = 0;
+        if (g_tab == 1) {
+            /* the genres, a search box, what was found */
+            int gx = pad, gy = pad + lh + 26;           /* under the tabs */
+            int sy = gy + lh + 20;                       /* the status line */
+            for (int gi = 0; gi < NGENRES; gi++) {
+                int bw = pxui_text_w(g_genres[gi]) + 22;
+                if (gx + bw > W - pad - 260) break;
+                prect_t gb = { gx, gy, bw, lh + 12 };
+                if (pxui_button(gb, g_genres[gi], 0, 1, &in)) act_genre = gi;
+                gx += bw + 6;
+            }
+            prect_t tf = { W - pad - 250, gy, 160, lh + 12 };
+            int done = pxui_textfield(tf, g_rquery, sizeof g_rquery, &g_rfocus, "Station name", &in);
+            prect_t sb = { W - pad - 82, gy, 82, lh + 12 };
+            act_search = pxui_button(sb, "Search", 1, g_rquery[0] != 0, &in) || (done && g_rquery[0]);
+            pxui_text(pad, sy, g_rstatus, t->muted, t->bg, W - 2 * pad);
+            prect_t rl = { pad, sy + lh + 8, W - 2 * pad, H - ph - sy - lh - 8 - pad };
+            if (g_rn) r_opened = pxui_list(rl, g_ritems, g_rn, &g_rsel, &g_rtop, !g_rfocus, &in);
+            else px_fill(rl.x, rl.y, rl.w, rl.h, t->bg);
+        } else if (g_n) opened = pxui_list(lr, g_items, g_n, &sel, &top, 1, &in);
         else {
             pxui_text(pad, ly + 8, "No music found. Put MP3 or WAV files on a USB stick, a CD or this PC,", t->muted, t->bg, W - 2 * pad);
-            pxui_text(pad, ly + 8 + lh + 4, "then press Rescan.", t->muted, t->bg, W - 2 * pad);
+            pxui_text(pad, ly + 8 + lh + 4, "then press Rescan, or listen to the Radio.", t->muted, t->bg, W - 2 * pad);
         }
 
         /* now playing: title, artist, format */
@@ -290,12 +371,14 @@ void app_music(void)
         /* progress: click to seek */
         uint32_t pos = player_pos_ms(), len = player_len_ms();
         char a[16], b[16]; tstr(pos, a); tstr(len, b);
+        int live = player_is_radio();
+        if (live) strcpy(b, "LIVE");
         int tw = pxui_text_w("00:00") + 8;
         prect_t bar = { pad + tw, y + lh / 2 - 3, W - 2 * pad - 2 * tw, 6 };
         pxui_text(pad, y, a, t->muted, t->panel, tw);
         pxui_text(W - pad - tw + 8, y, b, t->muted, t->panel, tw);
         px_round(bar.x, bar.y, bar.w, bar.h, 3, t->raised, t->panel);
-        int fill = len ? (int)((uint64_t)bar.w * pos / len) : 0;
+        int fill = live ? bar.w : len ? (int)((uint64_t)bar.w * pos / len) : 0;
         if (fill > 0) px_round(bar.x, bar.y, fill, bar.h, 3, t->accent, t->panel);
         px_round(bar.x + fill - 6, bar.y - 4, 13, 13, 6, t->accent, t->panel);
         prect_t barhit = { bar.x, bar.y - 8, bar.w, bar.h + 16 };
@@ -355,9 +438,43 @@ void app_music(void)
         /* acting on this frame's input */
         int key = in.key;
         memset(&in, 0, sizeof in);
+        if (act_lib || (key == '\t' && g_tab == 1)) { g_tab = 0; g_rfocus = 0; continue; }
+        if (act_rad || (key == '\t' && g_tab == 0)) { g_tab = 1; radio_rows(); continue; }
+        if (g_tab == 1 && (act_genre >= 0 || act_search)) {
+            /* say so before the window waits on the network */
+            strcpy(g_rstatus, "Asking radio-browser.info for stations...");
+            if (pxui_begin()) {
+                const pxui_theme_t *t2 = pxui_theme();
+                int ly2 = pad + lh + 26 + lh + 20;
+                prect_t st = { pad, ly2, pxui_w() - 2 * pad, lh + 4 };
+                pxui_fill(st, t2->bg);
+                pxui_text(pad, ly2, g_rstatus, t2->accent, t2->bg, pxui_w() - 2 * pad);
+                pxui_present_rect(st);
+                pxui_end();
+            }
+            if (act_genre == NGENRES - 1) radio_find(2, "NL");
+            else if (act_genre >= 0) radio_find(0, g_genres[act_genre]);
+            else { radio_find(1, g_rquery); g_rfocus = 0; }
+            continue;
+        }
+        if (g_tab == 1 && (r_opened || ((key == '\r' || key == '\n') && !g_rfocus)) && g_rn) {
+            strcpy(g_rstatus, "Connecting to "); strncat(g_rstatus, radio_get(g_rsel)->name, 80); strcat(g_rstatus, "...");
+            if (pxui_begin()) {
+                const pxui_theme_t *t2 = pxui_theme();
+                int ly2 = pad + lh + 26 + lh + 20;
+                prect_t st = { pad, ly2, pxui_w() - 2 * pad, lh + 4 };
+                pxui_fill(st, t2->bg);
+                pxui_text(pad, ly2, g_rstatus, t2->accent, t2->bg, pxui_w() - 2 * pad);
+                pxui_present_rect(st);
+                pxui_end();
+            }
+            radio_start(g_rsel);
+            continue;
+        }
+        if (g_tab == 1 && g_rfocus && key >= 0 && key != 0x1B) { ch = player_changes(); if (wait_tick(&in, 250, ch) == 0x1B) break; continue; }
         if (act_scan || key == 0x13F) { scan(); if (sel >= g_n) sel = 0; continue; }
         if (opened && g_n) { play_from(sel); continue; }
-        if (key == '\r' || key == '\n') { if (g_n) play_from(sel); continue; }
+        if (g_tab == 0 && (key == '\r' || key == '\n')) { if (g_n) play_from(sel); continue; }
         if (act_play || key == ' ') {
             if (st == PLAYER_STOPPED && g_n && player_queue_count() == 0) play_from(sel);
             else if (st == PLAYER_STOPPED && g_n && player_index() < 0) play_from(sel);

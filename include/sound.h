@@ -16,11 +16,15 @@
      - up to SND_VOICES short EFFECTS: system sounds and `beep`,
        copied in whole, mixed over the stream.
 
-   No work runs from an interrupt, for the reason include/kpoll.h gives.
-   What that costs: if nothing calls kernel_poll() for longer than the
-   fill-ahead (SND_AHEAD_MS), the card reaches silence -- the part of
-   the ring it has already played is zeroed as it goes, so a stall is a
-   gap, never the last half second again.
+   v0.9.18.8: the work is split in two (kernel/sound.c has the
+   argument). The DECODE half runs from kernel_poll() and keeps a FIFO
+   of SND_FIFO_MS of ready 48 kHz sound; the FEED half copies from it
+   into the ring from the timer interrupt (snd_irq) for an output that
+   allows it (irq_feed), SND_IRQ_AHEAD_MS ahead of the card. So the main
+   path may be away for two seconds -- a USB read, an app opening, a
+   Wi-Fi scan -- before anything is heard. If the card ever does reach
+   unfed ring, the part it has already played is zeroed as it goes, so
+   a stall is a gap, never the last half second again.
 
    Volume is applied in software, after mixing (0..100, a curve that
    sounds even), and mute is a flag beside it, so unmuting comes back at
@@ -32,6 +36,8 @@
 
 #define SND_RATE        48000
 #define SND_AHEAD_MS    250       /* how far ahead of the card we fill   */
+#define SND_IRQ_AHEAD_MS 200      /* ...when the timer interrupt fills it */
+#define SND_FIFO_MS     2000      /* decoded sound kept ready             */
 
 /* the back-end a card driver gives the mixer */
 typedef struct {
@@ -42,6 +48,9 @@ typedef struct {
     void     (*service)(void);                /* jack sense etc., ~2x a second */
     void     (*stop)(void);
     int      (*start)(void);
+    int        irq_feed;   /* v0.9.18.8: 1 = pos() is a register read, safe
+                              to call from the timer interrupt (HD Audio);
+                              0 = fed from snd_work() only (USB) */
 } snd_out_t;
 
 /* drivers register their output; the mixer plays through the chosen one */
@@ -55,6 +64,7 @@ int  snd_output_select(int i);
 int  snd_init(void);                          /* probe cards, register kpoll */
 int  snd_ready(void);                         /* an output is playing        */
 void snd_work(void);                          /* the kpoll client            */
+void snd_irq(void);                           /* v0.9.18.8: the timer's feed */
 
 /* volume 0..100, mute; saved with the settings */
 int  snd_volume(void);
@@ -99,3 +109,5 @@ int  snd_tone(uint32_t hz, uint32_t ms);
 uint32_t snd_underruns(void);
 uint32_t snd_fills(void);
 uint32_t snd_ahead_ms(void);                  /* how much is queued now */
+uint32_t snd_fifo_ms(void);                   /* v0.9.18.8: decoded, waiting */
+uint32_t snd_irq_feeds(void);                 /* times the timer fed the card */

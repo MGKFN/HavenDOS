@@ -485,7 +485,7 @@ static int hda_start_out(void) { return stream_start(); }
 static void hda_stop_out(void) { stream_stop(); }
 
 static snd_out_t g_out = {
-    g_name, g_ring, RING_BYTES, hda_pos, hda_service, hda_stop_out, hda_start_out
+    g_name, g_ring, RING_BYTES, hda_pos, hda_service, hda_stop_out, hda_start_out, 1
 };
 
 /* is this PCI function an HD Audio controller? */

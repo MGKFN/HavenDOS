@@ -44,6 +44,19 @@ const char *player_format(void);                  /* "MP3 192 kb/s, 44.1 kHz" */
 const char *player_error(void);
 uint32_t player_changes(void);                    /* counts track/state changes, for redraws */
 
+/* v0.9.18.8: internet radio. shell/radio.c connects and feeds the bytes;
+   begin returns an id that changes with every station, so radio.c can
+   tell that the player has moved on (stopped, or a song from the
+   library) and hang up. */
+int  player_radio_begin(const char *station);      /* the id, or -1 */
+int  player_radio_id(void);                        /* 0 when not playing radio */
+int  player_is_radio(void);
+const char *player_radio_station(void);
+int  player_radio_feed(const uint8_t *d, uint32_t n);   /* 0, or -2: not MP3 */
+void player_radio_title(const char *t);            /* "Artist - Song" from the stream */
+void player_radio_end(void);                       /* the connection closed */
+uint32_t player_radio_buffered_ms(void);
+
 /* the file types it plays, by name */
 int  player_can_play(const char *name);
 

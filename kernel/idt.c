@@ -277,6 +277,13 @@ void irq_register(int n, irq_cb_t h) { if(n>=0&&n<16) irq_handlers[n]=h; }
 extern void pit_tick(void);   /* in pit.c */
 extern uint32_t get_ticks(void);  /* in pit.c */
 extern void kpoll_tick(void); /* in kpoll.c -- counts and flags, no work */
+/* v0.9.18.8: the one piece of work the tick does. kernel/sound.c's feed
+   copies ready sound into the card's ring: integer only, its own state,
+   no allocation, no driver buffer -- and the only way music survives a
+   main path that is busy for longer than a quarter of a second. Weak, so
+   a build or test without the mixer links. */
+extern void snd_irq(void) __attribute__((weak));
+static inline void snd_irq_call(void){ if(snd_irq) snd_irq(); }
 
 /* ── v0.8.8 "Helios": WHAT IRQ0 DOES, AND WHAT IT MUST NOT ───────────
  *
@@ -309,7 +316,7 @@ void irq_handler(regs_t *r) {
         extern int lapic_timer_active(void);
         extern void lapic_eoi(void);
         if(lapic_timer_active()){
-            static uint32_t m; pit_tick(); if(++m % 10u == 0) kpoll_tick();
+            static uint32_t m; pit_tick(); if(++m % 10u == 0){ kpoll_tick(); snd_irq_call(); }
             if(irq_handlers[0]) irq_handlers[0]();
             lapic_eoi();
             return;
@@ -323,7 +330,7 @@ void irq_handler(regs_t *r) {
     if(r->int_no == 0xFF) return;
     int irq = (int)r->int_no - 32;
     /* v0.9.15: the PIT runs at 1000 Hz now; kpoll keeps its 100 */
-    if(irq == 0){ static uint32_t n; pit_tick(); if(++n % 10u == 0) kpoll_tick(); }
+    if(irq == 0){ static uint32_t n; pit_tick(); if(++n % 10u == 0){ kpoll_tick(); snd_irq_call(); } }
     if(irq >= 0 && irq < 16 && irq_handlers[irq])
         irq_handlers[irq]();
     /* Send EOI */

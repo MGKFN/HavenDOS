@@ -32,6 +32,7 @@ extern uint32_t get_ticks(void);
 #define FMT_NONE 0
 #define FMT_WAV  1
 #define FMT_MP3  2
+#define FMT_RADIO 3              /* v0.9.18.8: MP3 arriving over the network */
 #define PLAYER_MAX_FILE (48u * 1024u * 1024u)
 
 /* ── the queue ───────────────────────────────────────────────────── */
@@ -61,9 +62,11 @@ static int16_t  g_pcm[MINIMP3_MAX_SAMPLES_PER_FRAME];
 static int      g_pn, g_pi, g_pch;       /* frames in g_pcm, next, its channels */
 static uint32_t g_base;                  /* source frame the stream started at */
 
+static void radio_free(void);
 static void close_file(void)
 {
     snd_stream_stop();
+    radio_free();
     if (g_data) kfree(g_data);
     if (g_fi) kfree(g_fi);
     g_data = 0; g_fi = 0; g_len = 0; g_fmt = FMT_NONE;
@@ -308,12 +311,186 @@ static int mp3_pull(int16_t *out, int frames)
     return k;
 }
 
+static int radio_pull(int16_t *out, int frames);
+static void ended(void);
 static int pull(int16_t *out, int frames, void *ctx)
 {
     (void)ctx;
+    if (g_fmt == FMT_RADIO) return radio_pull(out, frames);
     if (g_fmt == FMT_WAV) return wav_pull(out, frames);
     if (g_fmt == FMT_MP3) return mp3_pull(out, frames);
     return 0;
+}
+
+
+/* ── internet radio (v0.9.18.8) ──────────────────────────────────────
+   shell/radio.c owns the connection and hands the bytes over here as
+   they arrive (player_radio_feed, from its kpoll client); this side
+   keeps them in a buffer and decodes a frame at a time as the mixer
+   asks. A buffer that is empty while the connection is still open is
+   "not yet" (pull returns -1), not the end: the mixer asks again.
+
+   The sound starts once RADIO_PREBUF bytes are in (about 1.5 s at
+   128 kb/s), so a slow moment on the network is not heard at once.
+   Paused, the buffer keeps filling up to RADIO_BUF (a minute at
+   128 kb/s) and play picks up where it paused; past that the oldest
+   goes. */
+#define RADIO_BUF    (1024u * 1024u)
+#define RADIO_PREBUF (24u * 1024u)
+static uint8_t *g_rb;                    /* the bytes, [g_rrd, g_rwr) */
+static uint32_t g_rrd, g_rwr;
+static int      g_rstarted, g_reof, g_rid;
+static uint32_t g_rframes, g_rdrops;
+static char     g_rstation[96];
+
+static void radio_free(void)
+{
+    if (g_rb) kfree(g_rb);
+    g_rb = 0; g_rrd = g_rwr = 0; g_rstarted = 0; g_reof = 0;
+}
+
+int player_radio_begin(const char *station)
+{
+    close_file();
+    g_qn = 0; g_cur = -1; g_hn = 0;
+    g_rb = (uint8_t *)kmalloc(RADIO_BUF);
+    if (!g_rb) { strcpy(g_err, "not enough memory for the radio"); g_state = PLAYER_STOPPED; g_changes++; return -1; }
+    g_rrd = g_rwr = 0; g_rstarted = 0; g_reof = 0; g_rframes = 0; g_rdrops = 0;
+    g_fmt = FMT_RADIO; g_rate = 0; g_ch = 0; g_err[0] = 0;
+    strncpy(g_rstation, station ? station : "Radio", sizeof g_rstation - 1);
+    g_rstation[sizeof g_rstation - 1] = 0;
+    strcpy(g_title, g_rstation);
+    g_artist[0] = g_album[0] = 0;
+    strcpy(g_fmtname, "Connecting...");
+    mp3dec_init(&g_dec);
+    g_pn = g_pi = 0;
+    g_base = 0;
+    g_state = PLAYER_PLAYING;
+    g_rid++;
+    g_changes++;
+    return g_rid;
+}
+int player_radio_id(void) { return g_fmt == FMT_RADIO ? g_rid : 0; }
+int player_is_radio(void) { return g_fmt == FMT_RADIO; }
+const char *player_radio_station(void) { return g_fmt == FMT_RADIO ? g_rstation : ""; }
+
+void player_radio_title(const char *t)
+{
+    if (g_fmt != FMT_RADIO || !t) return;
+    /* "Artist - Song": the song as the title, the artist and station under it */
+    const char *dash = strstr(t, " - ");
+    if (dash && dash - t < 60) {
+        int al = (int)(dash - t);
+        memcpy(g_artist, t, (size_t)al); g_artist[al] = 0;
+        strncpy(g_title, dash + 3, sizeof g_title - 1); g_title[sizeof g_title - 1] = 0;
+    } else if (t[0]) {
+        strncpy(g_title, t, sizeof g_title - 1); g_title[sizeof g_title - 1] = 0;
+        g_artist[0] = 0;
+    } else { strcpy(g_title, g_rstation); g_artist[0] = 0; }
+    strncpy(g_album, g_rstation, sizeof g_album - 1); g_album[sizeof g_album - 1] = 0;
+    g_changes++;
+}
+
+/* the first decodable frame says the rate and the channels */
+static int radio_probe(void)
+{
+    mp3dec_t d; mp3dec_init(&d);
+    mp3dec_frame_info_t info;
+    uint32_t p = g_rrd;
+    while (p < g_rwr) {
+        int n = mp3dec_decode_frame(&d, g_rb + p, (int)(g_rwr - p), 0, &info);
+        if (!info.frame_bytes) return 0;
+        if (n > 0 && info.hz) {
+            g_rate = info.hz; g_ch = info.channels;
+#ifndef PLAYER_HOST_TEST
+            klog_snprintf(g_fmtname, sizeof g_fmtname, "Live radio, MP3 %d kb/s, %u.%u kHz",
+                          info.bitrate_kbps, (uint32_t)g_rate / 1000u, (uint32_t)g_rate % 1000u / 100u);
+#endif
+            return 1;
+        }
+        p += (uint32_t)info.frame_bytes;
+    }
+    return 0;
+}
+
+int player_radio_feed(const uint8_t *d, uint32_t n)
+{
+    if (g_fmt != FMT_RADIO || !g_rb) return -1;
+    if (n > RADIO_BUF) { d += n - RADIO_BUF; n = RADIO_BUF; }
+    if (g_rwr + n > RADIO_BUF) {
+        /* move what is unread to the front; drop the oldest if it still
+           does not fit (a long pause) -- the decoder finds the next frame */
+        uint32_t have = g_rwr - g_rrd;
+        if (have + n > RADIO_BUF) { uint32_t drop = have + n - RADIO_BUF; g_rrd += drop; have -= drop; g_rdrops++; }
+        memmove(g_rb, g_rb + g_rrd, have);
+        g_rrd = 0; g_rwr = have;
+    }
+    memcpy(g_rb + g_rwr, d, n);
+    g_rwr += n;
+    if (!g_rstarted && g_rwr - g_rrd >= RADIO_PREBUF) {
+        if (!radio_probe()) {
+            if (g_rwr - g_rrd >= 256u * 1024u) { strcpy(g_err, "this station does not send MP3"); return -2; }
+            return 0;
+        }
+        g_rstarted = 1;
+        g_pn = g_pi = 0;
+        snd_stream_start(pull, 0, g_rate, g_ch);
+        snd_stream_on_end(ended);
+        if (g_state == PLAYER_PAUSED) snd_stream_pause(1);
+        g_changes++;
+    }
+    return 0;
+}
+
+void player_radio_end(void) { if (g_fmt == FMT_RADIO) g_reof = 1; }
+uint32_t player_radio_buffered_ms(void)
+{
+    if (g_fmt != FMT_RADIO) return 0;
+    /* by the bit rate of the stream, near enough */
+    return (g_rwr - g_rrd) / 16u;          /* 128 kb/s = 16 bytes a ms */
+}
+
+static int radio_decode_next(void)
+{
+    for (int guard = 0; guard < 64; guard++) {
+        uint32_t have = g_rwr - g_rrd;
+        /* a whole frame and the next header, unless nothing more is coming */
+        if (have < 4096u && !g_reof) return -1;
+        if (!have) return 0;
+        mp3dec_frame_info_t info;
+        int n = mp3dec_decode_frame(&g_dec, g_rb + g_rrd, (int)have, g_pcm, &info);
+        if (!info.frame_bytes) {
+            if (g_reof) { g_rrd = g_rwr; return 0; }
+            /* nothing decodable in what is here: keep the tail, wait */
+            if (have > 16384u) g_rrd = g_rwr - 16384u;
+            return -1;
+        }
+        g_rrd += (uint32_t)info.frame_bytes;
+        if (n <= 0) continue;
+        g_rframes++;
+        g_pn = n; g_pi = 0; g_pch = info.channels;
+        return 1;
+    }
+    return -1;
+}
+
+static int radio_pull(int16_t *out, int frames)
+{
+    int k = 0;
+    while (k < frames) {
+        if (g_pi >= g_pn) {
+            int r = radio_decode_next();
+            if (r <= 0) { if (k) break; return r < 0 ? -1 : 0; }
+        }
+        while (k < frames && g_pi < g_pn) {
+            if (g_ch == 2) {
+                out[k * 2]     = g_pcm[g_pi * g_pch];
+                out[k * 2 + 1] = g_pcm[g_pi * g_pch + (g_pch == 2)];
+            } else out[k] = g_pch == 2 ? (int16_t)(((int)g_pcm[g_pi * 2] + g_pcm[g_pi * 2 + 1]) / 2) : g_pcm[g_pi];
+            k++; g_pi++;
+        }
+    }
+    return k;
 }
 
 /* ── opening and playing ─────────────────────────────────────────── */
@@ -422,6 +599,11 @@ static void push_hist(int i)
 static void ended(void)
 {
     if (g_state != PLAYER_PLAYING) return;
+    if (g_fmt == FMT_RADIO) {               /* the station hung up */
+        strcpy(g_err, "the station stopped sending");
+        close_file(); g_state = PLAYER_STOPPED; g_changes++;
+        return;
+    }
     if (g_repeat == 2) { start_index(g_cur); return; }
     /* a file that would not open is skipped, but not forever */
     for (int tries = 0; tries < 8; tries++) {
@@ -494,7 +676,7 @@ void player_prev(void)
 
 void player_seek_ms(uint32_t ms)
 {
-    if (g_fmt == FMT_NONE) return;
+    if (g_fmt == FMT_NONE || g_fmt == FMT_RADIO) return;
     uint32_t want = (uint32_t)((uint64_t)ms * (uint32_t)g_rate / 1000u);
     if (g_fmt == FMT_WAV) {
         uint32_t total = g_wbytes / (uint32_t)g_wblock;
@@ -527,6 +709,7 @@ int  player_index(void) { return g_state == PLAYER_STOPPED && g_fmt == FMT_NONE 
 
 uint32_t player_len_ms(void)
 {
+    if (g_fmt == FMT_RADIO) return 0;
     if (g_fmt == FMT_WAV) return (uint32_t)((uint64_t)(g_wbytes / (uint32_t)g_wblock) * 1000u / (uint32_t)g_rate);
     if (g_fmt == FMT_MP3) return (uint32_t)((uint64_t)g_nfr * (uint32_t)g_spf * 1000u / (uint32_t)g_rate);
     return 0;
@@ -539,6 +722,7 @@ uint32_t player_pos_ms(void)
     uint64_t ahead = (uint64_t)snd_ahead_ms() * (uint32_t)g_rate / 1000u;
     if (g_state == PLAYER_PLAYING && f > (uint64_t)g_base + ahead) f -= ahead;
     uint32_t ms = (uint32_t)(f * 1000u / (uint32_t)g_rate), len = player_len_ms();
+    if (g_fmt == FMT_RADIO) return ms;      /* live: how long it has played */
     return ms > len ? len : ms;
 }
 

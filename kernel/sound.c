@@ -20,6 +20,7 @@
 #include "../include/string.h"
 #include "../include/sound.h"
 #include "../include/klog.h"
+#include "../include/kpoll_asm.h"
 
 extern void *kmalloc(size_t);
 extern void  kfree(void *);
@@ -49,10 +50,10 @@ static void cfg_save(void){}
 #define SND_MAX_OUT 4
 static const snd_out_t *g_outs[SND_MAX_OUT];
 static int  g_nout;
-static int  g_cur = -1;
+static volatile int g_cur = -1;
 static uint32_t g_w;            /* our write offset in the ring, bytes */
 static uint32_t g_last;         /* the card's position at the last run */
-static int  g_started;
+static volatile int g_started;
 static uint32_t g_underruns, g_fills, g_runs;
 
 /* ── volume ──────────────────────────────────────────────────────
@@ -85,96 +86,212 @@ static uint32_t gain_q16(void)
     return (uint32_t)((uint32_t)g_vol * (uint32_t)g_vol * 65536u / 10000u);
 }
 
-/* ── the stream ──────────────────────────────────────────────────── */
+/* ── the stream ──────────────────────────────────────────────────────
+   v0.9.18.8: TWO HALVES, SO A BUSY MOMENT IS NOT A GAP.
+
+   Until now one kpoll client did everything: decode, resample, mix into
+   the card's ring, 250 ms ahead. Anything that kept kernel_poll() from
+   running for longer than that -- a USB stick being read (kpoll_enter
+   refuses the poll for the whole transfer), an app opening, a Wi-Fi
+   scan, the next song being loaded -- and the card played silence.
+   That is the stutter "when something happens".
+
+   Now:
+     DECODE (task context, snd_work): pulls from the player, resamples
+     to 48 kHz stereo and fills a FIFO SND_FIFO_MS deep. Floating point
+     (minimp3) lives only here.
+
+     FEED (interrupt context, snd_irq, every 10 ms from the timer, for an
+     output that says it can be fed from there -- HD Audio): copies from
+     the FIFO and the effects into the ring, a short way ahead of the
+     card. Integer only, no allocation, touches nothing but this file's
+     own state and the ring. kpoll.h's rule is about shared buffers that
+     are not reentrant; this half shares none -- the FIFO has one writer
+     (decode) and one reader (feed), each owning its own counter.
+
+   So the music survives the main path being away for SND_FIFO_MS, not
+   250 ms. An output that cannot be fed from an interrupt (a USB headset:
+   its pos() queues isochronous transfers on the xHCI) is fed from
+   snd_work as before. */
 static snd_pull_fn g_pull;
 static void *g_ctx;
-static int  g_srate = SND_RATE, g_sch = 2, g_paused, g_ended;
+static int  g_srate = SND_RATE, g_sch = 2;
+static volatile int g_paused;
+static int  g_ended;              /* pull() returned 0 (decode side) */
 static uint32_t g_step;          /* source frames per output frame, 16.16 */
 static uint32_t g_frac;          /* position between s0 and s1, 16.16    */
 static int16_t  g_s0[2], g_s1[2];/* the two source frames around us      */
 static int      g_have1;
-static uint32_t g_consumed;
+static int      g_adv;           /* the frame at (s0,s1,frac) is written: step on */
 #define SBUF_FRAMES 1152
 static int16_t  g_sbuf[SBUF_FRAMES * 2];
 static int      g_sn, g_si;      /* frames in g_sbuf, next one to take   */
 
+/* the FIFO: 48 kHz stereo, decoded and resampled */
+#define FIFO_FRAMES ((uint32_t)(SND_RATE / 1000u * SND_FIFO_MS))
+static int16_t  g_fifo[FIFO_FRAMES * 2];
+static volatile uint32_t g_fw;   /* frames written, ever (decode)        */
+static volatile uint32_t g_fr;   /* frames read, ever (feed)             */
+static volatile int g_src_done;  /* decode: nothing more is coming       */
+static volatile int g_drained;   /* feed: ...and the FIFO is empty       */
+static volatile int g_flush;     /* feed: drop what is queued in the ring */
+static volatile uint32_t g_consumed_out;  /* stream frames fed, at 48 kHz */
+
+#define BARRIER() __asm__ volatile("" ::: "memory")
+
+/* the stream is about to change under the feed: stop it looking */
+static uint32_t stream_lock(void)   { return kpoll_irq_save(); }
+static void stream_unlock(uint32_t f){ kpoll_irq_restore(f); }
+
+static void fifo_reset(void)
+{
+    g_fw = g_fr = 0; g_src_done = 0; g_drained = 0; g_consumed_out = 0;
+}
+
 void snd_stream_start(snd_pull_fn pull, void *ctx, int rate, int channels)
 {
+    uint32_t f = stream_lock();
     g_pull = 0;                  /* no snd_work() sees half a setup */
     g_ctx = ctx;
     g_srate = rate > 0 ? rate : SND_RATE;
     g_sch = channels == 1 ? 1 : 2;
     g_step = (uint32_t)(((uint64_t)g_srate << 16) / SND_RATE);
-    g_frac = 0; g_have1 = 0; g_sn = g_si = 0; g_consumed = 0;
+    g_frac = 0; g_have1 = 0; g_sn = g_si = 0; g_adv = 0;
     g_paused = 0; g_ended = 0;
     g_s0[0] = g_s0[1] = g_s1[0] = g_s1[1] = 0;
+    fifo_reset();
+    g_flush = 1;                 /* a new song or a seek is heard now, not after the old queue */
     g_pull = pull;
+    stream_unlock(f);
 }
-void snd_stream_stop(void) { g_pull = 0; g_ended = 0; g_paused = 0; }
+void snd_stream_stop(void)
+{
+    uint32_t f = stream_lock();
+    g_pull = 0; g_ended = 0; g_paused = 0;
+    fifo_reset();
+    g_flush = 1;
+    stream_unlock(f);
+}
 static void (*g_end_fn)(void);
 void snd_stream_on_end(void (*fn)(void)) { g_end_fn = fn; }
-int  snd_stream_active(void) { return g_pull != 0 && !g_ended; }
+int  snd_stream_active(void) { return g_pull != 0 && !g_drained; }
 void snd_stream_pause(int p) { g_paused = p ? 1 : 0; }
 int  snd_stream_paused(void) { return g_paused; }
-uint32_t snd_stream_frames_out(void) { return g_consumed; }
-
-/* the next source frame, as stereo; 0 at the end of the stream */
-static int src_next(int16_t *lr)
+uint32_t snd_stream_frames_out(void)
 {
-    if (g_si >= g_sn) {
-        if (!g_pull) return 0;
-        int n = g_pull(g_sbuf, SBUF_FRAMES, g_ctx);
-        if (n <= 0) { g_ended = 1; return 0; }
-        if (n > SBUF_FRAMES) n = SBUF_FRAMES;
-        g_sn = n; g_si = 0;
+    return (uint32_t)((uint64_t)g_consumed_out * (uint32_t)g_srate / SND_RATE);
+}
+uint32_t snd_fifo_ms(void) { return (g_fw - g_fr) * 1000u / SND_RATE; }
+
+/* Make sure `need` source frames are waiting in g_sbuf. 0 if they are
+   not: the stream has ended (g_ended), or -- v0.9.18.8, internet radio --
+   pull() returned -1, "nothing yet, ask again". */
+static int src_have(int need)
+{
+    while (g_sn - g_si < need) {
+        if (!g_pull || g_ended) return 0;
+        int rem = g_sn - g_si;
+        if (rem > 0 && g_si > 0) memmove(g_sbuf, g_sbuf + g_si * g_sch, (size_t)rem * (size_t)g_sch * 2u);
+        g_si = 0; g_sn = rem;
+        int n = g_pull(g_sbuf + rem * g_sch, SBUF_FRAMES - rem, g_ctx);
+        if (n < 0) return 0;                       /* not yet */
+        if (n == 0) { g_ended = 1; return 0; }
+        if (n > SBUF_FRAMES - rem) n = SBUF_FRAMES - rem;
+        g_sn = rem + n;
     }
+    return 1;
+}
+static void src_take(int16_t *lr)
+{
     if (g_sch == 1) { lr[0] = lr[1] = g_sbuf[g_si]; }
     else { lr[0] = g_sbuf[g_si * 2]; lr[1] = g_sbuf[g_si * 2 + 1]; }
     g_si++;
-    g_consumed++;
-    return 1;
 }
 
-/* mix `n` output frames of the stream into acc (L,R interleaved) */
+/* DECODE: up to `max` output frames into the FIFO; how many it wrote.
+   (g_s0, g_s1, g_frac) is always the NEXT output frame; after writing
+   it, stepping on may need source frames that have not arrived (radio),
+   so the step waits in g_adv until they have. */
+static uint32_t stream_decode(uint32_t max)
+{
+    if (!g_pull || g_src_done) return 0;
+    uint32_t room = FIFO_FRAMES - (g_fw - g_fr);
+    if (max > room) max = room;
+    if (!g_have1) {
+        if (!src_have(2)) { if (g_ended) g_src_done = 1; return 0; }
+        src_take(g_s0); src_take(g_s1); g_have1 = 1;
+    }
+    uint32_t w = g_fw, n = 0;
+    while (n < max) {
+        if (g_adv) {
+            uint32_t nf = g_frac + g_step;
+            int need = (int)(nf >> 16);
+            if (need && !src_have(need)) break;   /* ended, or not yet */
+            g_frac = nf & 0xFFFFu;
+            for (int k = 0; k < need; k++) {
+                g_s0[0] = g_s1[0]; g_s0[1] = g_s1[1];
+                src_take(g_s1);
+            }
+            g_adv = 0;
+        }
+        int16_t *d = &g_fifo[(w % FIFO_FRAMES) * 2];
+        int32_t f = (int32_t)(g_frac >> 1);          /* 15 bits */
+        d[0] = (int16_t)(g_s0[0] + (((g_s1[0] - g_s0[0]) * f) >> 15));
+        d[1] = (int16_t)(g_s0[1] + (((g_s1[1] - g_s0[1]) * f) >> 15));
+        w++; n++;
+        g_adv = 1;
+    }
+    BARRIER();                   /* the samples before the count */
+    g_fw = w;
+    if (g_ended) { BARRIER(); g_src_done = 1; }
+    return n;
+}
+
+/* FEED: `n` output frames of the stream into acc (L,R interleaved) */
 static void stream_mix(int32_t *acc, int n)
 {
-    if (!g_pull || g_paused || g_ended) return;
-    if (!g_have1) {
-        if (!src_next(g_s0)) return;
-        if (!src_next(g_s1)) { g_s1[0] = g_s0[0]; g_s1[1] = g_s0[1]; }
-        g_have1 = 1;
+    if (g_paused || g_flush) return;
+    uint32_t r = g_fr, have = g_fw - r;
+    BARRIER();
+    if (!have) return;
+    if ((uint32_t)n > have) n = (int)have;
+    for (int i = 0; i < n; i++, r++) {
+        const int16_t *s = &g_fifo[(r % FIFO_FRAMES) * 2];
+        acc[i * 2] += s[0]; acc[i * 2 + 1] += s[1];
     }
-    for (int i = 0; i < n; i++) {
-        int32_t f = (int32_t)(g_frac >> 1);          /* 15 bits */
-        acc[i * 2]     += g_s0[0] + (((g_s1[0] - g_s0[0]) * f) >> 15);
-        acc[i * 2 + 1] += g_s0[1] + (((g_s1[1] - g_s0[1]) * f) >> 15);
-        g_frac += g_step;
-        while (g_frac >= 65536u) {
-            g_frac -= 65536u;
-            g_s0[0] = g_s1[0]; g_s0[1] = g_s1[1];
-            if (!src_next(g_s1)) { if (g_ended) return; }
-        }
-    }
+    BARRIER();
+    g_fr = r;
+    g_consumed_out += (uint32_t)n;
 }
 
-/* ── effects ─────────────────────────────────────────────────────── */
+/* ── effects ─────────────────────────────────────────────────────────
+   A voice is published by snd_effect (task context) by setting pcm
+   last, consumed by the feed, and freed by snd_work once the feed has
+   marked it done -- the feed may run in an interrupt, where nothing is
+   freed. */
 #define SND_VOICES 6
-typedef struct { int16_t *pcm; uint32_t frames, at; int fresh; } voice_t;   /* 48 kHz stereo */
+typedef struct { int16_t *volatile pcm; uint32_t frames, at; volatile int fresh, done; } voice_t;   /* 48 kHz stereo */
 static voice_t g_v[SND_VOICES];
+
+static void voices_reap(void)
+{
+    for (int v = 0; v < SND_VOICES; v++)
+        if (g_v[v].pcm && g_v[v].done) {
+            int16_t *p = g_v[v].pcm;
+            uint32_t f = stream_lock();
+            g_v[v].pcm = 0; g_v[v].done = 0;
+            stream_unlock(f);
+            kfree(p);
+        }
+}
 
 int snd_effect(const int16_t *pcm, uint32_t frames, int rate, int channels)
 {
     if (!pcm || !frames || rate <= 0) return 0;
     if (channels != 1) channels = 2;
+    voices_reap();
     uint64_t outn = ((uint64_t)frames * SND_RATE + (uint32_t)rate - 1) / (uint32_t)rate;
     if (outn > SND_RATE * 30u) outn = SND_RATE * 30u;          /* 30 s at most */
-    int slot = -1;
-    for (int i = 0; i < SND_VOICES; i++) if (!g_v[i].pcm) { slot = i; break; }
-    if (slot < 0) {                                            /* the oldest goes */
-        uint32_t best = 0; slot = 0;
-        for (int i = 0; i < SND_VOICES; i++) if (g_v[i].at >= best) { best = g_v[i].at; slot = i; }
-        kfree(g_v[slot].pcm); g_v[slot].pcm = 0;
-    }
     int16_t *o = (int16_t *)kmalloc((size_t)outn * 4u);
     if (!o) return 0;
     uint32_t step = (uint32_t)(((uint64_t)(uint32_t)rate << 16) / SND_RATE), pos = 0;
@@ -188,7 +305,20 @@ int snd_effect(const int16_t *pcm, uint32_t frames, int rate, int channels)
             o[i * 2 + c] = (int16_t)(a + (((b - a) * (int32_t)f) >> 15));
         }
     }
-    g_v[slot].frames = (uint32_t)outn; g_v[slot].at = 0; g_v[slot].fresh = 1; g_v[slot].pcm = o;
+    int16_t *old = 0;
+    uint32_t fl = stream_lock();
+    int slot = -1;
+    for (int i = 0; i < SND_VOICES; i++) if (!g_v[i].pcm) { slot = i; break; }
+    if (slot < 0) {                                            /* the oldest goes */
+        uint32_t best = 0; slot = 0;
+        for (int i = 0; i < SND_VOICES; i++) if (g_v[i].at >= best) { best = g_v[i].at; slot = i; }
+        old = g_v[slot].pcm;
+    }
+    g_v[slot].frames = (uint32_t)outn; g_v[slot].at = 0; g_v[slot].fresh = 1; g_v[slot].done = 0;
+    BARRIER();
+    g_v[slot].pcm = o;
+    stream_unlock(fl);
+    if (old) kfree(old);
     return 1;
 }
 
@@ -196,18 +326,18 @@ static void effects_mix(int32_t *acc, int n)
 {
     for (int v = 0; v < SND_VOICES; v++) {
         voice_t *p = &g_v[v];
-        if (!p->pcm) continue;
+        if (!p->pcm || p->done) continue;
         int k = 0;
         while (k < n && p->at < p->frames) {
             acc[k * 2]     += p->pcm[p->at * 2];
             acc[k * 2 + 1] += p->pcm[p->at * 2 + 1];
             k++; p->at++;
         }
-        if (p->at >= p->frames) { kfree(p->pcm); p->pcm = 0; }
+        if (p->at >= p->frames) p->done = 1;
     }
 }
 
-/* ── the fill ────────────────────────────────────────────────────── */
+/* ── the feed ────────────────────────────────────────────────────── */
 #define CHUNK 256
 static int32_t g_acc[CHUNK * 2];
 
@@ -245,36 +375,41 @@ static void mix_into(const snd_out_t *o, uint32_t frames)
 
 static int any_voice(void)
 {
-    for (int v = 0; v < SND_VOICES; v++) if (g_v[v].pcm) return 1;
+    for (int v = 0; v < SND_VOICES; v++) if (g_v[v].pcm && !g_v[v].done) return 1;
     return 0;
 }
 
-extern void uaudio_poll(void) __attribute__((weak));
-void snd_work(void)
-{
-    if (uaudio_poll) uaudio_poll();          /* USB headsets come and go */
-    if (g_cur < 0) return;
-    const snd_out_t *o = g_outs[g_cur];
-    if (!o || !o->ring || !g_started) return;
-    g_runs++;
-    if (o->service && (g_runs % 50u) == 0) o->service();
+static volatile int g_feeding;   /* the feed is running (never nests) */
+static uint32_t g_irq_feeds;
 
+/* Keep the ring filled ahead of the card. From snd_irq() for an output
+   that may be fed from an interrupt, else from snd_work(). */
+static void feed(const snd_out_t *o, uint32_t ahead_ms)
+{
     uint32_t rb = o->ring_bytes;
     uint32_t pos = o->pos() & ~3u;
     if (pos >= rb) pos = 0;
     ring_zero(o, g_last, pos);
     g_last = pos;
 
-    if (g_pull && g_ended) { g_pull = 0; g_ended = 0; if (g_end_fn) g_end_fn(); }
-
-    uint32_t target = (SND_RATE * SND_AHEAD_MS / 1000u) * 4u;
+    uint32_t target = (SND_RATE * ahead_ms / 1000u) * 4u;
     if (target > rb / 2) target = rb / 2;
     uint32_t lead = 4u * 480u;                 /* 10 ms: where a new sound starts */
     uint32_t ahead = (g_w + rb - pos) % rb;
     int overtaken = ahead > rb / 2 + target / 2;
-    int active = any_voice() || (g_pull && !g_paused && !g_ended);
+    int streaming = g_pull && !g_paused && !g_drained;
+    int active = any_voice() || streaming;
+    if (g_flush) {
+        /* a new song, a seek or a stop: what was queued for the old one
+           goes, and the new one starts 10 ms ahead of the card */
+        if (!overtaken && ahead > lead) ring_zero(o, (pos + lead) % rb, g_w);
+        g_w = (pos + lead) % rb;
+        ahead = lead;
+        overtaken = 0;
+        g_flush = 0;
+    }
     if (overtaken) {
-        if (active) g_underruns++;             /* nothing polled for too long */
+        if (active) g_underruns++;             /* nothing fed for too long */
         g_w = (pos + lead) % rb;
         ahead = lead;
     }
@@ -283,13 +418,12 @@ void snd_work(void)
         return;
     }
     /* a sound that has just started goes in 10 ms ahead of the card,
-       over what is already queued, instead of after it: a click or a
-       ding 250 ms late is heard as late */
+       over what is already queued, instead of after it */
     if (ahead > lead) {
         uint32_t gq = gain_q16(), from = (pos + lead) % rb, n = (ahead - lead) / 4u;
         for (int v = 0; v < SND_VOICES; v++) {
             voice_t *p = &g_v[v];
-            if (!p->pcm || !p->fresh) continue;
+            if (!p->pcm || !p->fresh || p->done) continue;
             uint32_t at = from;
             for (uint32_t i = 0; i < n && p->at < p->frames; i++) {
                 int16_t *d = (int16_t *)(o->ring + at);
@@ -300,15 +434,73 @@ void snd_work(void)
                 p->at++;
                 at = (at + 4u) % rb;
             }
-            if (p->at >= p->frames) { kfree(p->pcm); p->pcm = 0; }
+            if (p->at >= p->frames) p->done = 1;
         }
     }
     for (int v = 0; v < SND_VOICES; v++) g_v[v].fresh = 0;
-    if (ahead < target) { mix_into(o, (target - ahead) / 4u); g_fills++; }
-    /* the stream ran out while mixing: tell its owner, here and not
-       from inside pull(), so it can start the next one */
-    if (g_pull && g_ended) {
-        g_pull = 0; g_ended = 0;
+    if (ahead < target) {
+        uint32_t want = (target - ahead) / 4u;
+        /* the stream alone: only as far as there is decoded sound for.
+           Silence written now would be played before the music that is
+           about to be decoded -- a song would start 120 ms late, and a
+           FIFO that ran dry would leave a hole later instead of now. */
+        if (streaming && !any_voice() && !g_flush) {
+            uint32_t have = g_fw - g_fr;
+            BARRIER();
+            /* all of it is in the ring, and the card has played it: the
+               owner may start the next song (whose start drops what is
+               queued, so this waits until nothing is) */
+            if (!have && g_src_done && ahead <= lead) g_drained = 1;
+            if (want > have) want = have;
+        }
+        if (want) { mix_into(o, want); g_fills++; }
+    }
+}
+
+/* INTERRUPT CONTEXT: kernel/idt.c, every 10 ms, beside kpoll_tick() */
+void snd_irq(void)
+{
+    if (g_feeding || !g_started || g_cur < 0) return;
+    const snd_out_t *o = g_outs[g_cur];
+    if (!o || !o->ring || !o->irq_feed) return;
+    g_feeding = 1;
+    g_irq_feeds++;
+    feed(o, SND_IRQ_AHEAD_MS);
+    g_feeding = 0;
+}
+uint32_t snd_irq_feeds(void) { return g_irq_feeds; }
+
+extern void uaudio_poll(void) __attribute__((weak));
+void snd_work(void)
+{
+    if (uaudio_poll) uaudio_poll();          /* USB headsets come and go */
+    voices_reap();
+    /* decode ahead: at most 200 ms of sound a run, so a song starting
+       fills the FIFO in a tenth of a second without holding the desktop */
+    if (g_pull) stream_decode(SND_RATE / 5u);
+    if (g_cur < 0) return;
+    const snd_out_t *o = g_outs[g_cur];
+    if (!o || !o->ring || !g_started) return;
+    g_runs++;
+    if (o->service && (g_runs % 50u) == 0) o->service();
+
+    if (!o->irq_feed) {
+        g_feeding = 1;
+        feed(o, SND_AHEAD_MS);
+        g_feeding = 0;
+    } else if (g_irq_feeds == 0 && g_runs > 100) {
+        /* no timer interrupt has fed it in a second (a machine whose tick
+           does not reach snd_irq): feed from here, as before */
+        uint32_t f = stream_lock();
+        g_feeding = 1;
+        feed(o, SND_AHEAD_MS);
+        g_feeding = 0;
+        stream_unlock(f);
+    }
+    /* the stream ran out and the card has had all of it: tell its
+       owner, here and not from inside pull(), so it can start the next */
+    if (g_pull && g_drained) {
+        g_pull = 0; g_drained = 0;
         if (g_end_fn) g_end_fn();
     }
 }
@@ -323,11 +515,15 @@ uint32_t snd_ahead_ms(void)
     return ((g_w + o->ring_bytes - pos) % o->ring_bytes) / 4u * 1000u / SND_RATE;
 }
 
-/* ── outputs ─────────────────────────────────────────────────────── */
+/* ── outputs ─────────────────────────────────────────────────────────
+   g_started is cleared before anything about the outputs changes, so
+   the feed in the interrupt leaves them alone until it is set again. */
 static int out_begin(int i)
 {
     const snd_out_t *o = g_outs[i];
     g_started = 0;
+    BARRIER();
+    while (g_feeding) BARRIER();
     if (!o) return -1;
     memset(o->ring, 0, o->ring_bytes);
     if (o->start && o->start() < 0) return -1;
@@ -335,6 +531,7 @@ static int out_begin(int i)
     if (g_last >= o->ring_bytes) g_last = 0;
     g_w = (g_last + 4u * 480u) % o->ring_bytes;
     g_cur = i;
+    BARRIER();
     g_started = 1;
     return 0;
 }
@@ -343,11 +540,15 @@ int snd_register(const snd_out_t *o)
 {
     if (!o || g_nout >= SND_MAX_OUT) return -1;
     for (int i = 0; i < g_nout; i++) if (g_outs[i] == o) return i;
+    uint32_t f = stream_lock();
     int i = g_nout++;
     g_outs[i] = o;
-    klog(KLOG_INFO, "sound: output %d is %s", i, o->name);
+    stream_unlock(f);
+    klog(KLOG_INFO, "sound: output %d is %s%s", i, o->name,
+         o->irq_feed ? " (fed from the timer)" : "");
     /* the first output, or a newly plugged one (a USB headset): play through it */
     if (g_cur < 0 || i > 0) {
+        g_started = 0;
         if (g_cur >= 0 && g_outs[g_cur]->stop) g_outs[g_cur]->stop();
         if (out_begin(i) < 0) { g_cur = -1; g_started = 0; }
     }
@@ -360,11 +561,19 @@ void snd_unregister(const snd_out_t *o)
     for (int i = 0; i < g_nout; i++) if (g_outs[i] == o) k = i;
     if (k < 0) return;
     int was = (k == g_cur);
-    if (was) { g_started = 0; if (o->stop) o->stop(); }
+    uint32_t f = stream_lock();
+    int started = g_started;
+    g_started = 0;
+    stream_unlock(f);
+    if (was && o->stop) o->stop();
+    f = stream_lock();
     for (int i = k; i + 1 < g_nout; i++) g_outs[i] = g_outs[i + 1];
     g_outs[--g_nout] = 0;
-    if (was) { g_cur = -1; if (g_nout) out_begin(0); }
-    else if (g_cur > k) g_cur--;
+    if (!was && g_cur > k) g_cur--;
+    if (was) g_cur = -1;
+    else g_started = started;
+    stream_unlock(f);
+    if (was && g_nout) out_begin(0);
 }
 
 int  snd_output_count(void) { return g_nout; }
@@ -374,6 +583,7 @@ int  snd_output_select(int i)
 {
     if (i < 0 || i >= g_nout) return -1;
     if (i == g_cur) return 0;
+    g_started = 0;
     if (g_cur >= 0 && g_outs[g_cur]->stop) g_outs[g_cur]->stop();
     return out_begin(i);
 }

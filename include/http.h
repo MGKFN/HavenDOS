@@ -62,3 +62,23 @@ const char *http_strerror(int err);
 
 /* v0.9.12.2: how many times the last http_get() resumed a stalled download */
 int http_last_resumes(void);
+
+/* v0.9.18.8: a body that does not end (internet radio). Open blocks
+   (DNS, connect, TLS, headers, up to 5 redirects); read never waits and
+   returns audio only -- chunked framing and ICY metadata are taken out,
+   the stream's current title kept in `title`. */
+typedef struct {
+    int      fd, tls, status, chunked, kbps;
+    char     ctype[64], name[96], title[128];
+    uint32_t title_changes, bytes;
+    /* the reader's state */
+    uint32_t metaint, meta_left, meta_want;
+    int      meta_len_next, meta_have;
+    char     meta[512];
+    int      chunk_state;
+    uint32_t chunk_left;
+    int      raw_n, raw_at;
+} http_stream_t;
+int  http_stream_open(const char *url, http_stream_t *st);   /* 200, another status, or HTTP_ERR_* */
+int  http_stream_read(http_stream_t *st, uint8_t *out, int cap);   /* bytes (0 = none yet), -1 closed */
+void http_stream_close(http_stream_t *st);

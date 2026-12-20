@@ -702,6 +702,31 @@ int msc_probe(void)
 
 int msc_rescan(void){ return msc_probe(); }
 
+/* v0.9.18.8: a USB Wi-Fi stick that first shows up as a "driver CD"
+   (Realtek 0bda:1a2b) is told to eject: PREVENT ALLOW MEDIUM REMOVAL
+   (allow), then START STOP UNIT with LoEj -- usb_modeswitch's
+   StandardEject. Sent here rather than by the Wi-Fi driver, because this
+   driver already claimed the interface and keeps the CBW tags. The stick
+   drops off the bus once it obeys, so the second status may never come. */
+int msc_eject_usb(uint16_t vid, uint16_t pid)
+{
+    if (!g_probed) msc_probe();
+    for (int i = 0; i < g_nmsc; i++) {
+        msc_dev_t *m = &g_msc[i];
+        if (!m->valid || m->dev.vendor != vid || m->dev.product != pid) continue;
+        static const uint8_t allow[6] = { 0x1e, 0, 0, 0, 0, 0 };
+        static const uint8_t stop[6]  = { 0x1b, 0, 0, 0, 0x02, 0 };
+        uint32_t res = 0;
+        int a = bot_cmd(m, allow, 6, 0, 0, 0, &res);
+        int b = bot_cmd(m, stop, 6, 0, 0, 0, &res);
+        klog(KLOG_INFO, "USB MSC %4x:%4x: eject sent (allow %d, stop %d)", (uint32_t)vid, (uint32_t)pid, a, b);
+        m->valid = 0;
+        ra_drop();
+        return 0;
+    }
+    return -1;
+}
+
 /* Lazily probe, so a caller that asks before the boot sequence reached
    msc_probe() gets an answer rather than zero. fs/blkdev.c's scan is
    such a caller: fat16_init() runs it, and on some paths that is before

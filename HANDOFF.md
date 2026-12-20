@@ -1,10 +1,27 @@
-# HavenDOS — handoff, 18 December 2026
+# HavenDOS — handoff, 20 December 2026
 
-Current release: **v0.9.18.7** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.8** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
+
+## v0.9.18.8 (20 Dec 2026): home Wi-Fi, Realtek driver CD
+
+- MT7902 (drivers/mt7902.c): a failed join is undone like Linux -- roc_abort()
+  (UNI_ROC_ABORT tag 1, token 1, dbdc 0xff), bss_join_(0), sta_rec_remove().
+  The ROC is also given back after a successful join and in leave(). Before,
+  the card stayed on the router's channel: at Kyan's grandma's (Ziggo) every
+  later scan took 6.8 s and heard only ch 10-11.
+- join_common tries up to 3 routers with the SSID: 5 GHz first when rssi >= -70,
+  then strongest; moves on only on no answer (rc -5 auth/ROC, -4 assoc).
+- remember_scan(): BSSes heard in the last 2 min are appended to g_bss after
+  the printed list, "(heard N s ago)". wifimgr tries each saved name once.
+- Realtek: eject of the driver CD (0bda:1a2b) goes through msc_eject_usb()
+  (usb/msc.c owns the interface), waits 9 s. No adapter: rtwu_list_usb() lists
+  every USB device (wlan.c none(), rtwu_start, rtwu_probe).
+- NOT confirmed on hardware: HP at grandma's, friend's 8821CU (no `usb -vv` yet).
+  Open: "layout: Settings drew 20280 cells outside 90x24" on the HP.
 
 ## v0.9.18.7 (18 Dec 2026): Realtek RTL8821CU USB Wi-Fi
 

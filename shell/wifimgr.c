@@ -231,11 +231,17 @@ int wifimgr_connect_saved(void (*line)(const char *s))
     if (!wlan_running() && wlan_start(line) < 0) return -1;
     if (wlan_scan(line) < 0) return -1;
     int n = wlan_scan_count();
+    static char tried[8][33]; int ntried = 0;
     for (int i = 0; i < n; i++) {                  /* strongest first */
         char name[33]; int joinable = 0;
         if (!wlan_scan_entry(i, name, 0, 0, &joinable) || !joinable || !name[0]) continue;
         int k = wifimgr_find(name);
         if (k < 0) continue;
+        /* v0.9.18.8: a name once -- a join already tries each router with it */
+        int seen = 0;
+        for (int t = 0; t < ntried; t++) if (!strcmp(tried[t], name)) seen = 1;
+        if (seen) continue;
+        if (ntried < 8) memcpy(tried[ntried++], name, 33);
         if (wlan_join_pmk(name, g_net[k].pmk, line) == 0) {
             g_off = 0;
             /* the newest-used first */

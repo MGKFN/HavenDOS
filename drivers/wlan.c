@@ -49,6 +49,7 @@ extern int  mt7902_rate_auto(void);
 
 /* drivers/rtw8821cu.c */
 extern int  rtwu_present(void);
+extern void rtwu_list_usb(line_fn line);
 extern int  rtwu_probe(line_fn line);
 extern int  rtwu_start(line_fn line);
 extern int  rtwu_status(line_fn line);
@@ -89,7 +90,7 @@ static int which(void)
 
 static void none(line_fn line)
 {
-    if (line) line("No supported Wi-Fi card (HavenDOS knows MT7902 and Realtek RTL8821CU USB).");
+    if (line) { line("No supported Wi-Fi card (HavenDOS knows MT7902 and Realtek RTL8821CU USB)."); rtwu_list_usb(line); }
 }
 
 int wlan_present(void) { return which() != W_NONE; }

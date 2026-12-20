@@ -28,6 +28,10 @@ uint64_t msc_sectors(int i);       /* in 512-byte sectors               */
 int      msc_readonly(int i);
 int      msc_removable(int i);     /* the SCSI RMB bit                  */
 int      msc_is_cd(int i);         /* v0.9.17: a CD/DVD drive (type 05) */
+/* v0.9.18.8: usb_modeswitch's StandardEject to the device vid:pid, through
+   this driver (it owns the interface and its command tags). 0 when the
+   eject went out, -1 when no such device is driven here. */
+int      msc_eject_usb(uint16_t vid, uint16_t pid);
 uint32_t msc_blocksize(int i);     /* the DEVICE's block size           */
 const char *msc_vendor(int i);
 const char *msc_product(int i);

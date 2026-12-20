@@ -102,7 +102,10 @@ static uint8_t sim_eth_rx[1600]; static uint16_t sim_eth_rx_len; static int sim_
 int netdev_register(const netdev_ops_t *ops, uint8_t kind, int unit) { (void)unit; sim_nd_ops = ops; sim_nd_kind = kind; return 0; }
 int netdev_set_active(int i) { sim_nd_active = i; return 0; }
 static int sim_unpinned, sim_cfg_src = -1;
-static int sim_router_gone;   /* v0.9.16.1: the router hears nothing */
+static int sim_router_gone;
+static int sim_roc_aborts;     /* v0.9.18.8: UNI_ROC_ABORT seen */
+static uint32_t sim_now_ms;
+uint32_t boot_ms(void) { return sim_now_ms; }   /* v0.9.16.1: the router hears nothing */
 void netdev_unpin(void) { sim_unpinned++; }
 void net_config_source_set(int s) { sim_cfg_src = s; }
 static int sim_bcast_flag = 1;
@@ -226,7 +229,8 @@ static void sim_cmd(const uint8_t *m, uint32_t len)
         if (ucid == 2 && len >= 48 + 24 && m[48 + 4] == 0 && m[48 + 8]) { sim_bss_join_ok = !memcmp(m + 48 + 18, "\x10\x20\x30\x40\x50\x01", 6) && m[48 + 16] == 0; }
         uint8_t body[8] = { (uint8_t)ucid, 0, 0, 0, 0, 0, 0, 0 };
         sim_event(7, m[39], body, 8);
-        if (ucid == 0x27) {                           /* ROC: then the grant, unsolicited */
+        if (ucid == 0x27 && m[48 + 4] == 1) { if (m[48 + 6] == 12 && m[48 + 9] == 1 && m[48 + 10] == 0xff) sim_roc_aborts++; }
+        else if (ucid == 0x27) {                      /* ROC: then the grant, unsolicited */
             sim_roc_ch = m[48 + 10]; sim_roc_type = m[48 + 19];
             if (!sim_no_grant) { uint8_t g[16] = { 0 }; sim_event(7, 0, g, 16);
                 uint32_t nn = sim_reg[(0xd4504u) / 4]; int idx = (sim_rx_dma + (int)nn - 1) % (int)nn;
@@ -910,6 +914,56 @@ int main(void)
     out[0] = 0; sim_bad_mic = 0;
     r = mt7902_join("HavenNet", "wrongpass1", line);
     ok("a wrong password is still a wrong password (no 802.11n retry)", r < 0 && !strstr(out, "Trying again"));
+
+    /* ── 0.9.18.8: a router that does not answer gives the channel back,
+       and the other router of the same name is tried ── */
+    printf("\n  0.9.18.8: no answer, other routers, scan memory\n");
+    mt7902_disconnect(line);
+    r = mt7902_scan(line);
+    {   int a0 = sim_roc_aborts, rm0 = sim_starec_removed;
+        sim_router_gone = 1; out[0] = 0;
+        r = mt7902_join("HavenNet", "havenpass", line);
+        ok("no answer to authentication: fails, says so", r < 0 && strstr(out, "No answer to authentication"));
+        ok("... the channel (ROC) is given back: UNI_ROC_ABORT, token 1", sim_roc_aborts == a0 + 1);
+        ok("... and the station record is removed", sim_starec_removed > rm0);
+        sim_router_gone = 0; }
+    {   int a0 = sim_roc_aborts;
+        sim_no_grant = 1; out[0] = 0;
+        r = mt7902_join("HavenNet", "havenpass", line);
+        ok("no ROC grant: nothing to give back", r < 0 && sim_roc_aborts == a0);
+        sim_no_grant = 0; }
+    {   /* a 5 GHz side of HavenNet at -60 dBm that never answers (the sim's router is only ...:01) */
+        int n = g_nbss, a0 = sim_roc_aborts;
+        g_bss[n] = g_bss[0]; g_bss[n].bssid[5] = 0x02; g_bss[n].ch = 36; g_bss[n].rssi = -60; g_nbss = n + 1;
+        out[0] = 0;
+        r = mt7902_join("HavenNet", "havenpass", line);
+        ok("two routers named HavenNet: the 5 GHz one first (-60 dBm beats -48 at 2.4 GHz)", strstr(out, "10:20:30:40:50:02, channel 36") != 0);
+        ok("... no answer there: the other one is tried and joined", r == 0 && strstr(out, "Trying the other HavenNet router: 10:20:30:40:50:01, channel 6") && mt7902_connected());
+        ok("... the first router's channel was given back", sim_roc_aborts >= a0 + 1);
+        mt7902_disconnect(line);
+        g_bss[n].rssi = -75; out[0] = 0;
+        r = mt7902_join("HavenNet", "havenpass", line);
+        ok("a weak 5 GHz side (-75 dBm) comes after the strong 2.4 GHz one", r == 0 && strstr(out, "10:20:30:40:50:01, channel 6") && !strstr(out, "Trying the other"));
+        mt7902_disconnect(line);
+        g_nbss = n; }
+    {   /* a router that refuses is an answer: no other router is tried */
+        int n = g_nbss;
+        g_bss[n] = g_bss[0]; g_bss[n].bssid[5] = 0x03; g_bss[n].rssi = -90; g_nbss = n + 1;
+        sim_auth_status = 17; out[0] = 0;
+        r = mt7902_join("HavenNet", "havenpass", line);
+        ok("a refusal does not move on to the next router", r < 0 && strstr(out, "refused authentication") && !strstr(out, "Trying the other"));
+        sim_auth_status = 0; g_nbss = n; }
+    {   /* the scan memory */
+        sim_now_ms = 1000000;
+        r = mt7902_scan(line);
+        int all = g_nbss;
+        g_nbss = 1; out[0] = 0;
+        int added = remember_scan(line);
+        ok("networks heard by an earlier scan stay in the list for 2 minutes", added == all - 1 && g_nbss == all && strstr(out, "(heard 0 s ago)"));
+        sim_now_ms += 121000; g_nbss = 1;
+        added = remember_scan(line);
+        ok("... and not after that", added == 0 && g_nbss == 1);
+        r = mt7902_scan(line); }
 
     printf("\n%d/%d passed\n", total - fails, total);
     return fails != 0;

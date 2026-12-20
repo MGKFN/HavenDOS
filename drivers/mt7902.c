@@ -954,6 +954,42 @@ static int scan_prepare(line_fn line)
     return 0;
 }
 
+/* v0.9.18.8: what earlier scans heard, for 2 minutes. At Kyan's grandma's
+   three scans in a row missed the router that the first one heard at
+   -46 dBm; a passive scan listens to each channel only briefly. */
+extern uint32_t boot_ms(void) __attribute__((weak));
+#define MAX_SEEN 32
+#define SEEN_MS 120000u
+static bss_t g_seen[MAX_SEEN]; static uint32_t g_seen_ms[MAX_SEEN]; static int g_nseen;
+static int remember_scan(line_fn line)
+{
+    if (!boot_ms) return 0;
+    uint32_t now = boot_ms();
+    for (int i = 0; i < g_nbss; i++) {
+        int k = 0;
+        while (k < g_nseen && memcmp(g_seen[k].bssid, g_bss[i].bssid, 6)) k++;
+        if (k == g_nseen) {
+            if (g_nseen < MAX_SEEN) g_nseen++;
+            else { k = 0; for (int j = 1; j < MAX_SEEN; j++) if (now - g_seen_ms[j] > now - g_seen_ms[k]) k = j; }
+        }
+        g_seen[k] = g_bss[i]; g_seen_ms[k] = now;
+    }
+    int added = 0;
+    for (int k = 0; k < g_nseen && g_nbss < MAX_BSS; k++) {
+        uint32_t age = now - g_seen_ms[k];
+        if (age > SEEN_MS) continue;
+        int i = 0;
+        while (i < g_nbss && memcmp(g_bss[i].bssid, g_seen[k].bssid, 6)) i++;
+        if (i < g_nbss) continue;
+        g_bss[g_nbss++] = g_seen[k];                         /* after the ones heard now: the numbers above stay */
+        bss_t *n = &g_bss[g_nbss - 1];
+        SAY("%2u. %s  ch %u  %d dBm  %s  %s  (heard %u s ago)", (uint32_t)g_nbss, mac_str(n->bssid), n->ch, n->rssi, SEC_NAME[n->sec],
+            n->ssid[0] ? n->ssid : "(hidden)", age / 1000);
+        added++;
+    }
+    return added;
+}
+
 static void sort_bss(void)
 {
     for (int i = 1; i < g_nbss; i++)
@@ -1066,8 +1102,10 @@ int mt7902_scan(line_fn line)
         bss_t *n = &g_bss[i];
         SAY("%2u. %s  ch %u  %d dBm  %s  %s", (uint32_t)(i + 1), mac_str(n->bssid), n->ch, n->rssi, SEC_NAME[n->sec], n->ssid[0] ? n->ssid : "(hidden)");
     }
-    if (!g_nbss) line(g_frames ? "Frames came in, but none was a beacon." : "Nothing heard. A photo of this helps.");
-    else line("Step 3 of 5 done: the networks around you. Next: wifi join <name> (or its number in this list).");
+    const int heard = g_nbss;
+    remember_scan(line);
+    if (!heard) line(g_frames ? "Frames came in, but none was a beacon." : "Nothing heard. A photo of this helps.");
+    if (g_nbss) line("Step 3 of 5 done: the networks around you. Next: wifi join <name> (or its number in this list).");
     return g_nbss ? 0 : -1;
 }
 
@@ -1086,7 +1124,7 @@ static uint8_t  g_txf[N_TX][1600] __attribute__((aligned(64)));
 static uint16_t g_token = 1, g_sn;
 
 static const bss_t *g_jb;              /* the network being joined */
-static int g_roc_granted, g_auth_st = -1, g_assoc_st = -1, g_aid, g_eapol, g_got_auth, g_got_assoc;
+static int g_roc_held, g_roc_granted, g_auth_st = -1, g_assoc_st = -1, g_aid, g_eapol, g_got_auth, g_got_assoc;
 static uint8_t g_eapol_buf[256]; static uint32_t g_eapol_len;
 static int g_jrx;                      /* frames from the router seen while joining */
 /* v0.9.16: 802.11n. g_fast is the setting (`wifi fast`); g_ht_try is this
@@ -1382,7 +1420,27 @@ static int roc_join(uint32_t ms)
     g_roc_granted = 0;
     if (mcu(0x27 | MCU_UNI, r, sizeof r, 0) < 0) return -1;
     pump(1000, &g_roc_granted);
+    if (g_roc_granted) g_roc_held = 1;
     return g_roc_granted ? 0 : -1;
+}
+
+/* v0.9.18.8: mt7921_mcu_abort_roc. The card keeps a granted JOIN slot until
+   it is given back -- Linux gives it back after the association (and its own
+   timer does when the time is up). HavenDOS never did: after a join with no
+   answer at Kyan's grandma's, every scan took 6.8 s and heard only channels
+   10 and 11, the router's. */
+static int roc_abort(void)
+{
+    if (!g_roc_held) return 0;
+    uint8_t r[4 + 12];
+    memset(r, 0, sizeof r);
+    r[4] = 1; r[6] = 12;                                     /* UNI_ROC_ABORT */
+    r[8] = 0; r[9] = 1;                                      /* bss 0, token */
+    r[10] = 0xff;                                            /* dbdc band: auto */
+    g_roc_held = 0;
+    int n = mcu(0x27 | MCU_UNI, r, sizeof r, 0);
+    pump(20, 0);
+    return n < 0 ? n : 0;
 }
 
 static int pick(const char *want);
@@ -2008,6 +2066,7 @@ static void leave(int send_deauth)
         tx_frame(f, sizeof f, WCID_AP, 1);
         pump(20, 0);
     }
+    roc_abort();
     bss_join_(0);
     sta_rec_remove();
     g_ev_hook = 0; g_frame_sink = 0;
@@ -2028,9 +2087,10 @@ static int join_once(const bss_t *b, const uint8_t *pmk, int want_hs, line_fn li
     g_connected = 0; g_lost = 0; g_noack_run = 0; g_ht = 0; g_assoc_ht = 0;
     g_ev_hook = on_join_event; g_join_sink = on_join_frame; g_frame_sink = on_frame;
     g_eapol_protect = 0; g_kck = g_ptk;
-    int rc = -1;
+    int rc = -1, sta_on = 0, bss_on = 0;
     if (sta_rec(0, 0) < 0) { line("The card did not take the router's station record."); goto out; }
-    if (roc_join(3000) < 0) { line("The card did not move to the router's channel (no ROC grant)."); goto out; }
+    sta_on = 1;
+    if (roc_join(3000) < 0) { line("The card did not move to the router's channel (no ROC grant)."); rc = -5; goto out; }
     SAY("On channel %u. Authenticating...", b->ch);
 
     for (int tries = 0; tries < 3 && !g_got_auth; tries++) {
@@ -2040,7 +2100,7 @@ static int join_once(const bss_t *b, const uint8_t *pmk, int want_hs, line_fn li
         if (tx_frame(f, sizeof f, WCID_AP, 1) < 0) { line("The authentication frame did not leave the ring."); goto out; }
         pump(300, &g_got_auth);
     }
-    if (g_auth_st < 0) { SAY("No answer to authentication (%d frames from the router heard; %s).", g_jrx, txs_str(g_txs_pid)); goto out; }
+    if (g_auth_st < 0) { SAY("No answer to authentication (%d frames from the router heard; %s).", g_jrx, txs_str(g_txs_pid)); rc = -5; goto out; }
     if (g_auth_st) { SAY("The router refused authentication: status %d.", g_auth_st); goto out; }
     line("Authenticated. Associating...");
 
@@ -2085,12 +2145,14 @@ static int join_once(const bss_t *b, const uint8_t *pmk, int want_hs, line_fn li
     if (g_assoc_st) { SAY("The router refused the association: status %d.", g_assoc_st); rc = -4; goto out; }
     g_ht = g_ht_try && g_assoc_ht;
     SAY("Associated, AID %d%s.", g_aid, g_ht ? ", 802.11n" : "");
+    bss_on = 1;
     if (bss_join() < 0) line("(the card did not confirm the network record)");
     if (sta_rec(2, g_aid) < 0) line("(the card did not confirm the station record)");
     if (sta_rec_bss() < 0) line("(the card did not confirm the network's own record)");
 
     if (b->sec == SEC_OPEN) {
         line("Joined an open network. Step 4 of 5 done.");
+        roc_abort();                                         /* on the network's channel now */
         return go_online(line) < 0 ? -3 : 0;
     }
     line("Waiting for the router's first handshake message (EAPOL 1 of 4)...");
@@ -2108,11 +2170,20 @@ static int join_once(const bss_t *b, const uint8_t *pmk, int want_hs, line_fn li
                 rc = 0;
             } else if ((rc = handshake(pmk, line)) == 0) {
                 SAY("Connected to %s with WPA2. Step 4 of 5 done.", b->ssid);
+                roc_abort();                                 /* on the network's channel now */
                 return go_online(line) < 0 ? -3 : 0;          /* keep listening: the sinks stay */
             }
         } else SAY("An EAPOL frame came, %u bytes, but not a key message.", g_eapol_len);
     }
 out:
+    if (rc != 0) {
+        /* v0.9.18.8: undo the half-made join, or the card stays on the
+           router's channel and the next scan hears nothing else */
+        g_ev_hook = on_join_event; g_join_sink = 0; g_hdrtrans_sink = 0;
+        roc_abort();
+        if (bss_on) bss_join_(0);
+        if (sta_on) sta_rec_remove();
+    }
     g_ev_hook = 0; g_join_sink = 0; g_frame_sink = 0; g_hdrtrans_sink = 0;
     return rc;
 }
@@ -2138,12 +2209,35 @@ static int join_common(const char *ssid, const char *pass, const uint8_t *pmk_in
     if (!g_nbss) { line("Scanning first..."); if (mt7902_scan(line) < 0) return -1; }
     int i = pick(want);
     if (i < 0) { SAY("\"%s\" was not in the last scan. Check the name (capitals count), or scan again.", want); return -1; }
+    /* v0.9.18.8: every router with this name, best first -- 5 GHz when its
+       signal is -70 dBm or better, then the strongest. A router that does not
+       answer is not the end: Ziggo's box answered nobody at 2.4 GHz while its
+       5 GHz side was right there. A number from the list means that one. */
+    int cand[3], nc = 0, by_num = 1;
+    for (const char *q = want; *q; q++) if (*q < '0' || *q > '9') by_num = 0;
+    if (by_num) cand[nc++] = i;
+    else {
+        for (int j = 0; j < g_nbss; j++) {
+            if (strcmp(g_bss[j].ssid, want)) continue;
+            int sc = g_bss[j].rssi + (g_bss[j].ch > 14 && g_bss[j].rssi >= -70 ? 100 : 0), at = nc;
+            while (at > 0) {
+                const bss_t *o = &g_bss[cand[at - 1]];
+                if (o->rssi + (o->ch > 14 && o->rssi >= -70 ? 100 : 0) >= sc) break;
+                at--;
+            }
+            if (at >= 3) continue;
+            for (int m = (nc < 3 ? nc : 2); m > at; m--) cand[m] = cand[m - 1];
+            cand[at] = j;
+            if (nc < 3) nc++;
+        }
+    }
     if (g_connected) { SAY("Leaving %s first.", g_jb->ssid); leave(1); }
     static bss_t cur;                    /* v0.9.16: a copy -- a scan while connected re-sorts g_bss under it */
-    cur = g_bss[i];
+    static bss_t cands[3];
+    for (int c = 0; c < nc; c++) cands[c] = g_bss[cand[c]];
+    cur = cands[0];
     g_jb = &cur;
     const bss_t *b = g_jb;
-    SAY("Joining %s: %s, channel %u, %d dBm, %s.", b->ssid[0] ? b->ssid : "(hidden)", mac_str(b->bssid), b->ch, b->rssi, SEC_NAME[b->sec]);
     if (b->sec == SEC_WEP || b->sec == SEC_WPA || b->sec == SEC_WPA3) { SAY("%s networks are not supported yet: open and WPA2 first.", SEC_NAME[b->sec]); return -1; }
     if (b->sec == SEC_WPA2 && !b->psk) { line("This WPA2 network does not offer a password login (PSK): not supported."); return -1; }
 
@@ -2154,31 +2248,40 @@ static int join_common(const char *ssid, const char *pass, const uint8_t *pmk_in
         else if (pass && pass[0]) {
             if (strlen(pass) < 8 || strlen(pass) > 63) { line("A WPA2 password is 8 to 63 characters."); return -1; }
             line("Turning the password into the key (PBKDF2, 4096 rounds)...");
-            extern uint32_t boot_ms(void) __attribute__((weak));
             uint32_t t0 = boot_ms ? boot_ms() : 0;
             wpa_pmk(pass, (const uint8_t *)b->ssid, (uint32_t)strlen(b->ssid), pmk);
             if (boot_ms) SAY("  (%u characters, key in %u ms)", (uint32_t)strlen(pass), boot_ms() - t0);
             want_hs = 1;
         }
     }
-    memcpy(g_pmk_keep, pmk, 32);
-    g_ht_try = g_fast && b->ht && b->wmm && !noht(b->bssid);
-    int rc = join_once(b, pmk, want_hs, line);
-    /* the faster rates are new: if the router would not associate with
-       them (-4), or nothing came back once connected (-3: no address),
-       once more without them. A failed handshake is not that -- the
-       handshake goes at the fixed legacy rate either way, and a wrong
-       password must not cost a network its 802.11n for the boot. */
-    if ((rc == -4 || rc == -3) && g_ht_try) {
-        line("Trying again without the 802.11n rates...");
-        if (g_connected || rc == -3) leave(0);
-        if (g_nnoht < 4) memcpy(g_noht_bssid[g_nnoht++], b->bssid, 6);
-        g_ht_try = 0;
+    const int sec0 = b->sec;
+    int rc = -1;
+    for (int c = 0; c < nc; c++) {
+        if (cands[c].sec != sec0) continue;
+        cur = cands[c];
+        if (c) SAY("No answer there. Trying the other %s router: %s, channel %u, %d dBm.", cur.ssid, mac_str(cur.bssid), cur.ch, cur.rssi);
+        else SAY("Joining %s: %s, channel %u, %d dBm, %s%s.", b->ssid[0] ? b->ssid : "(hidden)", mac_str(b->bssid), b->ch, b->rssi, SEC_NAME[b->sec],
+                 nc > 1 ? " (best of the routers with this name)" : "");
         memcpy(g_pmk_keep, pmk, 32);
+        g_ht_try = g_fast && b->ht && b->wmm && !noht(b->bssid);
         rc = join_once(b, pmk, want_hs, line);
+        /* the faster rates are new: if the router would not associate with
+           them (-4), or nothing came back once connected (-3: no address),
+           once more without them. A failed handshake is not that -- the
+           handshake goes at the fixed legacy rate either way, and a wrong
+           password must not cost a network its 802.11n for the boot. */
+        if ((rc == -4 || rc == -3) && g_ht_try) {
+            line("Trying again without the 802.11n rates...");
+            if (g_connected || rc == -3) leave(0);
+            if (g_nnoht < 4) memcpy(g_noht_bssid[g_nnoht++], b->bssid, 6);
+            g_ht_try = 0;
+            memcpy(g_pmk_keep, pmk, 32);
+            rc = join_once(b, pmk, want_hs, line);
+        }
+        if (rc != -5 && rc != -4) break;                     /* only "no answer" moves on */
     }
     memset(pmk, 0, sizeof pmk); memset(g_pmk_keep, 0, 32);
-    return rc == -3 || rc == -4 ? -1 : rc;
+    return rc == -3 || rc == -4 || rc == -5 ? -1 : rc;
 }
 
 int mt7902_join(const char *ssid, const char *pass, line_fn line) { return join_common(ssid, pass, 0, line); }

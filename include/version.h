@@ -212,14 +212,15 @@
 /* v0.9.18.6: trackpad read every 6-16 ms, not every 1 (HP 65% busy);
    Bluetooth: the card's 64 zero bytes mean "nothing yet". */
 /* v0.9.18.7: Realtek RTL8821CU USB Wi-Fi adapters (a friend's desktop). */
-#define HAVENDOS_VER_BUILD  7
+/* v0.9.18.8: home Wi-Fi (the channel given back after a failed join, other routers of the same name, scan memory), Realtek driver-CD eject and USB list. */
+#define HAVENDOS_VER_BUILD  8
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.18.7"
+#define HAVENDOS_VER_NUM    "0.9.18.8"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

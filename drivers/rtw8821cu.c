@@ -27,6 +27,7 @@
  * `save dmesg` after `wifi start` is the first real look. */
 #include <stdint.h>
 #include "../include/usb.h"
+#include "../include/msc.h"         /* v0.9.18.8: eject the driver CD */
 #include "../include/klog.h"
 #include "../include/string.h"
 #include "../include/netdev.h"
@@ -977,6 +978,10 @@ static int eject_cd(void)
     const usb_dev_t *d = cd_mode();
     if (!d) return -1;
     SAY("The adapter is in its \"driver CD\" mode (%04x:%04x); switching it to Wi-Fi...", d->vendor, d->product);
+    /* v0.9.18.8: through the USB storage driver first -- it already owns
+       the CD's interface, and two drivers sending commands on one bulk pipe
+       is how an eject gets lost */
+    if (msc_eject_usb(d->vendor, d->product) == 0) goto wait;
     usb_dev_t *w = (usb_dev_t *)d;
     usb_claim_interface(w, d->cfgidx, 0, 0);
     const usb_ep_t *bo = usb_find_ep_if(d, 0, USB_EP_BULK, 0), *bi = usb_find_ep_if(d, 0, USB_EP_BULK, 1);
@@ -990,13 +995,33 @@ static int eject_cd(void)
             if (bi) for (int t = 0; t < 50; t++) { uint8_t csw[64]; if (usb_bulk_poll(d, bi->addr, 1, csw, 13, bi->mps ? bi->mps : 512) != 0) break; sleep_ms(10); }
         }
     }
-    for (int t = 0; t < 4; t++) {
+wait:
+    for (int t = 0; t < 6; t++) {                            /* v0.9.18.8: 9 s, not 6 */
         sleep_ms(1500);
         usb_rescan_all();
         if (find_card()) { SAY("It came back as the Wi-Fi adapter."); return 0; }
     }
     SAY("It did not come back as a Wi-Fi adapter. Unplug it, wait 5 s, plug it in again, then: wifi start");
     return -1;
+}
+/* v0.9.18.8: no adapter found -- what IS on USB, so a photo or `save`
+   names the stick. Realtek's own (0bda) and the known brands are marked. */
+void rtwu_list_usb(line_fn line)
+{
+    g_line = line ? line : quiet_line;
+    int n = 0;
+    for (int i = 0; i < usb_device_count(); i++) {
+        const usb_dev_t *d = usb_device(i);
+        if (!d || !d->valid) continue;
+        if (!n++) SAY("USB devices HavenDOS sees:");
+        const char *what = rtwu_is_id(d->vendor, d->product) ? "  <- Realtek RTL8821CU"
+                         : d->vendor == RTW_CD_VID && d->product == RTW_CD_PID ? "  <- Realtek Wi-Fi in \"driver CD\" mode"
+                         : d->vendor == 0x0bda && d->if_class == 0xff ? "  <- a Realtek chip HavenDOS does not know yet"
+                         : d->if_class == 0x08 ? "  (storage)" : d->if_class == 0x03 ? "  (keyboard/mouse)" : d->if_class == 0x09 ? "  (hub)" : "";
+        SAY("  %04x:%04x  class %02x, %u endpoints%s", d->vendor, d->product, d->if_class, d->nep, what);
+    }
+    if (!n) SAY("HavenDOS sees no USB devices at all. Try another USB port (on the back of a desktop), then: usb rescan");
+    else SAY("Plugged in after boot? Run usb rescan, then wifi start. To send this: save usb -vv");
 }
 int rtwu_present(void)
 {
@@ -1011,6 +1036,7 @@ int rtwu_present(void)
 int rtwu_test_find(void);
 static int find_card(void) { return rtwu_test_find(); }
 static int eject_cd(void) { return -1; }
+void rtwu_list_usb(line_fn line) { (void)line; }
 int rtwu_present(void) { return 1; }
 #endif
 
@@ -1036,7 +1062,7 @@ int rtwu_start(line_fn line)
     if (g_fw_up && find_card()) return 0;
     g_fw_up = 0;
     if (!find_card()) {
-        if (eject_cd() < 0) { SAY("No Realtek RTL8821CU adapter found on USB."); return -1; }
+        if (eject_cd() < 0) { SAY("No Realtek RTL8821CU adapter found on USB."); rtwu_list_usb(line); return -1; }
     }
     g_io_err = 0; g_boundary = 0;
     {
@@ -1850,6 +1876,7 @@ int rtwu_probe(line_fn line)
     if (!find_card()) {
         if (cd_mode()) { SAY("A Realtek adapter is plugged in, in its \"driver CD\" mode. wifi start switches it over."); return 0; }
         SAY("No Realtek RTL8821CU on USB.");
+        rtwu_list_usb(line);
         return -1;
     }
     const usb_dev_t *d = dev();

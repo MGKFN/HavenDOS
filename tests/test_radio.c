@@ -1,4 +1,4 @@
-/* tests/test_radio.c -- the station list (shell/radio.c), v0.9.18.8.
+/* tests/test_radio.c -- the station list (shell/radio.c), v0.9.18.9.
 
    radio-browser.info answers with a JSON array of stations. The parser
    here is small on purpose; these are the cases it has to get right:

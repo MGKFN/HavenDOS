@@ -15,7 +15,7 @@
    10 s back/forward, + and - volume, S shuffle, R repeat, F5 rescan,
    Tab Library/Radio, Esc closes (the music goes on).
 
-   v0.9.18.8: the Radio tab -- genres, a search by name, the stations
+   v0.9.18.9: the Radio tab -- genres, a search by name, the stations
    radio-browser.info knows (shell/radio.c); double click plays one.
    ════════════════════════════════════════════════════════════════════ */
 #include "../include/pxui.h"
@@ -90,7 +90,7 @@ static void walk(const char *dir, int depth)
 
 static int g_mark = -1;                /* the row marked as playing */
 
-/* ── v0.9.18.8: the Radio tab ────────────────────────────────────── */
+/* ── v0.9.18.9: the Radio tab ────────────────────────────────────── */
 static int  g_tab;                     /* 0 the library, 1 the radio */
 static char g_rrow[RADIO_MAX][140];
 static const char *g_ritems[RADIO_MAX];
@@ -309,7 +309,7 @@ void app_music(void)
         }
         prect_t b_scan = { W - pad - 120, pad + 4, 120, lh + 14 };
         int act_scan = g_tab == 0 ? pxui_button(b_scan, "Rescan", 0, 1, &in) : 0;
-        /* v0.9.18.8: Library | Radio */
+        /* v0.9.18.9: Library | Radio */
         int tabw = pxui_text_w("Library") + 30;
         int tabx = pad + pxui_text_w("Music") * 2 + 40;
         prect_t b_lib = { tabx, pad + 4, tabw, lh + 14 }, b_rad = { tabx + tabw + 6, pad + 4, tabw, lh + 14 };

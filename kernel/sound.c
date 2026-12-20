@@ -27,6 +27,7 @@ extern void  kfree(void *);
 
 #ifndef SOUND_HOST_TEST
 #include "../include/kpoll.h"
+extern uint32_t get_ticks(void);           /* 10 ms units */
 extern int  cfg_snd_volume(void);
 extern void cfg_set_snd_volume(int v);
 extern int  cfg_snd_muted(void);
@@ -87,7 +88,7 @@ static uint32_t gain_q16(void)
 }
 
 /* ── the stream ──────────────────────────────────────────────────────
-   v0.9.18.8: TWO HALVES, SO A BUSY MOMENT IS NOT A GAP.
+   v0.9.18.9: TWO HALVES, SO A BUSY MOMENT IS NOT A GAP.
 
    Until now one kpoll client did everything: decode, resample, mix into
    the card's ring, 250 ms ahead. Anything that kept kernel_poll() from
@@ -117,7 +118,8 @@ static snd_pull_fn g_pull;
 static void *g_ctx;
 static int  g_srate = SND_RATE, g_sch = 2;
 static volatile int g_paused;
-static int  g_ended;              /* pull() returned 0 (decode side) */
+static int  g_ended;
+static volatile int g_decoding;    /* stream_decode() is running (never nests) */              /* pull() returned 0 (decode side) */
 static uint32_t g_step;          /* source frames per output frame, 16.16 */
 static uint32_t g_frac;          /* position between s0 and s1, 16.16    */
 static int16_t  g_s0[2], g_s1[2];/* the two source frames around us      */
@@ -184,7 +186,7 @@ uint32_t snd_stream_frames_out(void)
 uint32_t snd_fifo_ms(void) { return (g_fw - g_fr) * 1000u / SND_RATE; }
 
 /* Make sure `need` source frames are waiting in g_sbuf. 0 if they are
-   not: the stream has ended (g_ended), or -- v0.9.18.8, internet radio --
+   not: the stream has ended (g_ended), or -- v0.9.18.9, internet radio --
    pull() returned -1, "nothing yet, ask again". */
 static int src_have(int need)
 {
@@ -409,7 +411,10 @@ static void feed(const snd_out_t *o, uint32_t ahead_ms)
         g_flush = 0;
     }
     if (overtaken) {
-        if (active) g_underruns++;             /* nothing fed for too long */
+        /* nothing fed for too long -- but a song whose first sound has
+           not been decoded yet has not been interrupted (0.9.18.9
+           counted a few of those at every start) */
+        if (any_voice() || (streaming && g_consumed_out)) g_underruns++;
         g_w = (pos + lead) % rb;
         ahead = lead;
     }
@@ -470,6 +475,36 @@ void snd_irq(void)
 }
 uint32_t snd_irq_feeds(void) { return g_irq_feeds; }
 
+/* ── v0.9.18.10: DECODING THROUGH A LONG COPY ─────────────────────────
+   The decode half runs from kernel_poll(), and nothing calls that while
+   `cp` or a file manager copy reads and writes a big file: the whole
+   file is one vfs_read() and one vfs_write(), seconds of sectors with
+   no poll between them. The 2 s of decoded sound ran out half way
+   through an 8 MB copy on a USB stick, and the music stuttered.
+
+   fs/blkdev.c calls this after every sector, once its kpoll_enter()
+   section is closed. It decodes and nothing else: no disk, no network,
+   no USB, so it cannot reenter what the copy is in the middle of. The
+   player's source is in memory (a file is read whole before it plays;
+   the radio's buffer is filled by its own kpoll client, which is not
+   running now), and the player never reads a disk while a stream is
+   open (close_file() stops the stream first). At most once a timer
+   tick (10 ms), and 50 ms of sound at a time, so the copy itself is
+   hardly slowed: decoding runs about 20 times faster than real time. */
+static uint32_t g_busy_decodes, g_busy_tick;
+void snd_busy_decode(void)
+{
+    if (!g_pull || g_decoding || g_ended) return;
+    uint32_t t = get_ticks();
+    if (t == g_busy_tick) return;
+    g_busy_tick = t;
+    if (snd_fifo_ms() >= SND_FIFO_MS - 100u) return;
+    g_decoding = 1;
+    if (stream_decode(SND_RATE / 20u)) g_busy_decodes++;
+    g_decoding = 0;
+}
+uint32_t snd_busy_decodes(void) { return g_busy_decodes; }
+
 extern void uaudio_poll(void) __attribute__((weak));
 void snd_work(void)
 {
@@ -477,7 +512,7 @@ void snd_work(void)
     voices_reap();
     /* decode ahead: at most 200 ms of sound a run, so a song starting
        fills the FIFO in a tenth of a second without holding the desktop */
-    if (g_pull) stream_decode(SND_RATE / 5u);
+    if (g_pull && !g_decoding) { g_decoding = 1; stream_decode(SND_RATE / 5u); g_decoding = 0; }
     if (g_cur < 0) return;
     const snd_out_t *o = g_outs[g_cur];
     if (!o || !o->ring || !g_started) return;

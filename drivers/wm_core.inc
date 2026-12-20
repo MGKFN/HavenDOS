@@ -72,6 +72,41 @@ static uint32_t *wm_wall; static uint32_t wm_wall_pg; static int wm_wall_w, wm_w
 extern void *pmm_alloc_big(uint32_t nblocks);   /* above 4 GB on 64-bit: CPU-only pixels */
 extern void  pmm_free_big(void *p, uint32_t nblocks);
 
+/* ── v0.9.18.10: THE SCREEN WITHOUT THE POINTER ───────────────────────
+   Kyan, 20 Dec: "slowdowns when the mouse moves". Every move of the
+   pointer repainted what had been under it from the layers: the
+   desktop's cells and icons, a window's surface -- and, over the
+   taskbar or the Start menu, the WHOLE bar or menu drawn again (its
+   icons, its text, the clock) for a 38-pixel square, twice a move.
+
+   Now every pixel the window manager puts on the screen is also put in
+   wm_mir, a copy of the screen in ordinary memory without the pointer.
+   A move puts back the old square from the copy and draws the arrow
+   over the new one: two small copies, nothing painted. The copy is
+   trusted only while wm_mir_ok -- set by a whole-screen paint, cleared
+   by any write to the screen that does not come through here (the
+   console's own path in vga.c) -- and the old way is used otherwise. */
+static uint32_t *wm_mir; static uint32_t wm_mir_pg, wm_mir_w, wm_mir_h;
+static int wm_mir_off;                          /* `perf bench` times the old way */
+/* the copy is the screen's size, or not used (a mode change until the next whole paint) */
+#define MIR_ON (wm_mir && wm_mir_w == fbc_w && wm_mir_h == fbc_h)
+static inline void mir_px(int x, int y, uint32_t c)
+{
+    if (MIR_ON) wm_mir[(uint32_t)y * wm_mir_w + (uint32_t)x] = c;
+}
+static int mir_ensure(void)
+{
+    if (wm_mir && wm_mir_w == fbc_w && wm_mir_h == fbc_h) return 1;
+    if (wm_mir) { pmm_free_big(wm_mir, wm_mir_pg); wm_mir = 0; wm_mir_pg = 0; }
+    wm_mir_ok = 0;
+    uint32_t pg = (fbc_w * fbc_h * 4u + 4095u) / 4096u;
+    if (!pg) return 0;
+    wm_mir = (uint32_t *)pmm_alloc_big(pg);
+    if (!wm_mir) return 0;
+    wm_mir_pg = pg; wm_mir_w = fbc_w; wm_mir_h = fbc_h;
+    return 1;
+}
+
 static wm_win_t  wm_w[WM_SLOTS];
 static uint16_t  wm_painted[WM_SLOTS][VGA_CELLS_MAX];
 static int       wm_z[WM_SLOTS], wm_nz;       /* window slots, bottom to top */
@@ -330,6 +365,7 @@ static inline void wm_px(int x, int y, uint32_t c)
         c = shade(wm_cl, x, y, c);
     }
     fbc_addr[(uint32_t)y * fbc_pitch + (uint32_t)x] = c;
+    mir_px(x, y, c);
 }
 
 static void ptr_over_px(int x0, int y0, int x1, int y1)
@@ -384,6 +420,7 @@ static void wm_cell(int i, uint16_t entry, int sx, int sy)
         if (wm_fast) {
             uint32_t *line = fbc_addr + (uint32_t)y * fbc_pitch;
             for (int x = x0; x < x1; x++) line[x] = g_rowbuf[x - sx];
+            if (MIR_ON) memcpy32(wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)x0, g_rowbuf + (x0 - sx), (size_t)(x1 - x0));
         } else {
             for (int x = x0; x < x1; x++) wm_px(x, y, g_rowbuf[x - sx]);
         }
@@ -600,10 +637,11 @@ static void blit_surf(int i, const wm_win_t *w)
             int fast = clear_above(i, a, b, c, d);
             wm_cl = i;
             if (fast) {
-                for (int y = b; y < d; y++)
-                    memcpy32(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)a,
-                             w->surf + (uint32_t)(y - w->y) * (uint32_t)w->pw + (uint32_t)(a - w->x),
-                             (size_t)(c - a));
+                for (int y = b; y < d; y++) {
+                    const uint32_t *src = w->surf + (uint32_t)(y - w->y) * (uint32_t)w->pw + (uint32_t)(a - w->x);
+                    memcpy32(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)a, src, (size_t)(c - a));
+                    if (MIR_ON) memcpy32(wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)a, src, (size_t)(c - a));
+                }
                 wm_stat_px += (uint32_t)((c - a) * (d - b));
                 continue;
             }
@@ -1184,7 +1222,13 @@ void vga_wm_repaint_rect(int x0, int y0, int x1, int y1)
     ptr_over_px(x0, y0, x1, y1);
     stat_out();
 }
-void vga_wm_repaint_all(void){ vga_wm_repaint_rect(0, 0, (int)fbc_w, (int)fbc_h); }
+void vga_wm_repaint_all(void)
+{
+    if (!wm_is_on || !fbc_active || !fbc_addr) return;
+    mir_ensure();
+    vga_wm_repaint_rect(0, 0, (int)fbc_w, (int)fbc_h);
+    wm_mir_ok = wm_mir != 0 && !wm_mir_off;   /* every pixel came through here just now */
+}
 
 static void layer_rect(int i, int *x0, int *y0, int *x1, int *y1)
 {
@@ -1404,10 +1448,43 @@ static int vga_wm_scroll_cur_(int vx, int vy, int vw, int vh)
 }
 
 /* ── the pointer, in WM mode: what was under it repainted from layers ── */
+static uint32_t wm_ptr_fast, wm_ptr_slow;     /* for `perf` */
 static void wm_ptr_touch(void)
 {
     int x0 = fbc_ptr_x, y0 = fbc_ptr_y;
-    vga_wm_repaint_rect(x0, y0, x0 + PTR_W * fbc_ptr_s, y0 + PTR_H * fbc_ptr_s);
+    int x1 = x0 + PTR_W * fbc_ptr_s, y1 = y0 + PTR_H * fbc_ptr_s;
+    if (MIR_ON && wm_mir_ok) {
+        /* v0.9.18.10: from the copy, not from the layers */
+        stat_in();
+        if (fbc_ptr_on) ptr_over_px(x0, y0, x1, y1);
+        else {
+            int a = x0 < 0 ? 0 : x0, b = y0 < 0 ? 0 : y0;
+            int c = x1 > (int)fbc_w ? (int)fbc_w : x1, d = y1 > (int)fbc_h ? (int)fbc_h : y1;
+            for (int y = b; y < d && a < c; y++)
+                memcpy32(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)a,
+                         wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)a, (size_t)(c - a));
+        }
+        wm_ptr_fast++;
+        stat_out();
+        return;
+    }
+    wm_ptr_slow++;
+    vga_wm_repaint_rect(x0, y0, x1, y1);
+}
+/* for `perf bench`: the old way for a moment, to time both on one machine */
+int vga_wm_mir_force_off(int off)
+{
+    int was = wm_mir_off;
+    wm_mir_off = off;
+    if (off) wm_mir_ok = 0;
+    else if (was) vga_wm_repaint_all();
+    return was;
+}
+void vga_wm_ptr_stats(uint32_t *fast, uint32_t *slow, int *mir)
+{
+    if (fast) *fast = wm_ptr_fast;
+    if (slow) *slow = wm_ptr_slow;
+    if (mir) *mir = wm_mir ? (wm_mir_ok ? 1 : 0) : -1;
 }
 
 /* ── the API ────────────────────────────────────────────────────────── */

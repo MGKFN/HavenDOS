@@ -1,4 +1,4 @@
-/* tests/test_sound.c -- the mixer's two halves (kernel/sound.c), v0.9.18.8.
+/* tests/test_sound.c -- the mixer's two halves (kernel/sound.c), v0.9.18.9.
 
    A simulated card plays a one-second ring at 48 kHz; the test moves its
    read position by hand, 10 ms at a time, and calls snd_irq() at each
@@ -32,6 +32,8 @@ static inline void kpoll_irq_restore(uint32_t f) { (void)f; g_irq_off--; }
 static int g_allocs;
 void *kmalloc(size_t n) { g_allocs++; return malloc(n); }
 void  kfree(void *p) { if (p) g_allocs--; free(p); }
+static uint32_t g_ticks;
+uint32_t get_ticks(void) { return g_ticks; }
 void klog(int l, const char *f, ...) { (void)l; (void)f; }
 int  klog_snprintf(char *b, int c, const char *f, ...) { (void)f; if (c) b[0] = 0; return 0; }
 
@@ -51,7 +53,7 @@ static snd_out_t card = { "Speakers", ring, RB, c_pos, 0, c_stop, c_start, 1 };
 static snd_out_t usb  = { "USB headset", ring, RB, c_pos, 0, c_stop, c_start, 0 };
 
 /* what the card has played: the left channel of each frame */
-static int16_t played[48000 * 20];
+static int16_t played[48000 * 90];
 static uint32_t nplayed;
 
 /* the card plays 10 ms, then the timer fires */
@@ -62,6 +64,7 @@ static void tick(int main_free)
         if (nplayed < sizeof played / 2) played[nplayed++] = f[0];
         cpos = (cpos + 4) % RB;
     }
+    g_ticks++;
     snd_irq();
     if (main_free) snd_work();
 }
@@ -254,6 +257,37 @@ int main(void)
     net_have = src_len;                               /* the rest, then the server closes */
     for (int t = 0; t < 400 && !ended_calls; t++) tick(1);
     CHECK(ended_calls == 1, "radio: the end once the server closed (%d)", ended_calls);
+    snd_stream_stop();
+    for (int t = 0; t < 30; t++) tick(1);
+
+    /* ── 11. v0.9.18.10: a 6 s copy -- no snd_work(), but sectors ──
+       fs/blkdev.c calls snd_busy_decode() after each sector. 0.9.18.9
+       ran out of decoded sound 2 s into an 8 MB copy on a USB stick. */
+    src_at = 0; src_len = 48000 * 12; ended_calls = 0;
+    snd_stream_start(ramp_pull, 0, 48000, 2);
+    for (int t = 0; t < 30; t++) tick(1);
+    uint32_t u0 = snd_underruns(), d0 = snd_busy_decodes();
+    mark = nplayed;
+    for (int t = 0; t < 600; t++) {
+        for (int k = 0; k < 40; k++) snd_busy_decode();   /* 40 sectors a tick */
+        tick(0);
+    }
+    for (int t = 0; t < 30; t++) tick(1);
+    CHECK(longest_gap(mark, nplayed) == 0, "6 s copy: no gap (%u frames silent)", longest_gap(mark, nplayed));
+    CHECK(breaks(mark, nplayed) == 0, "6 s copy: no skip (%u)", breaks(mark, nplayed));
+    CHECK(snd_underruns() == u0, "6 s copy: no underrun (%u)", snd_underruns() - u0);
+    CHECK(snd_busy_decodes() - d0 <= 600, "at most one decode a tick, however many sectors (%u)", snd_busy_decodes() - d0);
+    snd_stream_stop();
+    for (int t = 0; t < 30; t++) tick(1);
+
+    /* ── 12. a station slow to send its first sound is not an underrun ── */
+    u0 = snd_underruns();
+    src_at = 0; src_len = 48000 * 4; net_have = 0;
+    snd_stream_start(radio_pull, 0, 48000, 2);
+    for (int t = 0; t < 40; t++) tick(1);           /* 400 ms of nothing yet */
+    net_have = src_len;
+    for (int t = 0; t < 50; t++) tick(1);
+    CHECK(snd_underruns() == u0, "a late first sound: no underrun counted (%u)", snd_underruns() - u0);
     CHECK(g_irq_off == 0, "every lock was let go (%d)", g_irq_off);
 
     printf("%d/%d passed\n", pass, pass + fail);

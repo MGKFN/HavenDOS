@@ -16,7 +16,7 @@
      - up to SND_VOICES short EFFECTS: system sounds and `beep`,
        copied in whole, mixed over the stream.
 
-   v0.9.18.8: the work is split in two (kernel/sound.c has the
+   v0.9.18.9: the work is split in two (kernel/sound.c has the
    argument). The DECODE half runs from kernel_poll() and keeps a FIFO
    of SND_FIFO_MS of ready 48 kHz sound; the FEED half copies from it
    into the ring from the timer interrupt (snd_irq) for an output that
@@ -48,7 +48,7 @@ typedef struct {
     void     (*service)(void);                /* jack sense etc., ~2x a second */
     void     (*stop)(void);
     int      (*start)(void);
-    int        irq_feed;   /* v0.9.18.8: 1 = pos() is a register read, safe
+    int        irq_feed;   /* v0.9.18.9: 1 = pos() is a register read, safe
                               to call from the timer interrupt (HD Audio);
                               0 = fed from snd_work() only (USB) */
 } snd_out_t;
@@ -64,7 +64,7 @@ int  snd_output_select(int i);
 int  snd_init(void);                          /* probe cards, register kpoll */
 int  snd_ready(void);                         /* an output is playing        */
 void snd_work(void);                          /* the kpoll client            */
-void snd_irq(void);                           /* v0.9.18.8: the timer's feed */
+void snd_irq(void);                           /* v0.9.18.9: the timer's feed */
 
 /* volume 0..100, mute; saved with the settings */
 int  snd_volume(void);
@@ -109,5 +109,7 @@ int  snd_tone(uint32_t hz, uint32_t ms);
 uint32_t snd_underruns(void);
 uint32_t snd_fills(void);
 uint32_t snd_ahead_ms(void);                  /* how much is queued now */
-uint32_t snd_fifo_ms(void);                   /* v0.9.18.8: decoded, waiting */
+uint32_t snd_fifo_ms(void);                   /* v0.9.18.9: decoded, waiting */
 uint32_t snd_irq_feeds(void);                 /* times the timer fed the card */
+void     snd_busy_decode(void);               /* v0.9.18.10: fs/blkdev.c, after a sector */
+uint32_t snd_busy_decodes(void);              /* ... and how often it decoded */

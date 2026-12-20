@@ -200,6 +200,11 @@ static int       fbc_ptr_on;      /* v0.9.7.10: the arrow pointer is drawn (see 
 static void      fbc_aa_build(void);
 /* v0.9.8: the window manager (drivers/wm_core.inc, at the end of this file) */
 static int       wm_is_on;
+/* v0.9.18.10: the window manager keeps a copy of the screen without the
+   pointer (drivers/wm_core.inc, wm_mir). It is only trusted while every
+   pixel written since the last whole-screen paint went through the window
+   manager; a write from here, past it, says so. */
+static int       wm_mir_ok;
 static void      wm_put_cur(int idx, uint16_t entry);
 static void      wm_flush_cur(void);
 static void      wm_caret(int idx);
@@ -561,6 +566,7 @@ int vga_fb_best_grid(int *cols, int *rows)
 static void fbc_clear_margin(void)
 {
     if (!fbc_active || !fbc_addr) return;
+    wm_mir_ok = 0;
     uint32_t gx0 = fbc_ox, gy0 = fbc_oy;
     uint32_t gx1 = fbc_ox + (uint32_t)g_cols * fbc_cwp;
     uint32_t gy1 = fbc_oy + (uint32_t)g_rows * fbc_chp;
@@ -1001,6 +1007,7 @@ static uint32_t g_rowbuf[FBC_ROW_MAX];
 static void fbc_put_ex(int x, int y, uint16_t entry, int record)
 {
     if ((unsigned)x >= (unsigned)g_cols || (unsigned)y >= (unsigned)g_rows) return;
+    wm_mir_ok = 0;
     if (record) {
         if (!fbc_painted_valid) fbc_forget();
         fbc_painted[y*g_cols+x] = entry;
@@ -2235,6 +2242,7 @@ void vga_blank(int on)
         g_blank_vis = g_vis;
         g_vis = 0;
         if (fbc_active && fbc_addr) {
+            wm_mir_ok = 0;
             for (uint32_t y = 0; y < fbc_h; y++)
                 for (uint32_t x = 0; x < fbc_w; x++) fbc_addr[y * fbc_pitch + x] = 0;
             fbc_forget();

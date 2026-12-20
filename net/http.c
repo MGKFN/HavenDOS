@@ -583,7 +583,7 @@ int http_request(const char *method, const char *url, const char *headers,
 }
 
 /* ════════════════════════════════════════════════════════════════════
-   v0.9.18.8: A BODY THAT DOES NOT END -- internet radio.
+   v0.9.18.9: A BODY THAT DOES NOT END -- internet radio.
 
    http_stream_open() connects, follows redirects (radio directories
    hand out addresses that redirect, often from http to https), asks for

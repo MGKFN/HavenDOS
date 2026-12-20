@@ -88,6 +88,16 @@ int blk_readonly(int i){
  *
  * Wrapper rather than enter/leave in the body, so no return path can be
  * missed; tools/check_kpoll_guard.py holds the list. */
+/* v0.9.18.10: after each sector, with the section closed, the music
+   decodes a little further -- a copy is one long read and one long
+   write with no kernel_poll() anywhere in them. kernel/sound.c's
+   snd_busy_decode() touches no disk, network or USB. Weak, so a test
+   that builds this file alone links without the sound code. */
+extern void snd_busy_decode(void) __attribute__((weak));
+static void blk_after(void){
+    if(snd_busy_decode && kpoll_depth() == 0) snd_busy_decode();
+}
+
 static int blk_read_inner(int i, uint64_t lba, uint8_t *buf){
     if(i < 0 || i >= g_ndev || !buf) return 0;
     return g_dev[i].ops->read(g_dev[i].unit, lba, buf) ? 1 : 0;
@@ -98,6 +108,7 @@ int blk_read(int i, uint64_t lba, uint8_t *buf){
     kpoll_enter();
     r = blk_read_inner(i, lba, buf);
     kpoll_leave();
+    blk_after();
     return r;
 }
 
@@ -114,6 +125,7 @@ int blk_write(int i, uint64_t lba, const uint8_t *buf){
     kpoll_enter();
     r = blk_write_inner(i, lba, buf);
     kpoll_leave();
+    blk_after();
     return r;
 }
 

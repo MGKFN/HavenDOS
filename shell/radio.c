@@ -1,5 +1,5 @@
 /* ════════════════════════════════════════════════════════════════════
-   shell/radio.c -- internet radio, v0.9.18.8.
+   shell/radio.c -- internet radio, v0.9.18.9.
 
    Kyan, 20 Dec: "I want a way to use Spotify or smth". Spotify itself
    cannot play here: its music is DRM-protected (Widevine) and its Web

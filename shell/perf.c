@@ -48,11 +48,24 @@ static void put_ms(uint64_t cyc)
     vga_printf("%u.%02u ms", (unsigned)(hund / 100u), (unsigned)(hund % 100u));
 }
 
+static void put_us(uint64_t cyc)
+{
+    uint32_t k = perf_cycles_per_ms();
+    vga_printf("%u us", (unsigned)(cyc * 1000u / k));
+}
+
+extern void vga_wm_ptr_stats(uint32_t *fast, uint32_t *slow, int *mir);
+extern int  vga_wm_mir_force_off(int off);
+extern int  vga_pointer_show(int col, int row, int fx, int fy, int down);
+extern int  vga_cols(void);
 static void report(const char *what)
 {
     uint32_t calls, glyphs, px, scrolls; uint64_t cyc, worst;
     vga_wm_stats(&calls, &cyc, &worst, &glyphs, &px, &scrolls, 1);
     vga_printf("%s\n", what);
+    { uint32_t pf, ps; int m; vga_wm_ptr_stats(&pf, &ps, &m);
+      vga_printf("  pointer moves  %u from the screen copy, %u repainted (copy %s)\n", pf, ps,
+                 m < 0 ? "missing: no memory" : m ? "in use" : "stale until the next whole-screen paint"); }
     vga_printf("  draws          %u\n", calls);
     vga_puts("  time drawing   "); put_ms(cyc); vga_putchar('\n');
     vga_puts("  slowest draw   "); put_ms(worst); vga_putchar('\n');
@@ -93,6 +106,21 @@ static void bench(void)
         vga_wm_stats(0, 0, 0, 0, 0, &sc1, 0);
         vga_puts("  a line scrolled         "); put_ms(d / 200u);
         vga_printf("  (%u of 200 by moving pixels)\n", sc1 - sc0);
+    }
+    /* 4. v0.9.18.10: the pointer moved 200 times, the new way and the old */
+    {
+        int r = 3, c0 = 2, n = vga_cols() - 6;
+        if (n > 40) n = 40;
+        t = rdtsc();
+        for (int i = 0; i < 200; i++) vga_pointer_show(c0 + i % n, r, 0, 0, 0);
+        uint64_t a = rdtsc() - t;
+        vga_wm_mir_force_off(1);
+        t = rdtsc();
+        for (int i = 0; i < 200; i++) vga_pointer_show(c0 + i % n, r, 0, 0, 0);
+        uint64_t b = rdtsc() - t;
+        vga_wm_mir_force_off(0);
+        vga_puts("  the pointer moved       "); put_us(a / 200u);
+        vga_puts(" a move (repainting it: "); put_us(b / 200u); vga_puts(")\n");
     }
     report("  drawing during the bench:");
 }

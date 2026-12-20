@@ -1,6 +1,6 @@
 #pragma once
 #include "types.h"
-/* shell/radio.c -- internet radio, v0.9.18.8: radio-browser.info's
+/* shell/radio.c -- internet radio, v0.9.18.9: radio-browser.info's
    station list, and the connection that feeds the player. */
 
 #define RADIO_MAX 64

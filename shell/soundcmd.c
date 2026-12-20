@@ -44,8 +44,8 @@ static void status(void)
         vga_printf("  Queued %u ms, %u fills, %u underruns, card at %u, %u codec timeouts\n",
                    snd_ahead_ms(), snd_fills(), snd_underruns(), hda_position(), hda_timeouts());
     if (snd_ready())
-        vga_printf("  Decoded ahead %u ms; the timer fed the card %u times\n",
-                   snd_fifo_ms(), snd_irq_feeds());
+        vga_printf("  Decoded ahead %u ms; the timer fed the card %u times, %u decodes during disk work\n",
+                   snd_fifo_ms(), snd_irq_feeds(), snd_busy_decodes());
     { extern int uaudio_present(void) __attribute__((weak));
       extern uint32_t uaudio_sent(void) __attribute__((weak));
       extern int uaudio_queued(void) __attribute__((weak));
@@ -157,7 +157,7 @@ void play_cmd(const char *path, const char *word)
                    player_len_ms() / 60000, player_len_ms() / 1000 % 60, player_format());
 }
 
-/* v0.9.18.8: `radio` -- internet radio from the Shell.
+/* v0.9.18.9: `radio` -- internet radio from the Shell.
      radio <genre>          search a genre and list what it finds
      radio find <name>      search by name
      radio country <NL>     the most listened-to stations of a country

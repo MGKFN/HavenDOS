@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""radio_09188.py -- 0.9.18.8: internet radio, and music that does not stutter.
+"""radio_09188.py -- 0.9.18.9: internet radio, and music that does not stutter.
 
 A small radio station runs on the host (QEMU's user network reaches it
 at 10.0.2.2): an MP3 of a 1 kHz tone, sent at about real time, three
@@ -164,7 +164,7 @@ def gaps_in(segs, rms=300):
 
 
 def main():
-    print("0.9.18.8: internet radio, and no gap while the main path is busy")
+    print("0.9.18.9: internet radio, and no gap while the main path is busy")
     stick = fixtures()
     station()
     if os.path.exists(CAP):
@@ -222,6 +222,8 @@ def main():
         m = re.search(r"(\d+) underruns", s)
         check("... fed by the timer (`sound` says so), no underrun during the copy",
               "the timer fed the card" in s and m and int(m.group(1)) == under0, "before: %d\n%s" % (under0, s))
+        m = re.search(r"(\d+) decodes during", s)
+        check("... and the music decoded during the copy itself", m and int(m.group(1)) > 10, s)
 
         # 4. stop
         q.line("radio stop"); time.sleep(2)

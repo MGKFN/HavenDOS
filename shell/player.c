@@ -32,7 +32,7 @@ extern uint32_t get_ticks(void);
 #define FMT_NONE 0
 #define FMT_WAV  1
 #define FMT_MP3  2
-#define FMT_RADIO 3              /* v0.9.18.8: MP3 arriving over the network */
+#define FMT_RADIO 3              /* v0.9.18.9: MP3 arriving over the network */
 #define PLAYER_MAX_FILE (48u * 1024u * 1024u)
 
 /* ── the queue ───────────────────────────────────────────────────── */
@@ -323,7 +323,7 @@ static int pull(int16_t *out, int frames, void *ctx)
 }
 
 
-/* ── internet radio (v0.9.18.8) ──────────────────────────────────────
+/* ── internet radio (v0.9.18.9) ──────────────────────────────────────
    shell/radio.c owns the connection and hands the bytes over here as
    they arrive (player_radio_feed, from its kpoll client); this side
    keeps them in a buffer and decodes a frame at a time as the mixer

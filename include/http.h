@@ -63,7 +63,7 @@ const char *http_strerror(int err);
 /* v0.9.12.2: how many times the last http_get() resumed a stalled download */
 int http_last_resumes(void);
 
-/* v0.9.18.8: a body that does not end (internet radio). Open blocks
+/* v0.9.18.9: a body that does not end (internet radio). Open blocks
    (DNS, connect, TLS, headers, up to 5 redirects); read never waits and
    returns audio only -- chunked framing and ICY metadata are taken out,
    the stream's current title kept in `title`. */

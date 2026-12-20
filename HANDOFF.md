@@ -1,10 +1,18 @@
 # HavenDOS — handoff, 20 December 2026
 
-Current release: **v0.9.18.9** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.10** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
+
+## v0.9.18.10 (20 Dec 2026): smooth pointer, music during copies
+
+- Branch smooth-pointer-copies (4eddc2e, music thread): wm_core.inc keeps a
+  pointer-free copy of the screen (a move restores 16x16: 6 us vs 7.6 ms in
+  QEMU); fs/blkdev.c calls snd_busy_decode() after each sector so a long `cp`
+  can't drain the 2 s FIFO. radio_09188 now 14/14 here (was 12/13), pointer
+  5/5, test_sound 39/39.
 
 ## v0.9.18.9 (20 Dec 2026): three threads combined (Kyan asked for one release)
 

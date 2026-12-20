@@ -10,7 +10,8 @@
  *   int pxmenu_run(x, y, title, items, n)
  *
  * runs until something is chosen (its index), or Esc / a click outside
- * (-1). Arrows and Enter work too: the desktop runs fine with no mouse.
+ * (-1). A right-click outside is handed on (v0.9.18.8), so the menu of
+ * what is there opens next, the way a right-click moves a menu on Windows. Arrows and Enter work too: the desktop runs fine with no mouse.
  */
 #include "../include/wm.h"
 #include "../include/keys.h"
@@ -21,6 +22,8 @@ extern void mouse_get_px(int *x, int *y);
 extern int  mouse_take_wm_clicks(int *x, int *y);
 extern void wm_pointer_update(void);
 extern void kpoll_sleep_ms(uint32_t ms);
+extern void mouse_repost_at(int edges, int x, int y);
+extern void wm_busy(int on) __attribute__((weak));
 
 #define PM_MAX 12
 static const char *const *g_items; static int g_n, g_sel, g_x, g_y, g_w, g_h, g_rh, g_pad, g_px, g_hy;
@@ -72,8 +75,14 @@ int pxmenu_run(int x, int y, const char *title, const char *const *items, int n)
     if (y < 0) y = 0;
     g_x = x; g_y = y;
     mouse_take_wm_clicks(0, 0);                       /* the click that opened it */
+    /* v0.9.18.8: the window manager waits while the menu is up. Opened
+       from the desktop it did not: the chrome's hook, inside
+       keyboard_getchar() below, took every click on the taskbar or a
+       title bar before this loop saw it -- the taskbar acted and the menu
+       stayed open (Kyan, 20 Dec). The Start menu has always done this. */
+    if (wm_busy) wm_busy(1);
     vga_wm_set_menu(g_x, g_y, g_w, g_h, pm_paint);
-    int choice = -2, lx = -1, ly = -1;
+    int choice = -2, lx = -1, ly = -1, pass = 0, pass_x = 0, pass_y = 0;
     while (choice == -2) {
         int k = keyboard_getchar(), mx, my, cx, cy;
         wm_pointer_update();
@@ -87,14 +96,21 @@ int pxmenu_run(int x, int y, const char *title, const char *const *items, int n)
         if (c) {
             int h = row_at(cx, cy);
             if (c & 1 && h >= 0) choice = h;
-            else if (!(cx >= g_x && cx < g_x + g_w && cy >= g_y && cy < g_y + g_h)) choice = -1;
+            else if (!(cx >= g_x && cx < g_x + g_w && cy >= g_y && cy < g_y + g_h)) {
+                /* a click anywhere else closes it; a right-click there
+                   also opens that place's menu, as on Windows */
+                choice = -1;
+                if (c & 2) { pass = 2; pass_x = cx; pass_y = cy; }
+            }
         }
-        if (k == 0x1B) choice = -1;
+        if (k == 0x1B || k == KEY_SUPER) choice = -1;
         else if (k == KEY_UP) { g_sel = g_sel <= 0 ? n - 1 : g_sel - 1; vga_wm_repaint_rect(g_x, g_y, g_x + g_w, g_y + g_h); }
         else if (k == KEY_DOWN) { g_sel = g_sel >= n - 1 ? 0 : g_sel + 1; vga_wm_repaint_rect(g_x, g_y, g_x + g_w, g_y + g_h); }
         else if ((k == '\n' || k == '\r') && g_sel >= 0) choice = g_sel;
         if (k == -1 && !c) kpoll_sleep_ms(10);
     }
     vga_wm_set_menu(0, 0, 0, 0, 0);
+    if (wm_busy) wm_busy(0);
+    if (pass) mouse_repost_at(pass, pass_x, pass_y);
     return choice;
 }

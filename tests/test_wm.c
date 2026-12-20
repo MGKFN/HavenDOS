@@ -281,8 +281,17 @@ int main(void)
     vga_phys_write(22, 6, (uint16_t)(0x4F00 | 'Z'));
     ck("  ... and a window drawing under it does not show through", px(700 + 2 * cw + 4, 300 + 2 * chh + 4) == 0x00FEDCBAu,
        (long)px(700 + 2 * cw + 4, 300 + 2 * chh + 4));
+    /* v0.9.18.8: a menu up takes every press -- on the front window's
+       content too, or the menu stays open (Kyan, 20 Dec) */
+    ck("with a popup up, a click on the front window's content is the window manager's",
+       vga_wm_click_is_app(750, 450) == 0, 0);
     vga_wm_set_popup(0, 0, 0, 0, 0);
     ck("closed, what was under it is back", near(px(800, 500), RED, 0), (long)px(800, 500));
+    ck("  ... and that click is the app's again", vga_wm_click_is_app(750, 450) == 1, 0);
+    vga_wm_set_menu(100, 100, 200, 100, pop_fn);
+    ck("with a right-click menu up, the desktop's click is the window manager's",
+       vga_wm_click_is_app(100, 900) == 0 && vga_wm_click_is_app(750, 450) == 0, 0);
+    vga_wm_set_menu(0, 0, 0, 0, 0);
 
     head("full screen and solo");
     vga_wm_full(1, 1);

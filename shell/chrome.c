@@ -944,10 +944,17 @@ static void wm_taskbar_click(int x, int y)
     vga_wm_repaint_bar();
 }
 
+static int g_close_slot;               /* v0.9.18.8: see WMP_CLOSE below */
+static uint32_t g_close_t;
 static int wm_hook(ch_task_t *t, int key)
 {
     int x, y, s, part, c;
     if(g_wm_busy || g_wm_modal) return key;
+    /* v0.9.18.8: an X clicked from another task, for this one (WMP_CLOSE) */
+    if(g_close_slot > 0 && key == -1){
+        if(get_ticks() - g_close_t > 300u) g_close_slot = 0;          /* 3 s: never taken */
+        else if(g_close_slot == task_current()){ g_close_slot = 0; g_close_req = 1; return 27; }
+    }
     if(key == KEY_SUPER){ startmenu_run(); return -1; }   /* it guards itself (wm_busy) */
     if(key == KEY_FULLSCREEN && t && t->on){ toggle_full(t); return -1; }
     if(key != -1){ g_close_req = 0; return key; }
@@ -1035,8 +1042,20 @@ static int wm_hook(ch_task_t *t, int key)
         break;
     case WMP_CLOSE:
         vga_wm_buttons(s, WMP_CLOSE, WMP_CLOSE);
+        if(s != task_current()){
+            /* v0.9.18.8: the X of a window that is not the one running
+               this -- after a click on the desktop, the desktop is. The
+               ESC was injected HERE, after wm_bring(), which waits until
+               this task is in front again: so the window did not close,
+               and the ESC came back to the desktop, whose ESC opens the
+               Start menu (Kyan, 20 Dec: "the X button on windows opens
+               start menu"). Now the window's own task takes it, the next
+               time it reads a key. */
+            g_close_slot = s; g_close_t = get_ticks();
+            wm_bring(s);
+            break;
+        }
         g_close_req = 1;
-        if(s != task_current()){ wm_bring(s); keyboard_inject(27); break; }
         return 27;
     case WMP_CONTENT:
         /* another window, or the desktop: it comes forward and gets the click */

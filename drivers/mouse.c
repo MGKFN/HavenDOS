@@ -68,6 +68,7 @@ static int8_t  mouse_bytes[3];
 /* ── Click-edge latch ────────────────────────────────────────── */
 static int mouse_btn_prev=0;
 static int g_wm_edge, g_wm_x, g_wm_y;      /* v0.9.8: the window manager's clicks */
+static unsigned g_wm_seq;                   /* v0.9.18.8: one more each such press */
 static uint32_t g_vel_t[5]; static int g_vel_n[5];   /* v0.9.8.1: counts per 10 ms tick */
 void mouse_get_px(int *x, int *y);
 void mouse_get_frac(int *fx, int *fy);
@@ -255,7 +256,7 @@ static void mouse_apply(int raw_dx, int raw_dy, int new_btn)
             int px, py;
             px_now(&px, &py);
             if(vga_wm_on() && !vga_wm_click_is_app(px, py)){
-                g_wm_edge |= press; g_wm_x = px; g_wm_y = py;
+                g_wm_edge |= press; g_wm_x = px; g_wm_y = py; g_wm_seq++;
                 press = 0;
             }
         }
@@ -287,6 +288,23 @@ int mouse_take_wm_clicks(int *x, int *y)
 }
 /* A click that brought a window forward is that window's click too. */
 void mouse_repost_clicks(int edges){ mouse_btn_edge |= edges; }
+/* v0.9.18.8: a press that closed a menu, handed on to whatever is under
+   (x, y) now that the menu is gone -- the window manager's, or the app's
+   in front. A right-click elsewhere then opens the menu there, as on
+   Windows, instead of only closing it. */
+void mouse_repost_at(int edges, int x, int y)
+{
+    extern int vga_wm_on(void);
+    extern int vga_wm_click_is_app(int x, int y);
+    if(!edges) return;
+    if(vga_wm_on() && !vga_wm_click_is_app(x, y)){
+        g_wm_edge |= edges; g_wm_x = x; g_wm_y = y; g_wm_seq++;
+    } else mouse_btn_edge |= edges;
+}
+/* v0.9.18.8: how many presses the window manager has been given, for a
+   menu inside an app's window: a press outside the window (the taskbar,
+   another window) closes it, and the window manager still acts on it. */
+unsigned mouse_wm_click_seq(void){ mouse_sync(); return g_wm_seq; }
 
 /* An I2C-HID trackpad, through the same arithmetic. drivers/i2c_hid.c
    has already turned absolute finger positions into deltas -- that

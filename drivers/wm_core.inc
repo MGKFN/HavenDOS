@@ -1788,6 +1788,13 @@ int vga_wm_click_is_app(int x, int y)
 {
     int s, p;
     if (!wm_is_on || (wm_nL && wm_L[0].type == LT_SOLO)) return 1;
+    /* v0.9.18.8: while a menu or a panel is up (Start, a flyout, a
+       right-click menu), every press is its: it is running its own loop,
+       and a click on the desktop or on a window was handed to an app that
+       was not reading -- so the menu stayed open (Kyan, 20 Dec: "when
+       right clicking the menu keeps open"). The menu closes on it, and a
+       right-click is handed on from there (mouse_repost_at). */
+    if (wm_pop_fn || wm_menu_fn) return 0;
     vga_wm_hit(x, y, &s, &p);
     return p == WMP_CONTENT && s == wm_front;
 }

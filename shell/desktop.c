@@ -2127,6 +2127,12 @@ static int popup_menu(int x, int y, const char *const *items, int n)
     if(y+n+2>H) y=H-n-2;
     if(y<0) y=0;
     int lmx=-1, lmy=-1;
+    /* v0.9.18.8: a press the window manager takes -- the taskbar, a title
+       bar, another window -- closes the menu too; it used to act and leave
+       the menu standing in this window (Kyan, 20 Dec) */
+    extern unsigned mouse_wm_click_seq(void);
+    extern void mouse_repost_clicks(int edges);
+    unsigned wseq = mouse_is_ready() ? mouse_wm_click_seq() : 0;
     if(mouse_is_ready()){ mouse_get_clicks(); mouse_get(&lmx,&lmy,&sel); sel=0; }   /* the click that opened it */
     for(;;){
         for(int xx=x;xx<x+w;xx++){
@@ -2157,7 +2163,10 @@ static int popup_menu(int x, int y, const char *const *items, int n)
                 in = mx>=x && mx<x+w && my>=y+1 && my<y+1+n;
                 cl = mouse_get_clicks();
                 if(cl&1){ ui_erase_cursor(); return in ? my-y : 0; }
-                if(cl&2){ ui_erase_cursor(); return 0; }
+                /* v0.9.18.8: a right-click elsewhere is handed back, so
+                   the app opens its menu THERE, as on Windows */
+                if(cl&2){ ui_erase_cursor(); if(!in) mouse_repost_clicks(2); return 0; }
+                if(mouse_wm_click_seq()!=wseq){ ui_erase_cursor(); return 0; }
                 /* hover follows the mouse only when it MOVES: a pointer
                    resting over the menu must not undo the arrow keys */
                 if(mx!=lmx || my!=lmy){
@@ -2171,10 +2180,11 @@ static int popup_menu(int x, int y, const char *const *items, int n)
     }
 }
 
-static int ed_ctx_menu(void){
-    /* v0.9.7: the shared popup -- the mouse picks from it now */
+static int ed_ctx_menu(int x, int y){
+    /* v0.9.7: the shared popup -- the mouse picks from it now.
+       v0.9.18.8: at the pointer, not always at column 20, row 8 */
     static const char *const items[]={"Copy","Cut","Paste","Select All"};
-    return popup_menu(20,8,items,4);
+    return popup_menu(x,y,items,4);
 }
 
 /* ── Save prompt ─────────────────────────────────────────── */
@@ -2260,7 +2270,7 @@ static void app_texteditor_run(void){
                     if(keyboard_getchar() == 27) break;   /* ESC */
                     sleep_ms(10);
                 } while((mb&2) && --guard > 0);
-                int act=ed_ctx_menu();
+                int act=ed_ctx_menu(mx,my);
                 if(act==1){                        /* Copy */
                     ed_copy_sel();
                 } else if(act==2){                 /* Cut  */

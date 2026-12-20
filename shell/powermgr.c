@@ -153,7 +153,14 @@ static void screen_on(void)
     if (!g_screen_off) return;
     g_screen_off = 0;
     lps0(4);
-    if (vga_wm_on()) vga_wm_set_popup(0, 0, 0, 0, 0);
+    if (vga_wm_on()) {
+        /* v0.9.18.8: presses on the black screen were the window manager's
+           (a panel is up); the one that woke it is not a click on whatever
+           comes back under the pointer */
+        extern int mouse_take_wm_clicks(int *x, int *y) __attribute__((weak));
+        vga_wm_set_popup(0, 0, 0, 0, 0);
+        if (mouse_take_wm_clicks) mouse_take_wm_clicks(0, 0);
+    }
     else vga_blank(0);
     if (g_saved_bl >= 0) backlight_set(g_saved_bl > 5 ? g_saved_bl : 50);
 }

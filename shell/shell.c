@@ -1544,6 +1544,14 @@ static void net_explain_send(void)
     out_str("  Card: "); out_str(netdev_bus_name(a));
     out_str(netdev_link_up(a) ? ", link up" : ", link DOWN");
     out_str(". 'usb eth' shows its counters.\n");
+    {   /* v0.9.18.9: what USB said, not just -1 */
+        extern const char *usbnet_last_err_text(void) __attribute__((weak));
+        extern int usbnet_last_err(void) __attribute__((weak));
+        if (usbnet_last_err_text && usbnet_last_err && usbnet_last_err()) {
+            out_str("  USB said: "); out_str(usbnet_last_err_text());
+            out_str(" ("); out_int(usbnet_last_err()); out_str(").\n");
+        }
+    }
 }
 
 static void net_explain(void)

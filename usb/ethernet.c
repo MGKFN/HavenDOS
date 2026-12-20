@@ -95,7 +95,10 @@ typedef struct {
     uint32_t rx_frames, rx_runts, rx_errs;
     uint32_t tx_frames, tx_errs;
     int      tx_last_err;          /* v0.9.14: USB_E* of the last failed send */
+    uint32_t tx_rebinds;           /* v0.9.18.9: interface claimed again after failed sends */
+    int      tx_fail_run;          /* sends failed in a row */
 } usbnet_t;
+static int g_last_tx_err;          /* v0.9.18.9: for the DHCP failure text */
 
 static usbnet_t g_n[USBNET_MAX];
 static int      g_nn;
@@ -119,6 +122,37 @@ static usbnet_t *unit_of(int unit)
     if (unit < 0 || unit >= USBNET_MAX) return 0;
     if (!g_n[unit].used) return 0;
     return &g_n[unit];
+}
+
+static int bring_up(int devidx, usbnet_t *n);
+static const char *usb_err_name(int r)
+{
+    switch (r) {
+    case USB_ETIMEOUT: return "the phone did not take it in time";
+    case USB_ESTALL:   return "the phone refused it (stall)";
+    case USB_EXFER:    return "a transfer error";
+    case USB_ENODEV:   return "the phone is gone";
+    case USB_ECMD:     return "the USB controller refused a command";
+    default:           return "a USB error";
+    }
+}
+const char *usbnet_last_err_text(void) { return g_last_tx_err ? usb_err_name(g_last_tx_err) : ""; }
+int usbnet_last_err(void) { return g_last_tx_err; }
+
+/* v0.9.18.9: claim the tethering interface again and refresh its
+   endpoints. Something else on the phone (pairing, the usbmux interface,
+   a replug) can leave the bulk pipes in a state where every frame fails
+   while the control pipe -- and so "link up" -- still answers. */
+static int rebind(usbnet_t *n)
+{
+    usbnet_t t;
+    memset(&t, 0, sizeof t);
+    int r = bring_up(n->dev, &t);
+    n->tx_rebinds++;
+    klog(r == USB_OK ? KLOG_INFO : KLOG_WARN, "usbnet: sends kept failing (%d); interface claimed again: %d", n->tx_last_err, r);
+    if (r != USB_OK) return r;
+    n->ifnum = t.ifnum; n->ep_in = t.ep_in; n->ep_out = t.ep_out; n->mps_in = t.mps_in; n->mps_out = t.mps_out;
+    return USB_OK;
 }
 
 static int un_send(int unit, const void *data, uint16_t len)
@@ -145,14 +179,29 @@ static int un_send(int unit, const void *data, uint16_t len)
     r = usb_bulk(d, n->ep_out, 0, g_tx, IPHETH_TX_LEN, (int)n->mps_out);
     if (r < 0) {
         n->tx_errs++;
-        n->tx_last_err = r;
+        n->tx_last_err = g_last_tx_err = r;
+        if (n->tx_errs <= 3 || (n->tx_errs % 50) == 0)
+            klog(KLOG_WARN, "usbnet: send failed: %d, %s (%u failed so far)", r, usb_err_name(r), n->tx_errs);
         /* A stalled bulk OUT is the ordinary way a device says it has
            lost track. Clearing it here means the next frame has a
            chance rather than every frame after the first failure
-           failing too -- the discipline usb/msc.c's bot_cmd() set. */
+           failing too -- the discipline usb/msc.c's bot_cmd() set.
+           v0.9.18.9: after 3 failures in a row the interface is claimed
+           again (SET_INTERFACE resets both ends of the pipe) -- Kyan's
+           HP, 20 Dec: link up, every DHCP request refused. */
         if (r == USB_ESTALL) usb_clear_halt(d, n->ep_out, 0);
+        if (++n->tx_fail_run >= 3 && n->tx_rebinds < 5 && rebind(n) == USB_OK) {
+            n->tx_fail_run = 0;
+            d = usb_device(n->dev);
+            if (d && d->valid && usb_bulk(d, n->ep_out, 0, g_tx, IPHETH_TX_LEN, (int)n->mps_out) >= 0) {
+                n->tx_frames++; g_last_tx_err = 0;
+                klog(KLOG_OK, "usbnet: sending again after claiming the interface again");
+                return 0;
+            }
+        }
         return -1;
     }
+    n->tx_fail_run = 0;
     n->tx_frames++;
     return 0;
 }
@@ -452,9 +501,9 @@ int usbnet_dump(void)
         klog(KLOG_INFO, "      mac %2x:%2x:%2x:%2x:%2x:%2x",
              (uint32_t)n->mac[0], (uint32_t)n->mac[1], (uint32_t)n->mac[2],
              (uint32_t)n->mac[3], (uint32_t)n->mac[4], (uint32_t)n->mac[5]);
-        klog(KLOG_INFO, "      carrier %d  rx %u/%u/%u  tx %u/%u  last tx error %d",
+        klog(KLOG_INFO, "      carrier %d  rx %u/%u/%u  tx %u/%u  last tx error %d  claimed again %u",
              (uint32_t)n->carrier, n->rx_frames, n->rx_runts, n->rx_errs,
-             n->tx_frames, n->tx_errs, n->tx_last_err);
+             n->tx_frames, n->tx_errs, n->tx_last_err, n->tx_rebinds);
 
         /* ── THE BYTES, UNINTERPRETED ──────────────────────────────
            This is what the dump is for. IPHETH_RX_SKIP is 2 because

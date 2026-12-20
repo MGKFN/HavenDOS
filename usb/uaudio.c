@@ -151,7 +151,7 @@ static void ua_stop(void) { }
 
 /* bus-label-ok: the output's name, as above */
 static snd_out_t g_out = {
-    "USB headset", g_ring, UA_RB, ua_pos, 0, ua_stop, ua_start
+    "USB headset", g_ring, UA_RB, ua_pos, 0, ua_stop, ua_start, 0
 };
 
 static void forget(const char *why)

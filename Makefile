@@ -352,6 +352,16 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tua tests/test_uaudio.c && \
 	  python3 tools/run_suite.py --name test_uaudio --min 8 -- /tmp/hd_tua
+	@echo "── test_sound ─────────────────────────────"
+	@echo "  the mixer: decoded ahead, fed from the timer, no gap while the main path is busy"
+	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tsnd tests/test_sound.c && \
+	  python3 tools/run_suite.py --name test_sound --min 35 -- /tmp/hd_tsnd
+	@echo "── test_radio ─────────────────────────────"
+	@echo "  internet radio: radio-browser.info's station list, read"
+	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_trad tests/test_radio.c && \
+	  python3 tools/run_suite.py --name test_radio --min 13 -- /tmp/hd_trad
 	@echo "── test_player ────────────────────────────"
 	@echo "  the music player: MP3 (with its tag) and WAV, decoded and refused"
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \

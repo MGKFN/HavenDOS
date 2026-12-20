@@ -581,3 +581,196 @@ int http_request(const char *method, const char *url, const char *headers,
     if(pu.is_https) tlsb_close(fd); else tcp_close(fd);
     return status;
 }
+
+/* ════════════════════════════════════════════════════════════════════
+   v0.9.18.8: A BODY THAT DOES NOT END -- internet radio.
+
+   http_stream_open() connects, follows redirects (radio directories
+   hand out addresses that redirect, often from http to https), asks for
+   ICY metadata and reads the headers -- blocking, as every request
+   here does, which the caller says on screen ("Connecting..."). After
+   that http_stream_read() never waits: it takes what has arrived,
+   undoes chunked encoding, and lifts out the ICY metadata blocks (the
+   song title) so what it returns is only audio.
+
+   A server that answers "ICY 200 OK" (SHOUTcast 1) instead of
+   "HTTP/1.x 200" is understood: the status is the number after the
+   first space either way.
+   ════════════════════════════════════════════════════════════════════ */
+static void hdr_value(const char *hbuf, const char *name, char *out, int cap)
+{
+    out[0] = 0;
+    int nl = (int)strlen(name);
+    const char *p = hbuf;
+    while(*p){
+        if(hdr_is(p, name)){
+            p += nl; while(*p == ' ') p++;
+            int k = 0;
+            while(*p && *p != '\r' && *p != '\n' && k < cap - 1) out[k++] = *p++;
+            out[k] = 0;
+            return;
+        }
+        while(*p && *p != '\n') p++;
+        if(*p) p++;
+    }
+}
+
+int http_stream_open(const char *url, http_stream_t *st)
+{
+    static parsed_url_t pu;
+    static char cur[HTTP_PATH_MAX + 160];
+    static char hbuf[4096];
+    memset(st, 0, sizeof *st);
+    st->fd = -1;
+    strncpy(cur, url, sizeof cur - 1); cur[sizeof cur - 1] = 0;
+    for(int depth = 0; depth < 6; depth++){
+        if(parse_url(cur, &pu) < 0) return HTTP_ERR_URL;
+        int fd = -1;
+        int oe = open_request_m(&pu, "GET", "Icy-MetaData: 1\r\n", 0, 0, &fd);
+        if(oe < 0) return oe;
+        int hlen = read_headers(fd, pu.is_https, hbuf, (int)sizeof hbuf);
+        int status = 0, clen = -1, chunked = 0;
+        parse_headers(hbuf, hlen, &status, &clen, &chunked);
+        if(status == 301 || status == 302 || status == 303 || status == 307 || status == 308){
+            char loc[HTTP_PATH_MAX];
+            hdr_value(hbuf, "location:", loc, (int)sizeof loc);
+            if(pu.is_https) tlsb_close(fd); else tcp_close(fd);
+            if(!loc[0]) return HTTP_ERR_URL;
+            if(loc[0] == '/'){
+                int k = 0;
+                const char *sch = pu.is_https ? "https://" : "http://";
+                for(const char *q = sch; *q; q++) cur[k++] = *q;
+                for(const char *q = pu.host; *q; q++) cur[k++] = *q;
+                if(!((pu.is_https && pu.port == 443) || (!pu.is_https && pu.port == 80))){
+                    char pn[8]; int d = 0; uint32_t v = pu.port; char t[8];
+                    do { t[d++] = (char)('0' + v % 10); v /= 10; } while(v);
+                    cur[k++] = ':'; while(d) pn[0] = t[--d], cur[k++] = pn[0];
+                }
+                for(const char *q = loc; *q && k < (int)sizeof cur - 1; q++) cur[k++] = *q;
+                cur[k] = 0;
+            } else { strncpy(cur, loc, sizeof cur - 1); cur[sizeof cur - 1] = 0; }
+            continue;
+        }
+        st->fd = fd; st->tls = pu.is_https; st->status = status; st->chunked = chunked;
+        char v[96];
+        hdr_value(hbuf, "icy-metaint:", v, sizeof v);
+        for(const char *q = v; *q >= '0' && *q <= '9'; q++) st->metaint = st->metaint * 10 + (uint32_t)(*q - '0');
+        st->meta_left = st->metaint;
+        hdr_value(hbuf, "content-type:", st->ctype, (int)sizeof st->ctype);
+        hdr_value(hbuf, "icy-name:", st->name, (int)sizeof st->name);
+        hdr_value(hbuf, "icy-br:", v, sizeof v);
+        for(const char *q = v; *q >= '0' && *q <= '9'; q++) st->kbps = st->kbps * 10 + (*q - '0');
+        if(status != 200){
+            http_stream_close(st);
+            st->status = status;
+            return status > 0 ? status : HTTP_ERR_RECV;
+        }
+        return 200;
+    }
+    return HTTP_ERR_REDIRECT;
+}
+
+/* raw bytes off the connection, without waiting; -1 once it has closed */
+static int stream_raw(http_stream_t *st, uint8_t *buf, int cap)
+{
+    if(st->fd < 0) return -1;
+    if(st->tls){
+        int p = tlsb_pending(st->fd);
+        if(p < 0) return -1;
+        if(p == 0) return 0;
+        int r = tlsb_recv(st->fd, buf, (uint32_t)cap, 3000);
+        return r < 0 ? (tlsb_eof(st->fd) ? -1 : 0) : r;
+    }
+    int a = tcp_rx_avail(st->fd);
+    if(a < 0) return -1;
+    if(a == 0) return 0;
+    if(a > cap) a = cap;
+    if(a > 65535) a = 65535;
+    return tcp_recv(st->fd, buf, (uint16_t)a, 0);
+}
+
+/* The ICY title from a metadata block: StreamTitle='Artist - Song'; */
+static void icy_meta(http_stream_t *st)
+{
+    st->meta[st->meta_have] = 0;
+    const char *p = strstr(st->meta, "StreamTitle='");
+    if(!p) return;
+    p += 13;
+    int k = 0;
+    while(*p && !(p[0] == '\'' && (p[1] == ';' || !p[1])) && k < (int)sizeof st->title - 1)
+        st->title[k++] = *p++;
+    st->title[k] = 0;
+    st->title_changes++;
+}
+
+int http_stream_read(http_stream_t *st, uint8_t *out, int cap)
+{
+    static uint8_t raw[4096];
+    int got = 0;
+    while(got < cap){
+        /* what is left of the last raw read */
+        if(st->raw_at >= st->raw_n){
+            int want = (int)sizeof raw;
+            int n = stream_raw(st, raw, want);
+            if(n < 0){ if(!got) return -1; break; }
+            if(n == 0) break;
+            st->raw_n = n; st->raw_at = 0;
+            st->bytes += (uint32_t)n;
+        }
+        uint8_t c = raw[st->raw_at];
+        /* chunked: the size line, then that many bytes, then CRLF */
+        if(st->chunked){
+            if(st->chunk_state == 0){             /* reading the hex size */
+                st->raw_at++;
+                if(c == '\n'){ st->chunk_state = st->chunk_left ? 1 : 3; }
+                else if(c == ';') st->chunk_state = 4;
+                else if(c >= '0' && c <= '9') st->chunk_left = st->chunk_left * 16 + (uint32_t)(c - '0');
+                else if(c >= 'a' && c <= 'f') st->chunk_left = st->chunk_left * 16 + (uint32_t)(c - 'a' + 10);
+                else if(c >= 'A' && c <= 'F') st->chunk_left = st->chunk_left * 16 + (uint32_t)(c - 'A' + 10);
+                continue;
+            }
+            if(st->chunk_state == 4){ st->raw_at++; if(c == '\n') st->chunk_state = st->chunk_left ? 1 : 3; continue; }
+            if(st->chunk_state == 2){ st->raw_at++; if(c == '\n'){ st->chunk_state = 0; st->chunk_left = 0; } continue; }
+            if(st->chunk_state == 3){ return got ? got : -1; }     /* the last chunk */
+            if(st->chunk_left == 0){ st->chunk_state = 2; continue; }
+        }
+        /* how much of the raw buffer is body (not chunk framing) */
+        int span = st->raw_n - st->raw_at;
+        if(st->chunked && (uint32_t)span > st->chunk_left) span = (int)st->chunk_left;
+        /* ICY: metaint audio bytes, a length byte, length*16 bytes of text */
+        if(st->metaint){
+            if(st->meta_len_next){
+                st->meta_len_next = 0;
+                st->meta_want = (uint32_t)c * 16u; st->meta_have = 0;
+                st->raw_at++; if(st->chunked) st->chunk_left--;
+                if(!st->meta_want) st->meta_left = st->metaint;
+                continue;
+            }
+            if(st->meta_want){
+                uint32_t k = (uint32_t)span < st->meta_want ? (uint32_t)span : st->meta_want;
+                for(uint32_t i = 0; i < k; i++)
+                    if(st->meta_have < (int)sizeof st->meta - 1) st->meta[st->meta_have++] = (char)raw[st->raw_at + i];
+                st->raw_at += (int)k; if(st->chunked) st->chunk_left -= k;
+                st->meta_want -= k;
+                if(!st->meta_want){ icy_meta(st); st->meta_left = st->metaint; }
+                continue;
+            }
+            if((uint32_t)span > st->meta_left) span = (int)st->meta_left;
+        }
+        if(span > cap - got) span = cap - got;
+        memcpy(out + got, raw + st->raw_at, (size_t)span);
+        got += span; st->raw_at += span;
+        if(st->chunked) st->chunk_left -= (uint32_t)span;
+        if(st->metaint){
+            st->meta_left -= (uint32_t)span;
+            if(!st->meta_left) st->meta_len_next = 1;
+        }
+    }
+    return got;
+}
+
+void http_stream_close(http_stream_t *st)
+{
+    if(st->fd >= 0){ if(st->tls) tlsb_close(st->fd); else tcp_close(st->fd); }
+    st->fd = -1;
+}

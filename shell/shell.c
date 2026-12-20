@@ -410,7 +410,7 @@ static const char *shell_cmds[]={
     "uninstall",
     "layout","lspci","man","matrix","mem","migrate","mkdir","motd","mouse","music","mv",
     "neofetch","netstat","notepad","notify","nslookup","open","paint","pair","passwd","ping",
-    "pipes","play","poweroff","ps","ps1","pwd","quit","quiz",
+    "pipes","play","radio","poweroff","ps","ps1","pwd","quit","quiz",
     "reboot","rename","repeat","res","resolution","retro","rm","rollback","rsa","run",
     "screensaver","screenshot","script","selftest","perf","py","python","seq","set","settings","shutdown","snake","sort",
     "source","stars","stat","sysinfo","sysinfo-plus","sysmon","system","tail","tcpsend","tcptest",
@@ -3594,6 +3594,10 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         extern void play_cmd(const char *path, const char *word);
         if(!arg1[0]) music_boot_jingle();
         else { char fp[128]; make_path(fp,arg1); play_cmd(fp,arg1); }
+    }
+    else if(!strcmp(cmd,"radio")){
+        extern void radio_cmd(const char *a1, const char *a2);
+        radio_cmd(arg1,arg2);
     }
     else if(!strcmp(cmd,"sound")){
         extern void sound_cmd(const char *a1, const char *a2);

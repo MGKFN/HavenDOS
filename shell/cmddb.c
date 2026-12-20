@@ -1140,6 +1140,18 @@ const cmddoc_t cmddb[] = {
       "play USB/SONG.MP3\tplay a song from a USB stick",
       "sound music beep" },
 
+    { "radio", NULL, CDB_HW,
+      "radio <genre>\nradio find <name>\nradio country <code>\nradio <n>\nradio url <address>\nradio\nradio stop",
+      "Internet radio: find a station and play it",
+      "Searches radio-browser.info, a free list of radio stations, for MP3 "
+      "stations by genre (`radio metal`), by name (`radio find bbc`) or by "
+      "country (`radio country NL`), most listened-to first, and lists them. "
+      "`radio 3` plays the third. It plays in the background like `play`; "
+      "`radio` on its own says what is on, `radio stop` stops. Music > Radio "
+      "does the same with buttons. Needs the internet (Wi-Fi, a cable or a phone).",
+      "radio metal\tmetal stations\nradio 1\tplay the first one",
+      "play music sound" },
+
     { "sound", NULL, CDB_HW,
       "sound\nsound test\nsound volume <0-100>\nsound mute\nsound unmute\n"
       "sound outputs\nsound use <n>\nsound pins\nsound codec\n"

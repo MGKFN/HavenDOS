@@ -43,6 +43,9 @@ static void status(void)
     if (snd_ready())
         vga_printf("  Queued %u ms, %u fills, %u underruns, card at %u, %u codec timeouts\n",
                    snd_ahead_ms(), snd_fills(), snd_underruns(), hda_position(), hda_timeouts());
+    if (snd_ready())
+        vga_printf("  Decoded ahead %u ms; the timer fed the card %u times\n",
+                   snd_fifo_ms(), snd_irq_feeds());
     { extern int uaudio_present(void) __attribute__((weak));
       extern uint32_t uaudio_sent(void) __attribute__((weak));
       extern int uaudio_queued(void) __attribute__((weak));
@@ -152,4 +155,53 @@ void play_cmd(const char *path, const char *word)
         vga_printf("  Playing %s%s%s (%u:%02u, %s). `play stop` stops it.\n", player_title(),
                    player_artist()[0] ? " by " : "", player_artist(),
                    player_len_ms() / 60000, player_len_ms() / 1000 % 60, player_format());
+}
+
+/* v0.9.18.8: `radio` -- internet radio from the Shell.
+     radio <genre>          search a genre and list what it finds
+     radio find <name>      search by name
+     radio country <NL>     the most listened-to stations of a country
+     radio <n>              play station n of the last list
+     radio url <address>    play an MP3 stream by its address
+     radio                  what is playing
+     radio stop             stop */
+#include "../include/radio.h"
+void radio_cmd(const char *a1, const char *a2)
+{
+    if (!a1[0]) {
+        if (!player_is_radio()) { vga_puts("  No radio playing. `radio metal` finds metal stations; `help radio` says more.\n"); return; }
+        vga_printf("  %s: %s%s%s\n  %s, %u KB received, %u ms of sound ready%s\n",
+                   player_radio_station(), player_artist(), player_artist()[0] ? " - " : "",
+                   player_title(), player_format(), radio_bytes() / 1024u, snd_fifo_ms(),
+                   radio_connected() ? "" : " (disconnected)");
+        return;
+    }
+    if (!strcmp(a1, "stop")) { player_stop(); vga_puts("  Stopped.\n"); return; }
+    if (!strcmp(a1, "url")) {
+        if (!a2[0]) { vga_puts("  radio url <address>: an http:// or https:// MP3 stream\n"); return; }
+        vga_printf("  Connecting to %s ...\n", a2);
+        if (radio_play_url("Radio", a2) < 0) { vga_printf("  Could not play it: %s.\n", radio_error()); return; }
+        vga_puts("  Connected. It starts in a second or two; `radio stop` stops it.\n");
+        return;
+    }
+    if (a1[0] >= '0' && a1[0] <= '9') {
+        int i = 0;
+        for (const char *p = a1; *p >= '0' && *p <= '9'; p++) i = i * 10 + (*p - '0');
+        if (!radio_get(i - 1)) { vga_puts("  No such station in the last list: search first, e.g. `radio rock`.\n"); return; }
+        vga_printf("  Connecting to %s ...\n", radio_get(i - 1)->name);
+        if (radio_play(i - 1) < 0) { vga_printf("  Could not play it: %s.\n", radio_error()); return; }
+        vga_puts("  Connected. It starts in a second or two; `radio stop` stops it.\n");
+        return;
+    }
+    int kind = 0; const char *what = a1;
+    if (!strcmp(a1, "find")) { kind = 1; what = a2; }
+    else if (!strcmp(a1, "country")) { kind = 2; what = a2; }
+    if (!what[0]) { vga_puts("  What to search for? e.g. `radio find bbc`, `radio country NL`\n"); return; }
+    vga_puts("  Asking radio-browser.info ...\n");
+    int n = radio_search(kind, what);
+    if (n <= 0) { vga_printf("  %s.\n", radio_error()); return; }
+    for (int i = 0; i < n && i < 30; i++)
+        vga_printf("  %2d  %s   (%s)\n", i + 1, radio_get(i)->name, radio_get(i)->info);
+    if (n > 30) vga_printf("  ... and %d more in Music > Radio\n", n - 30);
+    vga_puts("  `radio <number>` plays one.\n");
 }

@@ -1,0 +1,11 @@
+{
+  "name": "Dice",
+  "version": "1.0.0",
+  "author": "Tech Haven Studios",
+  "category": "Games",
+  "summary": "Roll one to five dice",
+  "description": "Click Roll, or press Space. Pick how many dice with the arrow keys.",
+  "permissions": [],
+  "min_havendos": "0.9.19.1",
+  "main": "main.py"
+}

@@ -37,7 +37,7 @@ OBJS1 = $(B)/boot/boot64.o $(addprefix $(B)/,$(SRCS_C:.c=.pass1.o))
 OBJS2 = $(B)/boot/boot64.o $(addprefix $(B)/,$(SRCS_C:.c=.o))
 
 # third-party libraries, built again for 64-bit
-MPY_SRCS  := $(shell cat third_party/micropython/SOURCES) port/havendos_port.c port/lib.c
+MPY_SRCS  := $(shell cat third_party/micropython/SOURCES) port/havendos_port.c port/lib.c port/modhaven.c
 MPY_OBJS  := $(addprefix $(B)/mpy/,$(MPY_SRCS:.c=.o))
 BEAR_SRCS := $(shell cd third_party/bearssl && find src -name '*.c' | sort)
 BEAR_OBJS := $(addprefix $(B)/bear/,$(BEAR_SRCS:.c=.o))

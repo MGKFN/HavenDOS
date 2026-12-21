@@ -8,16 +8,25 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. Since 14 December 2026 every release is published as Stable, so the newest one is always "Latest" on the releases page.
 
-## Current version: 0.9.18.11 "Hypnos": power, speed and Bluetooth
+## Current version: 0.9.19.1 "Aphrodite": the desktop, premium
 
-The laptop knows its battery, charger and lid, it can sleep and wake, a bad update undoes itself, USB reacts on interrupts, and the Bluetooth half of the MediaTek card comes up. See [the changelog](changelogs/CHANGELOG-v0.9.18.md).
+Settings, Files, Calculator, Text Editor and System are drawn in pixels, every app has an Apple-like icon, there is a new Alt+Tab, Light mode, new wallpapers, a size setting for big screens and search in Start. See [the changelog](changelogs/CHANGELOG-v0.9.19.md).
+
+**New: the App Library.** Browse and install apps made by the community, over the internet. Apps are written in Python with the `haven` module and sent in as a pull request to [`apps/`](apps/README.md); the catalogue is signed like updates.
 
 **HavenDOS 1.0 ships on 13 March 2027.** [The plan](docs/roadmap/ROADMAP-1.0.md)
 
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
 
+The 0.9.19 line, most recent first:
+
+- **0.9.19.1.** The App Library: community Python apps from the internet, installed in one click, each in its own folder. Several Python programs can be open at once. [Changelog](changelogs/CHANGELOG-v0.9.19.1.md).
+- **0.9.19.** The desktop, premium (above).
+
 The 0.9.18 line, most recent first:
+
+- **0.9.18.12.** Internet radio no longer freezes when an https station connects or stops.
 
 - **0.9.18.11.** A Realtek Wi-Fi and Bluetooth combo stick is found: HavenDOS takes its Wi-Fi interface, not the Bluetooth one.
 - **0.9.18.10.** The pointer moves smoothly (it no longer redraws the windows under it), and music keeps playing during long file copies.

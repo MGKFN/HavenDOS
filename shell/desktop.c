@@ -222,7 +222,23 @@ typedef struct {
 #define TK_RUN   1
 #define TK_SOLO  2
 
-static const appreg_t appreg[]={
+/* v0.9.19: the App Library (shell/applib.c) and the apps it installs */
+extern void app_applib(void);
+extern void applib_boot(void);
+extern int  applib_count(void);
+extern const char *applib_regid(int i);
+extern const char *applib_name(int i);
+extern const char *applib_category(int i);
+extern void (*applib_fn(int i))(void);
+extern int  applib_is_fn(void (*fn)(void));
+#define APPLIB_SLOTS 32
+#define APPLIB_SLOT_ROWS {0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0}, \
+                         {0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0},{0}
+
+/* v0.9.19: not const -- the last APPLIB_SLOTS rows are the installed
+   App Library apps, filled by desktop_apps_changed(); NREG counts only
+   the rows in use. */
+static appreg_t appreg[]={
     /* ---- Apps ------------------------------------------------- */
     /* fits=1: shell/shell_v076.c derives its row count from
        vga_rows() -- "The shell's preferred row count" -- so it uses
@@ -265,6 +281,10 @@ static const appreg_t appreg[]={
     {"system",    "System",           "Sy", app_system,         CAT_SYSTEM, 1},
     /* v0.9.11: the updater in a window (the `update` command's steps) */
     {"updates",   "Updates",          "Up", app_updates,        CAT_SYSTEM, 1},
+    /* v0.9.19: community apps over the internet (shell/applib.c). In
+       System beside Updates: Apps holds 18, the most a category shows
+       without scrolling (tests/test_menugeom.c). */
+    {"applib",    "App Library",      "Lb", app_applib,         CAT_SYSTEM, 1},
     /* v0.9.13: deleted files wait here (shell/trash.c) */
     {"trash",     "Trash",            "Tr", app_trash,          CAT_SYSTEM, 1},
     /* v0.9.15: the built-in wallpapers (shell/wallpapers.c) */
@@ -321,8 +341,33 @@ static const appreg_t appreg[]={
     {"manual",    "Manual",           "Ma", appx_manual,        CAT_SETTINGS},
     {"legal",     "Terms and Privacy","Lg", appx_legal,         CAT_SETTINGS},
     {"power",     "Power and Reboot", "Pw", app_power,          CAT_SETTINGS},
+
+    /* ---- v0.9.19: App Library apps, filled at run time ------------ */
+    APPLIB_SLOT_ROWS
 };
-#define NREG ((int)(sizeof(appreg)/sizeof(appreg[0])))
+#define NREG_BUILTIN ((int)(sizeof(appreg)/sizeof(appreg[0])) - APPLIB_SLOTS)
+static int g_nreg = NREG_BUILTIN;
+#define NREG g_nreg
+
+/* v0.9.19: shell/applib.c calls this after installing or removing an app
+   (and once at boot): its apps become the registry's last rows, so Start,
+   search, pins and the taskbar find them like any other. */
+void desktop_apps_changed(void)
+{
+    int n = applib_count();
+    if (n > APPLIB_SLOTS) n = APPLIB_SLOTS;
+    for (int i = 0; i < n; i++) {
+        appreg_t *r = &appreg[NREG_BUILTIN + i];
+        const char *c = applib_category(i);
+        r->id = applib_regid(i); r->name = applib_name(i); r->icon = "Ap";
+        r->fn = applib_fn(i);
+        r->cat = !strcmp(c, "Games") ? CAT_GAMES : !strcmp(c, "Media") ? CAT_MEDIA
+               : !strcmp(c, "System") ? CAT_SYSTEM : CAT_APPS;
+        r->fits = 1; r->tasking = TK_PAUSE;
+    }
+    for (int i = n; i < APPLIB_SLOTS; i++) memset(&appreg[NREG_BUILTIN + i], 0, sizeof appreg[0]);
+    g_nreg = NREG_BUILTIN + n;
+}
 
 /* ---- Top-level start menu rows ------------------------------- */
 #define TOP_FAV 0
@@ -486,6 +531,8 @@ static void desk_seed_once(void){
 }
 static void deskf_load(void);
 static void pins_load(void){
+    /* v0.9.19: installed apps first, or their pins read as unknown ids */
+    { static int scanned; if(!scanned){ scanned=1; applib_boot(); } }
     pin_load(PIN_FILE_FAV, fav_ids, &fav_n, "shell");
     pin_load(PIN_FILE_DESK,desk_ids,&desk_n,DESK_STARTER);
     desk_seed_once();
@@ -4895,6 +4942,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
         if(fn == app_settings_v2 || fn == app_filemanager || fn == app_texteditor || fn == app_calculator || fn == app_system) cf |= CHF_PIXEL;   /* v0.9.19: in pixels */
         if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord || fn == app_music) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
+        if(fn == app_applib || applib_is_fn(fn)) cf |= CHF_PIXEL;              /* v0.9.19.1: App Library */
         if(chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
             boxed = vga_viewport_active() && want_box;

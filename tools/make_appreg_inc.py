@@ -14,7 +14,7 @@ import re, sys, collections
 src, out = sys.argv[1], sys.argv[2]
 text = open(src).read()
 
-m = re.search(r'static const appreg_t appreg\[\]=\{(.*?)\n\};', text, re.S)
+m = re.search(r'static (?:const )?appreg_t appreg\[\]=\{(.*?)\n\};', text, re.S)
 if not m:
     sys.exit("make_appreg_inc: cannot find appreg[] in " + src)
 

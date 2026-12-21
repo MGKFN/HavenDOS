@@ -1,0 +1,11 @@
+{
+  "name": "Hello",
+  "version": "1.0.0",
+  "author": "Tech Haven Studios",
+  "category": "Apps",
+  "summary": "A first App Library app: buttons, a toggle and a text box",
+  "description": "The example every HavenDOS app can start from.\nIt shows the controls of the haven module and remembers your name in its own folder.",
+  "permissions": [],
+  "min_havendos": "0.9.19.1",
+  "main": "main.py"
+}

@@ -48,7 +48,7 @@ def main():
             shutil.rmtree(p)
     copied = []
     for rel in srcs:
-        if rel in ("havendos_port.c", "lib.c"):
+        if rel in ("havendos_port.c", "lib.c", "modhaven.c"):
             continue
         os.makedirs(os.path.dirname(os.path.join(DST, rel)), exist_ok=True)
         shutil.copy(os.path.join(mpy, rel), os.path.join(DST, rel))

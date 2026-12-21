@@ -50,7 +50,55 @@ const char havendos_help_text[] =
 /* v0.9.13: Haven Code runs a file with its output in a panel of its own:
    it hands in where the text goes. Raw bytes, escape sequences included. */
 static void (*g_out_hook)(const char *s, int n);
-void python_set_output(void (*fn)(const char *s, int n)) { g_out_hook = fn; }
+/* v0.9.19: for the NEXT python_main() -- the one running now (another
+   window's) keeps its own until it ends */
+static void (*g_next_hook)(const char *s, int n);
+void python_set_output(void (*fn)(const char *s, int n)) { g_next_hook = fn; }
+
+/* ── v0.9.19: several Python programs at once ─────────────────────
+   MicroPython keeps all its state in one global, mp_state_ctx, and a
+   program can only be switched out (another task run) at a task switch:
+   keyboard_getchar() and kpoll_sleep_ms() (include/task.h). Each running
+   program is an instance: its own heap, and a copy of mp_state_ctx and of
+   the port's and the haven module's state. py_park() saves them before a
+   call that may switch; py_unpark() puts them back after, if another
+   program ran in between. Everything else of MicroPython's that is static
+   belongs to the REPL (readline, pyexec's mode), and only one Python
+   prompt window is ever open. */
+#define PY_MAX 4
+extern int  haven_ctx_size(void);
+extern void haven_ctx_save(void *to);
+extern void haven_ctx_load(const void *from);
+typedef struct {
+    mp_state_ctx_t st;
+    void (*out)(const char *s, int n);
+    void *heap;
+    int   used;
+    char  hv[512];
+} pyinst_t;
+static pyinst_t *g_inst[PY_MAX];
+static pyinst_t *g_cur;          /* whose state mp_state_ctx holds */
+
+void *py_park(void)
+{
+    pyinst_t *me = g_cur;
+    if (!me) return 0;
+    memcpy(&me->st, &mp_state_ctx, sizeof mp_state_ctx);
+    me->out = g_out_hook;
+    haven_ctx_save(me->hv);
+    return me;
+}
+void py_unpark(void *p)
+{
+    pyinst_t *me = (pyinst_t *)p;
+    if (!me || g_cur == me) return;
+    /* another program ran meanwhile (and parked itself before it let
+       this one run): this one's state back in place */
+    memcpy(&mp_state_ctx, &me->st, sizeof mp_state_ctx);
+    g_out_hook = me->out;
+    haven_ctx_load(me->hv);
+    g_cur = me;
+}
 
 mp_uint_t mp_hal_stdout_tx_strn(const char *str, size_t len) {
     mp_uint_t total = len;
@@ -88,7 +136,9 @@ int mp_hal_stdin_rx_chr(void) {
     if (npend) { int c = (unsigned char)pend[0]; memmove(pend, pend + 1, --npend); return c; }
     if (!g_out_hook) vga_flush();
     for (;;) {
+        void *me = py_park();
         int c = keyboard_waitchar();
+        py_unpark(me);
         const char *seq = 0;
         switch (c) {
             case '\n':   return '\r';
@@ -136,7 +186,9 @@ void mp_hal_delay_ms(mp_uint_t ms) {
     while ((int32_t)(end - mp_hal_ticks_ms()) > 0) {
         mp_handle_pending(true);
         uint32_t left = end - mp_hal_ticks_ms();
+        void *me = py_park();
         kpoll_sleep_ms(left > 10 ? 10 : (left ? left : 1));
+        py_unpark(me);
     }
 }
 void mp_hal_delay_us(mp_uint_t us) { mp_hal_delay_ms((us + 999) / 1000); }
@@ -170,9 +222,14 @@ static char *read_whole(const char *path, uint32_t *len) {
     }
 }
 
+/* v0.9.19: an installed app's imports come from its own folder only
+   (modhaven.c, the sandbox) */
+extern int  haven_resolve(char *full, const char *name);
+extern void haven_reset(void);
+
 mp_import_stat_t mp_import_stat(const char *path) {
     char full[200];
-    make_path(full, path);
+    if (!haven_resolve(full, path)) return MP_IMPORT_STAT_NO_EXIST;
     if (vfs_is_dir(full)) return MP_IMPORT_STAT_DIR;
     if (vfs_exists(full)) return MP_IMPORT_STAT_FILE;
     return MP_IMPORT_STAT_NO_EXIST;
@@ -180,7 +237,7 @@ mp_import_stat_t mp_import_stat(const char *path) {
 
 mp_lexer_t *mp_lexer_new_from_file(qstr filename) {
     char full[200];
-    make_path(full, qstr_str(filename));
+    if (!haven_resolve(full, qstr_str(filename))) mp_raise_OSError(MP_ENOENT);
     uint32_t n = 0;
     char *src = read_whole(full, &n);
     if (!src) mp_raise_OSError(MP_ENOENT);
@@ -219,29 +276,33 @@ void MP_WEAK __assert_func(const char *file, int line, const char *func, const c
 
 /* ── the entry point ──────────────────────────────────────────── */
 
-static void *g_heap;
-
 /* path: a .py file to run, or 0 for the REPL. Returns 0 on success. */
-static int g_busy;
-
 int python_main(const char *path) {
     int stack_dummy;
     int rc = 0;
-    /* one interpreter: its state is global, and two windows running it
-       at once would share (and wreck) one heap */
-    if (g_busy) { mp_hal_stdout_tx_str("Python is already open in another window.\n"); return -1; }
-    g_busy = 1;
-    if (!g_heap) g_heap = kmalloc(MICROPY_HEAP_SIZE);
-    if (!g_heap) { mp_hal_stdout_tx_str("python: not enough memory\n"); g_busy = 0; return -1; }
+    /* v0.9.19: an instance of its own (see py_park above). Whatever
+       program ran last parked its state, so mp_state_ctx is free. */
+    if (haven_ctx_size() > (int)sizeof g_inst[0]->hv) { mp_hal_stdout_tx_str("python: haven state too big\n"); return -1; }
+    pyinst_t *me = 0;
+    for (int i = 0; i < PY_MAX && !me; i++) {
+        if (!g_inst[i]) { g_inst[i] = (pyinst_t *)kmalloc(sizeof(pyinst_t)); if (g_inst[i]) memset(g_inst[i], 0, sizeof(pyinst_t)); }
+        if (g_inst[i] && !g_inst[i]->used) me = g_inst[i];
+    }
+    if (!me) { mp_hal_stdout_tx_str("Four Python programs are open already: close one first.\n"); return -1; }
+    if (!me->heap) me->heap = kmalloc(MICROPY_HEAP_SIZE);
+    if (!me->heap) { mp_hal_stdout_tx_str("python: not enough memory\n"); return -1; }
+    me->used = 1;
+    g_cur = me;
+    g_out_hook = g_next_hook; g_next_hook = 0;
     mp_stack_set_top(&stack_dummy);
     mp_stack_set_limit(40 * 1024);   /* of the 96 KB a task has */
-    gc_init(g_heap, (char *)g_heap + MICROPY_HEAP_SIZE);
+    gc_init(me->heap, (char *)me->heap + MICROPY_HEAP_SIZE);
     mp_init();
+    haven_reset();
     npend = 0;
     if (path) {
         char full[200];
-        make_path(full, path);
-        if (!vfs_exists(full)) {
+        if (!haven_resolve(full, path) || !vfs_exists(full)) {
             mp_printf(&mp_plat_print, "python: no such file: %s\n", path);
             rc = -1;
         } else {
@@ -261,6 +322,8 @@ int python_main(const char *path) {
     gc_sweep_all();
     mp_deinit();
     vga_flush();
-    g_busy = 0;
+    me->used = 0;
+    g_cur = 0;
+    g_out_hook = 0;
     return rc;
 }

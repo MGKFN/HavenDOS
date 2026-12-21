@@ -1,0 +1,67 @@
+# The App Library's catalogue (v0.9.19, tools/apps/build_catalog.py).
+#
+# A pull request that changes apps/ is checked here: every app's app.json,
+# file names, icon and Python must pass, or the check goes red.
+#
+# When such a change reaches main, the catalogue is built, signed with the
+# release key (HAVENDOS_SIGN_KEY, the same secret that signs updates; the
+# message is "havendos-apps-v1", so it can never pass for an update) and
+# published on the branch apps-catalog, which the App Library reads from:
+#   https://raw.githubusercontent.com/MGKFN/HavenDOS/apps-catalog/catalog.txt
+# The branch holds only the newest catalogue (force-pushed, one commit).
+
+name: App Library catalogue
+
+on:
+  push:
+    branches: [main]
+    paths: ["apps/**", "tools/apps/**", ".github/workflows/apps-catalog.yml"]
+  pull_request:
+    paths: ["apps/**", "tools/apps/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apps-catalog
+  cancel-in-progress: false
+
+jobs:
+  catalog:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tools
+        run: sudo pip3 install --break-system-packages -q pillow cryptography
+
+      - name: Check the apps (pull request)
+        if: github.event_name == 'pull_request'
+        run: python3 tools/apps/build_catalog.py /tmp/catalog --check
+
+      - name: Build and sign
+        if: github.event_name != 'pull_request'
+        env:
+          HAVENDOS_SIGN_KEY: ${{ secrets.HAVENDOS_SIGN_KEY }}
+        run: |
+          [ -n "$HAVENDOS_SIGN_KEY" ] || { echo "::error::HAVENDOS_SIGN_KEY is not set: an unsigned catalogue is refused by every HavenDOS"; exit 1; }
+          python3 tools/apps/build_catalog.py /tmp/catalog
+          test -s /tmp/catalog/catalog.sig
+
+      - name: Publish on apps-catalog
+        if: github.event_name != 'pull_request'
+        run: |
+          cd /tmp/catalog
+          cat > README.md <<'EOF'
+          This branch is written by the "App Library catalogue" workflow from apps/ on main.
+          Do not edit it: every publish replaces it. See apps/README.md on main.
+          EOF
+          git init -q -b apps-catalog
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "App Library catalogue from ${GITHUB_SHA::7}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" apps-catalog
+          echo "published $(grep -c '^app ' catalog.txt) app(s)"

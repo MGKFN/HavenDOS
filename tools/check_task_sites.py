@@ -97,7 +97,7 @@ def function_body(text, fname):
 
 def scan_run_apps(bad):
     desk = open("shell/desktop.c", encoding="utf-8").read()
-    m = re.search(r"static const appreg_t appreg\[\]=\{(.*?)\n\};", desk, re.S)
+    m = re.search(r"static (?:const )?appreg_t appreg\[\]=\{(.*?)\n\};", desk, re.S)
     if not m:
         bad.append(("shell/desktop.c", 0, "cannot find appreg[]", ""))
         return 0

@@ -116,6 +116,9 @@ void vga_mouse_px(int col, int row, int fx, int fy, int *x, int *y);
 /* drawing, inside a paint callback (clipped to its layer) */
 uint32_t wm_rgb(int role);
 int  wm_icon_find(const char *name);
+/* v0.9.19: an icon from a picture (App Library apps), by name; -1 if full */
+int  wm_icon_register(const char *name, const uint32_t *argb, int w, int h);
+void wm_icon_unregister(const char *name);
 int  px_icon_size(int want);
 void px_icon(int x, int y, int icon, int size, uint32_t bg);
 int  px_text(int x, int y, const char *s, int px, int bold, uint32_t fg, uint32_t bg, int maxw);

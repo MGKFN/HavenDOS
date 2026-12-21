@@ -754,12 +754,18 @@ static int icon_same(const char *a, const char *b)
 /* v0.9.15.1: an icon number below ICON_COUNT is the family's (a symbol on
    a tile); from ICON_COUNT up it is one of Kyan's full-colour pictures
    that has no family icon (an app new in his set, such as chat). */
+/* v0.9.19.1: icons loaded at run time (an App Library app's icon.png)
+   number from ICON_COUNT + CICON_COUNT up; see rticon below. */
+#define RTICON_MAX 40
+#define RTICON_BASE (ICON_COUNT + CICON_COUNT)
+static int rticon_find(const char *name);
 int wm_icon_find(const char *name)
 {
     if (!name) return -1;
     for (int i = 0; i < ICON_COUNT; i++) if (icon_same(icon_name[i], name)) return i;
     for (int i = 0; i < CICON_COUNT; i++) if (icon_same(cicon_name[i], name)) return ICON_COUNT + i;
-    return -1;
+    int r = rticon_find(name);
+    return r < 0 ? -1 : RTICON_BASE + r;
 }
 /* the full-colour picture drawn instead of family icon `icon`, or -1 */
 static int icon_colour_of(int icon)
@@ -836,14 +842,86 @@ static const uint32_t *cicon_at(int ci, int s)
     return out;
 }
 
+/* v0.9.19.1: run-time icons. Each keeps one 128x128 master (box-filtered
+   from the PNG once, when registered) and makes the sizes px_icon asks for
+   on first use, like the built-in pictures. */
+extern void kfree(void *p) __attribute__((weak));
+static struct { char name[24]; uint32_t *master; uint32_t *px[CICON_NSIZES]; } rticon[RTICON_MAX];
+static int rticon_find(const char *name)
+{
+    for (int i = 0; i < RTICON_MAX; i++) if (rticon[i].name[0] && icon_same(rticon[i].name, name)) return i;
+    return -1;
+}
+/* box filter, colour weighted by alpha: w*h -> s*s */
+static uint32_t *rticon_scale(const uint32_t *src, int w, int h, int s)
+{
+    uint32_t *o = (uint32_t *)kmalloc((uint32_t)(s * s * 4));
+    if (!o) return 0;
+    for (int y = 0; y < s; y++) {
+        int y0 = y * h / s, y1 = (y + 1) * h / s; if (y1 <= y0) y1 = y0 + 1;
+        for (int x = 0; x < s; x++) {
+            int x0 = x * w / s, x1 = (x + 1) * w / s; if (x1 <= x0) x1 = x0 + 1;
+            uint32_t ar = 0, ag = 0, ab = 0, aa = 0, n = 0;
+            for (int yy = y0; yy < y1; yy++)
+                for (int xx = x0; xx < x1; xx++) {
+                    uint32_t v = src[yy * w + xx], a = v >> 24;
+                    ar += ((v >> 16) & 255) * a; ag += ((v >> 8) & 255) * a; ab += (v & 255) * a; aa += a; n++;
+                }
+            uint32_t A = aa / n;
+            o[y * s + x] = aa ? (A << 24) | ((ar / aa) << 16) | ((ag / aa) << 8) | (ab / aa) : 0;
+        }
+    }
+    return o;
+}
+static const uint32_t *rticon_at(int r, int s)
+{
+    if (r < 0 || r >= RTICON_MAX || !rticon[r].name[0] || !rticon[r].master) return 0;
+    int j = 0;
+    while (j < CICON_NSIZES && cicon_size_px[j] != s) j++;
+    if (j == CICON_NSIZES) return 0;
+    if (!rticon[r].px[j]) rticon[r].px[j] = s == 128 ? rticon[r].master : rticon_scale(rticon[r].master, 128, 128, s);
+    return rticon[r].px[j];
+}
+void wm_icon_unregister(const char *name)
+{
+    int i = rticon_find(name);
+    if (i < 0) return;
+    for (int j = 0; j < CICON_NSIZES; j++) {
+        if (rticon[i].px[j] && rticon[i].px[j] != rticon[i].master && kfree) kfree(rticon[i].px[j]);
+        rticon[i].px[j] = 0;
+    }
+    if (rticon[i].master && kfree) kfree(rticon[i].master);
+    rticon[i].master = 0;
+    rticon[i].name[0] = 0;
+}
+/* argb: w*h 0xAARRGGBB, straight alpha. The icon's number, or -1. */
+int wm_icon_register(const char *name, const uint32_t *argb, int w, int h)
+{
+    if (!name || !*name || !argb || w <= 0 || h <= 0 || !kmalloc) return -1;
+    wm_icon_unregister(name);
+    int slot = -1;
+    for (int i = 0; i < RTICON_MAX; i++) if (!rticon[i].name[0]) { slot = i; break; }
+    if (slot < 0) return -1;
+    uint32_t *m = rticon_scale(argb, w, h, 128);
+    if (!m) return -1;
+    rticon[slot].master = m;
+    int l = 0; while (name[l] && l < 23) { rticon[slot].name[l] = name[l]; l++; }
+    rticon[slot].name[l] = 0;
+    return RTICON_BASE + slot;
+}
+
 /* An icon: the tile in the icon's colour, lighter at the top, and the
    white symbol, both mixed over bg by their coverage. */
 void px_icon(int x, int y, int icon, int size, uint32_t bg)
 {
-    if (icon < 0 || icon >= ICON_COUNT + CICON_COUNT) icon = 0;
     int k = icon_size_index(size), s = icon_size_px[k];
-    int ci = icon_colour_of(icon);
     const uint32_t *q = 0;
+    int ci = -1;
+    if (icon >= RTICON_BASE && icon < RTICON_BASE + RTICON_MAX) {
+        s = px_icon_size(size); q = rticon_at(icon - RTICON_BASE, s);   /* v0.9.19.1 */
+        if (!q) { icon = 0; s = icon_size_px[k]; }
+    } else if (icon < 0 || icon >= ICON_COUNT + CICON_COUNT) icon = 0;
+    if (!q) ci = icon_colour_of(icon);
     if (ci >= 0) { s = px_icon_size(size); q = cicon_at(ci, s); if (!q) s = icon_size_px[k]; }
     if (q) {
         /* a picture: straight alpha over whatever is behind */

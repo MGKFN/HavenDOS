@@ -1,11 +1,40 @@
 # HavenDOS — handoff, 21 December 2026
 
-Current release: **v0.9.19** (Stable, GitHub's Latest) (codename "Aphrodite"),
+Current release: **v0.9.19.1** (Stable, GitHub's Latest) (codename "Aphrodite"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-beta x64-0.9.19 by beta-x64.yml. Paste this file into a new chat, with the
+beta x64-0.9.19.1 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
 
+
+## v0.9.19.1 (21 Dec 2026): the App Library
+
+Kyan: "An App Library for community made apps"; he chose Python apps first
+(native apps wait for the SDK and memory protection). See
+changelogs/CHANGELOG-v0.9.19.1.md and apps/README.md. Where things are:
+- Apps live in apps/<id>/ on main (app.json, main.py, icon.png). A PR is
+  checked by .github/workflows/apps-catalog.yml; on main it runs
+  tools/apps/build_catalog.py, signs catalog.txt with HAVENDOS_SIGN_KEY
+  over "havendos-apps-v1\n" + catalog.txt, and force-pushes the branch
+  apps-catalog (catalog.txt, catalog.sig, <id>-<ver>.hap, <id>.png).
+  Serial = build time; HavenDOS refuses a lower one (APPS/SERIAL).
+  APPS/SOURCE overrides the URL (the harness uses it).
+- shell/applib.c: the app (Discover/Installed/Updates), fetch + verify,
+  .hap install (HAP1, "F <size> <name>" + bytes, "E"), APPS/<id>/APP.INF,
+  Start entries through 32 appreg slots (desktop_apps_changed), icons
+  through wm_icon_register (wm_core.inc rticon: a 128 px master, sizes
+  made on first use).
+- Python: third_party/micropython/port/modhaven.c is the `haven` module
+  (sandbox: haven_resolve/data_path). havendos_port.c keeps up to 4
+  interpreters (pyinst_t), swapped with py_park/py_unpark around every
+  task switch point. After changing modhaven.c, regenerate genhdr with
+  tools/vendor_micropython.py.
+- Test: harness/applib_0919.py (builds a test-key catalogue; the ISO must
+  be built with its --key-header, see the file). 12/12 on 32 and 64-bit.
+- An empty private repo MGKFN/HavenDOS-Apps was made early on and is not
+  used; Kyan can delete it.
+- Next: let apps declare more permissions, a "report app" path, native
+  apps with the 0.9.20 SDK.
 
 ## v0.9.19 "Aphrodite" (21 Dec 2026): the desktop, premium
 

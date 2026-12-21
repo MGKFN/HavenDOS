@@ -10,6 +10,7 @@ flowchart TB
         desktop["Desktop & windows<br/>shell/desktop.c · drivers/wm_core.inc · shell/taskbar.c"]
         apps["Apps<br/>settings · music · radio · hcode · discord · python · games · retro"]
         shell["Terminal & shell<br/>shell/shell.c · help · man"]
+        applib["App Library<br/>shell/applib.c · haven module (modhaven.c) · apps/"]
     end
 
     subgraph CORE["Kernel core"]
@@ -55,6 +56,9 @@ flowchart TB
     apps -- files --> fs
     shell -- files --> fs
     apps -- goes online --> netstack
+    desktop --> applib
+    applib -- signed catalogue --> netstack
+    applib -- APPS/<id> --> fs
     shell -- update --> install
     boot -- long mode --> x64
     x64 -- RAM over 4 GB --> mem
@@ -82,7 +86,7 @@ flowchart TB
     classDef dev fill:#0d3f2a,stroke:#7dffb2,color:#ffffff
     classDef bus fill:#2a2f45,stroke:#e6ebff,color:#ffffff
     classDef net fill:#4a1520,stroke:#ff9aa8,color:#ffffff
-    class desktop,apps,shell see
+    class desktop,apps,shell,applib see
     class boot,mem,tasks,power,klog,install core
     class x64,rtk beta
     class gfx,input,sound,storage,fs,bt dev
@@ -102,6 +106,7 @@ flowchart TB
 | Desktop & windows | `shell/desktop.c`, `drivers/wm_core.inc`, `shell/taskbar.c`, `shell/startmenu.c`, `shell/taskswitch.c` | Pixel desktop, windows, Start menu, taskbar, quick settings, twenty themes | Works on the HP |
 | Apps | `shell/settings.c`, `music.c`, `radio.c`, `hcode.c`, `discord.c`, `pythoncmd.c`, `tetris.c`, `retro.c` and more | Settings, Music and internet radio, Haven Code, Discord, Python, games, Retro PC | Works on the HP |
 | Terminal & shell | `shell/shell.c`, `help.c`, `man.c` | Commands, pipes, `>` and `save` | Works on the HP |
+| App Library | `shell/applib.c`, `third_party/micropython/port/modhaven.c`, `apps/`, `tools/apps/build_catalog.py`, `.github/workflows/apps-catalog.yml` | Community Python apps: a catalogue signed like updates (branch `apps-catalog`), install, update, remove, Start entries; the `haven` module (pixel UI, own folder only, net only when asked); several Python programs at once | New in 0.9.19.1, QEMU only |
 | Boot, 32-bit | `boot/boot.S`, `fs/esp.c` | GRUB2 Multiboot, one ISO for BIOS and UEFI | Works on the HP |
 | 64-bit beta | `boot/boot64.S`, `boot/linker64.ld`, `Makefile.x64` | Same source in long mode, RAM above 4 GB, Beta channel (`x64-` releases) | Desktop and sound on the HP; networking untested |
 | Memory | `kernel/pmm.c`, `heap.c`, `hmem.c` | Pages, heap, memory above 4 GB | Works on the HP |

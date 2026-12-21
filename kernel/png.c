@@ -325,8 +325,13 @@ static uint8_t paeth(int a, int b, int c)
     if (pa <= pb && pa <= pc) return (uint8_t)a;
     return (uint8_t)(pb <= pc ? b : c);
 }
+/* v0.9.19: image_decode_argb() keeps the alpha in the top byte instead
+   of blending onto bg (App Library icons, the haven module's pictures) */
+static int keep_alpha;
+#define OPAQUE (keep_alpha ? 0xFF000000u : 0u)
 static uint32_t blend(uint32_t r, uint32_t g, uint32_t b, uint32_t a, uint32_t bg)
 {
+    if (keep_alpha) return (a << 24) | (r << 16) | (g << 8) | b;
     if (a == 255) return (r << 16) | (g << 8) | b;
     uint32_t br = (bg >> 16) & 0xFF, bgg = (bg >> 8) & 0xFF, bb = bg & 0xFF;
     r = (r * a + br * (255 - a) + 127) / 255; g = (g * a + bgg * (255 - a) + 127) / 255;
@@ -411,13 +416,13 @@ uint32_t *png_decode(const uint8_t *f, uint32_t n, int *pw, int *ph, uint32_t bg
             if (depth < 8) {
                 uint32_t bit = x * (uint32_t)depth, sh = 8u - (uint32_t)depth - (bit & 7);
                 v = ((uint32_t)c[bit >> 3] >> sh) & ((1u << depth) - 1);
-                if (ctype == 0) { v = v * 255u / ((1u << depth) - 1); o[x] = (v << 16) | (v << 8) | v; }
+                if (ctype == 0) { v = v * 255u / ((1u << depth) - 1); o[x] = (v << 16) | (v << 8) | v | OPAQUE; }
                 else o[x] = blend(pal[v*4], pal[v*4+1], pal[v*4+2], pal[v*4+3], bg);
                 continue;
             }
             switch (ctype) {
-            case 0: v = c[x]; o[x] = (v << 16) | (v << 8) | v; break;
-            case 2: o[x] = ((uint32_t)c[x*3] << 16) | ((uint32_t)c[x*3+1] << 8) | c[x*3+2]; break;
+            case 0: v = c[x]; o[x] = (v << 16) | (v << 8) | v | OPAQUE; break;
+            case 2: o[x] = ((uint32_t)c[x*3] << 16) | ((uint32_t)c[x*3+1] << 8) | c[x*3+2] | OPAQUE; break;
             case 3: v = c[x]; o[x] = blend(pal[v*4], pal[v*4+1], pal[v*4+2], pal[v*4+3], bg); break;
             case 4: v = c[x*2]; o[x] = blend(v, v, v, c[x*2+1], bg); break;
             default: o[x] = blend(c[x*4], c[x*4+1], c[x*4+2], c[x*4+3], bg); break;
@@ -504,4 +509,16 @@ uint32_t *image_decode(const uint8_t *f, uint32_t n, int *w, int *h, uint32_t bg
     if (n >= 2 && f[0] == 'B' && f[1] == 'M') return bmp_decode(f, n, w, h);
     png_error = "not a PNG or BMP picture";
     return 0;
+}
+
+/* v0.9.19: 0xAARRGGBB pixels, alpha kept (255 where the file has none) */
+uint32_t *image_decode_argb(const uint8_t *f, uint32_t n, int *w, int *h)
+{
+    int png = n >= 8 && !memcmp(f, SIG, 8);
+    keep_alpha = png;
+    uint32_t *img = image_decode(f, n, w, h, 0);
+    keep_alpha = 0;
+    if (img && !png)
+        for (int i = 0; i < *w * *h; i++) img[i] |= 0xFF000000u;
+    return img;
 }

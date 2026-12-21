@@ -22,6 +22,7 @@ static int  shift=0, shift_l=0, shift_r=0, ctrl=0, caps=0, e0=0;
    apart for the same reason the shifts are; USB reports its own in the
    modifier byte (keyboard_usb_mods()). */
 static int  alt_l=0, alt_r=0, alt_usb=0;
+static int  gui_down=0, gui_used=0;   /* v0.9.19.2: the Windows key held, and whether a key went with it */
 
 static const char sc_lo[128]={
     0,27,'1','2','3','4','5','6','7','8','9','0','-','=','\b',
@@ -105,8 +106,7 @@ static void process_sc(uint8_t sc){
                 case 0x30: push_key(KEY_VOLUP); return; /* Volume up,   v0.9.17 */
                 case 0x2E: push_key(KEY_VOLDN); return; /* Volume down */
                 case 0x20: push_key(KEY_MUTE);  return; /* Mute        */
-                case 0x5B: push_key(KEY_SUPER); return; /* Left GUI  */
-                case 0x5C: push_key(KEY_SUPER); return; /* Right GUI */
+                case 0x5B: case 0x5C: gui_down=1; gui_used=0; return;   /* v0.9.19.2: on release */
             }
         } else {
             /* Break codes for extended modifier keys */
@@ -114,10 +114,17 @@ static void process_sc(uint8_t sc){
             if(sc==0x38){ alt_r=0; return; }
             /* The GUI keys' releases, swallowed so a release is not
                mistaken for a second press. */
-            if(sc==0x5B||sc==0x5C){ return; }
+            if(sc==0x5B||sc==0x5C){ if(gui_down && !gui_used) push_key(KEY_SUPER); gui_down=0; return; }
             /* E0 AA = right-shift release on some layouts - clear shift */
             if(sc==0x36||sc==0x2A){ shift_r=0; shift_l=0; shift=0; return; }
         }
+        return;
+    }
+    /* v0.9.19.2: Windows + a key. L locks; any key keeps the release
+       from opening the start menu. */
+    if(gui_down && !rel && sc!=0x2A && sc!=0x36 && sc!=0x1D && sc!=0x38){
+        gui_used=1;
+        if(sc==0x26) push_key(KEY_LOCK);
         return;
     }
     /* Track left/right shift separately - explicit set/clear */

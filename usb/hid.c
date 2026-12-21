@@ -163,7 +163,12 @@ static void keyboard_report(hid_t *h, const uint8_t *r)
        Both sides report KEY_SUPER. Nothing wants to tell them apart,
        and a start menu that opened from one side of the spacebar only
        would be worse than the key not working. */
-    if ((r[0] & MOD_GUI) && !(h->last[0] & MOD_GUI))
+    /* v0.9.19.2: the start menu opens when the key comes UP, and only if
+       no other key was pressed with it -- so Windows+L can lock the
+       screen without the menu opening as well. */
+    static int gui_used;
+    if ((r[0] & MOD_GUI) && !(h->last[0] & MOD_GUI)) gui_used = 0;
+    if (!(r[0] & MOD_GUI) && (h->last[0] & MOD_GUI) && !gui_used)
         keyboard_inject(KEY_SUPER);
 
     /* v0.9.6: Alt is a modifier bit here too (0x04 left, 0x40 right),
@@ -181,6 +186,11 @@ static void keyboard_report(hid_t *h, const uint8_t *r)
         /* v0.9.6.5: F11, and Alt+Enter, switch a window to full screen */
         if (u == 0x44 || (u == 0x28 && (r[0] & 0x44))) {
             keyboard_inject(KEY_FULLSCREEN);
+            continue;
+        }
+        if (r[0] & MOD_GUI) {                  /* Windows + a key */
+            gui_used = 1;
+            if (u == 0x0F) keyboard_inject(KEY_LOCK);   /* L */
             continue;
         }
         if (u == 0x2B && (r[0] & 0x44)) {      /* Alt+Tab         */

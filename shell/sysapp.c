@@ -367,8 +367,8 @@ static void tab_storage(void){
         sb_kb(&s,(uint32_t)(blk_sectors(i)>>1) );
         if(blk_removable(i)) sb_s(&s,"  removable");
         if(blk_readonly(i))  sb_s(&s,"  read-only");
-        if(i==boot)          sb_s(&s,"  <- HavenDOS runs from this one");
-        put(COLX,Y,s.b,i==boot?VGA_LIGHT_GREEN:VGA_WHITE);
+        if(i==boot && !boot_is_live()) sb_s(&s,"  <- HavenDOS runs from this one");   /* v0.9.19.1: a live ISO runs from RAM, not this disk */
+        put(COLX,Y,s.b,i==boot && !boot_is_live()?VGA_LIGHT_GREEN:VGA_WHITE);
         Y++;
     }
 }

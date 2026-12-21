@@ -348,6 +348,34 @@ static int wm_cx0, wm_cy0, wm_cx1, wm_cy1;      /* and where it may       */
 static int wm_fast;                              /* see clear_above()      */
 static int wm_ex, wm_ex0, wm_ey0, wm_ex1, wm_ey1; /* a hole the paint skips */
 
+/* v0.9.19.2: NIGHT LIGHT. Every pixel the window manager puts on the
+   screen passes one of four places: wm_px(), a cell row, a window's
+   rows and the pointer's restore from the mirror. With night light on,
+   each of them takes some green and more blue out on the way -- the
+   mirror keeps the true colours, so turning it off is one repaint. Off,
+   it costs one test per row. */
+static int      wm_night;
+static uint32_t wm_nl_g = 256, wm_nl_b = 256;
+static inline uint32_t nl_px(uint32_t c)
+{
+    return (c & 0xFF0000u) | ((((c >> 8) & 255u) * wm_nl_g >> 8) << 8) | (((c & 255u) * wm_nl_b) >> 8);
+}
+static void fb_row(uint32_t *dst, const uint32_t *src, size_t n)
+{
+    if (!wm_night) { memcpy32(dst, src, n); return; }
+    for (size_t i = 0; i < n; i++) dst[i] = nl_px(src[i]);
+}
+void vga_wm_repaint_all(void);
+void vga_night_set(int on, int warm)
+{
+    if (warm < 10) warm = 10;
+    if (warm > 100) warm = 100;
+    wm_nl_g = (uint32_t)(256 - warm * 50 / 100);
+    wm_nl_b = (uint32_t)(256 - warm * 150 / 100);
+    wm_night = on ? 1 : 0;
+    if (wm_is_on) vga_wm_repaint_all();
+}
+
 /* v0.9.10: a CANVAS -- every px_* primitive draws into a buffer of the
    caller's instead of onto the screen while one is set (px_canvas_begin):
    a pixel app's window, a picture being built. No layers, no owners. */
@@ -364,7 +392,7 @@ static inline void wm_px(int x, int y, uint32_t c)
         if (wm_owner(x, y) != wm_cl) return;
         c = shade(wm_cl, x, y, c);
     }
-    fbc_addr[(uint32_t)y * fbc_pitch + (uint32_t)x] = c;
+    fbc_addr[(uint32_t)y * fbc_pitch + (uint32_t)x] = wm_night ? nl_px(c) : c;
     mir_px(x, y, c);
 }
 
@@ -419,7 +447,7 @@ static void wm_cell(int i, uint16_t entry, int sx, int sy)
         }
         if (wm_fast) {
             uint32_t *line = fbc_addr + (uint32_t)y * fbc_pitch;
-            for (int x = x0; x < x1; x++) line[x] = g_rowbuf[x - sx];
+            fb_row(line + x0, g_rowbuf + (x0 - sx), (size_t)(x1 - x0));
             if (MIR_ON) memcpy32(wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)x0, g_rowbuf + (x0 - sx), (size_t)(x1 - x0));
         } else {
             for (int x = x0; x < x1; x++) wm_px(x, y, g_rowbuf[x - sx]);
@@ -639,7 +667,7 @@ static void blit_surf(int i, const wm_win_t *w)
             if (fast) {
                 for (int y = b; y < d; y++) {
                     const uint32_t *src = w->surf + (uint32_t)(y - w->y) * (uint32_t)w->pw + (uint32_t)(a - w->x);
-                    memcpy32(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)a, src, (size_t)(c - a));
+                    fb_row(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)a, src, (size_t)(c - a));
                     if (MIR_ON) memcpy32(wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)a, src, (size_t)(c - a));
                 }
                 wm_stat_px += (uint32_t)((c - a) * (d - b));
@@ -1592,8 +1620,8 @@ static void wm_ptr_touch(void)
             int a = x0 < 0 ? 0 : x0, b = y0 < 0 ? 0 : y0;
             int c = x1 > (int)fbc_w ? (int)fbc_w : x1, d = y1 > (int)fbc_h ? (int)fbc_h : y1;
             for (int y = b; y < d && a < c; y++)
-                memcpy32(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)a,
-                         wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)a, (size_t)(c - a));
+                fb_row(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)a,
+                       wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)a, (size_t)(c - a));
         }
         wm_ptr_fast++;
         stat_out();

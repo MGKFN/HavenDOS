@@ -83,6 +83,8 @@ static void app_todo(void);
 extern void app_settings_v2(void);   /* shell/settings.c, v0.9.5 */
 extern void app_discord(void);       /* shell/discord.c, v0.9.15.1 */
 static void app_snake(void);
+extern int app_clock_px(int);
+extern int app_snake_px(void), app_pong_px(void), app_tetris_px(void), app_2048_px(void), app_breakout_px(void), app_tictactoe_px(void), app_memory_px(void);
 static void app_tetris_wrap(void);
 static void app_screensaver(void);
 static void app_power(void);
@@ -3628,6 +3630,18 @@ static int app_files_px(void){
         if(top > fm_count - rows) top = fm_count - rows;
         if(top < 0) top = 0;
         int open_it = 0, menu_at = -2;
+        /* v0.9.19.2: the click is taken BEFORE the rows are drawn, so the
+           row it selects is drawn selected in this same frame -- it was
+           taken while drawing, after the row, and showed one frame late
+           (when the pointer next moved). */
+        if((in.pressed || in.right) && in.mx >= lx && in.mx < lx + lw && in.my >= ly && in.my < ly + rows * rh){
+            int k = top + (in.my - ly) / rh;
+            if(k < fm_count){
+                if(in.pressed && in.dbl && k == sel) open_it = 1;
+                if(in.right) menu_at = k;
+                sel = k;
+            }
+        }
         for(int i = 0; i < rows && top + i < fm_count; i++){
             int k = top + i, y = ly + i * rh;
             prect_t r = { lx, y, lw, rh - 2 };
@@ -3642,8 +3656,6 @@ static int app_files_px(void){
             px_text(ck, y + (rh - 2 - px_text_h(fp, 0)) / 2, fm_kind(fm_names[k], fm_dirs[k]), fp, 0, mu, b, ksz);
             if(!fm_dirs[k]){ char z[24]; fm_size_str(fm_sizes[k], z);
                              px_text(cz + zsz - px_text_w(z, fp, 0) - 12, y + (rh - 2 - px_text_h(fp, 0)) / 2, z, fp, 0, mu, b, zsz); }
-            if(in.pressed && pxui_hit(r, &in)){ if(in.dbl && k == sel) open_it = 1; sel = k; }
-            if(in.right && pxui_hit(r, &in)){ sel = k; menu_at = k; }
         }
         if(!fm_count) px_text(lx + 10, ly + 10, "This folder is empty.", fp, 0, t->muted, t->bg, lw - 20);
         { prect_t la = { lx, ly, lw, lhh }; if(in.right && pxui_hit(la, &in) && menu_at == -2) menu_at = -1; }
@@ -3878,6 +3890,7 @@ reload:
 
 /* System Monitor - live updating */
 static void app_clock(void){
+    if(app_clock_px(0)) return;   /* v0.9.19.2: in pixels when it has a window */
     vga_clear(); ui_draw_taskbar("Clock");
     ui_draw_window(22,5,36,14,"Clock");
     vga_puts_at("ESC to close",33,19,VGA_DARK_GREY,VGA_BLACK);
@@ -4180,6 +4193,7 @@ static void app_todo(void){
 #define GW 36
 #define GH 17
 static void app_snake(void){
+    if(app_snake_px()) return;   /* v0.9.19.2: in pixels when it has a window (shell/pxgames.c) */
     um_set_mode(UM_HINTS | UM_RIGHT);   /* v0.9.6.3: no wheel in a game */
     static int sx[400],sy[400];
     int sl=3,dx=1,dy=0,dead=0,sc=0,fx,fy;
@@ -4258,6 +4272,7 @@ static void app_snake(void){
 }
 
 static void app_tetris_wrap(void){
+    if(app_tetris_px()) return;   /* v0.9.19.2: in pixels when it has a window (shell/pxgames.c) */
     um_set_mode(UM_HINTS | UM_RIGHT);
     vga_clear();
     app_tetris();
@@ -4942,6 +4957,8 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
         if(fn == app_settings_v2 || fn == app_filemanager || fn == app_texteditor || fn == app_calculator || fn == app_system) cf |= CHF_PIXEL;   /* v0.9.19: in pixels */
         if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord || fn == app_music) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
+        if(fn == app_snake || fn == app_pong || fn == app_tetris_wrap || fn == app_2048 || fn == app_breakout || fn == app_tictactoe || fn == app_memory) cf |= CHF_PIXEL;   /* v0.9.19.2: the games */
+        if(fn == app_clock || fn == app_stopwatch || fn == app_convert || fn == app_notes || fn == appx_calendar) cf |= CHF_PIXEL;   /* v0.9.19.2: small apps */
         if(fn == app_applib || applib_is_fn(fn)) cf |= CHF_PIXEL;              /* v0.9.19.1: App Library */
         if(chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
@@ -5878,6 +5895,7 @@ void desktop_run(void){
    PONG
    ================================================================ */
 static void app_pong(void){
+    if(app_pong_px()) return;   /* v0.9.19.2: in pixels when it has a window (shell/pxgames.c) */
     um_set_mode(UM_HINTS | UM_RIGHT);
     #define PG_X1 2
     #define PG_X2 77

@@ -371,34 +371,56 @@ static int theme_by_name(const char *n){
     return -1;
 }
 static int mode_light(void){ return !strcmp(ui_theme_name(ui_current_theme()),"Studio Light") || !strcmp(ui_theme_name(ui_current_theme()),"Paper"); }
-static void mode_toggle(void){
-    int light=!mode_light();
-    int t=theme_by_name(light?"Studio Light":"Studio");
-    if(t<0) return;
-    ui_set_theme(t);
+/* v0.9.19.1: the default wallpaper follows ANY theme choice, not only the
+   Mode row -- picking Studio from the list left Daylight behind, and the
+   white icon labels were hard to read on it. */
+static void wall_follow(void){
+    int light=mode_light();
     int w=wallpaper_builtin_of(cfg_wall_img());
     if(w==(light?6:9)){
         int nw=light?9:6;
         if(!(vga_wm_on() && (vga_wm_lite() || wallpaper_builtin_apply(nw)))){
             char p[12]; strcpy(p,"builtin:"); p[8]=(char)('0'+nw); p[9]=0; cfg_set_wall_img(p); cfg_save(); }
     }
+}
+static void mode_toggle(void){
+    int light=!mode_light();
+    int t=theme_by_name(light?"Studio Light":"Studio");
+    if(t<0) return;
+    ui_set_theme(t);
+    wall_follow();
     if(vga_wm_on()){ extern void vga_wm_repaint_all(void) __attribute__((weak)); if(vga_wm_repaint_all) vga_wm_repaint_all(); }
     say(VGA_LIGHT_GREEN, light?"Light mode.":"Dark mode.");
 }
+/* v0.9.19.2: night light -- off, then warmer in three steps */
+extern int  cfg_night(void);  extern void cfg_set_night(int);
+extern int  cfg_night_warm(void); extern void cfg_set_night_warm(int);
+extern void vga_night_set(int on, int warm);
+static int night_level(void){ if(!cfg_night()) return 0; int w=cfg_night_warm(); return w<=35?1:w<=70?2:3; }
+static const char *night_name(int l){ return l==0?"< Off >":l==1?"< A little warm >":l==2?"< Warm >":"< Very warm >"; }
+static void night_step(int d){
+    int l=night_level()+d; if(l<0) l=3; if(l>3) l=0;
+    cfg_set_night(l>0); if(l) cfg_set_night_warm(l==1?30:l==2?60:95);
+    cfg_save();
+    vga_night_set(l>0, cfg_night_warm());
+    say(VGA_LIGHT_GREEN, l?"Night light on: easier on the eyes in the evening.":"Night light off.");
+}
 static int page_appearance(int k, int *sel){
     int nt=ui_theme_count();
-    int nrows=nt+4;                       /* themes, wallpaper, info strip, icon size, mode */
+    int nrows=nt+5;                       /* themes, wallpaper, info strip, icon size, mode, night light */
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<nrows-1) (*sel)++;
     else if(*sel==nt && (k==KEY_LEFT||k==KEY_RIGHT)) wall_step(k==KEY_RIGHT?1:-1);
     else if(*sel==nt+3 && (k==KEY_LEFT||k==KEY_RIGHT)) mode_toggle();
+    else if(*sel==nt+4 && (k==KEY_LEFT||k==KEY_RIGHT)) night_step(k==KEY_RIGHT?1:-1);
     else if(k=='\n'||k=='\r'||k==' '){
-        if(*sel<nt){ ui_set_theme(*sel); say(VGA_LIGHT_GREEN,"Theme applied and saved."); }
+        if(*sel<nt){ ui_set_theme(*sel); wall_follow(); say(VGA_LIGHT_GREEN,"Theme applied and saved."); }
         else if(*sel==nt) wall_step(1);
         else if(*sel==nt+1){ cfg_set_desk_info(!cfg_desk_info()); cfg_save(); say(VGA_LIGHT_GREEN,"Saved."); }
         else if(*sel==nt+2){ cfg_set_desk_small(!cfg_desk_small()); cfg_save();
                say(VGA_LIGHT_GREEN,cfg_desk_small()?"Small desktop icons: one row each.":"Large desktop icons."); }
-        else mode_toggle();
+        else if(*sel==nt+3) mode_toggle();
+        else night_step(1);
     }
     else if(k) return 0;
 
@@ -423,6 +445,7 @@ static int page_appearance(int k, int *sel){
     row(y++,*sel==nt+1, "Desktop info strip", cfg_desk_info()?"on":"off",VGA_WHITE);
     row(y++,*sel==nt+2, "Desktop icons",      cfg_desk_small()?"small":"large",VGA_WHITE);
     row(y++,*sel==nt+3, "Mode",               mode_light()?"< Light >":"< Dark >",VGA_WHITE);
+    row(y++,*sel==nt+4, "Night light",        night_name(night_level()),VGA_WHITE);
     PW=savePW;
     if(PW>=60){
         int pv = (*sel<nt)?*sel:ui_current_theme();

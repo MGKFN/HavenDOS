@@ -124,6 +124,8 @@ static int contains(const char *s, const char *q)
         int k = 0;
         while (q[k] && s[k] && lc(s[k]) == lc(q[k])) k++;
         if (!q[k]) return 1;
+        /* v0.9.19.1: a plural finds the word -- "wallpapers" found nothing */
+        if (k >= 3 && lc(q[k]) == 's' && !q[k + 1]) return 1;
     }
     return 0;
 }
@@ -167,8 +169,8 @@ extern int  desktop_open_path(const char *path);
 static const struct { const char *words, *sect, *label; } g_setq[] = {
     { "wifi wi-fi wireless internet hotspot ssid",                 "wifi",       "Wi-Fi" },
     { "display screen resolution scale size dpi bigger smaller",   "display",    "Display and size" },
-    { "appearance theme dark light mode colour color accent night", "appearance", "Appearance and dark mode" },
-    { "wallpaper background picture desktop icons",                "desktop",    "Desktop and wallpaper" },
+    { "appearance theme dark light mode colour color accent wallpaper background picture", "appearance", "Wallpaper, theme and dark mode" },
+    { "desktop icons info strip",                                  "desktop",    "Desktop icons" },
     { "sound volume audio speaker headphones mute",                "sound",      "Sound" },
     { "accounts user password login sign",                         "accounts",   "Accounts" },
     { "network ethernet ip dhcp tethering cable",                  "network",    "Network" },

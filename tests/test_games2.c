@@ -12,6 +12,7 @@
                  printer round-trip, and the 64-by-32 long division the
                  kernel uses instead of libgcc agrees with the C library
    ════════════════════════════════════════════════════════════════════ */
+#define HD_NO_PX 1   /* v0.9.19.2: the pixel versions need the window manager */
 #include <stdio.h>
 #include <string.h>
 #include <stdint.h>

@@ -85,6 +85,7 @@
    byte), so the low byte only has to be unused, which 0xE0/0xE1 are. */
 #define KEY_TASKSW      0x1E0
 #define KEY_TASKSW_BACK 0x1E1
+#define KEY_LOCK        0x1E2   /* v0.9.19.2: Windows+L locks the screen */
 
 /* v0.9.13: keyboard_mods() -- what is held now */
 #define KMOD_SHIFT 1

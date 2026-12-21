@@ -955,7 +955,8 @@ static int wm_hook(ch_task_t *t, int key)
         if(get_ticks() - g_close_t > 300u) g_close_slot = 0;          /* 3 s: never taken */
         else if(g_close_slot == task_current()){ g_close_slot = 0; g_close_req = 1; return 27; }
     }
-    if(key == KEY_SUPER){ startmenu_run(); return -1; }   /* it guards itself (wm_busy) */
+    if(key == KEY_SUPER){ startmenu_run(); return -1; }
+    if(key == KEY_LOCK){ extern void desktop_lock_screen(void) __attribute__((weak)); if(desktop_lock_screen) desktop_lock_screen(); return -1; }   /* v0.9.19.2: Windows+L */   /* it guards itself (wm_busy) */
     if(key == KEY_FULLSCREEN && t && t->on){ toggle_full(t); return -1; }
     if(key != -1){ g_close_req = 0; return key; }
     if(!mouse_is_ready()) return -1;

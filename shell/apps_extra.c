@@ -112,6 +112,8 @@ void appx_music(void)    { vga_clear(); run_package_app("music", ""); }
 
 void appx_calendar(void)
 {
+    extern int app_calendar_px(void);
+    if(app_calendar_px()) return;   /* v0.9.19.2: in pixels when it has a window */
     vga_clear();
     run_package_app("calendar", "");
     appx_pause();

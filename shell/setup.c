@@ -207,18 +207,25 @@ static int screen_theme(void){
         vga_puts_at("You can change this later in Settings.",20,5,VGA_DARK_GREY,VGA_BLACK);
         for(int x=10;x<70;x++) vga_putchar_at(' ',x,7,VGA_DARK_GREY,VGA_BLACK);
 
-        /* Theme list with live preview swatch */
-        for(int i=0;i<tc;i++){
+        /* Theme list with live preview swatch. v0.9.19.1: at most 12 rows
+           (9..20), scrolling -- with 14 themes "Studio Light" sat on the
+           key hint on row 22. */
+        #define TH_ROWS 12
+        static int top;
+        if(sel<top) top=sel;
+        if(sel>=top+TH_ROWS) top=sel-TH_ROWS+1;
+        for(int i=top;i<tc && i<top+TH_ROWS;i++){
             int s=(i==sel);
             vga_color_t fg=s?VGA_BLACK:VGA_LIGHT_GREY;
             vga_color_t bg=s?VGA_LIGHT_GREY:VGA_BLACK;
-            vga_putchar_at(s?'>':' ',16,9+i,fg,bg);
+            int ry=9+i-top;
+            vga_putchar_at(s?'>':(i==top&&top>0?'^':(i==top+TH_ROWS-1&&i<tc-1?'v':' ')),16,ry,fg,bg);
             char row[20]; int j=0;
             const char *nm=ui_theme_name(i);
             while(*nm&&j<18) row[j++]=*nm++;
             while(j<18) row[j++]=' ';
             row[18]=0;
-            vga_puts_at(row,17,9+i,fg,bg);
+            vga_puts_at(row,17,ry,fg,bg);
         }
 
         /* ── The desktop sample ────────────────────────────────────

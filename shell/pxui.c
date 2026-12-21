@@ -141,7 +141,19 @@ int pxui_wait(pxui_in_t *in)
        kernel draws the pointer and repaints windows, and with the canvas
        on, all of that went into this app's buffer instead of the screen. */
     int a = px_canvas_active();
+    static int redraw;
     px_canvas_end();
+    /* v0.9.19.1: one more frame right after a click, key or wheel. Apps
+       handle input while they draw, so whatever a click changed (the
+       selected file, a toggle) was drawn only on the NEXT frame -- and
+       that waited for the pointer to move. Return at once instead. */
+    if (redraw) {
+        redraw = 0;
+        pxui_poll(in);
+        g_last_mx = in->mx; g_last_my = in->my;
+        if (a) px_canvas_begin(g_cv, g_w, g_h);
+        return in->key;
+    }
     for (;;) {
         pxui_poll(in);
         if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_last_mx || in->my != g_last_my))) break;
@@ -149,6 +161,7 @@ int pxui_wait(pxui_in_t *in)
         kpoll_sleep_ms(8);
     }
     g_last_mx = in->mx; g_last_my = in->my;
+    redraw = in->key >= 0 || in->pressed || in->released || in->wheel || in->right;
     if (a) px_canvas_begin(g_cv, g_w, g_h);
     return in->key;
 }

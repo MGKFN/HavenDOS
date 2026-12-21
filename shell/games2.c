@@ -27,6 +27,13 @@ extern void     sleep_ms(uint32_t);
 extern uint32_t get_ticks(void);
 
 /* ── small shared helpers ─────────────────────────────────────────── */
+extern int app_2048_px(void), app_breakout_px(void), app_tictactoe_px(void), app_memory_px(void);
+#ifdef HD_NO_PX   /* tests/test_games2.c: the rules only, no pixels */
+#define app_2048_px() 0
+#define app_breakout_px() 0
+#define app_tictactoe_px() 0
+#define app_memory_px() 0
+#endif
 static uint32_t g_rng;
 static void rng_seed(void){
     uint8_t h,m,s; rtc_get_time(&h,&m,&s);
@@ -142,6 +149,7 @@ static void g2_draw(int over, int won){
 }
 
 void app_2048(void){
+    if(app_2048_px()) return;   /* v0.9.19.2: in pixels when it has a window (shell/pxgames.c) */
     um_set_mode(UM_HINTS | UM_RIGHT);   /* v0.9.6.3: no wheel in a game */
     rng_seed();
     for(;;){
@@ -185,6 +193,7 @@ void app_2048(void){
 static uint8_t bricks[BK_ROWS][BK_COLS];
 
 void app_breakout(void){
+    if(app_breakout_px()) return;   /* v0.9.19.2: in pixels when it has a window (shell/pxgames.c) */
     um_set_mode(UM_HINTS | UM_RIGHT);   /* v0.9.6.3: no wheel in a game */
     static const vga_color_t rowcol[BK_ROWS]={VGA_RED,VGA_BROWN,VGA_GREEN,VGA_CYAN,VGA_BLUE};
     rng_seed();
@@ -350,6 +359,7 @@ static void t3_draw(int cur, int hard, uint32_t you, uint32_t cpu, uint32_t draw
 }
 
 void app_tictactoe(void){
+    if(app_tictactoe_px()) return;   /* v0.9.19.2: in pixels when it has a window (shell/pxgames.c) */
     rng_seed();
     uint32_t you=0,cpu=0,draws=0;
     int hard=0, first=0;
@@ -390,6 +400,7 @@ static char mm_sym[16];
 static uint8_t mm_state[16];          /* 0 hidden, 1 shown, 2 matched */
 
 void app_memory(void){
+    if(app_memory_px()) return;   /* v0.9.19.2: in pixels when it has a window (shell/pxgames.c) */
     static const char syms[8]={'A','B','C','D','E','F','G','H'};
     static const vga_color_t symcol[8]={VGA_RED,VGA_GREEN,VGA_BLUE,VGA_MAGENTA,VGA_CYAN,VGA_BROWN,VGA_LIGHT_GREY,VGA_RED};
     rng_seed();

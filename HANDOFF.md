@@ -1,11 +1,33 @@
 # HavenDOS — handoff, 21 December 2026
 
-Current release: **v0.9.19.1** (Stable, GitHub's Latest) (codename "Aphrodite"),
+Current release: **v0.9.19.2** (Stable, GitHub's Latest) (codename "Aphrodite"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-beta x64-0.9.19.1 by beta-x64.yml. Paste this file into a new chat, with the
+beta x64-0.9.19.2 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
 
+
+## v0.9.19.2 (21 Dec 2026): 0.9.19 complete
+
+Kyan asked for what was left of 0.9.19 as one release with the App Library.
+See changelogs/CHANGELOG-v0.9.19.2.md. Where things are:
+- shell/pxgames.c: 2048, Tetris, Snake, Memory, Tic-Tac-Toe, Breakout,
+  Pong in pixels, plus the shared frame include/pxgx.h (gx_begin, chips,
+  banner, buttons, tabs). Each *_px() returns 0 with no window and the
+  text game runs. Hooks are the first line of each text game.
+- shell/apps2.c (end): Clock/Stopwatch/Timer (app_clock_px(tab)),
+  Converter, Notes, Calendar in pixels. tests/test_games2.c defines
+  HD_NO_PX, which turns the pixel code and hooks off.
+- Night light: drivers/wm_core.inc nl_px/fb_row on the four ways pixels
+  reach the screen (the mirror keeps true colours); vga_night_set(on,warm);
+  Settings > Appearance row nt+4; applied in images_desktop_start.
+- Windows+L: KEY_LOCK (0x1E2). The Windows key now sends KEY_SUPER on
+  RELEASE when no other key went with it (drivers/keyboard.c, usb/hid.c).
+- pxui_wait draws one more frame right after a click/key (redraw flag).
+  KNOWN: in QEMU the File Manager still shows a click on a file only after
+  the next input event; Settings does not have this. Not seen on hardware.
+- Still text style: sign-in/lock screen, Reminders, Paint, Hex Viewer,
+  hardware info apps, Quiz, Minefield. No virtual desktops yet.
 
 ## v0.9.19.1 (21 Dec 2026): the App Library
 

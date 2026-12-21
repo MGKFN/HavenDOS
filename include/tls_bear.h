@@ -17,6 +17,8 @@ int  tlsb_last_error(void);
 const char *tlsb_strerror(int e);
 
 /* v0.9.15.2 */
+void tlsb_set_handshake_ms(uint32_t ms);          /* v0.9.18.12: 0 = the usual 15 s */
+int  tlsb_recv_nb(int fd, void *buf, uint32_t len);   /* v0.9.18.12: never waits; 0 none yet, -1 over */
 int  tlsb_pending(int fd);                        /* 1 data near, 0 none, -1 gone */
 void tlsb_entropy(unsigned char out[32]);         /* RDRAND + TSC jitter, hashed */
 

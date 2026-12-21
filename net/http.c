@@ -64,6 +64,7 @@ const char *http_strerror(int err)
         case HTTP_ERR_RECV:     return "receive timeout";
         case HTTP_ERR_REDIRECT: return "too many redirects";
         case HTTP_ERR_NOMEM:    return "not enough memory to stage the download";
+        case HTTP_ERR_TIMEOUT:  return "the station did not answer within 20 s";
         default:                return "unknown error";
     }
 }
@@ -356,6 +357,22 @@ int http_get(const char *url, http_resp_t *resp)
    v0.9.15.1: any method, with a body (http_request(), for the Discord app) */
 static int open_request_m(const parsed_url_t *pu, const char *method, const char *extra,
                           const char *body, int blen, int *fd_out);
+/* v0.9.18.12: a deadline for http_stream_open(). Opening a radio station
+   holds the desktop (the Music window waits for it), and every step had
+   its own long wait: 4 connects of up to 15 s, a 15 s handshake each,
+   15 s for every byte of the headers, again after each redirect -- many
+   minutes for a station that half answers. With a deadline set, each
+   step gets at most what is left of it, and a connect is tried twice. */
+extern uint32_t get_ticks(void);           /* 10 ms units */
+static uint32_t g_deadline;                /* get_ticks() value; 0 = none */
+static uint32_t left_ms(void)
+{
+    if(!g_deadline) return 15000;
+    uint32_t now = get_ticks();
+    if((int32_t)(g_deadline - now) <= 0) return 0;
+    uint32_t ms = (g_deadline - now) * 10u;
+    return ms > 15000 ? 15000 : ms;
+}
 static int open_request(const parsed_url_t *pu, const char *extra, int *fd_out)
 { return open_request_m(pu, "GET", extra, 0, 0, fd_out); }
 static int open_request_m(const parsed_url_t *pu, const char *method, const char *extra,
@@ -368,20 +385,26 @@ static int open_request_m(const parsed_url_t *pu, const char *method, const char
        dies on the way, is tried again -- up to 4 times in all. Kyan's
        update failed outright on one "TCP connect failed". */
     int fd = -1, tries;
-    for(tries = 0; tries < 4; tries++){
+    for(tries = 0; tries < (g_deadline ? 2 : 4); tries++){
+        if(g_deadline && left_ms() < 1000) return HTTP_ERR_TIMEOUT;
         if(tries) sleep_ms(1000);
         fd = tcp_connect(ip, pu->port);
         if(fd < 0){ g_conn_rc = fd; continue; }
         g_use_tls = pu->is_https;
         if(!pu->is_https) break;
         /* v0.9.12: BearSSL -- ECDHE, and the certificate is checked */
-        if(tlsb_connect(fd, pu->host) == 0) break;
+        tlsb_set_handshake_ms(g_deadline ? left_ms() : 0);
+        int hs = tlsb_connect(fd, pu->host);
+        tlsb_set_handshake_ms(0);
+        if(hs == 0) break;
         tlsb_close(fd); fd = -1;
         /* only a handshake whose connection died is worth another go;
            a certificate or a clock that does not check out will not change */
+        if(g_deadline && left_ms() < 1000) return HTTP_ERR_TIMEOUT;
         if(tlsb_last_error() != TLSB_E_IO) return HTTP_ERR_TLS;
         g_conn_rc = 0;
     }
+    if(fd < 0 && g_deadline && left_ms() < 1000) return HTTP_ERR_TIMEOUT;
     if(fd < 0) return g_conn_rc ? HTTP_ERR_CONNECT : HTTP_ERR_TLS;
     if(pu->is_https || body || extra || strcmp(method, "GET")){
         static char req[HTTP_PATH_MAX + 1024]; const int cap=(int)sizeof(req); int len=0;
@@ -422,14 +445,25 @@ static int open_request_m(const parsed_url_t *pu, const char *method, const char
    dropped, so the body still starts where it should. */
 static int read_headers(int fd, int https, char *hbuf, int cap)
 {
+    /* v0.9.18.12: bounded. A server whose headers never end (bare "\n"
+       line ends, or a stream with no blank line) used to be read here
+       for as long as it kept sending -- a radio station, forever. Now:
+       a blank line either way, a full buffer, or 15 s in all. */
+    extern uint32_t get_ticks(void);
+    uint32_t t0 = get_ticks();
     int hlen=0;
     static uint8_t tbuf[1];
     int prev3=0, prev2=0, prev1=0;
     for(;;){
-        int r=https ? tlsb_recv(fd,tbuf,1,15000) : tcp_recv(fd,tbuf,1,15000);
+        uint32_t w = left_ms();
+        if(!w) break;
+        int r=https ? tlsb_recv(fd,tbuf,1,w) : tcp_recv(fd,tbuf,1,(uint16_t)w);
         if(r<=0) break;
         if(hlen < cap-1) hbuf[hlen++]=(char)tbuf[0];
+        else break;
         if(prev3=='\r'&&prev2=='\n'&&prev1=='\r'&&tbuf[0]=='\n') break;
+        if(prev1=='\n'&&tbuf[0]=='\n') break;
+        if(get_ticks() - t0 > 1500u) break;
         prev3=prev2; prev2=prev1; prev1=tbuf[0];
     }
     hbuf[hlen]=0;
@@ -615,13 +649,22 @@ static void hdr_value(const char *hbuf, const char *name, char *out, int cap)
     }
 }
 
+static int stream_open_in_time(const char *url, http_stream_t *st);
 int http_stream_open(const char *url, http_stream_t *st)
+{
+    memset(st, 0, sizeof *st);
+    st->fd = -1;
+    g_deadline = get_ticks() + 2000u;          /* v0.9.18.12: 20 s for the whole open */
+    int rc = stream_open_in_time(url, st);
+    g_deadline = 0;
+    return rc;
+}
+
+static int stream_open_in_time(const char *url, http_stream_t *st)
 {
     static parsed_url_t pu;
     static char cur[HTTP_PATH_MAX + 160];
     static char hbuf[4096];
-    memset(st, 0, sizeof *st);
-    st->fd = -1;
     strncpy(cur, url, sizeof cur - 1); cur[sizeof cur - 1] = 0;
     for(int depth = 0; depth < 6; depth++){
         if(parse_url(cur, &pu) < 0) return HTTP_ERR_URL;
@@ -629,6 +672,7 @@ int http_stream_open(const char *url, http_stream_t *st)
         int oe = open_request_m(&pu, "GET", "Icy-MetaData: 1\r\n", 0, 0, &fd);
         if(oe < 0) return oe;
         int hlen = read_headers(fd, pu.is_https, hbuf, (int)sizeof hbuf);
+        if(!left_ms() && hlen < 4){ if(pu.is_https) tlsb_close(fd); else tcp_close(fd); return HTTP_ERR_TIMEOUT; }
         int status = 0, clen = -1, chunked = 0;
         parse_headers(hbuf, hlen, &status, &clen, &chunked);
         if(status == 301 || status == 302 || status == 303 || status == 307 || status == 308){
@@ -674,13 +718,7 @@ int http_stream_open(const char *url, http_stream_t *st)
 static int stream_raw(http_stream_t *st, uint8_t *buf, int cap)
 {
     if(st->fd < 0) return -1;
-    if(st->tls){
-        int p = tlsb_pending(st->fd);
-        if(p < 0) return -1;
-        if(p == 0) return 0;
-        int r = tlsb_recv(st->fd, buf, (uint32_t)cap, 3000);
-        return r < 0 ? (tlsb_eof(st->fd) ? -1 : 0) : r;
-    }
+    if(st->tls) return tlsb_recv_nb(st->fd, buf, (uint32_t)cap);   /* v0.9.18.12: never waits */
     int a = tcp_rx_avail(st->fd);
     if(a < 0) return -1;
     if(a == 0) return 0;

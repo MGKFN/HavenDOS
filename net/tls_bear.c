@@ -39,6 +39,8 @@ typedef struct {
 } tlsb_slot_t;
 static tlsb_slot_t g_s[TLSB_SLOTS] = { { .fd = -1 }, { .fd = -1 }, { .fd = -1 } };
 static int         g_err;                 /* BearSSL's last error, or ours */
+static uint32_t    g_hs_ms = 15000;       /* v0.9.18.12: the handshake's wait */
+void tlsb_set_handshake_ms(uint32_t ms) { g_hs_ms = ms ? ms : 15000; }
 
 static tlsb_slot_t *slot_of(int fd)
 {
@@ -136,7 +138,7 @@ int tlsb_connect(int fd, const char *host)
     for (int i = 0; !t && i < TLSB_SLOTS; i++) if (g_s[i].fd < 0) t = &g_s[i];
     if (!t) { g_err = TLSB_E_BUSY; return -1; }
     t->fd = fd;
-    t->timeout_ms = 15000;
+    t->timeout_ms = g_hs_ms;
     br_ssl_client_init_full(&t->sc, &t->xc, CA_ROOTS, CA_ROOTS_NUM);
     br_ssl_engine_set_buffer(&t->sc.eng, t->iobuf, sizeof t->iobuf, 1);
 
@@ -205,6 +207,58 @@ int tlsb_pending(int fd)
     return a < 0 ? -1 : a > 0;
 }
 
+/* v0.9.18.12: a read that never waits, for a stream read from a kpoll
+   client (internet radio). tlsb_pending() says 1 as soon as ONE byte of
+   a record is in, and tlsb_recv() then waits for the whole record --
+   up to 16 KB, a second of a 128 kb/s station, every time -- so the
+   desktop froze on any https:// station. This drives BearSSL's engine
+   directly: whatever bytes TCP has go in, whatever plain text is ready
+   comes out, and nothing waits. 0: nothing yet; -1: the connection is
+   over. */
+int tlsb_recv_nb(int fd, void *buf, uint32_t len)
+{
+    tlsb_slot_t *t = slot_of(fd);
+    if (!t) return -1;
+    br_ssl_engine_context *e = &t->sc.eng;
+    for (int guard = 0; guard < 64; guard++) {
+        unsigned st = br_ssl_engine_current_state(e);
+        if (st == BR_SSL_CLOSED) {
+            int er = br_ssl_engine_last_error(e);
+            if (er) g_err = er;
+            return -1;
+        }
+        if (st & BR_SSL_SENDREC) {               /* an alert or a renegotiation answer */
+            size_t n; unsigned char *b = br_ssl_engine_sendrec_buf(e, &n);
+            if (n > 1400) n = 1400;
+            if (tcp_send(fd, b, (uint16_t)n) < 0) return -1;
+            br_ssl_engine_sendrec_ack(e, n);
+            continue;
+        }
+        if (st & BR_SSL_RECVAPP) {
+            size_t n; unsigned char *b = br_ssl_engine_recvapp_buf(e, &n);
+            if (n > len) n = len;
+            memcpy(buf, b, n);
+            br_ssl_engine_recvapp_ack(e, n);
+            return (int)n;
+        }
+        if (st & BR_SSL_RECVREC) {
+            int a = tcp_rx_avail(fd);
+            if (a < 0) return -1;
+            if (a == 0) return tcp_eof(fd) ? -1 : 0;
+            size_t n; unsigned char *b = br_ssl_engine_recvrec_buf(e, &n);
+            if ((size_t)a < n) n = (size_t)a;
+            if (n > 4096) n = 4096;
+            int r = tcp_recv(fd, b, (uint16_t)n, 0);
+            if (r < 0) return -1;
+            if (r == 0) return 0;
+            br_ssl_engine_recvrec_ack(e, (size_t)r);
+            continue;
+        }
+        return 0;
+    }
+    return 0;
+}
+
 int tlsb_eof(int fd)
 {
     tlsb_slot_t *t = slot_of(fd);
@@ -219,9 +273,23 @@ void tlsb_close(int fd)
     if (t) {
         /* a close_notify only on a connection that got that far: on a
            dead socket br_sslio_close would wait the full timeout */
-        t->timeout_ms = 1000;
-        if (br_ssl_engine_current_state(&t->sc.eng) != BR_SSL_CLOSED)
-            br_sslio_close(&t->io);
+        /* v0.9.18.12: say close_notify, but do not wait for the other
+           side's. br_sslio_close() reads until the server's close_notify
+           arrives, throwing away what comes before it -- and a radio
+           station never stops sending, so each read succeeded, the 1 s
+           timeout never ran out, and stopping or changing an https://
+           station froze the machine for good. */
+        br_ssl_engine_context *e = &t->sc.eng;
+        if (br_ssl_engine_current_state(e) != BR_SSL_CLOSED) {
+            br_ssl_engine_close(e);
+            for (int g = 0; g < 8; g++) {
+                if (!(br_ssl_engine_current_state(e) & BR_SSL_SENDREC)) break;
+                size_t n; unsigned char *b = br_ssl_engine_sendrec_buf(e, &n);
+                if (n > 1400) n = 1400;
+                if (tcp_send(fd, b, (uint16_t)n) < 0) break;
+                br_ssl_engine_sendrec_ack(e, n);
+            }
+        }
         t->fd = -1;
     }
     tcp_close(fd);

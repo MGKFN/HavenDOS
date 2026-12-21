@@ -458,7 +458,7 @@ void app_music(void)
             continue;
         }
         if (g_tab == 1 && (r_opened || ((key == '\r' || key == '\n') && !g_rfocus)) && g_rn) {
-            strcpy(g_rstatus, "Connecting to "); strncat(g_rstatus, radio_get(g_rsel)->name, 80); strcat(g_rstatus, "...");
+            strcpy(g_rstatus, "Connecting to "); strncat(g_rstatus, radio_get(g_rsel)->name, 80); strcat(g_rstatus, "... (up to 20 s)");
             if (pxui_begin()) {
                 const pxui_theme_t *t2 = pxui_theme();
                 int ly2 = pad + lh + 26 + lh + 20;

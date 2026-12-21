@@ -11,6 +11,7 @@
 #define HTTP_ERR_RECV     -6
 #define HTTP_ERR_REDIRECT -7
 #define HTTP_ERR_NOMEM    -8   /* v0.7.18: no memory to stage a download */
+#define HTTP_ERR_TIMEOUT  -9   /* v0.9.18.12: a stream that did not open in time */
 
 /* -- v0.7.6 CRITICAL ABI FIX --------------------------------------------
  * Until v0.7.5 there were TWO different definitions of this struct:

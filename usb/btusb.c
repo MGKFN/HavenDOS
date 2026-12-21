@@ -534,7 +534,12 @@ int bt_start_with(const uint8_t *fw, uint32_t len, bt_line_fn line)
     uint8_t one = 1;
     int fr = wmt(WMT_FUNC, 0, &one, 1, &st);
     if (fr < 0) { SAY("The card did not answer \"Bluetooth on\" (%d). `dmesg | grep bt` has its answers.", fr); return -1; }
-    SAY("Bluetooth on: %s.", st == WMT_ON_DONE ? "done" : st == WMT_ON_PROGRESS ? "in progress" : "not done (trying HCI anyway)");
+    /* v0.9.18.12: Linux (btmtk_usb_setup, 79xx) sends this with no status
+       to check -- the 7902 answers it with a status that is not 0x404 and
+       turns Bluetooth on all the same (Kyan's HP, 21 Dec: "not done", then
+       HCI came up fine). So the answer goes to the log, not the screen. */
+    klog(KLOG_INFO, "bt: FUNC_CTRL on: status %d (4 undone, 5 done, 6 in progress)", st);
+    line("Bluetooth switched on.");
     if (st == WMT_ON_PROGRESS) sleep_ms(200);
     line("Firmware running. Resetting the controller ...");
     sleep_ms(50);

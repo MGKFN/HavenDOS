@@ -64,6 +64,18 @@ Every release has its full changelog in [`changelogs/`](changelogs/).
 - **Cryptography, in-kernel:** big-number arithmetic with Montgomery reduction, RSA-2048 key generation, SHA-256, AES-128-CBC, X.509 v3 and DER, PKCS#1 v1.5.
 - **Desktop:** a text-mode desktop with a start menu, file manager, editor, calculator, calendar, clock, Settings, a System app, games (Minefield, 2048, Breakout and more), a manual and a guide. User accounts and twenty themes.
 
+## System map
+
+HavenDOS is built from these systems, each with its own folder or files. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) draws them as one diagram, with what each one talks to and its status on real hardware.
+
+| Group | Systems |
+| --- | --- |
+| What you see | Desktop & windows (`shell/desktop.c`), Apps (`shell/`), Terminal & shell (`shell/shell.c`) |
+| Kernel core | Boot, 32-bit (`boot/boot.S`), **64-bit beta** (`boot/boot64.S`, `Makefile.x64`), Memory (`kernel/pmm.c`, `hmem.c`), Tasks & timers (`kernel/task.c`, `kpoll.c`, `msi.c`), Power & ACPI (`kernel/acpi.c`, uACPI), Kernel log (`kernel/klog.c`), Install & updates (`fs/install.c`, `fs/update.c`, `fs/safeboot.c`) |
+| Devices and files | Graphics (`drivers/xedisp.c`, `vga.c`), Input (`drivers/keyboard.c`, `i2c_hid.c`), Sound (`drivers/hda.c`, `usb/uaudio.c`), Storage (`drivers/nvme.c`, `ahci.c`), Filesystems (`fs/fat32.c`, `exfat.c`, `iso9660.c`), Bluetooth (`usb/btusb.c`) |
+| Buses | PCI Express (`drivers/pci.c`), USB (`usb/xhci_hc.c`) |
+| Networking | Network stack (`net/`), Wi-Fi layer (`drivers/wlan.c`), **MediaTek MT7902 Wi-Fi** (`drivers/mt7902.c`), **Realtek RTL8821CU Wi-Fi** (`drivers/rtw8821cu.c`), iPhone tethering (`usb/usbmux.c`, `lockdown.c`), Wired Ethernet (`drivers/e1000.c`) |
+
 ## Hardware status
 
 Tested on an HP laptop with an Intel Alder Lake CPU, NVMe SSD and xHCI USB, and in QEMU and UTM. HavenDOS also runs day to day on a friend's laptop.

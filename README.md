@@ -1,6 +1,6 @@
 # HavenDOS
 
-HavenDOS is an operating system written from scratch in C and x86 assembly by Tech Haven Studios: its own 32-bit kernel, drivers, filesystems, TCP/IP and TLS stack, a shell, and a pixel desktop with windows, on modern UEFI hardware.
+HavenDOS is an operating system written from scratch in C and x86 assembly by Tech Haven Studios: its own 32-bit kernel (with a 64-bit beta), drivers, filesystems, TCP/IP and TLS stack, a shell, and a pixel desktop with windows, on modern UEFI hardware.
 
 It boots on a 2022 HP laptop from its own partition beside Windows 11, drives that laptop's external HDMI monitor, reads USB sticks, and reaches the internet over its own Wi-Fi card (a MediaTek MT7902, with WPA2) or through an iPhone over USB.
 
@@ -8,29 +8,36 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. Since 14 December 2026 every release is published as Stable, so the newest one is always "Latest" on the releases page.
 
-## Current version: 0.9.17 "Orpheus": sound
+## Current version: 0.9.18.11 "Hypnos": power, speed and Bluetooth
 
-HavenDOS makes real sound: Intel HD Audio (speakers and headphones), USB headsets, volume and mute with the laptop's keys and in quick settings, startup and notification sounds, MP3 and WAV, a Music app that keeps playing with its window closed, and CDs as the folder `/CD`. See [the changelog](changelogs/CHANGELOG-v0.9.17.md).
+The laptop knows its battery, charger and lid, it can sleep and wake, a bad update undoes itself, USB reacts on interrupts, and the Bluetooth half of the MediaTek card comes up. See [the changelog](changelogs/CHANGELOG-v0.9.18.md).
 
 **HavenDOS 1.0 ships on 13 March 2027.** [The plan](docs/roadmap/ROADMAP-1.0.md)
 
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
 
-The 0.9.15 line, most recent first:
+The 0.9.18 line, most recent first:
 
-- **0.9.15.21.** The browser demo, built by `tools/webdemo/`. Adds a `demo` boot option, plus the VMware absolute pointer, so in a VM the cursor sits right under your mouse or finger.
-- **0.9.15.19.** **Online over Wi-Fi** on the HP's MediaTek MT7902. It joins with WPA2, gets an address by DHCP, and ping works. 0.9.15.20 handles big downloads (A-MSDU), and `wifi status` shows the connection.
-- **0.9.15.11 to 0.9.15.18.** Wi-Fi step by step: scan, join, the WPA2 handshake, keys. Also big USB disks (READ(16), over 2 TB) and dates on FAT32 files.
-- **0.9.15.1 to 0.9.15.4.** Discord in HavenDOS: QR login, the gateway, pictures. New icons.
-- **0.9.15 "Chronos".** The clock, calendar and timers.
+- **0.9.18.11.** A Realtek Wi-Fi and Bluetooth combo stick is found: HavenDOS takes its Wi-Fi interface, not the Bluetooth one.
+- **0.9.18.10.** The pointer moves smoothly (it no longer redraws the windows under it), and music keeps playing during long file copies.
+- **0.9.18.9.** Menus and Start close when you click outside them, music without stutters, internet radio (`radio`), and tethering that recovers by itself.
+- **0.9.18.8.** Wi-Fi at home on the MT7902: a failed join is undone cleanly and the other routers with the same name are tried, 5 GHz first.
+- **0.9.18.7.** A driver for the Realtek RTL8821CU USB Wi-Fi stick, with its firmware built in.
+- **0.9.18.5 and 0.9.18.6.** `>` captures everything a command prints and `save` writes it to a USB stick; the trackpad and Bluetooth use less CPU.
+- **0.9.18.1 to 0.9.18.4.** Fixes from the HP: the APIC timer takes over when ACPI stops the old PC timer, the embedded controller can no longer eat the CPU, deep idle and Speed Shift.
 
-Every release is a Beta pre-release. They're tested on the build machine and in QEMU, and most of them also on the HP. [All changelogs](changelogs/).
+**64-bit beta.** Every release is also built for x86-64 and published as an `x64-<version>` pre-release (`HavenDOS-<version>-x64-beta.iso`) for systems on the Beta channel. It uses RAM above 4 GB and doesn't hold up 1.0.
+
+Every release is tested in QEMU first, and most of them also on the HP. [All changelogs](changelogs/).
 
 ## Earlier releases
 
 | Version | What it did |
 | --- | --- |
+| [0.9.17](changelogs/CHANGELOG-v0.9.17.md) "Orpheus" | Sound: Intel HD Audio, USB headsets, volume keys, system sounds, MP3 and WAV, the Music app, CDs as `/CD`. 0.9.17.2: the 64-bit beta uses all RAM |
+| [0.9.16](changelogs/CHANGELOG-v0.9.16.md) "Aeolus" | Wi-Fi for everyone: Settings > Wi-Fi, saved networks, auto-join, reconnect. 0.9.16.2 is the first Stable release |
+| [0.9.15](changelogs/CHANGELOG-v0.9.15.md) "Chronos" | The clock, calendar and timers; Discord with QR login (0.9.15.1 to .4); Wi-Fi step by step until online over WPA2 on the MT7902 (0.9.15.19); the browser demo (0.9.15.21) |
 | [0.9.5.1](changelogs/CHANGELOG-v0.9.5.1.md) | The modern look in every app; 2048, Breakout, Tic-Tac-Toe, Memory, Notes, Stopwatch, Converter; `open` |
 | [0.9.5](changelogs/CHANGELOG-v0.9.5.md) | The apps rebuilt: one command reference behind `help`, `man` and the Manual; a real Settings; one System app; twenty themes |
 | [0.9.4.1](changelogs/CHANGELOG-v0.9.4.1.md) | Saving in your home directory on FAT32 installs, and fixes from the 1.0 screenshots |
@@ -54,15 +61,19 @@ Every release has its full changelog in [`changelogs/`](changelogs/).
 
 - **Boot:** one hybrid ISO for BIOS and UEFI through GRUB. Framebuffer console at any resolution the firmware offers, with the character grid chosen by the user.
 - **Install:** beside an existing Windows installation in free space, or on an empty disk with its own EFI System Partition. `uninstall` removes it again and never touches a boot loader it did not put there. `migrate` moves a FAT16 install to FAT32.
-- **Update:** `update` installs a newer kernel from a USB stick, the EFI partition or CD, and checks a CRC before writing anything.
+- **Update:** `update` downloads a signed release from GitHub, or takes a newer kernel from a USB stick, the EFI partition or CD. If the new kernel fails to start twice, the previous one boots again.
+- **64-bit:** the same source also builds for x86-64 (`make x64`), published as a beta.
+- **Power:** battery, charger, lid and power key through ACPI (uACPI), sleep and wake, deep idle and Speed Shift.
 - **Tasks:** several apps open at once, Alt+Tab, background jobs. Apps are windows with minimize, full screen and close, under a taskbar.
 - **Display:** the Iris Xe's HDMI port driven by HavenDOS itself: the monitor read over DDC, lit, scaled, and lit again when plugged back in.
-- **Storage:** NVMe, AHCI, ATA/IDE and VirtIO disks; USB mass storage. FAT12, FAT16 and FAT32 read-write, exFAT read-only, GPT and MBR.
-- **USB:** xHCI and UHCI, hubs, keyboards and mice, mass storage, and Apple's USB Ethernet interface.
+- **Storage:** NVMe, AHCI, ATA/IDE and VirtIO disks; USB mass storage; CD drives. FAT12, FAT16 and FAT32 read-write, exFAT read-only, ISO 9660 with Joliet, GPT and MBR.
+- **USB:** xHCI and UHCI, hubs, keyboards and mice, mass storage, audio, Wi-Fi and Bluetooth sticks, and Apple's USB Ethernet interface.
 - **Input:** PS/2 and USB keyboards and mice with the scroll wheel; an I2C-HID trackpad driver. The mouse works in every app.
-- **Network:** RTL8139, e1000 and iPhone USB tethering; DHCP, DNS, TCP with retransmission, HTTP, TLS 1.2.
+- **Network:** Wi-Fi with WPA2 on the MediaTek MT7902 and the Realtek RTL8821CU, RTL8139, e1000 and iPhone USB tethering; DHCP, DNS, TCP with retransmission, HTTP, WebSocket, TLS 1.2.
+- **Sound:** Intel HD Audio and USB headsets, a mixer, MP3 and WAV, audio CDs, internet radio.
+- **Bluetooth:** the MT7902's Bluetooth: firmware, start and scan. Pairing, mice, keyboards and headphones are next.
 - **Cryptography, in-kernel:** big-number arithmetic with Montgomery reduction, RSA-2048 key generation, SHA-256, AES-128-CBC, X.509 v3 and DER, PKCS#1 v1.5.
-- **Desktop:** a text-mode desktop with a start menu, file manager, editor, calculator, calendar, clock, Settings, a System app, games (Minefield, 2048, Breakout and more), a manual and a guide. User accounts and twenty themes.
+- **Desktop:** a pixel desktop with windows, a Start menu, taskbar and quick settings; a file manager, editor, Haven Code, calculator, calendar, clock, Music with internet radio, Discord, Python, Settings, a System app, games (Minefield, Tetris, 2048, Breakout and more), Retro PC, a manual and a guide. User accounts and twenty themes.
 
 ## System map
 
@@ -84,16 +95,23 @@ Tested on an HP laptop with an Intel Alder Lake CPU, NVMe SSD and xHCI USB, and 
 | --- | --- |
 | UEFI boot, install beside Windows 11 on NVMe | Working |
 | Built-in keyboard | Working |
+| Built-in trackpad (I2C-HID) | **Working** since 0.9.12 |
 | USB mouse | Working; plugged back in, works again since 0.9.6.6; the wheel on real mice since 0.9.7 |
-| Unplugging and plugging back in | On 0.9.7.5 one device sometimes stayed gone until the next replug. 0.9.7.6 tries a slow device again; to be confirmed on the HP |
-| USB sticks (FAT16/FAT32; exFAT read-only) | Working |
-| `update` from a USB stick | Working |
-| iPhone USB tethering | **Working** since 0.8.9.9: DHCP, DNS, ping, HTTP |
-| iPhone pairing | Stages 1 and 2 working; stage 3 pairs, and the TLS session after it is refused by the phone (not needed for tethering) |
-| External HDMI monitor | **Working** since 0.9.6.2; on 0.9.6.5 it fell back to the unscaled picture, and why is being looked into |
+| USB sticks (FAT16/FAT32; exFAT read-only) | Working, also sticks with an EFI partition first (0.9.17.1) |
+| `update` | Working |
 | Several apps at once, windows, Alt+Tab | **Working** (0.9.6.5) |
-| Built-in trackpad (I2C-HID) | Its controller now gets a memory window (0.9.6.6); the search for it held the boot until 0.9.6.7. To be tested |
-| MediaTek Wi-Fi | No driver (planned for 28H2) |
+| External HDMI monitor | **Working** since 0.9.6.2 |
+| Sound: speakers, headphones, volume keys | **Working** since 0.9.17 |
+| MediaTek MT7902 Wi-Fi | **Online** since 0.9.15.19 (WPA2, DHCP, ping); it can still drop once after joining |
+| iPhone USB tethering | **Working** since 0.8.9.9; stopped getting an address on 20 Dec, and 0.9.18.9's fix is to be confirmed |
+| iPhone pairing | Stages 1 and 2 working; stage 3 pairs, and the TLS session after it is refused by the phone (not needed for tethering) |
+| Battery, charger and lid | Battery shown since 0.9.18.3; sleep and wake to be confirmed |
+| Bluetooth | Firmware and scan (step 1 of 4) |
+| 64-bit beta | Desktop, Terminal and sound working from a live USB; networking not tested yet |
+
+| On a friend's desktop | Status |
+| --- | --- |
+| Realtek RTL8821CU USB Wi-Fi stick | Found since 0.9.18.11; Wi-Fi to be tested |
 
 AHCI has found a real SATA disk on a friend's older HP.
 
@@ -103,12 +121,15 @@ Download `HavenDOS-<version>.iso` from the [latest release](https://github.com/M
 
 ```sh
 # BIOS
-qemu-system-i386 -m 512 -cdrom HavenDOS-0.9.8.2.iso -boot d
+qemu-system-i386 -m 512 -cdrom HavenDOS-0.9.18.11.iso -boot d
 
 # UEFI (needs OVMF firmware), with a disk to install to and a USB controller
 qemu-img create -f raw disk.img 4G
-qemu-system-x86_64 -m 1G -bios OVMF.fd -cdrom HavenDOS-0.9.8.2.iso \
+qemu-system-x86_64 -m 1G -bios OVMF.fd -cdrom HavenDOS-0.9.18.11.iso \
   -drive file=disk.img,if=virtio,format=raw -device qemu-xhci -boot d
+
+# the 64-bit beta
+qemu-system-x86_64 -m 2G -cdrom HavenDOS-0.9.18.11-x64-beta.iso -boot d
 ```
 
 The GRUB loader is unsigned, so **Secure Boot must be off** on real hardware.
@@ -119,7 +140,7 @@ Default accounts after installation: `admin` / `Admin@123`, `bootos` / `BootOS20
 
 ### Updating an installed system
 
-Download `HavenDOS-<version>-bundle.zip` and read `update/README-UPDATE.md` inside it. On Windows, `Update-HavenDOS.cmd` puts the new kernel on a USB stick or the EFI partition; on Linux, `stage-havendos-update.sh` does the same. Then run `update` in HavenDOS.
+Run `update` in HavenDOS: it downloads the newest release from GitHub and checks its signature. `update channel beta` switches a 64-bit machine to the 64-bit beta. Without a network, download `HavenDOS-<version>-bundle.zip` and read `update/README-UPDATE.md` inside it. On Windows, `Update-HavenDOS.cmd` puts the new kernel on a USB stick or the EFI partition; on Linux, `stage-havendos-update.sh` does the same. Then run `update` in HavenDOS.
 
 ## Build it
 
@@ -131,7 +152,7 @@ sudo apt install gcc-multilib make python3 python3-pip grub-common grub-pc-bin \
 pip install hid-parser
 
 make havendos_pass1.elf && make havendos.elf && make   # the ISO
-sudo make test                                          # 77 suites, 7755 checks
+sudo make test                                          # the native test suites
 ```
 
 `grub-pc-bin` and `grub-efi-amd64-bin` are both needed: without the first the ISO has no BIOS boot image. The build is two-pass — the kernel embeds a copy of itself for the installer — so build the two kernels before `make`. `make test` runs as root because the exFAT fixture is made with a loop device.
@@ -161,7 +182,7 @@ sudo make test                                          # 77 suites, 7755 checks
 
 ## How releases are made
 
-Every release is built by [GitHub Actions](.github/workflows/release.yml) from the source in this repository. When a commit on `main` changes the version in `include/version.h`, the workflow builds the ISO, runs the full test suite and publishes the release (`v0.9.8.2` now) with three files:
+Every release is built by [GitHub Actions](.github/workflows/release.yml) from the source in this repository. When a commit on `main` changes the version in `include/version.h`, the workflow builds the ISO, runs the full test suite and publishes the release (`v0.9.18.11` now) with three files:
 
 | File | For |
 | --- | --- |
@@ -169,7 +190,7 @@ Every release is built by [GitHub Actions](.github/workflows/release.yml) from t
 | `HavenDOS-<version>-bundle.zip` | Updating an installed system, plus the hardware test docs |
 | `HavenDOS-<version>-source.zip` | Building it yourself |
 
-A release whose tests fail is not published. A Stable release is a full GitHub release and becomes "Latest"; anything below Stable is a pre-release. The tag, ISO name and pre-release flag come from `tools/release_names.py`.
+A release whose tests fail is not published. A Stable release is a full GitHub release and becomes "Latest"; anything below Stable is a pre-release. The tag, ISO name and pre-release flag come from `tools/release_names.py`. A second workflow, [beta-x64.yml](.github/workflows/beta-x64.yml), builds the 64-bit kernel from the same commit, boots it in QEMU, and publishes it as `x64-<version>`.
 
 ## Where it's going
 
@@ -177,9 +198,9 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 
 | Beta | Dates | What |
 | --- | --- | --- |
-| 0.9.16 | 12–24 Dec | **Wi-Fi for everyone.** Settings page, saved networks, auto-join, faster |
-| 0.9.17 | 26 Dec – 4 Jan | **Sound.** Intel HD Audio, volume, system sounds, MP3, the Music app, CDs, USB headsets |
-| 0.9.18 | 5–13 Jan | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
+| 0.9.16 | released 13 Dec | **Wi-Fi for everyone.** Settings page, saved networks, auto-join, faster |
+| 0.9.17 | released 14 Dec | **Sound.** Intel HD Audio, volume, system sounds, MP3, the Music app, CDs, USB headsets |
+| 0.9.18 | released 15 Dec, now 0.9.18.11 | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
 | 0.9.19 | 14–22 Jan | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
 | 0.9.20 | 23 Jan – 1 Feb | **SDK, Store and games.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball |
 | 0.9.21 | 2–14 Feb | **Haven Office and apps.** Write, Sheets, Slides, PDF, .docx/.xlsx; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |

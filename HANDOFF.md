@@ -1,11 +1,21 @@
 # HavenDOS — handoff, 21 December 2026
 
-Current release: **v0.9.18.11** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.12** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
 
+
+## v0.9.18.12 (21 Dec 2026): radio no longer freezes
+
+- Branch radio-connect-timeout (04a7362, music thread): tlsb_close sends
+  close_notify without waiting (br_sslio_close hung on endless streams),
+  http_stream_open has a 20 s deadline, tlsb_recv_nb for stream reads.
+  https harnesses need the test-CA build (see their headers).
+- Bluetooth (bt-on-quiet): FUNC_CTRL status only logged, as Linux does on 79xx.
+  `bt start` CONFIRMED on the HP 21 Dec (BT 5.2, 28:2E:89:66:02:89); `bt scan`
+  finds many devices. Next: pairing.
 ## v0.9.18.11 (21 Dec 2026): Realtek combo stick, the right interface
 
 The friend's stick on 0.9.18.10: `wifi start` listed 0BDA:C820 (an ID we

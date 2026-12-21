@@ -22,6 +22,8 @@ int  wlan_start(wlan_line_fn line);
 int  wlan_fetch(wlan_line_fn line);
 int  wlan_sizes(wlan_line_fn line);
 int  wlan_status(wlan_line_fn line);
+int  wlan_scan_quick(const uint8_t *ch, int n, wlan_line_fn line);   /* v0.9.19 */
+int  wlan_bss_channel(const char *ssid);                           /* v0.9.19: 0 = not heard */
 int  wlan_scan(wlan_line_fn line);
 int  wlan_join(const char *ssid, const char *pass, wlan_line_fn line);
 int  wlan_join_pmk(const char *ssid, const uint8_t pmk[32], wlan_line_fn line);

@@ -202,7 +202,8 @@ static void img_drop_all(void)
 /* the picture scaled into (x,y,dw,dh), corners rounded by rad (dw/2 for a
    circle), clipped to the clip rectangle; 0 when it is not here yet */
 static int g_clx0, g_cly0, g_clx1, g_cly1;
-static void clip_set(int x0, int y0, int x1, int y1) { g_clx0 = x0; g_cly0 = y0; g_clx1 = x1; g_cly1 = y1; px_canvas_clip(x0, y0, x1, y1); }
+/* v0.9.19: was clip_set, the clipboard's name (include/clipboard.h) */
+static void dc_clip(int x0, int y0, int x1, int y1) { g_clx0 = x0; g_cly0 = y0; g_clx1 = x1; g_cly1 = y1; px_canvas_clip(x0, y0, x1, y1); }
 static int img_draw(dimg_t *e, int x, int y, int dw, int dh, int rad)
 {
     if (!e) return 0;
@@ -1274,8 +1275,12 @@ static int wrap(const char *s, int w, int px, int draw, int x, int y, int lh, ui
 }
 
 static int g_hover_tip = -1;
-typedef struct { prect_t r; int kind, idx; } hit_t;     /* 1 guild (-1 Home), 2 channel, 3 friend, 4 profile */
-static hit_t g_hits[MAXG + MAXC + 80]; static int g_nhits;
+typedef struct { prect_t r; int kind, idx; } hit_t;     /* 1 guild (-1 Home), 2 channel, 3 friend, 4 profile, 5 a message (v0.9.19) */
+static hit_t g_hits[MAXG + MAXC + 80 + 64]; static int g_nhits;
+#define NHITS ((int)(sizeof g_hits / sizeof g_hits[0]))
+extern int clip_set(const char *text, int len);
+extern int clip_get(char *out, int max);
+extern void toast_info(const char *m);
 /* v0.9.15.4: the server rail and the channel list scroll (wheel over
    them), in pixels; the most they can, worked out while drawing */
 static int g_rail_off, g_side_off, g_rail_max, g_side_max;
@@ -1333,7 +1338,7 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
         if (g_rail_off > g_rail_max) g_rail_off = g_rail_max;
         if (g_rail_off < 0) g_rail_off = 0;
     }
-    clip_set(0, 0, rail, H);
+    dc_clip(0, 0, rail, H);
     for (int i = g_user ? -1 : 0; i < g_ng; i++) {
         int x = fp / 2, y = fp / 2 + (i + g_user) * (s + fp / 2) + (g_user && i >= 0 ? fp / 2 : 0) - g_rail_off;
         if (y + s + fp < 0 || y > H) continue;
@@ -1377,7 +1382,7 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
         if (hov && i >= 0) g_hover_tip = i;
         if (y + s > 0 && y < H) g_hits[g_nhits++] = (hit_t){ { x, y < 0 ? 0 : y, s, y < 0 ? s + y : s }, 1, i };
     }
-    clip_set(0, 0, W, H);
+    dc_clip(0, 0, W, H);
 
     /* the channels -- scrolls, between the name and the profile panel */
     px_fill(rail, 0, side, H, C_SIDE);
@@ -1387,7 +1392,7 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
     px_fill(rail, fp * 3, side, 1, C_RAIL);
     int ph = fp * 3 + fp / 2;                        /* the profile panel */
     int ltop = fp * 3 + 1, lbot = H - ph;
-    clip_set(rail, ltop, rail + side, lbot);
+    dc_clip(rail, ltop, rail + side, lbot);
     int y0 = ltop + fp / 2 - g_side_off, y = y0;
     const char *cname = "";
     for (int i = 0; i < g_nc; i++) {
@@ -1456,7 +1461,7 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
             px_round(rail + side - 6, by, 4, bh, 2, 0x1a1b1eu, C_SIDE);
         }
     }
-    clip_set(0, 0, W, H);
+    dc_clip(0, 0, W, H);
 
     /* v0.9.15.4: you -- avatar, name, status; a click opens the menu */
     {
@@ -1504,7 +1509,7 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
     int tx = mx + fp + az + fp, tw = W - tx - fp * 2;
     /* from the newest up; g_scroll lines above the bottom */
     int cy = bottom + g_scroll * lh;
-    clip_set(mx, top, W, bottom);
+    dc_clip(mx, top, W, bottom);
     for (int i = g_nm - 1; i >= 0 && cy > top; i--) {
         dmsg_t *m = &g_m[i];
         int head = !(i > 0 && m->aid[0] && !strcmp(g_m[i - 1].aid, m->aid));
@@ -1516,6 +1521,10 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
         cy -= need;
         if (cy > bottom) continue;
         int yy = cy + (head ? fp / 3 : 0);
+        {   /* v0.9.19: right-click a message to copy it */
+            int y0 = cy < top ? top : cy, y1 = cy + need > bottom ? bottom : cy + need;
+            if (y1 > y0 && g_nhits < NHITS) g_hits[g_nhits++] = (hit_t){ { mx, y0, W - mx, y1 - y0 }, 5, i };
+        }
         if (head) {
             avatar(mx + fp, yy + 2, az, m->aid, m->av, m->author, C_BG);
             uint32_t ac = m->mine ? C_BLURP : 0xe8a87cu;
@@ -1540,7 +1549,7 @@ static void draw_all(char *input, int *focus, const pxui_in_t *in, int *sent)
             }
         }
     }
-    clip_set(0, 0, W, H);
+    dc_clip(0, 0, W, H);
     if (!g_nm) px_text(mx + fp, top + fp, g_csel[0] ? "No messages here yet." : home ? "Pick a friend to talk to." : "", fp, 0, C_MUTED, C_BG, 0);
     /* v0.9.15.3: who is typing, in the gap above the field */
     if (typing) {
@@ -1989,8 +1998,33 @@ signin:
                     }
                     break;
                 }
+        /* v0.9.19: right-click a message: copy it, or answer it */
+        if (in.right)
+            for (int i = 0; i < g_nhits; i++)
+                if (g_hits[i].kind == 5 && pxui_hit(g_hits[i].r, &in) && g_hits[i].idx < g_nm) {
+                    dmsg_t *m = &g_m[g_hits[i].idx];
+                    static const char *const items[] = { "Copy text", "Copy name", "Reply" };
+                    int r = pxui_menu(in.mx, in.my, items, 3);
+                    memset(&in, 0, sizeof in); in.key = -1;
+                    if (r == 0) { clip_set(m->text, (int)strlen(m->text)); toast_info("Message copied"); }
+                    else if (r == 1) { clip_set(m->author, (int)strlen(m->author)); toast_info("Name copied"); }
+                    else if (r == 2) { char t[sizeof input]; cpy(t, "@", sizeof t); strncat(t, m->author, sizeof t - 3); strcat(t, " ");
+                                       strncat(t, input, sizeof t - strlen(t) - 1); cpy(input, t, sizeof input); }
+                    break;
+                }
         /* typing */
         int k = in.key;
+        /* v0.9.19: the clipboard, as everywhere: Ctrl+V pastes, Ctrl+C copies
+           what is typed, Ctrl+X cuts it, Ctrl+U clears it */
+        if (k == 0x16) {
+            char c[sizeof input]; int n = clip_get(c, sizeof c), l = (int)strlen(input);
+            for (int i = 0; i < n && l < (int)sizeof input - 1; i++) input[l++] = (c[i] == '\n' || c[i] == '\r' || c[i] == '\t') ? ' ' : c[i];
+            input[l] = 0;
+        } else if ((k == 3 || k == 24) && input[0]) {
+            clip_set(input, (int)strlen(input));
+            if (k == 24) input[0] = 0;
+            toast_info(k == 24 ? "Cut" : "Copied");
+        } else if (k == 21) input[0] = 0;
         if (k == '\b') { int n = (int)strlen(input); if (n) input[n - 1] = 0; }
         else if (k >= 32 && k < 127) { int n = (int)strlen(input); if (n < (int)sizeof input - 1) { input[n] = (char)k; input[n + 1] = 0; } }
         /* v0.9.15.4: the wheel scrolls what it is over */

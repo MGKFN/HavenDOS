@@ -386,6 +386,15 @@ uint32_t vga_fb_height(void) { return fbc_h; }
  * changed is that the suite now reaches it on purpose rather than
  * believing it was covered.
  */
+static int fbc_pct = 100, fbc_refit;    /* v0.9.19: the size setting, 100..200 % */
+void vga_set_ui_scale(int pct)
+{
+    if (pct < 100) pct = 100;
+    if (pct > 200) pct = 200;
+    if (pct != fbc_pct) fbc_refit = 1;
+    fbc_pct = pct;
+}
+int vga_ui_scale(void){ return fbc_pct; }
 static void fbc_fit(int want_cols, int want_rows)
 {
     if (want_cols < 1) want_cols = 1;
@@ -415,14 +424,30 @@ static void fbc_fit(int want_cols, int want_rows)
     else         sy = sx;
     fbc_sx = sx; fbc_sy = sy;
 
+    /* v0.9.19: the size setting (Settings > Display > Size). Kyan, 21 Dec:
+       "higher res or DPI". The cell was 8x16 times a whole number, so a
+       1920x1080 laptop got 16x32 cells and the desktop's text at 16 px
+       whatever anyone wanted. A size above 100% makes the cell that much
+       bigger -- the smooth font draws any cell from 12x24 up -- and the
+       grid shrinks to what fits; never below 80x25, which every old app
+       needs, so a size the panel cannot hold is lowered until it fits. */
+    uint32_t cw = (uint32_t)(FBC_CW * sx), chh = (uint32_t)(FBC_CH * sy);
+    if (fbc_pct > 100) {
+        uint32_t w = ((uint32_t)FBC_CW * (uint32_t)sx * (uint32_t)fbc_pct + 50u) / 100u;
+        if (w < 12u) w = 12u;
+        while (w > cw && (fbc_w / w < 80u || fbc_h / (2u * w) < 25u)) w--;
+        if (w > cw && w * 2u * w <= AA_MAXPIX) { cw = w; chh = 2u * w; }
+    }
+    fbc_refit = 0;
+
     g_cols = want_cols;
     g_rows = want_rows;
 
     /* Only shrink if the grid genuinely will not fit even at scale 1. */
-    if ((uint32_t)(g_cols * FBC_CW * sx) > fbc_w)
-        g_cols = (int)(fbc_w / (uint32_t)(FBC_CW * sx));
-    if ((uint32_t)(g_rows * FBC_CH * sy) > fbc_h)
-        g_rows = (int)(fbc_h / (uint32_t)(FBC_CH * sy));
+    if ((uint32_t)g_cols * cw > fbc_w)
+        g_cols = (int)(fbc_w / cw);
+    if ((uint32_t)g_rows * chh > fbc_h)
+        g_rows = (int)(fbc_h / chh);
 
     /* The per-axis caps are the buffers' addressing limit, not the
        hardware's -- see include/vga.h. */
@@ -438,9 +463,9 @@ static void fbc_fit(int want_cols, int want_rows)
     while (g_rows > 1 && g_cols * g_rows > VGA_CELLS_MAX) g_rows--;
     while (g_cols > 1 && g_cols * g_rows > VGA_CELLS_MAX) g_cols--;
 
-    fbc_cwp = (uint32_t)(FBC_CW * fbc_sx);
-    fbc_chp = (uint32_t)(FBC_CH * fbc_sy);
-    fbc_fill = 0;
+    fbc_cwp = cw;
+    fbc_chp = chh;
+    fbc_fill = cw != (uint32_t)(FBC_CW * fbc_sx);      /* v0.9.19: a sized cell */
     fbc_ox = (fbc_w - (uint32_t)g_cols * fbc_cwp) / 2u;
     fbc_oy = (fbc_h - (uint32_t)g_rows * fbc_chp) / 2u;
     fbc_ptr_on = 0;                     /* v0.9.7.10: the grid moved under it */
@@ -1372,7 +1397,7 @@ int vga_set_mode(int cols, int rows){
            (uint32_t)(rows * FBC_CH) > fbc_h){
             g_mode_why = VGA_MODE_EPANEL; return 0;
         }
-        if(cols==g_cols && rows==g_rows && !fbc_fill) return 1;
+        if(cols==g_cols && rows==g_rows && !fbc_fill && !fbc_refit) return 1;
 
         /* No font plane here: the glyphs come from font8x8[] in this file,
            so there is nothing to upload and nothing to restore.  A mode

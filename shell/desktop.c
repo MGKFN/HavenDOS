@@ -1654,7 +1654,9 @@ static int calc_eval(const char *expr, int *ok){
     return v;
 }
 
+static int app_calc_px(void);
 static void app_calculator(void){
+    if(app_calc_px()) return;                  /* v0.9.19: in pixels when it has a window */
     calc_load_history();
     int hist_sel=-1; /* -1=typing, >=0=browsing history */
     char buf[64]=""; int pos=0;
@@ -2602,6 +2604,9 @@ static const char *ed_launch_picker(int *want_new){
 }
 
 static void app_texteditor(void){
+    /* v0.9.19: in a pixel window, the Text Editor is Haven Code made plain */
+    { extern void app_textedit_px(void); extern int pxui_begin(void); extern void pxui_end(void);
+      if(pxui_begin()){ pxui_end(); app_textedit_px(); return; } }
     int want_new=1;
     const char *pick = ed_launch_picker(&want_new);
 
@@ -2681,7 +2686,7 @@ void shell_launch_editor(const char *fname){
 }
 
 /* ---- File manager state ---- */
-#define FM_MAX 32
+#define FM_MAX 256          /* v0.9.19: was 32 -- a USB stick's folder held more */
 static char fm_names[FM_MAX][32];
 static int  fm_dirs[FM_MAX];
 static uint32_t fm_sizes[FM_MAX];
@@ -2806,7 +2811,7 @@ static void fm_draw(int sel, int scroll){
             const char *kd = fm_kind(fm_names[idx], fm_dirs[idx]);
             const char *rr;
             /* bus-label-ok: names the /USB folder, which is a USB stick by definition (fs/usbvol.c) */
-            if(fm_dirs[idx] && !fm_cwd[0] && usbv_path(fm_names[idx], &rr)) kd = "USB stick";
+            if(fm_dirs[idx] && !fm_cwd[0] && usbv_path(fm_names[idx], &rr)) kd = "Memory stick";
             vga_puts_at(kd,34,vy,tfg,bg);
         }
         if(!fm_dirs[idx]){
@@ -2973,6 +2978,7 @@ static int fm_menu(int idx)
 }
 
 /* v0.9.7.3: Enter on a file opens it in the app for its type */
+static int g_open_as_app;   /* v0.9.19: from Start's search -- never inside the caller's window */
 static void fm_open_file(const char *path){
     const fm_type_t *t = fm_type(path);
     char how = t ? t->how : 0;
@@ -2987,7 +2993,11 @@ static void fm_open_file(const char *path){
       if(ext_is(b,EXT_CODE) || !strcmp(b,"Makefile")){ hcode_set_open(path); desktop_open_app("code"); return; }
       if(ext_is(b,EXT_IMAGE)){ images_set_open(path); desktop_open_app("images"); return; } }
     switch(how){
-    case 'e': app_texteditor_load(path); return;
+    case 'e':
+        /* v0.9.19: from a pixel window, the Text Editor app opens it */
+        { extern int pxui_begin(void); extern void pxui_end(void);
+          if(g_open_as_app || pxui_begin()){ if(!g_open_as_app) pxui_end(); hcode_set_open(path); desktop_open_app("edit"); return; } }
+        app_texteditor_load(path); return;
     case 'r': { extern void retro_set_next(const char *); retro_set_next(path); desktop_open_app("retro"); return; }
     case 'h': strncpy(g_hex_next, path, 63); g_hex_next[63] = 0; desktop_open_app("hex"); return;
     case 'm': { extern void music_set_open(const char *); music_set_open(path); desktop_open_app("music"); return; }   /* v0.9.17 */
@@ -2997,7 +3007,673 @@ static void fm_open_file(const char *path){
     }
 }
 
+/* v0.9.19: Start's search opens what it found -- a folder in Files,
+   anything else the way Files would open it */
+int desktop_open_path(const char *path){
+    if(!path || !path[0]) return 0;
+    if(vfs_is_dir(path)){ strncpy(g_fm_start, path, 63); g_fm_start[63] = 0; return desktop_open_app("files"); }
+    g_open_as_app = 1; fm_open_file(path); g_open_as_app = 0;
+    return 1;
+}
+/* v0.9.19: files whose name holds q (any case), in your home folder and
+   the folders in it, and at the top of the stick */
+static char (*g_ff_out)[64]; static int g_ff_n, g_ff_max; static const char *g_ff_q; static char g_ff_dir[64];
+static char g_ff_sub[8][32]; static int g_ff_nsub;
+static int ff_has(const char *s, const char *q){
+    for(; *s; s++){ int k = 0;
+        while(q[k] && s[k] && (s[k] | 32) == (q[k] | 32)) k++;
+        if(!q[k]) return 1; }
+    return 0;
+}
+static void ff_cb(const char *name, int is_dir, uint32_t size){
+    (void)size;
+    if(name[0] == '.' || g_ff_n >= g_ff_max) return;
+    if(is_dir && g_ff_nsub < 8 && g_ff_dir[0] && strlen(g_ff_dir) < 30){ strncpy(g_ff_sub[g_ff_nsub], name, 31); g_ff_sub[g_ff_nsub][31] = 0; g_ff_nsub++; }
+    if(!ff_has(name, g_ff_q)) return;
+    char *o = g_ff_out[g_ff_n];
+    strncpy(o, g_ff_dir, 63); o[63] = 0;
+    if(o[0]) strncat(o, "/", 63 - strlen(o));
+    strncat(o, name, 63 - strlen(o));
+    g_ff_n++;
+}
+int desktop_find_files(const char *q, char (*out)[64], int max){
+    g_ff_out = out; g_ff_n = 0; g_ff_max = max; g_ff_q = q;
+    const char *u = current_username();
+    char home[64]; strcpy(home, "HOME/"); strncat(home, u, 40);
+    if(vfs_is_dir(home)){
+        strcpy(g_ff_dir, home); g_ff_nsub = 0;
+        vfs_list_dir(home, ff_cb);
+        char subs[8][32]; int ns = g_ff_nsub; memcpy(subs, g_ff_sub, sizeof subs);
+        for(int i = 0; i < ns && g_ff_n < max; i++){
+            strcpy(g_ff_dir, home); strcat(g_ff_dir, "/"); strncat(g_ff_dir, subs[i], 63 - strlen(g_ff_dir));
+            g_ff_nsub = 8;   /* no deeper */
+            vfs_list_dir(g_ff_dir, ff_cb);
+        }
+    }
+    if(g_ff_n < max && vfs_is_dir("/usb")){ strcpy(g_ff_dir, "/usb"); g_ff_nsub = 8; vfs_list_dir("/usb", ff_cb); }
+    return g_ff_n;
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   v0.9.19: FILES IN PIXELS
+   Kyan, 21 Dec: "some apps still use the old style". The File Manager was
+   a box of characters with a 32-file limit. This is the same file manager
+   drawn like a Finder window: places on the left (Home, this computer,
+   the USB stick, the CD, the Trash), a toolbar with Back and the path,
+   the folder's contents with their icons, kind and size, and a status
+   line. Click picks, double click opens, right-click is the menu (open,
+   rename, copy, move, Trash, new folder, pin, Haven Code). Ctrl+C /
+   Ctrl+X and Ctrl+V copy and move files between folders -- and Ctrl+C
+   also puts the file's path on the clipboard for any other app.
+   ════════════════════════════════════════════════════════════════════ */
+#include "../include/pxui.h"
+static char g_fx_clip[96];       /* a file copied (or cut) in Files */
+static int  g_fx_cut;
+static char g_fx_msg[96];
+static uint32_t g_fx_msg_t;
+
+static const char *fx_icon(int i){
+    if(fm_dirs[i]) return "_folder";
+    const char *n = fm_names[i];
+    if(ext_is(n, EXT_IMAGE)) return "images";
+    if(ext_is(n, "mp3,wav")) return "music";
+    if(ext_is(n, "py")) return "python";
+    if(ext_is(n, EXT_CODE)) return "code";
+    if(ext_is(n, "txt,md,log,csv")) return "edit";
+    if(ext_is(n, "iso,img")) return "_hdd";
+    return "_file";
+}
+static void fx_say(const char *m){ strncpy(g_fx_msg, m, sizeof g_fx_msg - 1); g_fx_msg[sizeof g_fx_msg - 1] = 0; g_fx_msg_t = get_ticks(); }
+/* folders first, then by name */
+static void fx_sort(void){
+    for(int i = 1; i < fm_count; i++){
+        char n[32]; int d = fm_dirs[i]; uint32_t z = fm_sizes[i];
+        memcpy(n, fm_names[i], 32);
+        int j = i - 1;
+        while(j >= 0){
+            int c = fm_dirs[j] != d ? (d ? 1 : -1) : 0;
+            if(!c){ const char *a = fm_names[j], *b = n;
+                    while(*a && *b){ char x = *a >= 'a' && *a <= 'z' ? *a - 32 : *a, y = *b >= 'a' && *b <= 'z' ? *b - 32 : *b;
+                                     if(x != y){ c = x > y ? 1 : -1; break; } a++; b++; }
+                    if(!c) c = *a ? 1 : *b ? -1 : 0;
+                    c = c > 0 ? 1 : 0; }
+            else c = c > 0 ? 1 : 0;
+            if(!c) break;
+            memcpy(fm_names[j + 1], fm_names[j], 32); fm_dirs[j + 1] = fm_dirs[j]; fm_sizes[j + 1] = fm_sizes[j];
+            j--;
+        }
+        memcpy(fm_names[j + 1], n, 32); fm_dirs[j + 1] = d; fm_sizes[j + 1] = z;
+    }
+}
+static void fx_up(void){
+    int l = (int)strlen(fm_cwd);
+    while(l > 0 && fm_cwd[l - 1] != '/') l--;
+    if(l > 0) l--;
+    fm_cwd[l] = 0;
+}
+/* a menu action on item idx (-1: the folder); 1 if the folder changed */
+static int fx_action(int act, int idx){
+    char full[96], dest[96], name[40];
+    const char *why = "";
+    int isdir = idx >= 0 && fm_dirs[idx];
+    if(idx >= 0) fm_path(full, sizeof full, fm_cwd, fm_names[idx]);
+    switch(act){
+    case 0:                                             /* Open */
+        if(idx < 0) return 0;
+        if(isdir){ strncpy(fm_cwd, full, 63); fm_cwd[63] = 0; return 1; }
+        fm_open_file(full); return 0;
+    case 1:                                             /* Rename */
+        if(idx < 0) return 0;
+        strncpy(name, fm_names[idx], sizeof name - 1); name[sizeof name - 1] = 0;
+        if(!pxui_prompt("Rename", fm_names[idx], name, sizeof name, 0)) return 0;
+        if(strchr(name, '/')){ fx_say("A name, not a path -- Move puts it in another folder"); return 0; }
+        fm_path(dest, sizeof dest, fm_cwd, name);
+        if(vfs_exists(dest)){ fx_say("That name is taken"); return 0; }
+        vfs_rename(full, dest);
+        if(!vfs_exists(dest) || vfs_exists(full)){ fx_say("Rename failed: the file system refused it"); return 0; }
+        fx_say("Renamed"); return 1;
+    case 2:                                             /* Copy (to the clipboard) */
+    case 3:                                             /* Cut */
+        if(idx < 0) return 0;
+        if(isdir){ fx_say("Folders are copied from the Terminal (cp)"); return 0; }
+        strncpy(g_fx_clip, full, sizeof g_fx_clip - 1); g_fx_clip[sizeof g_fx_clip - 1] = 0;
+        g_fx_cut = act == 3;
+        clip_set(full, (int)strlen(full));
+        fx_say(act == 3 ? "Cut -- Ctrl+V in another folder moves it there" : "Copied -- Ctrl+V in a folder puts a copy there");
+        return 0;
+    case 4: {                                           /* Paste */
+        if(!g_fx_clip[0] || !vfs_exists(g_fx_clip)){ fx_say("Nothing to paste: Ctrl+C a file first"); return 0; }
+        const char *b = g_fx_clip; for(const char *p = g_fx_clip; *p; p++) if(*p == '/') b = p + 1;
+        fm_path(dest, sizeof dest, fm_cwd, b);
+        if(!strcmp(dest, g_fx_clip)){
+            if(g_fx_cut){ fx_say("It is already in this folder"); return 0; }
+            strcpy(name, "copy_"); strncat(name, b, sizeof name - 6);
+            fm_path(dest, sizeof dest, fm_cwd, name);
+        }
+        if(vfs_exists(dest)){ fx_say("Something with that name is already here"); return 0; }
+        if(g_fx_cut){ vfs_rename(g_fx_clip, dest);
+                      if(vfs_exists(dest) && !vfs_exists(g_fx_clip)){ g_fx_clip[0] = 0; fx_say("Moved here"); return 1; } }
+        /* the size, from the folder listing */
+        uint32_t size = 0xFFFFFFFFu;
+        { char dir[96]; strncpy(dir, g_fx_clip, sizeof dir - 1); dir[sizeof dir - 1] = 0;
+          char *sl = 0; for(char *p = dir; *p; p++) if(*p == '/') sl = p;
+          if(sl) *sl = 0; else dir[0] = 0;
+          int save_n = fm_count; char save_cwd[64]; strcpy(save_cwd, fm_cwd);
+          (void)save_n; (void)save_cwd;
+          extern int vfs_file_size(const char *path) __attribute__((weak));
+          if(vfs_file_size){ int z = vfs_file_size(g_fx_clip); if(z >= 0) size = (uint32_t)z; } }
+        if(size == 0xFFFFFFFFu){
+            /* read up to 8 MB to learn it */
+            char *t = (char *)kmalloc(8u * 1024u * 1024u);
+            if(!t){ fx_say("Not enough memory to copy it"); return 0; }
+            int n = vfs_read(g_fx_clip, t, 8u * 1024u * 1024u);
+            if(n < 0){ kfree(t); fx_say("It would not read"); return 0; }
+            int w = vfs_write(dest, t, (uint32_t)n); kfree(t);
+            if(w != n){ vfs_delete(dest); fx_say("The copy would not write (disk full?)"); return 0; }
+        } else if(!fm_copy_file(g_fx_clip, dest, size, &why)){ fx_say(why); return 0; }
+        if(g_fx_cut){ vfs_delete(g_fx_clip); g_fx_clip[0] = 0; fx_say("Moved here"); }
+        else fx_say("Pasted");
+        return 1; }
+    case 5:                                             /* Move to Trash */
+        if(idx < 0) return 0;
+        if(!isdir){
+            if(!trash_move(full, &why)){ char m[80]; strcpy(m, "Not moved to the Trash: "); strncat(m, why, 50); fx_say(m); return 0; }
+            if(desktop_file_pinned(full)) desktop_unpin_file(full);
+            fx_say("Moved to the Trash"); return 1;
+        }
+        { static const char *const b[] = { "Delete", "Cancel" };
+          if(pxui_dialog("Delete folder", "Delete this folder? It must be empty.", b, 2) != 0) return 0; }
+        vfs_delete(full);
+        if(vfs_exists(full)){ fx_say("Delete failed: is the folder empty?"); return 0; }
+        fx_say("Folder deleted"); return 1;
+    case 6:                                             /* New folder */
+        name[0] = 0;
+        if(!pxui_prompt("New folder", "Name for the new folder", name, sizeof name, 0)) return 0;
+        if(strchr(name, '/')){ fx_say("A name, not a path"); return 0; }
+        fm_path(dest, sizeof dest, fm_cwd, name);
+        if(vfs_exists(dest)){ fx_say("That name is taken"); return 0; }
+        vfs_mkdir(dest);
+        if(!vfs_exists(dest)){ fx_say("The file system refused it"); return 0; }
+        fx_say("Folder made"); return 1;
+    case 7: {                                           /* Pin to desktop */
+        if(idx < 0) return 0;
+        int r = desktop_pin_file(full);
+        fx_say(r > 0 ? "On the desktop now" : r == 0 ? "It is already on the desktop" : "The desktop holds 24 files -- remove one first");
+        return 0; }
+    case 8:                                             /* Open in Haven Code */
+        if(idx < 0 || isdir) return 0;
+        hcode_set_open(full); desktop_open_app("code"); return 0;
+    case 9: {                                           /* Move to a folder */
+        if(idx < 0) return 0;
+        dest[0] = 0;
+        if(!pxui_prompt("Move", "Folder to move it to (/usb for the stick, empty for the top)", dest, 60, 0) && dest[0]) return 0;
+        char to[96], folder[64];
+        strncpy(folder, dest, sizeof folder - 1); folder[sizeof folder - 1] = 0;
+        { int l = (int)strlen(folder); while(l > 1 && folder[l - 1] == '/') folder[--l] = 0; }
+        fm_path(to, sizeof to, folder, fm_names[idx]);
+        if(!strcmp(to, full)){ fx_say("It is already there"); return 0; }
+        if(vfs_exists(to)){ fx_say("Something with that name is already there"); return 0; }
+        vfs_rename(full, to);
+        if(vfs_exists(to) && !vfs_exists(full)){ fx_say("Moved"); return 1; }
+        if(isdir){ fx_say("Folders move only within one disk"); return 0; }
+        if(!fm_copy_file(full, to, fm_sizes[idx], &why)){ fx_say(why); return 0; }
+        vfs_delete(full);
+        fx_say("Moved"); return 1; }
+    }
+    return 0;
+}
+
+/* ── Calculator in pixels (v0.9.19) ────────────────────────────────
+   Keys like a pocket calculator, decimals kept as fixed point with six
+   places (64-bit), the history down the side when there is room. */
+#define CX_S 1000000LL
+static const char *g_cx; static int g_cx_err;
+static long long cx_expr(void);
+static void cx_ws(void){ while(*g_cx == ' ') g_cx++; }
+static long long cx_mul(long long a, long long b){
+    int neg = 0; if(a < 0){ a = -a; neg ^= 1; } if(b < 0){ b = -b; neg ^= 1; }
+    long long r = (a / CX_S) * b + ((a % CX_S) * (b / CX_S)) + ((a % CX_S) * (b % CX_S)) / CX_S;
+    return neg ? -r : r;
+}
+static long long cx_div(long long a, long long b){
+    if(!b){ g_cx_err = 1; return 0; }
+    int neg = 0; if(a < 0){ a = -a; neg ^= 1; } if(b < 0){ b = -b; neg ^= 1; }
+    long long q = a / b, r = a % b;
+    for(int i = 0; i < 6; i++){ r *= 10; q = q * 10 + r / b; r %= b; }
+    return neg ? -q : q;
+}
+static long long cx_factor(void){
+    cx_ws();
+    if(*g_cx == '-'){ g_cx++; return -cx_factor(); }
+    if(*g_cx == '+'){ g_cx++; return cx_factor(); }
+    long long v = 0;
+    if(*g_cx == '('){ g_cx++; v = cx_expr(); cx_ws(); if(*g_cx == ')') g_cx++; }
+    else {
+        int any = 0;
+        while(*g_cx >= '0' && *g_cx <= '9'){ if(v < 922337203685LL) v = v * 10 + (*g_cx - '0'); g_cx++; any = 1; }
+        v *= CX_S;
+        if(*g_cx == '.' || *g_cx == ','){
+            g_cx++; long long f = CX_S / 10;
+            while(*g_cx >= '0' && *g_cx <= '9'){ v += (*g_cx - '0') * f; f /= 10; g_cx++; any = 1; }
+        }
+        if(!any) g_cx_err = 1;
+    }
+    cx_ws();
+    /* a % with no number after it is "per cent" */
+    if(*g_cx == '%'){ const char *p = g_cx + 1; while(*p == ' ') p++;
+                      if(!((*p >= '0' && *p <= '9') || *p == '(' || *p == '.')){ g_cx = p; v /= 100; } }
+    return v;
+}
+static long long cx_term(void){
+    long long v = cx_factor();
+    for(;;){
+        cx_ws();
+        char c = *g_cx;
+        if(c == '*' || c == 'x' || c == (char)0xD7){ g_cx++; v = cx_mul(v, cx_factor()); }
+        else if(c == '/' || c == (char)0xF7){ g_cx++; v = cx_div(v, cx_factor()); }
+        else if(c == '%'){ g_cx++; long long r = cx_factor(); if(!r) g_cx_err = 1; else v %= r; }
+        else break;
+    }
+    return v;
+}
+static long long cx_expr(void){
+    long long v = cx_term();
+    for(;;){
+        cx_ws();
+        if(*g_cx == '+'){ g_cx++; v += cx_term(); }
+        else if(*g_cx == '-'){ g_cx++; v -= cx_term(); }
+        else break;
+    }
+    return v;
+}
+static int cx_eval(const char *s, long long *out){
+    g_cx = s; g_cx_err = 0;
+    long long v = cx_expr(); cx_ws();
+    if(*g_cx && *g_cx != '=') g_cx_err = 1;
+    *out = v; return !g_cx_err;
+}
+/* v as text: "-1,234.5" (sep 1) or "-1234.5" */
+static void cx_fmt(long long v, char *out, int sep){
+    char ip[32], o[48]; int n = 0, k = 0;
+    int neg = v < 0; if(neg) v = -v;
+    v = (v + 5) / 10 * 10;   /* hide the last place's rounding noise */
+    long long i = v / CX_S, f = v % CX_S;
+    do { ip[n++] = (char)('0' + i % 10); i /= 10; } while(i);
+    if(neg) o[k++] = '-';
+    for(int j = n - 1; j >= 0; j--){ o[k++] = ip[j]; if(sep && j && j % 3 == 0) o[k++] = ','; }
+    if(f){ o[k++] = '.'; char fd[7]; for(int j = 5; j >= 0; j--){ fd[j] = (char)('0' + f % 10); f /= 10; }
+           int e = 6; while(e > 0 && fd[e - 1] == '0') e--; for(int j = 0; j < e; j++) o[k++] = fd[j]; }
+    o[k] = 0; strcpy(out, o);
+}
+
+/* a key a little lighter (or darker on a light key) */
+static uint32_t cx_shade(uint32_t c, int a){
+    int r = c >> 16 & 255, g = c >> 8 & 255, b = c & 255;
+    int up = (r * 3 + g * 6 + b) / 10 < 160;
+    r += up ? a : -a; g += up ? a : -a; b += up ? a : -a;
+    r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b;
+    return (uint32_t)(r << 16 | g << 8 | b);
+}
+static int app_calc_px(void){
+    pxui_in_t in; memset(&in, 0, sizeof in);
+    if(!pxui_begin()) return 0;
+    pxui_end();
+    calc_load_history();
+    char expr[64] = "";       /* what is typed */
+    char shown[48] = "0";     /* the big number */
+    int fresh = 1;            /* the next digit starts a new sum */
+    static const char *const keys[20] = { "AC", "+/-", "%", "\xF7", "7", "8", "9", "\xD7", "4", "5", "6", "-",
+                                          "1", "2", "3", "+", "0", "", ".", "=" };
+    int pressed_k = -1; uint32_t pressed_t = 0;
+    for(;;){
+        if(!pxui_begin()) break;
+        const pxui_theme_t *t = pxui_theme();
+        int W = pxui_w(), H = pxui_h(), fp = t->px;
+        int dark = ((t->bg >> 16 & 255) * 3 + (t->bg >> 8 & 255) * 6 + (t->bg & 255)) / 10 < 128;
+        uint32_t bg = dark ? 0x1c1c1e : 0xf2f2f7;
+        uint32_t k_num = dark ? 0x3a3a3c : 0xffffff, k_fn = dark ? 0x636366 : 0xd1d1d6, k_op = 0xff9f0a;
+        uint32_t tx = dark ? 0xffffff : 0x1c1c1e, mu = dark ? 0x98989f : 0x6e6e73;
+        px_fill(0, 0, W, H, bg);
+        /* history on the right when the window is wide */
+        int hw = W > fp * 40 ? W / 3 : 0;
+        int cw = W - hw;
+        if(hw){
+            uint32_t hb = dark ? 0x232325 : 0xe8e8ed;
+            px_fill(cw, 0, hw, H, hb);
+            px_text(cw + 14, 12, "History", fp, 1, tx, hb, hw - 28);
+            int y = 12 + fp * 2 + 8, lh = fp * 2 + 10;
+            if(!calc_hist_count) px_text(cw + 14, y, "Sums show up here", fp - 1, 0, mu, hb, hw - 28);
+            for(int i = calc_hist_count - 1; i >= 0 && y + lh < H; i--, y += lh){
+                prect_t r = { cw + 6, y - 4, hw - 12, lh - 2 };
+                int ov = pxui_hit(r, &in);
+                uint32_t b = ov ? (dark ? 0x2c2c2e : 0xffffff) : hb;
+                if(ov) px_round(r.x, r.y, r.w, r.h, 8, b, hb);
+                char e[80]; strncpy(e, calc_hist[i], 79); e[79] = 0;
+                char *eq = strstr(e, " = "); const char *res = "";
+                if(eq){ *eq = 0; res = eq + 3; }
+                px_text(cw + 14, y, e, fp - 1, 0, mu, b, hw - 28);
+                px_text(cw + 14, y + fp + 2, res, fp, 1, tx, b, hw - 28);
+                if(in.released && ov){ strncpy(expr, res, 63); expr[63] = 0; strncpy(shown, res, 47); shown[47] = 0; fresh = 0; }
+            }
+        }
+        /* the display */
+        int pad = 12, gap = cw / 40 + 6; if(gap > 14) gap = 14;
+        int dh = H * 30 / 100; if(dh < fp * 5) dh = fp * 5;
+        int big = 48; while(big > 20 && (px_text_w(shown, big, 1) > cw - pad * 3 || px_text_h(big, 1) > dh - fp * 2 - 10)) big = big == 48 ? 32 : big - 4;
+        {
+            char ex[64]; strcpy(ex, fresh ? "" : expr);
+            int ew = px_text_w(ex, fp, 0);
+            px_text(cw - pad * 2 - (ew < cw - pad * 4 ? ew : cw - pad * 4), dh - px_text_h(big, 1) - fp - 10, ex, fp, 0, mu, bg, cw - pad * 4);
+            int sw = px_text_w(shown, big, 1);
+            px_text(cw - pad * 2 - sw, dh - px_text_h(big, 1) - 4, shown, big, 1, tx, bg, cw - pad * 3);
+        }
+        /* the keys */
+        int gx = pad, gy = dh + pad, gw = cw - pad * 2, gh = H - gy - pad;
+        int bw = (gw - gap * 3) / 4, bh = (gh - gap * 4) / 5;
+        int hit = -1;
+        for(int i = 0; i < 20; i++){
+            if(i == 17) continue;
+            int r = i / 4, c = i % 4;
+            int x = gx + c * (bw + gap), y = gy + r * (bh + gap), w = bw;
+            if(i == 16) w = bw * 2 + gap;
+            prect_t pr = { x, y, w, bh };
+            int ov = pxui_hit(pr, &in);
+            uint32_t col = c == 3 ? k_op : (r == 0 ? k_fn : k_num);
+            uint32_t fg = c == 3 ? 0xffffff : (r == 0 && !dark ? 0x1c1c1e : tx);
+            int lit = (ov && in.down) || (i == pressed_k && get_ticks() - pressed_t < 12u);
+            if(ov && !lit) col = cx_shade(col, 18);
+            if(lit) col = cx_shade(col, 60);
+            int rad = (bh < w ? bh : w) / 2; if(rad > 26) rad = (bh < w ? bh : w) / 4 + 6;
+            px_round(x, y, w, bh, rad, col, bg);
+            const char *lab = (i == 0 && expr[0] && !fresh) ? "C" : keys[i];
+            int lp = bh / 2 > 24 ? 24 : (bh / 2 < 13 ? 13 : bh / 2);
+            if(c == 3 || i == 19) lp = lp + 4 > 32 ? 32 : lp + 4;
+            int lw = px_text_w(lab, lp, c == 3), lh = px_text_h(lp, c == 3);
+            px_text(i == 16 ? x + rad - lw / 2 : x + (w - lw) / 2, y + (bh - lh) / 2, lab, lp, c == 3, fg, col, w);
+            if(in.released && ov) hit = i;
+        }
+        pxui_present();
+        pxui_end();
+
+        int key = in.key, mods = keyboard_mods();
+        if(key == 0x1B){ if(chrome_take_close()) break; if(!expr[0] || fresh) break; hit = 0; }
+        if(key == KEY_RESIZE){ memset(&in, 0, sizeof in); continue; }
+        /* keys of the keyboard to buttons */
+        if(hit < 0 && key > 0){
+            static const char map[] = "\0\0%/789*456-123+0\0.=";
+            if((mods & KMOD_CTRL) && key == 3){ char c2[48]; strcpy(c2, shown); clip_set(c2, (int)strlen(c2)); }
+            else if((mods & KMOD_CTRL) && key == 0x16){
+                char p[64]; int n = clip_get(p, sizeof p); int k = 0;
+                for(int i = 0; i < n && k < 62; i++){ char c = p[i]; if((c >= '0' && c <= '9') || c == '.' || c == '+' || c == '-' || c == '*' || c == '/' || c == '(' || c == ')') expr[k++] = c; }
+                expr[k] = 0; if(k){ strncpy(shown, expr, 47); shown[47] = 0; fresh = 0; }
+            }
+            else if(key == '\n' || key == '\r') hit = 19;
+            else if(key == 'x' || key == 'X') hit = 7;
+            else if(key == ',') hit = 18;
+            else if(key == 'c' || key == 'C' || key == KEY_DEL) hit = 0;
+            else if(key == '(' || key == ')'){ if(fresh){ expr[0] = 0; fresh = 0; } int l = (int)strlen(expr); if(l < 62){ expr[l] = (char)key; expr[l + 1] = 0; } }
+            else if(key == '\b' || key == 127){
+                if(fresh){ expr[0] = 0; strcpy(shown, "0"); }
+                else { int l = (int)strlen(expr); if(l) expr[--l] = 0;
+                       const char *s = expr + l; while(s > expr && ((s[-1] >= '0' && s[-1] <= '9') || s[-1] == '.')) s--;
+                       strcpy(shown, *s ? s : "0"); }
+            }
+            else for(int i = 0; i < 20; i++) if(map[i] && map[i] == key){ hit = i; break; }
+        }
+        if(hit >= 0){
+            pressed_k = hit; pressed_t = get_ticks();
+            int l = (int)strlen(expr);
+            if(hit == 0){
+                if(expr[0] && !fresh){ /* C: the number being typed */
+                    while(l && ((expr[l - 1] >= '0' && expr[l - 1] <= '9') || expr[l - 1] == '.')) l--;
+                    expr[l] = 0; strcpy(shown, "0");
+                    if(!l) fresh = 1;
+                } else { expr[0] = 0; strcpy(shown, "0"); fresh = 1; }
+            } else if(hit == 19){
+                long long v;
+                if(expr[0] && !fresh){
+                    if(cx_eval(expr, &v)){
+                        char r1[48], r2[48]; cx_fmt(v, r1, 1); cx_fmt(v, r2, 0);
+                        char e2[64]; strncpy(e2, expr, 50); e2[50] = 0;
+                        if(calc_hist_count >= CALC_HIST){ for(int i = 0; i < CALC_HIST - 1; i++) strcpy(calc_hist[i], calc_hist[i + 1]); calc_hist_count = CALC_HIST - 1; }
+                        strcpy(calc_hist[calc_hist_count], e2); strcat(calc_hist[calc_hist_count], " = "); strcat(calc_hist[calc_hist_count], r2);
+                        calc_hist_count++; calc_save_history();
+                        strcpy(shown, r1); strcpy(expr, r2); fresh = 1;
+                    } else { strcpy(shown, "Error"); expr[0] = 0; fresh = 1; }
+                }
+            } else if(hit == 1 || hit == 2){
+                /* +/- and %: work on the number being typed */
+                if(fresh){ if(!strcmp(shown, "Error")) strcpy(expr, "0"); fresh = 0; if(!expr[0]) strcpy(expr, "0"); }
+                l = (int)strlen(expr);
+                int s = l; while(s && ((expr[s - 1] >= '0' && expr[s - 1] <= '9') || expr[s - 1] == '.')) s--;
+                if(s == l){ /* no number at the end */ }
+                else {
+                    long long v; char num[32]; strncpy(num, expr + s, 31); num[31] = 0;
+                    cx_eval(num, &v);
+                    int neg_before = s > 0 && expr[s - 1] == '-' && (s == 1 || strchr("+-*/(", expr[s - 2]));
+                    if(hit == 2){ v /= 100; if(neg_before) v = -v; }
+                    else v = neg_before ? v : -v;
+                    if(neg_before) s--;
+                    char r[32]; cx_fmt(v, r, 0);
+                    expr[s] = 0; strncat(expr, r, 62 - s);
+                    cx_fmt(v, shown, 1);
+                }
+            } else {
+                char c = hit == 3 ? '/' : hit == 7 ? '*' : hit == 11 ? '-' : hit == 15 ? '+' : keys[hit][0];
+                int op = c == '/' || c == '*' || c == '-' || c == '+';
+                if(fresh){
+                    if(op && strcmp(shown, "Error")){ fresh = 0; if(!expr[0]) strcpy(expr, "0"); }
+                    else { expr[0] = 0; fresh = 0; }
+                    l = (int)strlen(expr);
+                }
+                if(op && l && strchr("+-*/", expr[l - 1]) && !(c == '-' && expr[l - 1] != '-')) expr[--l] = 0;   /* change the operator */
+                if(c == '.' ){ int s = l; while(s && expr[s - 1] >= '0' && expr[s - 1] <= '9') s--;
+                               if(s && expr[s - 1] == '.') c = 0; else if(s == l && l < 62){ expr[l++] = '0'; expr[l] = 0; } }
+                if(c && l < 62){ expr[l] = c; expr[l + 1] = 0; }
+                if(!op){ int s = (int)strlen(expr); while(s && ((expr[s - 1] >= '0' && expr[s - 1] <= '9') || expr[s - 1] == '.')) s--;
+                         long long v; char num[32]; strncpy(num, expr + s, 31); num[31] = 0;
+                         if(strchr(num, '.')) strncpy(shown, num, 47);
+                         else if(cx_eval(num, &v)) cx_fmt(v, shown, 1); }
+            }
+            memset(&in, 0, sizeof in);
+            continue;
+        }
+        pxui_wait(&in);
+    }
+    return 1;
+}
+
+static int app_files_px(void){
+    pxui_in_t in; memset(&in, 0, sizeof in);
+    if(!pxui_begin()) return 0;
+    pxui_end();
+    pxui_take_wheel(1);
+    um_set_mode(0);
+    fm_cwd[0] = 0;
+    if(g_fm_start[0]){ strncpy(fm_cwd, g_fm_start, 63); fm_cwd[63] = 0; g_fm_start[0] = 0; }
+    else { const char *u = current_username(); char h[64]; strcpy(h, "HOME/"); strncat(h, u, 40);
+           if(vfs_is_dir(h)){ strncpy(fm_cwd, h, 63); fm_cwd[63] = 0; } }
+    char back[8][64]; int nback = 0;
+    int sel = 0, top = 0, reload = 1;
+    for(;;){
+        if(reload){
+            fm_count = 0;
+            vfs_list_dir(fm_cwd, fm_collect_cb);
+            fx_sort();
+            if(sel >= fm_count) sel = fm_count ? fm_count - 1 : 0;
+            reload = 0;
+        }
+        if(!pxui_begin()) break;
+        const pxui_theme_t *t = pxui_theme();
+        int W = pxui_w(), H = pxui_h(), fp = t->px, rh = fp * 2 + 4;
+        int dark = ((t->bg >> 16 & 255) * 3 + (t->bg >> 8 & 255) * 6 + (t->bg & 255)) / 10 < 128;
+        uint32_t side = dark ? (t->bg & 0xfefefe) / 2 + 0x0a0a0a : t->panel;
+        int sb = fp * 11; if(sb > W / 3) sb = W / 3;
+        int tbh = fp * 2 + 16, sth = fp + 14;
+        px_fill(0, 0, W, H, t->bg);
+        /* places */
+        px_fill(0, 0, sb, H, side);
+        px_fill(sb - 1, 0, 1, H, t->border);
+        struct { const char *label, *icon; char path[64]; } pl[6]; int npl = 0;
+        { const char *u = current_username(); pl[npl].label = "Home"; pl[npl].icon = "_user";
+          strcpy(pl[npl].path, "HOME/"); strncat(pl[npl].path, u, 40); npl++; }
+        pl[npl].label = "This computer"; pl[npl].icon = "_hdd"; pl[npl].path[0] = 0; npl++;
+        if(vfs_is_dir("/usb")){ pl[npl].label = "Memory stick"; pl[npl].icon = "_usbdrive"; strcpy(pl[npl].path, "/usb"); npl++; }
+        if(vfs_is_dir("/cd")){ pl[npl].label = "CD"; pl[npl].icon = "_hdd"; strcpy(pl[npl].path, "/cd"); npl++; }
+        pl[npl].label = "Trash"; pl[npl].icon = "trash"; strcpy(pl[npl].path, "\x01"); npl++;
+        int py = 14, isz = px_icon_size(fp + 8);
+        px_text(14, py, "Places", fp - 1, 1, t->muted, side, sb - 20); py += fp + 12;
+        int click_place = -1;
+        for(int i = 0; i < npl; i++, py += rh){
+            prect_t r = { 6, py, sb - 12, rh - 2 };
+            int on = pl[i].path[0] != 1 && !strcmp(fm_cwd, pl[i].path);
+            uint32_t b = on ? t->raised : side;
+            if(on || pxui_hit(r, &in)) px_round(r.x, r.y, r.w, r.h, fp / 2, on ? t->raised : (dark ? side + 0x0c0c0c : t->raised), side);
+            if(!on && pxui_hit(r, &in)) b = dark ? side + 0x0c0c0c : t->raised;
+            px_icon(r.x + 8, r.y + (r.h - isz) / 2, wm_icon_find(pl[i].icon), isz, b);
+            px_text(r.x + 16 + isz, r.y + (r.h - px_text_h(fp, 0)) / 2, pl[i].label, fp, on, t->text, b, r.w - isz - 24);
+            if(in.released && pxui_hit(r, &in)) click_place = i;
+        }
+        /* the toolbar */
+        int tx = sb + 12;
+        prect_t bb = { tx, 8, tbh - 16 + 8, tbh - 16 };
+        int can_up = fm_cwd[0] != 0;
+        uint32_t bbg = pxui_hit(bb, &in) && can_up ? t->raised : t->bg;
+        px_round(bb.x, bb.y, bb.w, bb.h, bb.h / 2, bbg, t->bg);
+        { int cx = bb.x + bb.w / 2, cy = bb.y + bb.h / 2; uint32_t c = can_up ? t->text : t->border;
+          px_line(cx + 3, cy - 7, cx - 4, cy, 2, c, bbg); px_line(cx - 4, cy, cx + 3, cy + 7, 2, c, bbg); }
+        int go_up = in.released && pxui_hit(bb, &in) && can_up;
+        {   /* the path, as places */
+            char shown[96];
+            if(!fm_cwd[0]) strcpy(shown, "This computer");
+            else if(!strncmp(fm_cwd, "/usb", 4)){ strcpy(shown, "Memory stick"); strncat(shown, fm_cwd + 4, 80); }
+            else { strncpy(shown, fm_cwd, 95); shown[95] = 0; }
+            for(char *c = shown; *c; c++) if(*c == '/') *c = 0x10;   /* drawn as a separator below */
+            int x = bb.x + bb.w + 14, y = 8 + (tbh - 16 - px_text_h(fp + 2, 1)) / 2;
+            char seg[64]; int k = 0;
+            for(const char *c = shown;; c++){
+                if(*c == 0x10 || !*c){
+                    seg[k] = 0;
+                    if(k){ x += px_text(x, y, seg, fp + 2, !*c, *c ? t->muted : t->text, t->bg, W - x - 200); }
+                    if(!*c) break;
+                    x += px_text(x, y, "  >  ", fp, 0, t->muted, t->bg, 0);
+                    k = 0; continue;
+                }
+                if(k < 63) seg[k++] = *c;
+            }
+        }
+        prect_t nb = { W - 12 - (px_text_w("New folder", fp, 0) + 28), 8, px_text_w("New folder", fp, 0) + 28, tbh - 16 };
+        int newf = pxui_button(nb, "New folder", 0, 1, &in);
+        px_fill(sb, tbh, W - sb, 1, t->border);
+        /* the list */
+        int lx = sb + 8, ly = tbh + 6, lw = W - sb - 16, lhh = H - ly - sth - 4;
+        int ksz = px_text_w("Kind of file x", fp, 0), zsz = px_text_w("1023.9 MB", fp, 0) + 12;
+        int cn = lx + 10, ck = lx + lw - zsz - ksz - 16, cz = lx + lw - zsz;
+        px_text(cn + rh, ly, "Name", fp - 1, 1, t->muted, t->bg, ck - cn - rh);
+        px_text(ck, ly, "Kind", fp - 1, 1, t->muted, t->bg, ksz);
+        px_text(cz + zsz - px_text_w("Size", fp - 1, 1) - 12, ly, "Size", fp - 1, 1, t->muted, t->bg, zsz);
+        ly += fp + 10; lhh -= fp + 10;
+        int rows = lhh / rh; if(rows < 1) rows = 1;
+        if(in.wheel){ top -= in.wheel * 3; }
+        if(sel < top) top = sel;
+        if(sel >= top + rows) top = sel - rows + 1;
+        if(in.wheel){ top = top < 0 ? 0 : top; }
+        if(top > fm_count - rows) top = fm_count - rows;
+        if(top < 0) top = 0;
+        int open_it = 0, menu_at = -2;
+        for(int i = 0; i < rows && top + i < fm_count; i++){
+            int k = top + i, y = ly + i * rh;
+            prect_t r = { lx, y, lw, rh - 2 };
+            uint32_t b = t->bg, fg = t->text, mu = t->muted;
+            if(k == sel){ b = t->accent; fg = t->on_accent; mu = t->on_accent; }
+            else if(pxui_hit(r, &in)) b = dark ? t->bg + 0x0a0a0a : t->panel;
+            else if(i & 1) b = dark ? t->bg + 0x050505 : t->panel;
+            if(b != t->bg) px_round(r.x, r.y, r.w, r.h, fp / 2, b, t->bg);
+            int is2 = px_icon_size(rh - 8);
+            px_icon(cn, y + (rh - 2 - is2) / 2, wm_icon_find(fx_icon(k)), is2, b);
+            px_text(cn + rh, y + (rh - 2 - px_text_h(fp, 0)) / 2, fm_names[k], fp, 0, fg, b, ck - cn - rh - 8);
+            px_text(ck, y + (rh - 2 - px_text_h(fp, 0)) / 2, fm_kind(fm_names[k], fm_dirs[k]), fp, 0, mu, b, ksz);
+            if(!fm_dirs[k]){ char z[24]; fm_size_str(fm_sizes[k], z);
+                             px_text(cz + zsz - px_text_w(z, fp, 0) - 12, y + (rh - 2 - px_text_h(fp, 0)) / 2, z, fp, 0, mu, b, zsz); }
+            if(in.pressed && pxui_hit(r, &in)){ if(in.dbl && k == sel) open_it = 1; sel = k; }
+            if(in.right && pxui_hit(r, &in)){ sel = k; menu_at = k; }
+        }
+        if(!fm_count) px_text(lx + 10, ly + 10, "This folder is empty.", fp, 0, t->muted, t->bg, lw - 20);
+        { prect_t la = { lx, ly, lw, lhh }; if(in.right && pxui_hit(la, &in) && menu_at == -2) menu_at = -1; }
+        if(fm_count > rows){ prect_t sbr = { lx + lw - 6, ly, 6, rows * rh }; pxui_scrollbar(sbr, fm_count, rows, &top, &in); }
+        /* the status line */
+        px_fill(sb, H - sth, W - sb, sth, side);
+        {
+            char st[128];
+            if(g_fx_msg[0] && get_ticks() - g_fx_msg_t < 600u) strcpy(st, g_fx_msg);
+            else { utoa((uint32_t)fm_count, st, 10); strcat(st, fm_count == 1 ? " item" : " items");
+                   if(g_fx_clip[0]){ strcat(st, g_fx_cut ? "     Ctrl+V moves " : "     Ctrl+V pastes ");
+                                     const char *b = g_fx_clip; for(const char *p = g_fx_clip; *p; p++) if(*p == '/') b = p + 1; strncat(st, b, 40); } }
+            px_text(sb + 14, H - sth + (sth - px_text_h(fp - 1, 0)) / 2, st, fp - 1, 0, t->muted, side, W - sb - 28);
+        }
+        pxui_present();
+        pxui_end();
+
+        /* what happened */
+        int key = in.key, mods = keyboard_mods(), ctrl = mods & KMOD_CTRL;
+        if(click_place >= 0){
+            if(pl[click_place].path[0] == 1) desktop_open_app("trash");
+            else { if(nback < 8){ strcpy(back[nback++], fm_cwd); } strncpy(fm_cwd, pl[click_place].path, 63); fm_cwd[63] = 0; sel = 0; top = 0; reload = 1; }
+            memset(&in, 0, sizeof in); continue;
+        }
+        if(go_up || ((key == '\b' || (key == KEY_LEFT && (mods & KMOD_ALT))) && fm_cwd[0])){
+            fx_up(); sel = 0; top = 0; reload = 1; memset(&in, 0, sizeof in); continue;
+        }
+        if(newf || (key == 14 && ctrl)){ memset(&in, 0, sizeof in); if(fx_action(6, -1)) reload = 1; continue; }
+        if(menu_at != -2){
+            memset(&in, 0, sizeof in);
+            int r;
+            if(menu_at >= 0){
+                static const char *const it[] = { "Open", "Rename", "Copy", "Cut", "Paste here", "Move to Trash",
+                                                  "New folder", "Pin to desktop", "Open in Haven Code", "Move to..." };
+                static const int act[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+                int mx, my; mouse_get_px(&mx, &my);
+                int wx, wy, ww, wh; vga_wm_rect(task_current(), &wx, &wy, &ww, &wh);
+                r = pxui_menu(mx - wx, my - wy, it, fm_dirs[menu_at] ? 7 : 10);
+                if(r >= 0 && fx_action(act[r], menu_at)) reload = 1;
+            } else {
+                static const char *const it[] = { "New folder", "Paste here" };
+                int mx, my; mouse_get_px(&mx, &my);
+                int wx, wy, ww, wh; vga_wm_rect(task_current(), &wx, &wy, &ww, &wh);
+                r = pxui_menu(mx - wx, my - wy, it, 2);
+                if(r == 0 && fx_action(6, -1)) reload = 1;
+                if(r == 1 && fx_action(4, -1)) reload = 1;
+            }
+            continue;
+        }
+        if(key == KEY_UP && sel > 0) sel--;
+        else if(key == KEY_DOWN && sel < fm_count - 1) sel++;
+        else if(key == KEY_PGUP){ sel -= rows; if(sel < 0) sel = 0; }
+        else if(key == KEY_PGDN){ sel += rows; if(sel >= fm_count) sel = fm_count ? fm_count - 1 : 0; }
+        else if(key == KEY_HOME) sel = 0;
+        else if(key == KEY_END) sel = fm_count ? fm_count - 1 : 0;
+        if((key == '\n' || key == '\r' || open_it) && fm_count){
+            memset(&in, 0, sizeof in);
+            if(fm_dirs[sel]){ if(nback < 8) strcpy(back[nback++], fm_cwd); }
+            if(fx_action(0, sel)){ sel = 0; top = 0; reload = 1; }
+            continue;
+        }
+        if(fm_count && (key == KEY_DEL || key == 127)){ memset(&in, 0, sizeof in); if(fx_action(5, sel)) reload = 1; continue; }
+        if(fm_count && key == 0x13C){ memset(&in, 0, sizeof in); if(fx_action(1, sel)) reload = 1; continue; }   /* F2 */
+        if(ctrl && key == 3 && fm_count){ fx_action(2, sel); }
+        if(ctrl && key == 24 && fm_count){ fx_action(3, sel); }
+        if(ctrl && key == 0x16){ memset(&in, 0, sizeof in); if(fx_action(4, -1)) reload = 1; continue; }
+        if(key == 0x1B){ if(chrome_take_close()) break; if(fm_cwd[0] && 0) {} break; }
+        if(key == KEY_RESIZE){ memset(&in, 0, sizeof in); continue; }
+        pxui_wait(&in);
+    }
+    pxui_take_wheel(0);
+    fm_cwd[0] = 0;
+    return 1;
+}
+
 static void app_filemanager(void){
+    if(app_files_px()) return;                 /* v0.9.19: in pixels when it has a window */
     um_set_mode(0);   /* v0.9.6.3: Files reads the mouse itself */
     int sel=0, scroll=0;
     fm_cwd[0]=0;   /* always start at root */
@@ -4217,7 +4893,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         /* v0.9.9: how its window's content follows the window's size */
         int cf = 0;
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
-        if(fn == app_settings_v2 || fn == app_system) cf |= CHF_RESIZE_KEY;
+        if(fn == app_settings_v2 || fn == app_filemanager || fn == app_texteditor || fn == app_calculator || fn == app_system) cf |= CHF_PIXEL;   /* v0.9.19: in pixels */
         if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord || fn == app_music) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
         if(chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;

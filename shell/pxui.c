@@ -307,7 +307,25 @@ int pxui_textfield(prect_t r, char *buf, int cap, int *focus, const char *hint, 
     if (in && in->pressed) *focus = pxui_hit(r, in);
     if (*focus && in && in->key > 0) {
         int n = (int)strlen(buf);
-        if (in->key == '\b') { if (n) buf[n - 1] = 0; }
+        /* v0.9.19: the clipboard, in every field (Kyan: "copy paste OS wide").
+           A field has no selection, so Ctrl+C / Ctrl+X take all of it. */
+        extern int clip_set(const char *text, int len);
+        extern int clip_get(char *out, int max);
+        if (in->key == 0x16) {                              /* Ctrl+V */
+            char cl[512]; int cn = clip_get(cl, sizeof cl);
+            for (int i = 0; i < cn && n < cap - 1; i++) {
+                char c = cl[i];
+                if (c == '\n' || c == '\r') break;
+                if (c == '\t') c = ' ';
+                if ((unsigned char)c < 32 || (unsigned char)c > 126) continue;
+                buf[n++] = c;
+            }
+            buf[n] = 0;
+        }
+        else if (in->key == 3) { if (n) clip_set(buf, n); }                 /* Ctrl+C */
+        else if (in->key == 24) { if (n) { clip_set(buf, n); buf[0] = 0; } } /* Ctrl+X */
+        else if (in->key == 21) buf[0] = 0;                                 /* Ctrl+U */
+        else if (in->key == '\b') { if (n) buf[n - 1] = 0; }
         else if (in->key == '\n' || in->key == '\r') enter = 1;
         else if (in->key >= 32 && in->key < 127 && n < cap - 1) { buf[n] = (char)in->key; buf[n + 1] = 0; }
     }
@@ -435,4 +453,50 @@ int pxui_dialog(const char *title, const char *msg, const char *const *buttons, 
     }
     if (!was) pxui_end();
     return r;
+}
+
+/* v0.9.19: a line of text asked for in a box over the window (rename, new
+   folder, a password). 1 on OK / Enter with buf filled, 0 on Cancel / Esc.
+   buf holds the starting text. secret shows dots. Ctrl+V pastes. */
+int pxui_prompt(const char *title, const char *msg, char *buf, int cap, int secret)
+{
+    int was = px_canvas_active();
+    if (!was && !pxui_begin()) return 0;
+    int px = g_th.px, lh = pxui_line_h();
+    int w = g_w * 2 / 3; if (w < 360) w = 360; if (w > g_w - 16) w = g_w - 16;
+    int h = lh * 6 + 56, x = (g_w - w) / 2, y = (g_h - h) / 2, r = -1, focus = 1;
+    pxui_in_t in; memset(&in, 0, sizeof in);
+    char shown[128];
+    for (;;) {
+        prect_t box = { x, y, w, h };
+        boxed(box, g_th.raised, g_th.accent, g_th.bg);
+        px_text(x + 24, y + 16, title, px + 3, 1, g_th.text, g_th.raised, w - 48);
+        if (msg && msg[0]) px_text(x + 24, y + 22 + lh * 3 / 2, msg, px, 0, g_th.muted, g_th.raised, w - 48);
+        prect_t f = { x + 24, y + 30 + lh * 3, w - 48, lh + 14 };
+        if (secret) {
+            int n = (int)strlen(buf), k;
+            for (k = 0; k < n && k < (int)sizeof shown - 1; k++) shown[k] = '*';
+            shown[k] = 0;
+            boxed(f, g_th.field, g_th.accent, g_th.raised);
+            int tw = px_text(f.x + 8, text_y(f), shown, px, 0, g_th.text, g_th.field, f.w - 16);
+            px_fill(f.x + 9 + tw, text_y(f), 2, lh, g_th.accent);
+            if (in.key == '\b') { if (n) buf[n - 1] = 0; }
+            else if (in.key >= 32 && in.key < 127 && n < cap - 1) { buf[n] = (char)in.key; buf[n + 1] = 0; }
+        } else {
+            pxui_in_t fin = in; if (fin.key == '\n' || fin.key == '\r') fin.key = -1;
+            pxui_textfield(f, buf, cap, &focus, 0, &fin);
+            focus = 1;
+        }
+        prect_t bo = { x + w - 24 - 110, y + h - lh - 30, 110, lh + 14 }, bc = { bo.x - 122, bo.y, 110, lh + 14 };
+        if (pxui_button(bo, "OK", 1, 1, &in)) r = 1;
+        if (pxui_button(bc, "Cancel", 0, 1, &in)) r = 0;
+        pxui_present_rect(box);
+        if (r >= 0) break;
+        pxui_wait(&in);
+        if (in.key == 0x1B) { r = 0; break; }
+        if (in.key == '\n' || in.key == '\r') { r = 1; break; }
+        if (secret && in.key == '\b') {}   /* handled at the top of the next frame */
+    }
+    if (!was) pxui_end();
+    return r == 1 && buf[0];
 }

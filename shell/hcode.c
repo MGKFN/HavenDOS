@@ -634,6 +634,7 @@ static node_t g_node[MAXNODE];
 static int    g_nn, g_tree_top;
 static char   g_root[96];
 static int    g_side = 1, g_mini = 1;
+static int    g_notepad;           /* v0.9.19: running as the Text Editor */
 
 static node_t g_kids[200]; static int g_nk; static const char *g_kdir; static int g_kdepth;
 static void kid_cb(const char *name, int isdir, uint32_t sz)
@@ -1023,7 +1024,7 @@ static void draw_status(void)
     int lh = pxui_line_h(), y = g_H - L_stat;
     fill(0, y, g_W, L_stat, T->status);
     char s[160];
-    strcpy(s, "  Haven Code");
+    strcpy(s, g_notepad ? "  Text Editor" : "  Haven Code");
     if (g_cur >= 0) {
         doc_t *d = &g_doc[g_cur];
         char n[12];
@@ -1032,7 +1033,7 @@ static void draw_status(void)
         strcat(s, "      Spaces: 4      UTF-8      "); strcat(s, LANG_NAME[d->lang]);
     }
     text(4, y + (L_stat - lh) / 2, s, T->status_fg, T->status, g_W - 200);
-    const char *hint = "Ctrl+Shift+P  commands";
+    const char *hint = g_notepad ? "Ctrl+S save   Ctrl+N new   Ctrl+F find" : "Ctrl+Shift+P  commands";
     text(g_W - pxui_text_w(hint) - 12, y + (L_stat - lh) / 2, hint, T->status_fg, T->status, 260);
 }
 
@@ -1662,6 +1663,26 @@ static void mouse(const pxui_in_t *in, int mods)
 static char g_open_arg[160];
 void hcode_set_open(const char *path) { strncpy(g_open_arg, path ? path : "", sizeof g_open_arg - 1); }
 
+/* v0.9.19: the Text Editor is this editor, plainer: no folder tree, no
+   minimap, the light theme, and the window's name in the status bar.
+   Kyan: "some apps still use the old style" -- the old editor was a grid
+   of characters. `edit <file>` in the Terminal still opens that one. */
+void app_hcode(void);
+static int g_hc_running;
+void app_textedit_px(void)
+{
+    /* one editor's state at a time: with Haven Code open, the file goes there */
+    if (g_hc_running) {
+        extern int desktop_open_app(const char *id) __attribute__((weak));
+        if (desktop_open_app) desktop_open_app("code");
+        return;
+    }
+    int side = g_side, mini = g_mini, theme = g_theme;
+    g_notepad = 1; g_side = 0; g_mini = 0; g_theme = 1;
+    if (!g_open_arg[0] && g_nd == 0) { g_mode = MODE_NEWFILE; g_q[0] = 0; }
+    app_hcode();
+    g_notepad = 0; g_side = side; g_mini = mini; g_theme = theme;
+}
 void app_hcode(void)
 {
     pxui_in_t in; memset(&in, 0, sizeof in);
@@ -1673,6 +1694,7 @@ void app_hcode(void)
     }
     pxui_end();
     pxui_take_wheel(1);
+    g_hc_running = 1;
     if (!g_root[0]) { char h[96]; home_dir(h); tree_root(h); }
     if (g_open_arg[0]) { open_doc(g_open_arg); g_open_arg[0] = 0; }
     for (;;) {
@@ -1694,4 +1716,5 @@ void app_hcode(void)
     g_nd = 0; g_cur = -1;
     g_mode = MODE_EDIT;
     pxui_take_wheel(0);
+    g_hc_running = 0;
 }

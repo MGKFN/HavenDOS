@@ -34,7 +34,7 @@
 
 #define HAVENDOS_VER_MAJOR  0
 #define HAVENDOS_VER_MINOR  9
-#define HAVENDOS_VER_PATCH  18
+#define HAVENDOS_VER_PATCH  19
 /* A fourth number, for a patch release that fixes the release before it
    without adding a feature.  ver_cmp() in fs/update.c already parses four
    components, so 0.8.5.1 compares as newer than 0.8.5 and `update`
@@ -217,14 +217,19 @@
 /* v0.9.18.10: the pointer moves without repainting the screen; music keeps decoding during big file copies. */
 /* v0.9.18.11: the Realtek combo stick (0bda:c820): Wi-Fi is interface 2, not Bluetooth's 0. */
 /* v0.9.18.12: radio no longer freezes (https close without waiting, 20 s connect limit); Bluetooth-on message. */
-#define HAVENDOS_VER_BUILD  12
+/* v0.9.19: the desktop, premium -- Settings, Files, Calculator, Text
+   Editor and System (with a Task Manager) drawn in pixels, Apple-style
+   icons for every app, a new Alt+Tab, a size setting for big screens,
+   search everywhere, Light mode, new wallpapers, copy-paste in Discord,
+   a quicker Wi-Fi join, the installer centred. */
+#define HAVENDOS_VER_BUILD  0
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.18.12"
+#define HAVENDOS_VER_NUM    "0.9.19"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"
@@ -262,7 +267,9 @@
    release in which HavenDOS makes real sound. */
 /* "Hypnos", v0.9.18: the god of sleep -- the release in which a laptop
    running HavenDOS can sleep, and wake up again. */
-#define HAVENDOS_CODENAME   "Hypnos"
+/* "Aphrodite", v0.9.19: beauty -- the release that makes the desktop
+   look the way Kyan wants it: premium, every app in the new style. */
+#define HAVENDOS_CODENAME   "Aphrodite"
 #define HAVENDOS_FULL       HAVENDOS_NAME " " HAVENDOS_VER " " HAVENDOS_CHANNEL \
                             " \"" HAVENDOS_CODENAME "\""
 

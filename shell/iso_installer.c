@@ -1044,7 +1044,21 @@ static void screen_error(int code){
 }
 
 /* ── Public entry point ──────────────────────────────────────────── */
+/* v0.9.19: Kyan -- "when installing the screen [should not] stick to the
+   left up". Every screen here is laid out for 80x25; on a big panel it
+   sat in the top-left corner of a black screen. Now the whole panel takes
+   the installer's colour and the 80x25 box is centred in it. */
+static void wizard_body(void);
 void iso_install_wizard(void){
+    int boxed = 0;
+    if(!vga_viewport_active() && (vga_cols() > 80 || vga_rows() > 25)){
+        for(int y = 0; y < vga_rows(); y++) for(int x = 0; x < vga_cols(); x++) vga_putchar_at(' ', x, y, BODY_FG, BODY_BG);
+        boxed = vga_viewport_centre(80, 25);
+    }
+    wizard_body();
+    if(boxed) vga_viewport_clear();
+}
+static void wizard_body(void){
     int ndisks = disk_scan();
     /* Once, here, rather than inside the picker's redraw loop: the picker
        repaints on every keypress and this reads partition tables. */

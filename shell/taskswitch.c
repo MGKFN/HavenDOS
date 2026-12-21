@@ -148,8 +148,173 @@ static void overlay_end(vga_ctx_t *saved)
     vga_flush();
 }
 
+/* ── v0.9.19: THE SWITCHER IN PIXELS ─────────────────────────────────
+   Kyan, 21 Dec: "the alt switcher is still the old one". With the
+   desktop on, Alt+Tab is now a panel like the Mac's: big full-colour app
+   icons in a row on a rounded panel in the middle of the screen, the one
+   chosen lit, its name under it. Drawn on the window manager's menu layer
+   (above every window), so nothing is drawn into the app's console and
+   there is nothing to put back. A click on an icon switches to it. */
+#include "../include/wm.h"
+extern int  mouse_take_wm_clicks(int *x, int *y);
+extern void mouse_get_px(int *x, int *y);
+extern void wm_pointer_update(void);
+static const int *g_ps_list; static int g_ps_n, g_ps_sel, g_ps_x, g_ps_y, g_ps_w, g_ps_h, g_ps_t, g_ps_gap, g_ps_isz, g_ps_px;
+static const char *g_ps_note;
+
+static int ps_icon(int s)
+{
+    if (s == 0) return wm_icon_find("_desktop");
+    return vga_wm_icon_of(s);
+}
+static const char *ps_name(int s)
+{
+    if (s == 0) return "Desktop";
+    const char *t = vga_wm_title_of(s);
+    return t && t[0] ? t : task_name(s);
+}
+
+static void ps_paint(int x0, int y0, int x1, int y1)
+{
+    (void)x0; (void)y0; (void)x1; (void)y1;
+    int lite = vga_wm_lite();
+    uint32_t edge = wm_rgb(WMC_EDGE), panel = wm_rgb(WMC_PANEL), text = wm_rgb(WMC_TEXT), off = wm_rgb(WMC_TEXT_OFF);
+    int r = lite ? 0 : g_ps_t / 4;
+    px_round(g_ps_x, g_ps_y, g_ps_w, g_ps_h, r, edge, WM_BG_GRAD);
+    px_round(g_ps_x + 1, g_ps_y + 1, g_ps_w - 2, g_ps_h - 2, r > 1 ? r - 1 : 0, panel, edge);
+    int x = g_ps_x + g_ps_gap, y = g_ps_y + g_ps_gap;
+    for (int i = 0; i < g_ps_n; i++, x += g_ps_t + g_ps_gap) {
+        int s = g_ps_list[i];
+        uint32_t b = panel;
+        if (i == g_ps_sel) {
+            b = wm_rgb(WMC_TITLE);
+            px_round(x, y, g_ps_t, g_ps_t, lite ? 0 : g_ps_t / 5, b, panel);
+        }
+        px_icon(x + (g_ps_t - g_ps_isz) / 2, y + (g_ps_t - g_ps_isz) / 2, ps_icon(s), g_ps_isz, b);
+        /* the open-app dot under the front one */
+        if (s == task_front())
+            px_round(x + g_ps_t / 2 - 3, y + g_ps_t - 9, 6, 6, 3, wm_rgb(WMC_ACCENT), b);
+    }
+    /* the chosen one's name, centred under the row */
+    const char *nm = g_ps_n ? ps_name(g_ps_list[g_ps_sel]) : "";
+    int ty = y + g_ps_t + g_ps_gap / 2;
+    int tw = px_text_w(nm, g_ps_px, 1);
+    px_text(g_ps_x + (g_ps_w - tw) / 2, ty, nm, g_ps_px, 1, text, panel, g_ps_w - 2 * g_ps_gap);
+    if (g_ps_note && g_ps_note[0]) {
+        int nw = px_text_w(g_ps_note, g_ps_px - 2, 0);
+        px_text(g_ps_x + (g_ps_w - nw) / 2, ty + g_ps_px + 8, g_ps_note, g_ps_px - 2, 0, off, panel, g_ps_w - 2 * g_ps_gap);
+    }
+}
+
+static void ps_layout(int n)
+{
+    int sw = vga_screen_w(), sh = vga_screen_h();
+    g_ps_px = vga_wm_font_px() + 2;
+    g_ps_isz = px_icon_size(sh / 9 > 96 ? 96 : sh / 9);
+    g_ps_t = g_ps_isz + g_ps_isz / 3;
+    g_ps_gap = g_ps_t / 6;
+    int room = sw - 4 * g_ps_gap;
+    while (n * (g_ps_t + g_ps_gap) + g_ps_gap > room && g_ps_isz > 32) {
+        g_ps_isz = px_icon_size(g_ps_isz - 8);
+        g_ps_t = g_ps_isz + g_ps_isz / 3; g_ps_gap = g_ps_t / 6;
+    }
+    g_ps_w = (n ? n : 1) * (g_ps_t + g_ps_gap) + g_ps_gap;
+    int minw = 16 * g_ps_px; if (g_ps_w < minw) g_ps_w = minw;
+    g_ps_h = g_ps_gap + g_ps_t + g_ps_gap / 2 + 2 * g_ps_px + 16 + g_ps_gap;
+    g_ps_x = (sw - g_ps_w) / 2;
+    g_ps_y = (sh - vga_wm_bar_h() - g_ps_h) / 2;
+}
+static int ps_hit(int mx, int my)
+{
+    int x = g_ps_x + g_ps_gap, y = g_ps_y + g_ps_gap;
+    if (my < y || my >= y + g_ps_t) return -1;
+    for (int i = 0; i < g_ps_n; i++, x += g_ps_t + g_ps_gap)
+        if (mx >= x && mx < x + g_ps_t) return i;
+    return -1;
+}
+static void ps_show(void)
+{
+    /* the list may be shorter than it was: the old rectangle goes too */
+    static int lx, ly, lw, lh;
+    if (lw && (lx != g_ps_x || lw != g_ps_w)) { vga_wm_set_menu(0, 0, 0, 0, 0); }
+    vga_wm_set_menu(g_ps_x, g_ps_y, g_ps_w, g_ps_h, ps_paint);
+    vga_wm_repaint_rect(g_ps_x, g_ps_y, g_ps_x + g_ps_w, g_ps_y + g_ps_h);
+    lx = g_ps_x; ly = g_ps_y; lw = g_ps_w; lh = g_ps_h; (void)ly; (void)lh;
+}
+
+static void switcher_px(int back)
+{
+    int list[TASK_MAX];
+    int n = mru_list(list);
+    if (task_locked() || task_front_pinned()) {
+        int one[1] = { task_current() };
+        g_ps_list = one; g_ps_n = 1; g_ps_sel = 0;
+        g_ps_note = task_front_pinned() ? "The screen is locked: sign in first." : "Switching is off while this is open.";
+        ps_layout(1); ps_show();
+        sleep_ms(1200);
+        vga_wm_set_menu(0, 0, 0, 0, 0);
+        return;
+    }
+    int sel = (n > 1) ? (back ? n - 1 : 1) : 0, commit = 0;
+    g_ps_list = list; g_ps_n = n; g_ps_sel = sel;
+    g_ps_note = n > 1 ? "" : "Nothing else is open.";
+    ps_layout(n); ps_show();
+    mouse_take_wm_clicks(0, 0);
+    task_lock();
+    int lmx = -1, lmy = -1;
+    for (;;) {
+        int c = keyboard_getchar_raw(), mx, my, cx, cy, redraw = 0;
+        wm_pointer_update();
+        mouse_get_px(&mx, &my);
+        if (mx != lmx || my != lmy) {
+            int h = (lmx >= 0) ? ps_hit(mx, my) : -1;
+            lmx = mx; lmy = my;
+            if (h >= 0 && h != sel) { sel = h; redraw = 1; }
+        }
+        int clk = mouse_take_wm_clicks(&cx, &cy);
+        if (clk & 1) {
+            int h = ps_hit(cx, cy);
+            if (h >= 0) { sel = h; commit = 1; break; }
+            if (cx < g_ps_x || cx >= g_ps_x + g_ps_w || cy < g_ps_y || cy >= g_ps_y + g_ps_h) { commit = 0; break; }
+        }
+        if (c == -1) {
+            if (!kbd_alt()) { commit = 1; break; }
+            if (redraw) { g_ps_sel = sel; ps_show(); }
+            sleep_ms(5);
+            continue;
+        }
+        if (c == KEY_TASKSW || c == '\t' || c == KEY_DOWN || c == KEY_RIGHT) sel = (sel + 1) % n;
+        else if (c == KEY_TASKSW_BACK || c == KEY_UP || c == KEY_LEFT) sel = (sel + n - 1) % n;
+        else if (c == '\n' || c == '\r') { commit = 1; break; }
+        else if (c == 27) { commit = 0; break; }
+        else if (c == 'x' || c == 'X' || c == 'q' || c == 'Q' || c == KEY_DEL) {
+            int s = list[sel];
+            if (s == 0) g_ps_note = "The desktop cannot be closed.";
+            else if (s == task_current()) g_ps_note = "Close this one from inside it.";
+            else {
+                task_unlock(); task_kill(s); task_lock();
+                n = mru_list(list);
+                if (sel >= n) sel = n - 1;
+                g_ps_note = "Closed.";
+                vga_wm_set_menu(0, 0, 0, 0, 0);
+                g_ps_n = n; ps_layout(n);
+            }
+        }
+        g_ps_sel = sel; ps_show();
+    }
+    task_unlock();
+    vga_wm_set_menu(0, 0, 0, 0, 0);
+    if (commit && n > 0 && list[sel] != task_front()) task_set_front(list[sel]);
+}
+
 static void switcher(int back)
 {
+    if (vga_wm_on() && !vga_wm_solo_on()) {
+        { extern void chrome_leave_front(void); chrome_leave_front(); }
+        switcher_px(back);
+        return;
+    }
+
     /* v0.9.6.6: a full-screen 80x25 app has the console at its own grid;
        it goes back to the person's before the panel is drawn */
     { extern void chrome_leave_front(void); chrome_leave_front(); }

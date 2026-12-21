@@ -996,8 +996,34 @@ static void sort_bss(void)
         for (int j = i; j > 0 && g_bss[j].rssi > g_bss[j - 1].rssi; j--) { bss_t t = g_bss[j]; g_bss[j] = g_bss[j - 1]; g_bss[j - 1] = t; }
 }
 
+/* v0.9.19: Kyan -- "wifi keeps on [needing] about 30 sec to 1-2 min".
+   A scan listened on all 32 channels before anything could be joined.
+   Auto-join now first listens only on the channels the saved networks
+   were last found on (shell/wifimgr.c keeps them), which takes a moment,
+   and does the full scan only when none of them answered there. */
+static const uint8_t *g_quick_ch; static int g_quick_n;
+static int scan_list(line_fn line);
+int mt7902_scan(line_fn line);
+int mt7902_scan_quick(const uint8_t *ch, int n, line_fn line)
+{
+    if (n <= 0) return mt7902_scan(line);
+    g_quick_ch = ch; g_quick_n = n > 32 ? 32 : n;
+    int r = scan_list(line);
+    g_quick_ch = 0; g_quick_n = 0;
+    return r;
+}
+/* the channel of the strongest router by that name in the last scan, 0 none */
+int mt7902_bss_channel(const char *ssid)
+{
+    int best = -1;
+    for (int i = 0; i < g_nbss; i++)
+        if (!strcmp(g_bss[i].ssid, ssid) && (best < 0 || g_bss[i].rssi > g_bss[best].rssi)) best = i;
+    return best < 0 ? 0 : g_bss[best].ch;
+}
+
 /* `wifi scan` */
-int mt7902_scan(line_fn line)
+int mt7902_scan(line_fn line){ g_quick_ch = 0; g_quick_n = 0; return scan_list(line); }
+static int scan_list(line_fn line)
 {
     if (!g_fw_up) { line("Starting the card first (wifi start)..."); if (mt7902_start(line) < 0) return -1; }
     if (!g_scan_ready && scan_prepare(line) < 0) return -1;
@@ -1016,8 +1042,11 @@ int mt7902_scan(line_fn line)
     {
         static const uint8_t c5[] = { 36, 40, 44, 48, 52, 56, 60, 64, 100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140 };
         int n = 0;
+        if (g_quick_n) for (int k = 0; k < g_quick_n; k++, n++) { r[160 + 2 * n] = g_quick_ch[k] > 14 ? 2 : 1; r[161 + 2 * n] = g_quick_ch[k]; }
+        else {
         for (int ch = 1; ch <= 13; ch++, n++) { r[160 + 2 * n] = 1; r[161 + 2 * n] = (uint8_t)ch; }
         for (unsigned k = 0; k < sizeof c5 && n < 32; k++, n++) { r[160 + 2 * n] = 2; r[161 + 2 * n] = c5[k]; }
+        }
         r[158] = 4; r[159] = (uint8_t)n;
     }
     memset(r + 1110, 0xff, 6);                               /* bssid: any */
@@ -1028,7 +1057,8 @@ int mt7902_scan(line_fn line)
     void (*keep_sink)(const uint8_t *, uint32_t, int) = g_join_sink;   /* v0.9.15.15: connected? beacons are not data */
     g_join_sink = 0;
     g_frame_sink = on_frame;
-    line("Listening on every channel (passive scan, about 5-10 s)...");
+    if (g_quick_n) SAY("Listening on %d channel%s where saved networks were last found...", g_quick_n, g_quick_n == 1 ? "" : "s");
+    else line("Listening on every channel (passive scan, about 5-10 s)...");
     if (mcu(0x03 | MCU_CE, r, sizeof r, 0) < 0) { g_frame_sink = 0; g_join_sink = keep_sink; line("The scan command did not go out."); return -1; }
 
     uint32_t t = 0;

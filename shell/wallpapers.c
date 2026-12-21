@@ -23,8 +23,12 @@ extern int   vga_wm_set_wallpaper(const uint32_t *img, int w, int h);
 extern int   vga_wm_has_wallpaper(void);
 extern int   vga_wm_lite(void);
 
-#define WP_N 6
-static const char *const WP_NAME[WP_N] = { "Haven", "Ember", "Ocean", "Aurora", "Dusk", "Paper" };
+#define WP_N 10
+static const char *const WP_NAME[WP_N] = { "Haven", "Ember", "Ocean", "Aurora", "Dusk", "Paper",
+                                          "Bloom", "Tide", "Glow", "Daylight" };
+/* v0.9.19: the first four new ones (Kyan: "some default wallpaper",
+   "nicer feeling, more premium"). Bloom is what a new desktop starts with. */
+#define WP_DEFAULT 6
 
 /* ── a little colour arithmetic, in 8.8 fixed point ───────────────── */
 typedef struct { int r, g, b; } c3;                 /* 0..255*256 */
@@ -120,6 +124,44 @@ static uint32_t px_of(int n, int x, int y, int w, int h)
             if (y >= top) c = C(hill[k]);
         }
         break; }
+    case 6: /* Bloom: soft colour clouds on deep blue, like a lit glass */
+        c = lerp(C(0x101a3a), C(0x070a18), ty);
+        c = lerp(c, C(0x3b6cf2), glow(x, y, w / 5, h / 4, big * 6 / 10) * 200 / 256);
+        c = lerp(c, C(0xc14bd9), glow(x, y, w * 7 / 10, h * 3 / 10, big * 5 / 10) * 170 / 256);
+        c = lerp(c, C(0xff7a59), glow(x, y, w * 6 / 10, h * 11 / 10, big * 6 / 10) * 190 / 256);
+        c = lerp(c, C(0x2ec5d3), glow(x, y, w / 10, h, big * 4 / 10) * 120 / 256);
+        c = lerp(c, C(0xffffff), glow(x, y, w * 45 / 100, h * 45 / 100, big / 4) * 30 / 256);
+        break;
+    case 7: { /* Tide: layered waves, violet into blue, each lit along its top */
+        c = lerp(C(0x1b1446), C(0x0a1030), ty);
+        static const uint32_t lay[5] = { 0x3a2a8c, 0x3346b0, 0x2a5fc8, 0x2a7ad6, 0x3aa0e0 };
+        for (int k = 0; k < 5; k++) {
+            int top = h * (28 + k * 14) / 100 + isin(tx * (2 + (k & 1)) + k * 180) * h / ((10 + k * 2) * 256);
+            if (y >= top) {
+                int d = y - top;
+                c = lerp(C(lay[k]), C(0x0a0f2a), ty * 3 / 4);
+                if (d < h / 60 + 2) c = lerp(c, C(0xffffff), (h / 60 + 2 - d) * 60 / (h / 60 + 2));
+            }
+        }
+        break; }
+    case 8: { /* Glow: graphite with one ribbon of light */
+        c = lerp(C(0x16171c), C(0x0b0b0f), ty);
+        int centre = h / 2 + isin(tx * 2 + 700) * h / (5 * 256);
+        int dist = y - centre; if (dist < 0) dist = -dist;
+        int span = h / 4;
+        if (dist < span) {
+            int a = (span - dist) * 256 / span; a = a * a / 256;
+            c3 col = lerp(C(0xff9f0a), C(0xff375f), tx);
+            c = lerp(c, col, a * 170 / 256);
+        }
+        c = lerp(c, C(0x5e5ce6), glow(x, y, w, 0, big * 5 / 10) * 90 / 256);
+        break; }
+    case 9: /* Daylight: for light mode -- airy blue, a warm light */
+        c = lerp(C(0xdbe9fb), C(0xf5f1ea), ty);
+        c = lerp(c, C(0x8fb8f2), glow(x, y, 0, 0, big * 7 / 10) * 160 / 256);
+        c = lerp(c, C(0xffd2a8), glow(x, y, w, h, big * 6 / 10) * 150 / 256);
+        c = lerp(c, C(0xc6b6f2), glow(x, y, w * 8 / 10, h / 6, big * 3 / 10) * 100 / 256);
+        break;
     case 5: /* Paper: the studio's cream, a faint oxide corner */
         c = lerp(C(0xf4ecd8), C(0xe6d9bc), (ty + tx) / 2);
         c = lerp(c, C(0xa8321c), glow(x, y, w + w / 10, h + h / 10, big * 6 / 10) * 70 / 256);
@@ -146,6 +188,21 @@ int wallpaper_builtin_apply(int n)
     int r = vga_wm_set_wallpaper(img, w, h);
     kfree(img);
     return r;
+}
+
+/* v0.9.19: the first start of a desktop gets a wallpaper (once: if the
+   person then chooses none, that is kept) */
+int wallpaper_default_once(void)
+{
+    extern int  cfg_wall_set(void);
+    extern void cfg_set_wall_set(int v);
+    const char *p = cfg_wall_img();
+    if (cfg_wall_set() || (p && p[0])) return 0;
+    cfg_set_wall_set(1);
+    char b[12] = "builtin:"; b[8] = (char)('0' + WP_DEFAULT); b[9] = 0;
+    cfg_set_wall_img(b);
+    cfg_save();
+    return 1;
 }
 
 /* v0.9.15.1: for Settings > Appearance */

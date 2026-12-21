@@ -737,6 +737,17 @@ static __attribute__((unused)) void boot_screen(const char *lbl, const char *gfx
 uint32_t g_kernel_load_addr = 0x00100000;
 uint32_t g_kernel_size      = 0; /* set at runtime from linker symbol */
 
+/* v0.9.19: Settings > Display > Size. Never chosen: 125% on a panel of
+   1600x900 and up, as Windows does on a 1080p laptop (the desktop's text
+   was 16 px on Kyan's HP). */
+static void boot_ui_scale(void)
+{
+    extern int cfg_ui_scale(void); extern void vga_set_ui_scale(int);
+    int pct = cfg_ui_scale();
+    if(!pct) pct = (vga_fb_active() && vga_fb_width() >= 1600 && vga_fb_height() >= 900) ? 125 : 100;
+    if(pct > 100) vga_set_ui_scale(pct);
+}
+
 void kernel_main(uint32_t magic, uint32_t mb_info){
     /* Calculate kernel size from linker symbol */
     extern uint32_t _kernel_end;
@@ -1286,6 +1297,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
     extern int  cfg_console_rows(void);
     extern void run_setup_wizard(void);
     cfg_load();          /* load config BEFORE boot_animation so verbose/POST flags are respected */
+    boot_ui_scale();     /* v0.9.19: before any grid is chosen */
 
     /* ── THE GRID FITS THE PANEL ON A MACHINE THAT HAS NEVER CHOSEN ───
        v0.8.8.5. shell/shell_v076.c's header has carried this as a
@@ -1374,6 +1386,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
     extern int  cfg_console_rows(void);
     extern void run_setup_wizard(void);
     cfg_load();          /* load config BEFORE boot_animation so verbose/POST flags are respected */
+    boot_ui_scale();     /* v0.9.19: before any grid is chosen */
 
     /* ── THE GRID FITS THE PANEL ON A MACHINE THAT HAS NEVER CHOSEN ───
        v0.8.8.5. shell/shell_v076.c's header has carried this as a
@@ -1453,8 +1466,12 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
        nobody watching is how a display stops syncing), only a grid that
        holds 80x25 (the block above has dealt with a smaller one), and
        the Shell's prompt keeps re-applying it as before. */
+    /* v0.9.19: the size setting first, so the saved grid is laid out in it */
+    extern int vga_ui_scale(void);
+    int ui_pct = vga_ui_scale();          /* v0.9.19: set by boot_ui_scale() after cfg_load() */
     if(vga_fb_active() && cfg_console_cols() >= 80 && cfg_console_rows() >= 25 &&
-       (cfg_console_cols() != vga_cols() || cfg_console_rows() != vga_rows())){
+       (cfg_console_cols() != vga_cols() || cfg_console_rows() != vga_rows() ||
+        ui_pct > 100)){
         int sc = cfg_console_cols(), sr = cfg_console_rows();
         int was_c = vga_cols(), was_r = vga_rows();
         if(vga_set_mode(sc, sr))
@@ -1661,8 +1678,9 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
            HavenDOS partition — go to installer.                      */
         iso_install_wizard();
         vga_clear();
-        for(int y=0;y<25;y++) for(int x=0;x<80;x++)
+        for(int y=0;y<vga_rows();y++) for(int x=0;x<vga_cols();x++)
             vga_putchar_at(' ',x,y,VGA_BLACK,VGA_BLUE);
+        vga_viewport_centre(80,25);   /* v0.9.19: in the middle of a big screen */
         vga_puts_at("Installation cancelled or failed.",23,11,VGA_LIGHT_GREY,VGA_BLUE);
         vga_puts_at("Remove the ISO and reboot to try again.",21,13,VGA_DARK_GREY,VGA_BLUE);
         for(;;) __asm__ volatile("hlt");

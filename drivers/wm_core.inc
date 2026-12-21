@@ -782,7 +782,59 @@ static int icon_size_index(int size)
     for (int i = 0; i < ICON_SIZES; i++) if (icon_size_px[i] <= size) k = i;
     return k;
 }
-int px_icon_size(int want){ return icon_size_px[icon_size_index(want)]; }
+/* v0.9.19: every app and system name has a full-colour picture now, kept
+   at 128x128 and scaled down on first use -- so an icon can be any of
+   these sizes (Alt+Tab, the 125-200% display scale), not only the
+   family's 16/24/32/48. A family icon (no picture) still snaps to those. */
+static const uint8_t cicon_size_px[] = {16, 20, 24, 28, 32, 36, 40, 48, 56, 64, 72, 80, 96, 112, 128};
+#define CICON_NSIZES ((int)sizeof cicon_size_px)
+int px_icon_size(int want)
+{
+    int s = cicon_size_px[0];
+    for (int i = 0; i < CICON_NSIZES; i++) if (cicon_size_px[i] <= want) s = cicon_size_px[i];
+    return s;
+}
+
+extern void *kmalloc(uint32_t size) __attribute__((weak));
+extern int   png_inflate_zlib(const uint8_t *in, uint32_t inlen, uint8_t *out, uint32_t cap) __attribute__((weak));
+#define CIC_CACHE 320
+static struct { int16_t icon, size; uint32_t *px; } g_cic[CIC_CACHE];
+static int g_ncic;
+/* the picture ci at s x s (straight alpha), from the cache or made now */
+static const uint32_t *cicon_at(int ci, int s)
+{
+    for (int i = 0; i < g_ncic; i++) if (g_cic[i].icon == ci && g_cic[i].size == s) return g_cic[i].px;
+    if (!kmalloc || !png_inflate_zlib || g_ncic >= CIC_CACHE) return 0;
+    static uint8_t raw[CICON_SRC * CICON_SRC * 4];
+    const int N = CICON_SRC, st = N * 4;
+    if (png_inflate_zlib(&cicon_z[cicon_off[ci]], cicon_off[ci + 1] - cicon_off[ci], raw, sizeof raw) != (int)sizeof raw)
+        return 0;
+    for (int y = 0; y < N; y++)                        /* undo Sub, then Up */
+        for (int x = 4; x < st; x++) raw[y * st + x] = (uint8_t)(raw[y * st + x] + raw[y * st + x - 4]);
+    for (int y = 1; y < N; y++)
+        for (int x = 0; x < st; x++) raw[y * st + x] = (uint8_t)(raw[y * st + x] + raw[(y - 1) * st + x]);
+    uint32_t *out = (uint32_t *)kmalloc((uint32_t)(s * s * 4));
+    if (!out) return 0;
+    const uint32_t *src = (const uint32_t *)raw;
+    /* area average with the colour weighted by alpha, so the edge of the
+       squircle does not go dark */
+    for (int oy = 0; oy < s; oy++) {
+        int y0 = oy * N / s, y1 = (oy + 1) * N / s; if (y1 <= y0) y1 = y0 + 1;
+        for (int ox = 0; ox < s; ox++) {
+            int x0 = ox * N / s, x1 = (ox + 1) * N / s; if (x1 <= x0) x1 = x0 + 1;
+            uint32_t sa = 0, sr = 0, sg = 0, sb = 0, n = 0;
+            for (int y = y0; y < y1; y++)
+                for (int x = x0; x < x1; x++) {
+                    uint32_t v = src[y * N + x], a = v >> 24;
+                    sa += a; sr += ((v >> 16) & 0xFF) * a; sg += ((v >> 8) & 0xFF) * a; sb += (v & 0xFF) * a; n++;
+                }
+            uint32_t a = sa / n;
+            out[oy * s + ox] = sa ? (a << 24) | ((sr / sa) << 16) | ((sg / sa) << 8) | (sb / sa) : 0;
+        }
+    }
+    g_cic[g_ncic].icon = (int16_t)ci; g_cic[g_ncic].size = (int16_t)s; g_cic[g_ncic].px = out; g_ncic++;
+    return out;
+}
 
 /* An icon: the tile in the icon's colour, lighter at the top, and the
    white symbol, both mixed over bg by their coverage. */
@@ -791,9 +843,10 @@ void px_icon(int x, int y, int icon, int size, uint32_t bg)
     if (icon < 0 || icon >= ICON_COUNT + CICON_COUNT) icon = 0;
     int k = icon_size_index(size), s = icon_size_px[k];
     int ci = icon_colour_of(icon);
-    if (ci >= 0) {
+    const uint32_t *q = 0;
+    if (ci >= 0) { s = px_icon_size(size); q = cicon_at(ci, s); if (!q) s = icon_size_px[k]; }
+    if (q) {
         /* a picture: straight alpha over whatever is behind */
-        const uint32_t *q = &cicon_px[(uint32_t)ci * CICON_STRIDE + icon_size_off[k]];
         for (int iy = 0; iy < s; iy++)
             for (int ix = 0; ix < s; ix++) {
                 uint32_t v = q[iy * s + ix], a = v >> 24;

@@ -67,6 +67,27 @@ static const uint32_t studio_pal[16] = {
     0xe0a94b,   /* YELLOW        --warn                                    */
     0xe8e4da,   /* WHITE         paper, read in reverse (--foreground)     */
 };
+/* v0.9.19: Studio Light -- Kyan's "dark/light mode" (roadmap 0.9.19).
+   The same 16 roles read the other way round: 0 is the light page and 15
+   the ink, so every app, pixels or characters, turns light with it. */
+static const uint32_t studio_light_pal[16] = {
+    0xf2f2f5,   /* BLACK         the page                                  */
+    0xdfe3ea,   /* BLUE          a light steel surface, for bars            */
+    0x2f8f46,   /* GREEN                                                   */
+    0x2a7f9e,   /* CYAN                                                    */
+    0xf6d3c8,   /* RED           a pale oxide fill, carries the ink         */
+    0x7d4fa3,   /* MAGENTA                                                 */
+    0xa36a1f,   /* BROWN                                                   */
+    0x6e6e73,   /* LIGHT_GREY    secondary text                            */
+    0xc7c7cc,   /* DARK_GREY     rules and edges                           */
+    0x2f6fd6,   /* LIGHT_BLUE                                              */
+    0x2f9e4f,   /* LIGHT_GREEN                                             */
+    0x237a99,   /* LIGHT_CYAN                                              */
+    0xd9502e,   /* LIGHT_RED     oxide, the one spot colour                */
+    0x8e5bd0,   /* LIGHT_MAGENTA                                           */
+    0xa87000,   /* YELLOW        warnings, dark enough to read on white     */
+    0x1c1c1e,   /* WHITE         the ink                                   */
+};
 static const char studio_story[] =
     "Every Tech Haven Studios manual is printed in two colours: black ink\n"
     "and one oxide red, on cream stock, like a software box on a shop shelf\n"
@@ -107,6 +128,9 @@ static theme_t themes[]={
    "Retro",          C(WHITE),      UI_PAT_CHECK,  '.', C(YELLOW)},
  {C(BLACK),C(WHITE),       C(BLACK),  C(BLACK),C(WHITE),      C(BLACK),  C(YELLOW),      C(YELLOW),       C(WHITE),        C(WHITE),
    "High Contrast",  C(WHITE),      UI_PAT_NONE,   ' ', C(BLACK)},
+ {C(BLUE), C(WHITE),       C(BLACK),  C(BLACK),C(WHITE),      C(RED),    C(WHITE),       C(LIGHT_RED),    C(RED),          C(WHITE),
+   "Studio Light",   C(WHITE),      UI_PAT_NONE,   ' ', C(DARK_GREY),
+   studio_light_pal, 0xf7f7f9, 0xe4e6eb, 0},
  /* ── themes-extra ── */
  {C(BLACK),C(LIGHT_MAGENTA),C(BLACK), C(BLACK),C(LIGHT_CYAN), C(BLACK),  C(LIGHT_MAGENTA),C(LIGHT_CYAN),  C(MAGENTA),      C(LIGHT_CYAN),
    "Neon",           C(LIGHT_CYAN), UI_PAT_COLUMNS,'|', C(MAGENTA)},
@@ -126,35 +150,36 @@ static theme_t themes[]={
    "Rose",           C(WHITE),      UI_PAT_GRID,   '.', C(LIGHT_RED)},
 };
 #undef C
-#define NTHEMES_BASE  13   /* v0.9.7.8: Studio first */
+#define NTHEMES_BASE  14   /* v0.9.7.8: Studio first; v0.9.19: Studio Light last */
 #define NTHEMES_ALL   ((int)(sizeof(themes)/sizeof(themes[0])))
 static int cur_theme    = 0;
 static int g_extra_themes = 0;   /* set to 1 when themes-extra is installed */
 static int g_pattern_on   = 1;
 
 /* Old index (0.6 to 0.9.4) to the new theme most like it. */
-/* v0.9.7.8: every entry one higher than it was -- Studio took index 0. */
+/* v0.9.7.8: every entry one higher than it was -- Studio took index 0.
+   v0.9.19: the extra themes one higher again -- Studio Light is 13. */
 static const uint8_t legacy_map[20] = {
     2,  /* Midnight Cyan  -> Midnight      */
     1,  /* Classic Blue   -> Haven         */
     3,  /* Terminal Green -> Terminal      */
     4,  /* Amber          -> Amber CRT     */
     9,  /* Dark           -> Slate         */
-    14, /* Arctic         -> Arctic        */
-    13, /* Neon           -> Neon          */
+    15, /* Arctic         -> Arctic        */
+    14, /* Neon           -> Neon          */
     6,  /* Mint           -> Forest        */
     7,  /* Sunset         -> Sunset        */
     11, /* Retro          -> Retro         */
-    15, /* Blood          -> Volcano       */
-    18, /* Monochrome     -> Mono          */
+    16, /* Blood          -> Volcano       */
+    19, /* Monochrome     -> Mono          */
     5,  /* Ocean          -> Ocean         */
     8,  /* Purple Haze    -> Grape         */
     12, /* Ghost          -> High Contrast */
-    16, /* Desert         -> Desert        */
-    19, /* Sapphire       -> Royal         */
+    17, /* Desert         -> Desert        */
+    20, /* Sapphire       -> Royal         */
     3,  /* Matrix Gold    -> Terminal      */
-    15, /* Volcano        -> Volcano       */
-    14, /* Ice            -> Arctic        */
+    16, /* Volcano        -> Volcano       */
+    15, /* Ice            -> Arctic        */
 };
 
 extern int vfs_write(const char*, const char*, uint32_t);

@@ -23,7 +23,10 @@
                       (tethering, a cable), not after a person said
                       `wifi disconnect` or switched Wi-Fi off, and not
                       while a person is using `wifi` or Settings' Wi-Fi
-                      page. Failures back off: 5 s, 15 s, 30 s, 1, 2, 5 min.
+                      page. Failures back off: 3 s, 10 s, 30 s, 1, 2, 5 min. v0.9.19:
+                      it listens first on the channel each saved network
+                      was last joined on (.wifichan), a moment instead of
+                      a 5-10 s scan of every channel.
 
      COMING BACK      while connected the same client lets the driver look
                       at its rings once a second (new keys from the router
@@ -56,6 +59,46 @@ extern int  vfs_using_disk(void);
 #define WM_MAX      8
 
 typedef struct { char ssid[33]; uint8_t pmk[32]; } wnet_t;
+
+/* v0.9.19: the channel each saved network was last joined on, kept in
+   its own file (.wifinets keeps its format), for the quick first scan */
+#define WIFI_CHAN ".wifichan"
+static struct { char ssid[33]; uint8_t ch; } g_ch[WM_MAX]; static int g_nch, g_ch_loaded;
+static void chan_load(void)
+{
+    if (g_ch_loaded) return;
+    g_ch_loaded = 1;
+    static char b[WM_MAX * 40]; int n = vfs_read(WIFI_CHAN, b, sizeof b - 1);
+    if (n <= 0) return;
+    b[n] = 0;
+    for (char *l = b; *l && g_nch < WM_MAX; ) {
+        char *e = l; while (*e && *e != '\n') e++;
+        char *t = l; while (t < e && *t != '\t') t++;
+        if (t < e && t - l <= 32) {
+            memcpy(g_ch[g_nch].ssid, l, (size_t)(t - l)); g_ch[g_nch].ssid[t - l] = 0;
+            int c = 0; for (char *d = t + 1; d < e && *d >= '0' && *d <= '9'; d++) c = c * 10 + (*d - '0');
+            if (c > 0 && c < 200) g_ch[g_nch++].ch = (uint8_t)c;
+        }
+        l = *e ? e + 1 : e;
+    }
+}
+static void chan_note(const char *ssid, int ch)
+{
+    if (!ssid[0] || ch <= 0 || ch > 196) return;
+    chan_load();
+    int i = 0; while (i < g_nch && strcmp(g_ch[i].ssid, ssid)) i++;
+    if (i < g_nch && g_ch[i].ch == ch) return;
+    if (i == g_nch) { if (g_nch < WM_MAX) g_nch++; else i = WM_MAX - 1; }
+    strncpy(g_ch[i].ssid, ssid, 32); g_ch[i].ssid[32] = 0; g_ch[i].ch = (uint8_t)ch;
+    static char b[WM_MAX * 40]; int o = 0;
+    for (int k = 0; k < g_nch; k++) {
+        int l = (int)strlen(g_ch[k].ssid); memcpy(b + o, g_ch[k].ssid, (size_t)l); o += l; b[o++] = '\t';
+        if (g_ch[k].ch >= 100) b[o++] = (char)('0' + g_ch[k].ch / 100);
+        if (g_ch[k].ch >= 10) b[o++] = (char)('0' + g_ch[k].ch / 10 % 10);
+        b[o++] = (char)('0' + g_ch[k].ch % 10); b[o++] = '\n';
+    }
+    vfs_write(WIFI_CHAN, b, (uint32_t)o);
+}
 
 static wnet_t   g_net[WM_MAX];
 static int      g_nnet, g_loaded;
@@ -179,6 +222,7 @@ void wifimgr_remember(void)
     wifimgr_load();
     if (!wlan_connected() || !wlan_current_pmk(pmk)) return;   /* open networks: nothing to keep */
     const char *s = wlan_ssid();
+    chan_note(s, wlan_bss_channel(s));                          /* v0.9.19 */
     int i = wifimgr_find(s);
     if (i < 0) i = g_nnet < WM_MAX ? g_nnet++ : WM_MAX - 1;
     for (; i > 0; i--) g_net[i] = g_net[i - 1];
@@ -224,12 +268,29 @@ int wifimgr_disconnect(void (*line)(const char *s))
 
 /* Start the card if it is not, scan, and join the strongest saved
    network in range. 0 on a connection. */
+static int join_from_scan(void (*line)(const char *s));
 int wifimgr_connect_saved(void (*line)(const char *s))
 {
     wifimgr_load();
     if (!g_nnet) { line("No saved networks yet: join one with a password first."); return -1; }
     if (!wlan_running() && wlan_start(line) < 0) return -1;
+    /* v0.9.19: first only where the saved networks were last found */
+    chan_load();
+    uint8_t chs[WM_MAX]; int nchs = 0;
+    for (int i = 0; i < g_nnet; i++)
+        for (int k = 0; k < g_nch; k++)
+            if (!strcmp(g_ch[k].ssid, g_net[i].ssid)) {
+                int dup = 0; for (int j = 0; j < nchs; j++) if (chs[j] == g_ch[k].ch) dup = 1;
+                if (!dup) chs[nchs++] = g_ch[k].ch;
+            }
+    if (nchs && wlan_scan_quick(chs, nchs, line) == 0 && join_from_scan(line) == 0) return 0;
     if (wlan_scan(line) < 0) return -1;
+    if (join_from_scan(line) == 0) return 0;
+    line("None of the saved networks could be joined.");
+    return -1;
+}
+static int join_from_scan(void (*line)(const char *s))
+{
     int n = wlan_scan_count();
     static char tried[8][33]; int ntried = 0;
     for (int i = 0; i < n; i++) {                  /* strongest first */
@@ -242,14 +303,15 @@ int wifimgr_connect_saved(void (*line)(const char *s))
         for (int t = 0; t < ntried; t++) if (!strcmp(tried[t], name)) seen = 1;
         if (seen) continue;
         if (ntried < 8) memcpy(tried[ntried++], name, 33);
+        int ch = wlan_bss_channel(name);
         if (wlan_join_pmk(name, g_net[k].pmk, line) == 0) {
             g_off = 0;
+            chan_note(name, ch);
             /* the newest-used first */
             if (k > 0) { wnet_t t = g_net[k]; for (; k > 0; k--) g_net[k] = g_net[k - 1]; g_net[0] = t; save(); }
             return 0;
         }
     }
-    line("None of the saved networks could be joined.");
     return -1;
 }
 
@@ -268,8 +330,9 @@ int wifimgr_join_saved(const char *ssid, void (*line)(const char *s))
         }
     }
     if (!seen) { line("That network is not in range."); return -1; }
+    int ch = wlan_bss_channel(ssid);
     int r = wlan_join_pmk(ssid, g_net[k].pmk, line);
-    if (r == 0) g_off = 0;
+    if (r == 0) { g_off = 0; chan_note(ssid, ch); }
     return r;
 }
 
@@ -281,7 +344,7 @@ static int other_network_up(void)
     return netdev_link_up(a) && net_config_source() != NET_CFG_FALLBACK;
 }
 
-static const uint32_t BACKOFF[] = { 500, 1500, 3000, 6000, 12000, 30000 };   /* kpoll ticks: 5 s .. 5 min */
+static const uint32_t BACKOFF[] = { 300, 1000, 3000, 6000, 12000, 30000 };   /* kpoll ticks: 3 s .. 5 min (v0.9.19: was 5 s, 15 s first) */
 
 static void wifi_work(void)
 {
@@ -334,7 +397,7 @@ static void wifi_work(void)
 
 void wifimgr_register(void)
 {
-    g_next = kpoll_ticks() + 300u;                 /* 3 s: let the desktop come up first */
+    g_next = kpoll_ticks() + 150u;                 /* 1.5 s: let the desktop come up first (v0.9.19: was 3 s) */
     kpoll_register("wifi", 1000, wifi_work);   /* kpoll-site-ok: saved networks and reconnecting, once at boot; wifimgr_busy keeps it off `wifi` and Settings */
 }
 

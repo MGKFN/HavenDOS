@@ -157,6 +157,22 @@ int wlan_scan(line_fn line)
     default:    none(line); return -1;
     }
 }
+/* v0.9.19: only these channels (auto-join's first try); a full scan
+   where the card cannot */
+extern int mt7902_scan_quick(const uint8_t *ch, int n, line_fn line);
+extern int mt7902_bss_channel(const char *ssid);
+int wlan_scan_quick(const uint8_t *ch, int n, line_fn line)
+{
+    switch (which()) {
+    case W_RTW: return rtwu_scan(line);
+    case W_MT:  return mt7902_scan_quick(ch, n, line);
+    default:    none(line); return -1;
+    }
+}
+int wlan_bss_channel(const char *ssid)
+{
+    return which() == W_MT ? mt7902_bss_channel(ssid) : 0;
+}
 int wlan_join(const char *ssid, const char *pass, line_fn line)
 {
     switch (which()) {

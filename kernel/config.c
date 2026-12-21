@@ -80,6 +80,10 @@ static int  g_desk_info            = 1;    /* RAM/uptime strip           */
 static int  g_desk_small           = 0;    /* v0.9.7 (E-4): small desktop icons */
 static char g_wall_img[96]         = "";   /* v0.9.10: a PNG/BMP as the wallpaper */
 static int  g_perf_mode            = 0;    /* v0.9.10: best performance (no shadows, wallpaper, effects) */
+static int  g_ui_scale             = 0;    /* v0.9.19: Settings > Display > Size, % (0 = never chosen) */
+static int  g_night                = 0;    /* v0.9.19: night light: 0 off, 1 on, 2 on a schedule */
+static int  g_night_warm           = 50;   /* v0.9.19: how warm, 10..100 */
+static int  g_wall_set             = 0;    /* v0.9.19: the default wallpaper was put once */
 /* v0.9.17: sound -- volume 0..100, mute, the system sounds */
 static int  g_snd_volume           = 60;
 static int  g_snd_muted            = 0;
@@ -162,6 +166,14 @@ void cfg_load(void){
             cfg_val_str(line,"wall_img",g_wall_img,96);
         else if(cfg_startswith(line,"perf_mode="))
             g_perf_mode=cfg_val_int(line,"perf_mode")?1:0;
+        else if(cfg_startswith(line,"ui_scale="))
+            g_ui_scale=cfg_val_int(line,"ui_scale");
+        else if(cfg_startswith(line,"night="))
+            g_night=cfg_val_int(line,"night");
+        else if(cfg_startswith(line,"night_warm="))
+            g_night_warm=cfg_val_int(line,"night_warm");
+        else if(cfg_startswith(line,"wall_set="))
+            g_wall_set=cfg_val_int(line,"wall_set");
         else if(cfg_startswith(line,"shell_fg="))
             g_shell_fg=cfg_val_int(line,"shell_fg");
         else if(cfg_startswith(line,"shell_bg="))
@@ -213,6 +225,10 @@ void cfg_save(void){
     EMIT_KV("desk_small",           g_desk_small);
     EMIT_KS("wall_img",             g_wall_img);
     EMIT_KV("perf_mode",            g_perf_mode);
+    EMIT_KV("ui_scale",             g_ui_scale);
+    EMIT_KV("night",                g_night);
+    EMIT_KV("night_warm",           g_night_warm);
+    EMIT_KV("wall_set",             g_wall_set);
     EMIT_KV("snd_volume",           g_snd_volume);
     EMIT_KV("snd_muted",            g_snd_muted);
     EMIT_KV("snd_system",           g_snd_system);
@@ -276,6 +292,14 @@ const char *cfg_wall_img(void)                { return g_wall_img; }
 void        cfg_set_wall_img(const char *p)   { strncpy(g_wall_img,p?p:"",95); g_wall_img[95]=0; }
 int         cfg_perf_mode(void)               { return g_perf_mode; }
 void        cfg_set_perf_mode(int v)          { g_perf_mode=v?1:0; }
+int         cfg_ui_scale(void)                { return g_ui_scale; }
+void        cfg_set_ui_scale(int v)           { g_ui_scale=v; }
+int         cfg_night(void)                   { return g_night; }
+void        cfg_set_night(int v)              { g_night=v; }
+int         cfg_night_warm(void)              { return g_night_warm<10?10:g_night_warm>100?100:g_night_warm; }
+void        cfg_set_night_warm(int v)         { g_night_warm=v; }
+int         cfg_wall_set(void)                { return g_wall_set; }
+void        cfg_set_wall_set(int v)           { g_wall_set=v; }
 int         cfg_desk_info(void)               { return g_desk_info; }
 void        cfg_set_desk_info(int v)          { g_desk_info=v?1:0; }
 int         cfg_desk_small(void)              { return g_desk_small; }     /* v0.9.7 */

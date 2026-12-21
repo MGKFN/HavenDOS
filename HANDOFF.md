@@ -1,11 +1,41 @@
 # HavenDOS — handoff, 21 December 2026
 
-Current release: **v0.9.18.12** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.19** (Stable, GitHub's Latest) (codename "Aphrodite"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
+beta x64-0.9.19 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
 
+
+## v0.9.19 "Aphrodite" (21 Dec 2026): the desktop, premium
+
+Kyan asked for every app in the new style, Apple-like icons, a new Alt+Tab,
+the installer centred, wallpapers, DPI, copy-paste/Discord, faster Wi-Fi
+(changelogs/CHANGELOG-v0.9.19.md). Where things are:
+- Icons: tools/assets/coloricons/<id>.png (256 RGBA squircles; Kyan's own
+  kept), tools/make_apple_icons.py draws missing ones (Material Symbols),
+  tools/make_color_icons.py packs 128 px BGRA, filtered + zlib, into
+  include/icons_color.h; wm_core.inc cicon_at() decodes and area-scales,
+  cached per size.
+- Pixel apps (CHF_PIXEL in desktop.c app_run_inline): Settings keeps its
+  page code; in a window put/row/info are recorded (g_se, row idx = Up/Down
+  number) and render_px() paints them. Files app_files_px, Calculator
+  app_calc_px (64-bit fixed point), Text Editor = hcode g_notepad, System
+  sysapp.c app_system_px (same recording trick) + Tasks tab. A pixel loop
+  must not memset(&in) and then read in.key (0, not -1): that spun System.
+- Alt+Tab: taskswitch.c switcher_px. Scale: vga.c vga_set_ui_scale,
+  cfg ui_scale, main.c boot_ui_scale (125 % at >= 1600x900).
+- Start search: startmenu.c V_SET/V_FILE entries, desktop_find_files
+  (runs once typing pauses 250 ms), desktop_open_path.
+- Studio Light = theme 13 (base count 14; legacy_map shifted). Wallpapers
+  6-9 new, Bloom default once (cfg wall_set).
+- Wi-Fi: wifimgr .wifichan + mt7902_scan_quick; join_from_scan.
+- Not done (0.9.19.x): games/small apps/sign-in still text style, night
+  light, lock screen, virtual desktops, second screen, translations. Also
+  from another thread's screenshots: 2048 board past its window, Converter
+  last line over the help bar, maybe Retro PC switching the desktop to
+  Haven colours.
+- Nothing of 0.9.19 tested on the HP yet.
 
 ## v0.9.18.12 (21 Dec 2026): radio no longer freezes
 

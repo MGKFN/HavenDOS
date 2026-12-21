@@ -106,6 +106,38 @@ static const char *sect_keys[S_N] = {
     "appearance","display","desktop","shell","accounts","wifi","network","sound","startup","about"
 };
 
+/* ── v0.9.19: SETTINGS IN PIXELS ──────────────────────────────────────
+   Kyan, 21 Dec: "it's only bothering me that some apps still use the old
+   style". Settings was a grid of characters. Its pages stay exactly as
+   they were -- each one still takes a key and "draws" rows -- but in a
+   pixel window the drawing calls below (row, info, put, preview) RECORD
+   what the page wants on a list instead of writing characters, and
+   render_px() draws that list the way a modern settings app looks: a
+   sidebar of sections with their icons, the page's title, rows grouped
+   into rounded cards, on/off values as switches, the volume as a slider,
+   the theme preview as a little desktop, and buttons for the page's
+   letter keys. A click on a row moves to it and presses Enter. Outside a
+   pixel window (opened from the desktop's own task) it is the old grid. */
+#include "../include/pxui.h"
+#include "../include/wm.h"
+static int g_px;                 /* drawing into a pixel window */
+enum { SE_ROW, SE_INFO, SE_TEXT, SE_PREVIEW };
+typedef struct { uint8_t kind, sel; int16_t y, x, idx; uint8_t col; char a[84]; char b[64]; } se_t;
+/* idx: the row's number as the page's Up/Down count it, so a click moves
+   the right number of steps even when a page shows part of a list */
+static int g_row_next;
+#define SE_MAX 120
+static se_t g_se[SE_MAX];
+static int  g_nse;
+static void se_add(int kind, int y, int x, int sel, const char *a, const char *b, int col){
+    if(g_nse >= SE_MAX) return;
+    se_t *e = &g_se[g_nse++];
+    e->kind = (uint8_t)kind; e->y = (int16_t)y; e->x = (int16_t)x; e->sel = (uint8_t)(sel != 0); e->col = (uint8_t)col;
+    e->idx = (int16_t)(kind == SE_ROW ? g_row_next++ : -1);
+    int i = 0; if(a) for(; a[i] && i < 83; i++) e->a[i] = a[i]; e->a[i] = 0;
+    i = 0; if(b) for(; b[i] && i < 63; i++) e->b[i] = b[i]; e->b[i] = 0;
+}
+
 static char g_msg[96];      /* one line of feedback under the page    */
 static vga_color_t g_msg_col;
 
@@ -123,10 +155,12 @@ static void sel_colors(vga_color_t *fg, vga_color_t *bg){
 }
 
 static void put(int x, int y, const char *s, vga_color_t fg, vga_color_t bg){
+    if(g_px){ if(y>0 && y<H-1 && x>=PX) se_add(SE_TEXT,y,x-PX,0,s,0,fg); return; }
     if(y<0||y>=H) return;
     for(; *s && x<W-1; s++, x++) vga_putchar_at(*s,x,y,fg,bg);
 }
 static void fill(int x, int y, int w, vga_color_t bg){
+    if(g_px) return;
     for(int i=0;i<w && x+i<W;i++) vga_putchar_at(' ',x+i,y,VGA_WHITE,bg);
 }
 static void utoa_s(uint32_t v, char *o){
@@ -138,6 +172,7 @@ static void utoa_s(uint32_t v, char *o){
 /* A row on the page: label on the left, value right-aligned to a column,
    highlighted when selected. */
 static void row_draw(int y, int sel, const char *label, const char *value, vga_color_t vcol){
+    if(g_px) return;
     vga_color_t sf, sb; sel_colors(&sf,&sb);
     vga_color_t bg = sel ? sb : VGA_BLACK;
     fill(PX, y, PW, bg);
@@ -149,15 +184,37 @@ static void row_draw(int y, int sel, const char *label, const char *value, vga_c
 }
 /* v0.9.6.3: a row that can be chosen is also a row that can be clicked */
 static void row(int y, int sel, const char *label, const char *value, vga_color_t vcol){
+    if(g_px){ se_add(SE_ROW,y,PW,sel,label,value,vcol); return; }
     row_draw(y, sel, label, value, vcol);
     um_row(0, PX, y, PW, sel);
 }
 /* ...and a line of information is neither */
 static void info(int y, const char *label, const char *value, vga_color_t vcol){
+    if(g_px){ se_add(SE_INFO,y,PW,0,label,value,vcol); return; }
     row_draw(y, 0, label, value, vcol);
 }
 
+/* v0.9.19: the pixel layout. A page's cell row y is drawn at py(y); its
+   character columns are g_cw pixels wide. H and PW are set so the pages'
+   own sums (H-6 rows of list, PW>=60 for a preview beside) still work. */
+static int g_pw, g_ph, g_fp, g_rh, g_sb, g_top, g_cw, g_px0, g_pgw;
+static int py(int y){ return g_top + (y - 2) * g_rh; }
+static void frame_px(void){
+    const pxui_theme_t *t = pxui_theme();
+    g_pw = pxui_w(); g_ph = pxui_h(); g_fp = t->px;
+    g_rh = g_fp * 2 + 6;
+    g_sb = g_fp * 13; if(g_sb > g_pw / 3) g_sb = g_pw / 3;
+    g_cw = px_text_w("abcdefghijklmnopqrstuvwxyz ABCDEFGHIJ", g_fp, 0) / 37 + 1;
+    if(g_cw < 5) g_cw = 5;
+    g_top = 24 + g_fp * 2 + 16;
+    g_px0 = g_sb + 28; g_pgw = g_pw - g_px0 - 28;
+    int rows = (g_ph - g_top) / g_rh - 3; if(rows < 8) rows = 8;
+    H = rows + 5; PX = SIDE_W + 2; PW = g_pgw / g_cw; if(PW < 30) PW = 30; W = PX + PW + 1;
+    g_nse = 0; g_row_next = 0;
+    um_frame();
+}
 static void frame(int sect, int focus_page, const char *keys){
+    if(g_px){ (void)sect; (void)focus_page; (void)keys; frame_px(); return; }
     const theme_t *th=ui_theme();
     W=vga_cols(); H=vga_rows();
     PX=SIDE_W+2; PW=W-PX-1;
@@ -197,7 +254,11 @@ static void frame(int sect, int focus_page, const char *keys){
 
 /* One line of input at the bottom of the page. secret hides it. Returns
    1 on Enter, 0 on ESC. */
+static int px_ask(const char *prompt, char *buf, int max, int secret);
+static int px_confirm(const char *q);
+static void px_status(const char *line);
 static int ask(const char *prompt, char *buf, int max, int secret){
+    if(g_px) return px_ask(prompt,buf,max,secret);
     int n=0; buf[0]=0;
     int y=H-3;
     for(;;){
@@ -216,6 +277,7 @@ static int ask(const char *prompt, char *buf, int max, int secret){
 }
 
 static int confirm(const char *q){
+    if(g_px) return px_confirm(q);
     int y=H-3;
     fill(PX,y,PW,VGA_BLACK);
     put(PX+1,y,q,VGA_YELLOW,VGA_BLACK);
@@ -230,6 +292,8 @@ static int confirm(const char *q){
 /* ── Appearance ───────────────────────────────────────────────────── */
 /* A miniature desktop in theme n: bar, wallpaper, a window. */
 static void preview(int n, int x0, int y0, int w, int h){
+    if(g_px){ char nb[4]; nb[0]=(char)('0'+n/10); nb[1]=(char)('0'+n%10); nb[2]=0;
+              (void)x0; (void)w; se_add(SE_PREVIEW,y0,h,0,nb,0,0); return; }
     const theme_t *t=ui_theme_get(n);
     if(w<12||h<5) return;
     for(int x=0;x<w;x++) vga_putchar_at(' ',x0+x,y0,t->bar_fg,t->bar_bg);
@@ -300,18 +364,41 @@ static void wall_step(int d){
     say(VGA_LIGHT_GREEN, i==1?"The theme's pattern.":"Wallpaper off: plain desktop colour.");
 }
 
+/* v0.9.19: Dark or Light -- Studio and Studio Light, and the default
+   wallpaper follows (Bloom by night, Daylight by day) */
+static int theme_by_name(const char *n){
+    for(int i=0;i<ui_theme_count();i++) if(!strcmp(ui_theme_name(i),n)) return i;
+    return -1;
+}
+static int mode_light(void){ return !strcmp(ui_theme_name(ui_current_theme()),"Studio Light") || !strcmp(ui_theme_name(ui_current_theme()),"Paper"); }
+static void mode_toggle(void){
+    int light=!mode_light();
+    int t=theme_by_name(light?"Studio Light":"Studio");
+    if(t<0) return;
+    ui_set_theme(t);
+    int w=wallpaper_builtin_of(cfg_wall_img());
+    if(w==(light?6:9)){
+        int nw=light?9:6;
+        if(!(vga_wm_on() && (vga_wm_lite() || wallpaper_builtin_apply(nw)))){
+            char p[12]; strcpy(p,"builtin:"); p[8]=(char)('0'+nw); p[9]=0; cfg_set_wall_img(p); cfg_save(); }
+    }
+    if(vga_wm_on()){ extern void vga_wm_repaint_all(void) __attribute__((weak)); if(vga_wm_repaint_all) vga_wm_repaint_all(); }
+    say(VGA_LIGHT_GREEN, light?"Light mode.":"Dark mode.");
+}
 static int page_appearance(int k, int *sel){
     int nt=ui_theme_count();
-    int nrows=nt+3;                       /* themes, wallpaper, info strip, icon size */
+    int nrows=nt+4;                       /* themes, wallpaper, info strip, icon size, mode */
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<nrows-1) (*sel)++;
     else if(*sel==nt && (k==KEY_LEFT||k==KEY_RIGHT)) wall_step(k==KEY_RIGHT?1:-1);
+    else if(*sel==nt+3 && (k==KEY_LEFT||k==KEY_RIGHT)) mode_toggle();
     else if(k=='\n'||k=='\r'||k==' '){
         if(*sel<nt){ ui_set_theme(*sel); say(VGA_LIGHT_GREEN,"Theme applied and saved."); }
         else if(*sel==nt) wall_step(1);
         else if(*sel==nt+1){ cfg_set_desk_info(!cfg_desk_info()); cfg_save(); say(VGA_LIGHT_GREEN,"Saved."); }
-        else { cfg_set_desk_small(!cfg_desk_small()); cfg_save();
+        else if(*sel==nt+2){ cfg_set_desk_small(!cfg_desk_small()); cfg_save();
                say(VGA_LIGHT_GREEN,cfg_desk_small()?"Small desktop icons: one row each.":"Large desktop icons."); }
+        else mode_toggle();
     }
     else if(k) return 0;
 
@@ -322,6 +409,7 @@ static int page_appearance(int k, int *sel){
     if(top<0) top=0;
     int y=3;
     put(PX+1,2,"Theme",VGA_DARK_GREY,VGA_BLACK);
+    g_row_next=top;
     for(int i=top;i<nt && y<H-6;i++,y++){
         char lab[40]; int p=0;
         lab[p++]= (i==ui_current_theme())?'*':' '; lab[p++]=' ';
@@ -330,9 +418,11 @@ static int page_appearance(int k, int *sel){
         row(y,*sel==i,lab,0,VGA_WHITE);
     }
     y++;
+    g_row_next=nt;
     { char wv[40]; wall_label(wv); row(y++,*sel==nt, "Wallpaper", wv, VGA_WHITE); }
     row(y++,*sel==nt+1, "Desktop info strip", cfg_desk_info()?"on":"off",VGA_WHITE);
     row(y++,*sel==nt+2, "Desktop icons",      cfg_desk_small()?"small":"large",VGA_WHITE);
+    row(y++,*sel==nt+3, "Mode",               mode_light()?"< Light >":"< Dark >",VGA_WHITE);
     PW=savePW;
     if(PW>=60){
         int pv = (*sel<nt)?*sel:ui_current_theme();
@@ -342,7 +432,7 @@ static int page_appearance(int k, int *sel){
             put(px,3+ph,"preview -- Enter applies",VGA_DARK_GREY,VGA_BLACK);
     }
     if(ui_theme_count()<ui_theme_total())
-        put(PX+1,H-2,"8 more themes: bpkg install themes-extra",VGA_DARK_GREY,VGA_BLACK);
+        put(PX+1,g_px?y+1:H-2,"8 more themes: bpkg install themes-extra",VGA_DARK_GREY,VGA_BLACK);   /* v0.9.19: under the rows, not over them */
     return 1;
 }
 
@@ -366,20 +456,65 @@ extern int  gfx_monitor_lit(void);
 extern const char *xm_fit_name(int fit);
 extern const char *xm_why_name(int why);
 #define XM_EREFUSED_  16     /* include/xemode.h XM_EREFUSED */
-#define DISP_MON_AUTO (NDISP)
-#define DISP_MON_FIT  (NDISP+1)
+/* v0.9.19: row 0 is the size of everything (Kyan: "higher res or DPI"),
+   then the console sizes, the monitor and the desktop */
+#define DISP_SIZE     0
+#define DISP_GRID0    1
+#define DISP_MON_AUTO (NDISP+1)
+#define DISP_MON_FIT  (NDISP+2)
 /* v0.9.10: the desktop's speed and its picture */
-#define DISP_PERF     (NDISP+2)
-#define DISP_WALL     (NDISP+3)
+#define DISP_PERF     (NDISP+3)
+#define DISP_WALL     (NDISP+4)
 extern int  cfg_perf_mode(void);  extern void cfg_set_perf_mode(int);
 extern const char *cfg_wall_img(void); extern void cfg_set_wall_img(const char *);
 extern void vga_wm_set_lite(int on);
 extern int  vga_wm_set_wallpaper(const uint32_t *img, int w, int h);
 extern int  vga_wm_on(void);
+extern int  vga_ui_scale(void);   extern void vga_set_ui_scale(int);
+extern int  cfg_ui_scale(void);   extern void cfg_set_ui_scale(int);
+extern void cfg_set_console_grid(int c, int r);
+extern int  vga_fb_app_grid(int *cols, int *rows);
+extern int  vga_fb_best_grid(int *cols, int *rows);
+extern int  vga_fb_active(void);
+extern int  vga_set_mode(int cols, int rows);
+static const int ui_sizes[] = { 100, 125, 150, 175, 200 };
+
+/* the panel laid out again at the size or grid asked for (a framebuffer
+   grid is only a cell size: nothing to confirm, the monitor's mode stays) */
+static int regrid(const char *arg){
+    int c=0, r=0;
+    if(!vga_fb_active()) return 0;
+    if(!strcmp(arg,"fit")){ if(!vga_fb_app_grid(&c,&r)) return 0; }
+    else if(!strcmp(arg,"max")){ if(!vga_fb_best_grid(&c,&r)) return 0; }
+    else if(!strcmp(arg,"reset")){ c=80; r=25; }
+    else { const char *p=arg; while(*p>='0'&&*p<='9'){ c=c*10+(*p-'0'); p++; }
+           if(*p=='x'){ p++; while(*p>='0'&&*p<='9'){ r=r*10+(*p-'0'); p++; } } }
+    if(c<80||r<25) return 0;
+    if(!vga_set_mode(c,r)) return 0;
+    if(!strcmp(arg,"reset")) cfg_set_console_grid(0,0);
+    else cfg_set_console_grid(vga_cols(),vga_rows());
+    cfg_save();
+    return 1;
+}
+static void size_step(int d){
+    int cur=vga_ui_scale(), at=0, n=(int)(sizeof ui_sizes/sizeof ui_sizes[0]);
+    for(int i=0;i<n;i++) if(ui_sizes[i]<=cur) at=i;
+    at=(at+d+n)%n;
+    cfg_set_ui_scale(ui_sizes[at]);
+    vga_set_ui_scale(ui_sizes[at]);
+    if(!regrid("fit")){ cfg_save(); say(VGA_YELLOW,"Saved -- it is used from the next start."); return; }
+    char m[80]; int p=0; const char *t="Size: "; while(*t) m[p++]=*t++;
+    char b[8]; utoa_s((uint32_t)vga_ui_scale(),b); for(char *c=b;*c;c++) m[p++]=*c;
+    t="%. Everything is laid out again at that size."; while(*t) m[p++]=*t++; m[p]=0;
+    say(VGA_LIGHT_GREEN,m);
+}
 
 static int page_display(int k, int *sel){
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<DISP_WALL) (*sel)++;
+    else if(*sel==DISP_SIZE && (k=='\n'||k=='\r'||k==' '||k==KEY_LEFT||k==KEY_RIGHT)){
+        size_step(k==KEY_LEFT?-1:1);
+    }
     else if(*sel==DISP_PERF && (k=='\n'||k=='\r'||k==' '||k==KEY_LEFT||k==KEY_RIGHT)){
         cfg_set_perf_mode(!cfg_perf_mode()); cfg_save();
         if(vga_wm_on()){
@@ -411,31 +546,41 @@ static int page_display(int k, int *sel){
             : r ? xm_why_name(r)
             : gfx_monitor_lit() ? "Monitor picture changed." : "Saved for the monitor.");
     }
-    else if(*sel<NDISP && (k=='\n'||k=='\r')){
-        /* The resolution command is the one tested path into a mode
-           change, with its revert-if-it-will-not-sync guard; use it. */
-        vga_clear(); vga_set_cursor(0,0);
-        vga_set_color(VGA_WHITE,VGA_BLACK);
-        cmd_resolution_v6(disp_opts[*sel].arg);
-        vga_set_color(VGA_DARK_GREY,VGA_BLACK);
-        vga_puts("\n  Any key returns to Settings.");
-        keyboard_waitchar();
-        say(VGA_LIGHT_GREEN,"Console size saved.");
+    else if(*sel>=DISP_GRID0 && *sel<DISP_GRID0+NDISP && (k=='\n'||k=='\r')){
+        const char *arg=disp_opts[*sel-DISP_GRID0].arg;
+        if(g_px && vga_fb_active()){
+            say(regrid(arg)?VGA_LIGHT_GREEN:VGA_YELLOW, vga_cols()>=80 ? "Console size saved." : "That size does not fit this screen.");
+        } else {
+            /* The resolution command is the one tested path into a mode
+               change, with its revert-if-it-will-not-sync guard; use it. */
+            vga_clear(); vga_set_cursor(0,0);
+            vga_set_color(VGA_WHITE,VGA_BLACK);
+            cmd_resolution_v6(arg);
+            vga_set_color(VGA_DARK_GREY,VGA_BLACK);
+            vga_puts("\n  Any key returns to Settings.");
+            keyboard_waitchar();
+            say(VGA_LIGHT_GREEN,"Console size saved.");
+        }
     }
     else if(k) return 0;
     char cur[32], a[8], b[8];
-    utoa_s((uint32_t)shell_pref_cols(),a); utoa_s((uint32_t)shell_pref_rows(),b);
+    int y=3;
+    {   char sz[24]; utoa_s((uint32_t)vga_ui_scale(),sz); strcat(sz,"%");
+        char v[40]; strcpy(v,"< "); strcat(v,sz); strcat(v," >");
+        row(y++,*sel==DISP_SIZE,"Size of text, icons and windows",v,VGA_WHITE); }
+    put(PX+1,y++,"125% suits a 1080p laptop. Bigger sizes keep at least 80x25 of text.",VGA_DARK_GREY,VGA_BLACK);
+    y++;
+    utoa_s((uint32_t)vga_cols(),a); utoa_s((uint32_t)vga_rows(),b);
     int p=0;
     for(char *c=a;*c;c++) cur[p++]=*c;
     cur[p++]=' '; cur[p++]='x'; cur[p++]=' ';
     for(char *c=b;*c;c++) cur[p++]=*c;
     cur[p]=0;
-    info(3,"Shell console",cur,VGA_WHITE);
-    put(PX+1,4,"The desktop and apps adapt to the grid; older apps are",VGA_DARK_GREY,VGA_BLACK);
-    put(PX+1,5,"centred in an 80x25 box on a bigger one.",VGA_DARK_GREY,VGA_BLACK);
-    for(int i=0;i<NDISP;i++) row(7+i,*sel==i,disp_opts[i].label,0,VGA_WHITE);
+    put(PX+1,y++,"Terminal grid",VGA_DARK_GREY,VGA_BLACK);
+    info(y++,"Characters on screen",cur,VGA_WHITE);
+    for(int i=0;i<NDISP;i++) row(y++,*sel==DISP_GRID0+i,disp_opts[i].label,0,VGA_WHITE);
     {
-        int y = 8+NDISP;
+        y++;
         put(PX+1,y++,"HDMI monitor",VGA_DARK_GREY,VGA_BLACK);
         row(y++,*sel==DISP_MON_AUTO,"Light it by itself", cfg_monitor_auto()?"on":"off",VGA_WHITE);
         row(y++,*sel==DISP_MON_FIT, "Picture", cfg_monitor_fit()==2?"stretched":
@@ -444,10 +589,10 @@ static int page_display(int k, int *sel){
         put(PX+1,y++,"The desktop",VGA_DARK_GREY,VGA_BLACK);
         row(y++,*sel==DISP_PERF,"Best performance (old PCs)", cfg_perf_mode()?"on":"off",VGA_WHITE);
         {
-            const char *w=cfg_wall_img(), *b=w;
-            for(const char *c=w;*c;c++) if(*c=='/') b=c+1;
-            if(wallpaper_builtin_of(w)>=0) b=wallpaper_builtin_name(wallpaper_builtin_of(w));
-            row(y++,*sel==DISP_WALL,"Wallpaper picture", w[0]?b:"none (Appearance or Images)",VGA_WHITE);
+            const char *w=cfg_wall_img(), *bb=w;
+            for(const char *c=w;*c;c++) if(*c=='/') bb=c+1;
+            if(wallpaper_builtin_of(w)>=0) bb=wallpaper_builtin_name(wallpaper_builtin_of(w));
+            row(y++,*sel==DISP_WALL,"Wallpaper picture", w[0]?bb:"none (Appearance or Images)",VGA_WHITE);
         }
     }
     return 1;
@@ -649,6 +794,7 @@ extern int  wifimgr_join_saved(const char *ssid, void (*line)(const char *s));
 static char g_wline[96];
 static void wifi_line(const char *s){           /* the driver's progress, one line at a time */
     int i=0; while(s[i] && i<95){ g_wline[i]=s[i]; i++; } g_wline[i]=0;
+    if(g_px){ px_status(g_wline); return; }
     fill(PX,H-3,PW,VGA_BLACK);
     put(PX+1,H-3,g_wline,VGA_LIGHT_GREY,VGA_BLACK);
     vga_flush();
@@ -833,7 +979,8 @@ static int page_network(int k, int *sel){
     else if(k=='\n'||k=='\r'){
         if(netdev_count()<=0){ say(VGA_YELLOW,"There is no network adapter to configure."); }
         else if(*sel==0){
-            put(PX+1,H-3,"Asking the network for an address...",VGA_WHITE,VGA_BLACK); vga_flush();
+            if(g_px) px_status("Asking the network for an address...");
+            else { put(PX+1,H-3,"Asking the network for an address...",VGA_WHITE,VGA_BLACK); vga_flush(); }
             int ok=dhcp_request();
             if(ok){ net_config_source_set(NET_CFG_DHCP); say(VGA_LIGHT_GREEN,"Got an address from DHCP."); }
             else say(VGA_YELLOW,"No DHCP server answered. The address is unchanged.");
@@ -948,6 +1095,327 @@ static int page_about(int k, int *sel){
     return 1;
 }
 
+/* ── v0.9.19: the pixel renderer ──────────────────────────────────── */
+static se_t g_shown[SE_MAX];        /* the last page drawn: a prompt draws over it */
+static int  g_nshown, g_sect_px, g_focus_px, g_hover = -1;
+static char g_status[96];
+
+static const char *const sect_icon[S_N] = {
+    "themes", "_desktop", "wallpapers", "shell", "users", "net", "pci", "music", "power", "neofetch"
+};
+static const char *const sect_sub[S_N] = {
+    "Dark or light, theme, wallpaper", "Size, screen, performance", "Icons and favourites",
+    "Prompt and colours", "People who use this computer", "Networks and passwords",
+    "Address, DHCP, DNS", "Volume, output, sounds", "Boot, screensaver, name", "This HavenDOS"
+};
+
+static uint32_t vga_std_rgb(int i){
+    static const uint32_t v[16] = { 0x000000,0x0000AA,0x00AA00,0x00AAAA,0xAA0000,0xAA00AA,0xAA5500,0xAAAAAA,
+                                    0x555555,0x5555FF,0x55FF55,0x55FFFF,0xFF5555,0xFF55FF,0xFFFF55,0xFFFFFF };
+    return v[i & 15];
+}
+static uint32_t th_rgb(const theme_t *t, int i){ return t->pal ? t->pal[i & 15] : vga_std_rgb(i); }
+
+/* a value's colour on the page, from the VGA colour the page asked for */
+static uint32_t val_rgb(int col, const pxui_theme_t *t){
+    switch(col){
+    case VGA_YELLOW: case VGA_BROWN:            return 0xE0A030u;
+    case VGA_LIGHT_GREEN: case VGA_GREEN:       return 0x34C759u;
+    case VGA_LIGHT_RED: case VGA_RED:           return 0xFF453Au;
+    case VGA_DARK_GREY:                         return t->muted;
+    case VGA_LIGHT_CYAN: case VGA_CYAN:         return t->accent;
+    default:                                    return t->muted;
+    }
+}
+static int is_onoff(const char *v){
+    return !strcmp(v,"on")||!strcmp(v,"off")||!strcmp(v,"On")||!strcmp(v,"Off");
+}
+static void sw_draw(int x, int y, int on, uint32_t under, const pxui_theme_t *t){
+    int h = g_fp + 6, w = h * 2 - 4;
+    uint32_t track = on ? 0x34C759u : t->raised;
+    px_round(x, y, w, h, h / 2, track, under);
+    int k = h - 6;
+    px_round(on ? x + w - k - 3 : x + 3, y + 3, k, k, k / 2, 0xffffffu, track);
+}
+/* label text with columns: runs of 2+ spaces start a new column at its
+   character position; [x] [ ] [*] become checkboxes */
+static void cols_text(int x, int y, const char *s, uint32_t fg, uint32_t bg, int maxw, const pxui_theme_t *t){
+    int i = 0, n = (int)strlen(s);
+    while(i < n){
+        while(i < n && s[i] == ' ') i++;
+        if(i >= n) break;
+        int st = i; char seg[84]; int k = 0;
+        while(i < n && k < 83 && !(s[i] == ' ' && (i + 1 >= n || s[i+1] == ' '))) seg[k++] = s[i++];
+        seg[k] = 0;
+        int sx = x + st * g_cw;
+        if(sx - x >= maxw) break;
+        if(k == 3 && seg[0] == '[' && seg[2] == ']'){
+            int bs = g_fp + 2, by = y + (px_text_h(g_fp,0) - bs) / 2;
+            int on = seg[1] != ' ';
+            uint32_t c = seg[1] == '*' ? 0xFFB300u : t->accent;
+            px_round(sx, by, bs, bs, bs / 4, on ? c : t->border, bg);
+            if(!on) px_round(sx + 1, by + 1, bs - 2, bs - 2, bs / 4, bg, t->border);
+            else {
+                px_line(sx + bs/4, by + bs/2, sx + bs*5/12, by + bs*3/4 - 1, 2, 0xffffffu, c);
+                px_line(sx + bs*5/12, by + bs*3/4 - 1, sx + bs*3/4, by + bs/4, 2, 0xffffffu, c);
+            }
+            continue;
+        }
+        px_text(sx, y, seg, g_fp, 0, fg, bg, maxw - (sx - x));
+    }
+}
+static int has_cols(const char *s){ for(; *s; s++) if(s[0]==' ' && s[1]==' ' && s[2] && s[2]!=' ') return 1; return 0; }
+
+/* the theme preview: a little desktop in its colours */
+static void preview_px(int n, int x, int y, int w, int h, uint32_t under){
+    const theme_t *t = ui_theme_get(n);
+    uint32_t top = t->grad_top ? t->grad_top : th_rgb(t, t->desk_bg), bot = t->grad_bot ? t->grad_bot : top;
+    int r = g_fp / 2;
+    px_round(x, y, w, h, r, top, under);
+    for(int yy = y + r; yy < y + h - r; yy++){
+        uint32_t f = (uint32_t)(yy - y) * 255u / (uint32_t)h;
+        uint32_t c = ((((top>>16)&255)*(255-f) + ((bot>>16)&255)*f)/255)<<16 | ((((top>>8)&255)*(255-f) + ((bot>>8)&255)*f)/255)<<8 | (((top&255)*(255-f) + (bot&255)*f)/255);
+        px_fill(x, yy, w, 1, c);
+    }
+    int bh = h / 9; if(bh < 8) bh = 8;
+    px_fill(x + r, y + h - bh, w - 2 * r, bh, th_rgb(t, t->bar_bg));
+    int wx = x + w / 6, wy = y + h / 6, ww = w * 3 / 5, wh = h / 2;
+    px_round(wx, wy, ww, wh, r / 2, th_rgb(t, t->win_bg), top);
+    px_fill(wx, wy, ww, bh, th_rgb(t, t->title_bg));
+    px_text(wx + 6, wy + (bh - px_text_h(g_fp - 3, 0)) / 2, t->name, g_fp - 3, 0, th_rgb(t, t->title_fg), th_rgb(t, t->title_bg), ww - 12);
+    for(int i = 0; i < 3; i++) px_fill(wx + 8, wy + bh + 8 + i * (bh / 2 + 3), ww / 2 - i * ww / 8, bh / 4 + 1, th_rgb(t, t->win_fg));
+    px_round(x + r + 4, y + h - bh + 2, bh - 4, bh - 4, 2, th_rgb(t, t->accent), th_rgb(t, t->bar_bg));
+}
+
+/* where things were drawn, for the clicks */
+typedef struct { prect_t r; int kind, idx; } shit_t;
+static shit_t g_hits_s[SE_MAX + 24];
+static int g_nh;
+static void hit_add(prect_t r, int kind, int idx){ if(g_nh < SE_MAX + 24){ g_hits_s[g_nh].r = r; g_hits_s[g_nh].kind = kind; g_hits_s[g_nh].idx = idx; g_nh++; } }
+
+typedef struct { int key; const char *label; } sbtn_t;
+static int page_buttons(int s, sbtn_t *b){
+    int n = 0;
+    switch(s){
+    case S_DESKTOP:  b[n].key='d'; b[n++].label="Desktop icon"; b[n].key='f'; b[n++].label="Favourite"; break;
+    case S_ACCOUNTS: b[n].key='p'; b[n++].label="Password"; b[n].key='a'; b[n++].label="Admin"; b[n].key='l'; b[n++].label="Auto sign-in";
+                     b[n].key='h'; b[n++].label="Hide"; b[n].key='d'; b[n++].label="Delete"; break;
+    case S_WIFI:     b[n].key='d'; b[n++].label="Forget network"; break;
+    }
+    return n;
+}
+
+static void render_px(const se_t *L, int nl, int sect, int focus, const char *status){
+    if(!pxui_begin()) return;
+    const pxui_theme_t *t = pxui_theme();
+    int dark = ((t->bg >> 16 & 255) * 3 + (t->bg >> 8 & 255) * 6 + (t->bg & 255)) / 10 < 128;
+    uint32_t side = dark ? (t->bg & 0xfefefe) / 2 + 0x0a0a0a : t->panel;
+    uint32_t card = t->panel, sep = t->border;
+    g_nh = 0;
+    px_fill(0, 0, g_pw, g_ph, t->bg);
+    /* the sidebar */
+    px_fill(0, 0, g_sb, g_ph, side);
+    px_fill(g_sb - 1, 0, 1, g_ph, sep);
+    int sy = 16, ih = g_fp * 2 + 10, isz = px_icon_size(g_fp + 10);
+    px_text(16, sy, "Settings", g_fp + 6, 1, t->text, side, g_sb - 24);
+    sy += g_fp * 2 + 16;
+    for(int i = 0; i < S_N && sy + ih < g_ph; i++, sy += ih + 2){
+        prect_t r = { 8, sy, g_sb - 16, ih };
+        uint32_t b = side, fg = t->text;
+        if(i == sect){
+            b = focus ? t->raised : t->accent; fg = focus ? t->text : t->on_accent;
+            px_round(r.x, r.y, r.w, r.h, g_fp / 2, b, side);
+        }
+        else if(g_hover == 1000 + i) { b = dark ? side + 0x0c0c0c : t->raised; px_round(r.x, r.y, r.w, r.h, g_fp / 2, b, side); }
+        px_icon(r.x + 8, r.y + (ih - isz) / 2, wm_icon_find(sect_icon[i]), isz, b);
+        px_text(r.x + 16 + isz, r.y + (ih - px_text_h(g_fp, 0)) / 2, sect_names[i], g_fp, i == sect, fg, b, r.w - isz - 24);
+        hit_add(r, 1, i);
+    }
+    /* the page's title */
+    px_text(g_px0, 20, sect_names[sect], g_fp + 10, 1, t->text, t->bg, g_pgw);
+    px_text(g_px0, 20 + g_fp + 16, sect_sub[sect], g_fp - 1, 0, t->muted, t->bg, g_pgw);
+    /* the page: cards of rows */
+    int full = g_pgw, narrow = g_pgw * 56 / 100;
+    int ri = 0, hl = -1;
+    for(int i = 0; i < nl; i++){
+        const se_t *e = &L[i];
+        if(e->kind == SE_TEXT){
+            int y = py(e->y);
+            if(e->y >= H - 1) continue;
+            uint32_t c = e->col == VGA_DARK_GREY ? t->muted : e->col == VGA_YELLOW ? 0xE0A030u :
+                         e->col == VGA_LIGHT_GREEN ? 0x34C759u : e->col == VGA_LIGHT_RED ? 0xFF453Au : t->text;
+            int heading = e->col == VGA_DARK_GREY && i + 1 < nl && (L[i+1].kind == SE_ROW || L[i+1].kind == SE_INFO) && L[i+1].y == e->y + 1;
+            int x = g_px0 + (e->x - 1) * g_cw;
+            if(heading) px_text(g_px0 + 6, y + g_rh - px_text_h(g_fp - 1, 1) - 6, e->a, g_fp - 1, 1, t->muted, t->bg, full);
+            else if(has_cols(e->a)) cols_text(x, y + (g_rh - px_text_h(g_fp,0)) / 2, e->a, c, t->bg, full - (x - g_px0), t);
+            else px_text(x, y + (g_rh - px_text_h(g_fp - 1, 0)) / 2, e->a, g_fp - 1, 0, c, t->bg, full - (x - g_px0));
+            continue;
+        }
+        if(e->kind == SE_PREVIEW){
+            int pw = full - narrow - 24, ph = pw * 5 / 8;
+            int n = (e->a[0] - '0') * 10 + (e->a[1] - '0');
+            preview_px(n, g_px0 + narrow + 24, py(e->y) + 8, pw, ph, t->bg);
+            continue;
+        }
+        /* a card: this row and the ones straight under it */
+        int j = i;
+        while(j + 1 < nl && (L[j+1].kind == SE_ROW || L[j+1].kind == SE_INFO) && L[j+1].y == L[j].y + 1) j++;
+        int cw = L[i].x < PW ? narrow : full;
+        int y0 = py(L[i].y), ch = (j - i + 1) * g_rh;
+        px_round(g_px0, y0, cw, ch, g_fp / 2 + 2, card, t->bg);
+        for(int k = i; k <= j; k++){
+            const se_t *r = &L[k];
+            int y = py(r->y);
+            prect_t rr = { g_px0, y, cw, g_rh };
+            uint32_t b = card, fg = t->text, vc = val_rgb(r->col, t);
+            int on_sel = r->kind == SE_ROW && r->sel && focus;
+            if(r->kind == SE_ROW){
+                if(on_sel){ b = t->accent; fg = t->on_accent; vc = t->on_accent; }
+                else if(g_hover == r->idx) b = dark ? card + 0x0a0a0a : t->raised;
+                if(b != card) px_round(rr.x + 3, rr.y + 2, rr.w - 6, rr.h - 4, g_fp / 2, b, card);
+                hit_add(rr, 2, r->idx);
+                if(r->sel) hl = ri;
+                ri++;
+            }
+            if(k > i) px_fill(g_px0 + 14, y, cw - 28, 1, sep);
+            int ty = y + (g_rh - px_text_h(g_fp, 0)) / 2;
+            int lx = g_px0 + 16, vw = 0;
+            /* the value: a switch, a slider, chevrons or text, on the right */
+            if(r->b[0]){
+                const char *v = r->b;
+                if(is_onoff(v)){
+                    int h = g_fp + 6, w = h * 2 - 4; vw = w;
+                    sw_draw(g_px0 + cw - 16 - w, y + (g_rh - h) / 2, v[1] == 'n', b, t);
+                } else if(v[0] == '<' && v[1] == ' ' && (strchr(v, '#') || strchr(v, '.')) && strchr(v, '%')){
+                    int filled = 0, tot = 0; for(const char *c = v; *c; c++){ if(*c == '#'){ filled++; tot++; } else if(*c == '.' ) tot++; }
+                    const char *pc = v; while(*pc && !(*pc >= '0' && *pc <= '9')) pc++;
+                    char pct[8]; int q = 0; while(*pc && *pc != ' ' && q < 7) pct[q++] = *pc++; pct[q] = 0;
+                    int sw = cw / 3, sh = 6, sx = g_px0 + cw - 16 - sw - px_text_w("100%", g_fp, 0) - 12, syy = y + g_rh / 2 - sh / 2;
+                    px_round(sx, syy, sw, sh, 3, on_sel ? t->on_accent : t->raised, b);
+                    int fw = tot ? sw * filled / tot : 0;
+                    if(fw > 0) px_round(sx, syy, fw, sh, 3, r->col == VGA_DARK_GREY ? t->muted : (on_sel ? 0xffffffu : t->accent), on_sel ? t->on_accent : t->raised);
+                    px_round(sx + fw - 7, y + g_rh / 2 - 8, 16, 16, 8, 0xffffffu, b);
+                    px_text(g_px0 + cw - 16 - px_text_w(pct, g_fp, 0), ty, pct, g_fp, 0, vc, b, 0);
+                    vw = cw - (sx - g_px0) + 8;
+                } else {
+                    char tv[64]; int q = 0;
+                    if(v[0] == '<' && v[1] == ' '){ v += 2; }
+                    while(*v && q < 63) tv[q++] = *v++;
+                    tv[q] = 0;
+                    int ch2 = q >= 2 && tv[q-1] == '>' && tv[q-2] == ' ';
+                    if(ch2) tv[q-2] = 0;
+                    int tw = px_text_w(tv, g_fp, 0);
+                    int maxv = cw / 2;
+                    if(tw > maxv) tw = maxv;
+                    int vx = g_px0 + cw - 16 - tw - (ch2 ? 18 : 0);
+                    if(ch2){
+                        int ax = g_px0 + cw - 22, ay = y + g_rh / 2;
+                        px_line(ax, ay - 5, ax + 5, ay, 2, vc, b); px_line(ax + 5, ay, ax, ay + 5, 2, vc, b);
+                        px_line(vx - 10, ay - 5, vx - 15, ay, 2, vc, b); px_line(vx - 15, ay, vx - 10, ay + 5, 2, vc, b);
+                    }
+                    px_text(vx, ty, tv, g_fp, 0, vc, b, maxv);
+                    vw = tw + (ch2 ? 40 : 0);
+                }
+            }
+            /* the label: a theme's '*' is a dot, a '*' account is "you" */
+            const char *lab = r->a;
+            if((lab[0] == '*' || lab[0] == ' ') && lab[1] == ' ' && !has_cols(lab + 2)){
+                if(lab[0] == '*') px_round(lx, y + g_rh / 2 - 4, 8, 8, 4, on_sel ? t->on_accent : 0x34C759u, b);
+                lx += 16; lab += 2;
+            }
+            if(has_cols(lab)) cols_text(lx, ty, lab, fg, b, cw - 32 - vw, t);
+            else px_text(lx, ty, lab, g_fp, 0, fg, b, cw - 40 - vw);
+        }
+        i = j;
+    }
+    (void)hl;
+    /* the message, the page's buttons */
+    {
+        const char *m = status && status[0] ? status : g_msg;
+        int by = g_ph - g_rh - 10;
+        sbtn_t bt[8]; int nb = focus ? page_buttons(sect, bt) : 0;
+        int bx = g_px0;
+        for(int i = 0; i < nb; i++){
+            int w = px_text_w(bt[i].label, g_fp, 0) + 28;
+            prect_t r = { bx, by, w, g_rh - 8 };
+            uint32_t b = g_hover == 2000 + i ? t->accent : t->raised, fg = g_hover == 2000 + i ? t->on_accent : t->text;
+            px_round(r.x, r.y, r.w, r.h, r.h / 2, b, t->bg);
+            px_text(r.x + 14, r.y + (r.h - px_text_h(g_fp, 0)) / 2, bt[i].label, g_fp, 0, fg, b, 0);
+            hit_add(r, 3, bt[i].key);
+            bx += w + 10;
+        }
+        if(m && m[0]){
+            uint32_t c = status && status[0] ? t->text : val_rgb(g_msg_col == VGA_WHITE ? VGA_DARK_GREY : g_msg_col, t);
+            int my = nb ? by - g_rh + 6 : by + 4;
+            int mw = px_text_w(m, g_fp, 0) + 44; if(mw > g_pgw) mw = g_pgw;
+            uint32_t pb = dark ? 0x2a2e36u : 0xe8e8eeu;
+            px_round(g_px0, my, mw, g_rh - 10, (g_rh - 10) / 2, pb, t->bg);
+            px_round(g_px0 + 12, my + (g_rh - 10) / 2 - 4, 8, 8, 4, status && status[0] ? t->accent : c, pb);
+            px_text(g_px0 + 26, my + (g_rh - 10 - px_text_h(g_fp, 0)) / 2, m, g_fp, 0, t->text, pb, mw - 30);
+        }
+    }
+    pxui_present();
+    pxui_end();
+}
+static void keep_shown(int sect, int focus){
+    memcpy(g_shown, g_se, sizeof(se_t) * (size_t)g_nse); g_nshown = g_nse;
+    g_sect_px = sect; g_focus_px = focus;
+}
+static void px_status(const char *line){
+    int i = 0; while(line[i] && i < 95){ g_status[i] = line[i]; i++; } g_status[i] = 0;
+    render_px(g_shown, g_nshown, g_sect_px, g_focus_px, g_status);
+    g_status[0] = 0;
+}
+static int px_confirm(const char *q){
+    render_px(g_shown, g_nshown, g_sect_px, g_focus_px, 0);
+    static const char *const b[] = { "Yes", "No" };
+    return pxui_dialog("Settings", q, b, 2) == 0;
+}
+/* one line of input in a box over the page; Ctrl+V pastes */
+static int px_ask(const char *prompt, char *buf, int max, int secret){
+    int n = 0; buf[0] = 0;
+    pxui_in_t in; memset(&in, 0, sizeof in);
+    int ok = -1;
+    while(ok < 0){
+        render_px(g_shown, g_nshown, g_sect_px, g_focus_px, 0);
+        if(!pxui_begin()) return 0;
+        const pxui_theme_t *t = pxui_theme();
+        int w = g_pgw * 3 / 4; if(w < 360) w = 360; if(w > g_pw - 20) w = g_pw - 20;
+        int h = g_rh * 4 + 20, x = (g_pw - w) / 2, y = (g_ph - h) / 2;
+        px_round(x - 1, y - 1, w + 2, h + 2, g_fp, t->border, t->bg);
+        px_round(x, y, w, h, g_fp, t->raised, t->border);
+        px_text(x + 20, y + 16, prompt, g_fp + 1, 1, t->text, t->raised, w - 40);
+        prect_t f = { x + 20, y + 16 + g_rh, w - 40, g_rh };
+        px_round(f.x, f.y, f.w, f.h, g_fp / 2, t->accent, t->raised);
+        px_round(f.x + 2, f.y + 2, f.w - 4, f.h - 4, g_fp / 2 - 1, t->field, t->accent);
+        char shown[80]; int k = 0;
+        for(int i = (n > 60 ? n - 60 : 0); i < n && k < 79; i++) shown[k++] = secret ? '*' : buf[i];
+        shown[k] = 0;
+        int tw = px_text(f.x + 12, f.y + (f.h - px_text_h(g_fp, 0)) / 2, shown, g_fp, 0, t->text, t->field, f.w - 24);
+        px_fill(f.x + 13 + tw, f.y + 8, 2, f.h - 16, t->accent);
+        prect_t bo = { x + w - 20 - 110, y + h - g_rh - 10, 110, g_rh - 6 }, bc = { bo.x - 120, bo.y, 110, g_rh - 6 };
+        if(pxui_button(bo, "OK", 1, 1, &in)) ok = 1;
+        if(pxui_button(bc, "Cancel", 0, 1, &in)) ok = 0;
+        pxui_present();
+        pxui_end();
+        if(ok >= 0) break;
+        int c = pxui_wait(&in);
+        if(c == 27){ ok = 0; break; }
+        if(c == '\n' || c == '\r'){ ok = 1; break; }
+        if(c == '\b'){ if(n > 0) buf[--n] = 0; continue; }
+        if(c == 0x16){                                  /* Ctrl+V */
+            extern int clip_get(char *out, int max);
+            char cl[128]; int cn = clip_get(cl, sizeof cl);
+            for(int i = 0; i < cn && cl[i] != '\n' && cl[i] != '\r' && n < max - 1; i++)
+                if((unsigned char)cl[i] >= 32 && (unsigned char)cl[i] < 127){ buf[n++] = cl[i]; buf[n] = 0; }
+            continue;
+        }
+        if(c >= 32 && c < 127 && n < max - 1){ buf[n++] = (char)c; buf[n] = 0; }
+    }
+    buf[n] = 0;
+    return ok == 1;
+}
+
 /* ── the loop ─────────────────────────────────────────────────────── */
 static const char *page_keys(int s){
     switch(s){
@@ -996,7 +1464,58 @@ void settings_open(const char *section){
         for(int i=0;i<S_N;i++) if(!strcmp(sect_keys[i],section)){ sect=i; focus=1; }
     }
     int key=0;
+    /* v0.9.19: in a pixel window, the pixel renderer */
+    g_px = pxui_begin();
+    if(g_px){ pxui_end(); pxui_take_wheel(1); }
+    int q[64], nq=0;
+    pxui_in_t in; memset(&in,0,sizeof in);
     for(;;){
+        if(g_px){
+            frame(sect,focus,0);
+            int used = run_page(sect, focus ? key : 0, &sel[sect]);
+            if(focus && key && used){ frame(sect,focus,0); run_page(sect,0,&sel[sect]); }
+            keep_shown(sect,focus);
+            if(!nq) render_px(g_se,g_nse,sect,focus,0);
+            if(nq){ key=q[0]; for(int i=1;i<nq;i++) q[i-1]=q[i]; nq--; }
+            else {
+            wait_again:
+                key=pxui_wait(&in);
+                if(key==KEY_RESIZE){ key=0; continue; }
+                if(key==27 && chrome_take_close()) break;
+                /* the pointer over a row, a section or a button */
+                int hv=-1;
+                for(int i=0;i<g_nh;i++) if(pxui_hit(g_hits_s[i].r,&in)){
+                    hv = g_hits_s[i].kind==1 ? 1000+g_hits_s[i].idx : g_hits_s[i].kind==2 ? g_hits_s[i].idx : 2000+i; break; }
+                if(hv>=2000){ /* buttons are numbered by their place in the hits */
+                    int b=0; for(int i=0;i<g_nh && i<hv-2000;i++) if(g_hits_s[i].kind==3) b++; hv=2000+b; }
+                int moved = hv!=g_hover; g_hover=hv;
+                if(in.wheel && nq<60){
+                    int n=in.wheel<0?-in.wheel:in.wheel; if(!focus){ focus=1; g_msg[0]=0; }
+                    for(int i=0;i<n*3 && nq<60;i++) q[nq++]= in.wheel>0?KEY_UP:KEY_DOWN;
+                }
+                if(in.released && in.in){
+                    for(int i=0;i<g_nh;i++){
+                        if(!pxui_hit(g_hits_s[i].r,&in)) continue;
+                        if(g_hits_s[i].kind==1){ if(sect!=g_hits_s[i].idx){ sect=g_hits_s[i].idx; g_msg[0]=0; } focus=1; }
+                        else if(g_hits_s[i].kind==3){ focus=1; if(nq<60) q[nq++]=g_hits_s[i].idx; }
+                        else {
+                            int j=g_hits_s[i].idx, c=-1, r=0;
+                            for(int k=0;k<g_nshown;k++) if(g_shown[k].kind==SE_ROW){ if(g_shown[k].sel) c=g_shown[k].idx; r++; }
+                            int was=focus; focus=1;
+                            if(c>=0){ for(int k=c;k<j && nq<60;k++) q[nq++]=KEY_DOWN; for(int k=c;k>j && nq<60;k--) q[nq++]=KEY_UP; }
+                            /* Accounts and Desktop: a click chooses, a double click (or a button) acts */
+                            int act = (sect==S_ACCOUNTS||sect==S_DESKTOP) ? (in.dbl && c==j) : 1;
+                            if(sect==S_WIFI && !was) act=0;
+                            if(act && c>=0 && nq<60) q[nq++]='\n';
+                        }
+                        break;
+                    }
+                    if(nq){ key=0; continue; }
+                    key=0; continue;
+                }
+                if(key<0){ key=0; if(moved||nq) continue; goto wait_again; }
+            }
+        } else {
         vga_begin_frame();
         frame(sect,focus,page_keys(sect));
         /* Pages take the key and draw; with focus on the sidebar they only draw. */
@@ -1014,6 +1533,7 @@ void settings_open(const char *section){
 
         key=keyboard_waitchar();
         if(key==KEY_RESIZE){ key=0; continue; }   /* v0.9.9: the window changed size: lay out again */
+        }
         if(!focus){
             g_msg[0]=0;
             if(key==27||key=='q'||key=='Q') break;
@@ -1028,6 +1548,7 @@ void settings_open(const char *section){
         }
     }
     um_set_mode(um_was);
+    if(g_px){ pxui_take_wheel(0); g_px=0; }
     vga_clear();
 }
 

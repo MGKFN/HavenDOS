@@ -242,7 +242,7 @@ int main(void)
         ck("the file holds the theme's name",
            strncmp(g_file, ui_theme_name(4), strlen(ui_theme_name(4))) == 0, g_filelen);
         ck("and not a number", !(g_file[0] >= '0' && g_file[0] <= '9'), g_file[0]);
-        ck("the base table is thirteen themes (Studio, 0.9.7.8)", n == 13, n);
+        ck("the base table is fourteen themes (Studio 0.9.7.8, Studio Light 0.9.19)", n == 14, n);
     }
 
     head("a number from 0.9.4 or older is migrated once, by meaning");

@@ -151,13 +151,123 @@ static int find_id(const char *id)
    wallpapers` still opens the picker) */
 static int menu_hidden(int i){ return !strcmp(desktop_app_id(i), "wallpapers"); }
 
+/* ── v0.9.19: search everywhere ───────────────────────────────────────
+   Kyan's roadmap item "search everywhere": typing in Start found an app
+   only by the letters of its name ("files" found nothing -- the app is
+   called File Manager). Now a search also matches what an app is for,
+   the Settings pages, and files in your home folder and on the stick.
+   A list entry is an app's index, V_SET + a Settings page, or V_FILE +
+   a file found. */
+static void remember(const char *id);
+#define V_SET  1000
+#define V_FILE 2000
+extern void settings_next(const char *section);
+extern int  desktop_find_files(const char *q, char (*out)[64], int max);
+extern int  desktop_open_path(const char *path);
+static const struct { const char *words, *sect, *label; } g_setq[] = {
+    { "wifi wi-fi wireless internet hotspot ssid",                 "wifi",       "Wi-Fi" },
+    { "display screen resolution scale size dpi bigger smaller",   "display",    "Display and size" },
+    { "appearance theme dark light mode colour color accent night", "appearance", "Appearance and dark mode" },
+    { "wallpaper background picture desktop icons",                "desktop",    "Desktop and wallpaper" },
+    { "sound volume audio speaker headphones mute",                "sound",      "Sound" },
+    { "accounts user password login sign",                         "accounts",   "Accounts" },
+    { "network ethernet ip dhcp tethering cable",                  "network",    "Network" },
+    { "startup boot autostart",                                    "startup",    "Startup" },
+    { "about version system info havendos",                        "about",      "About this computer" },
+    { "terminal shell prompt console",                             "shell",      "Terminal" },
+};
+#define NSETQ ((int)(sizeof g_setq / sizeof g_setq[0]))
+static const struct { const char *id, *words; } g_appq[] = {
+    { "files",    "files folders explorer finder documents browse" },
+    { "shell",    "terminal console command cmd prompt bash" },
+    { "edit",     "notepad text write txt document" },
+    { "calc",     "maths math sum add calculate" },
+    { "system",   "task manager processes monitor cpu memory performance" },
+    { "code",     "ide programming editor develop" },
+    { "music",    "radio mp3 songs audio player stations" },
+    { "images",   "photos pictures viewer png" },
+    { "updates",  "update upgrade new version" },
+    { "trash",    "bin recycle deleted" },
+    { "clock",    "time alarm timer" },
+    { "todo",     "tasks todo list" },
+    { "discord",  "chat messages friends" },
+    { "settings", "preferences options control panel" },
+};
+static char g_fres[8][64]; static int g_nf;
+static char g_fq[32]; static uint32_t g_fwant;   /* the query the files are for; when it was typed */
+extern uint32_t get_ticks(void);
+static const char *app_words(const char *id)
+{
+    for (int i = 0; i < (int)(sizeof g_appq / sizeof g_appq[0]); i++) if (!strcmp(g_appq[i].id, id)) return g_appq[i].words;
+    return "";
+}
+static const char *it_id(int v)
+{
+    if (v >= V_FILE) return "";
+    if (v >= V_SET) return "settings";
+    return desktop_app_id(v);
+}
+static const char *it_name(int v)
+{
+    if (v >= V_FILE) { const char *b = g_fres[v - V_FILE]; for (const char *p = b; *p; p++) if (*p == '/' && p[1]) b = p + 1; return b; }
+    if (v >= V_SET) return g_setq[v - V_SET].label;
+    return desktop_app_name(v);
+}
+static int it_icon(int v)
+{
+    if (v >= V_FILE) {
+        extern int vfs_is_dir(const char *p);
+        return wm_icon_find(vfs_is_dir(g_fres[v - V_FILE]) ? "_folder" : "_file");
+    }
+    int ic = wm_icon_find(it_id(v));
+    return ic < 0 ? wm_icon_find("_app") : ic;
+}
+/* where a result is: "Settings", or the folder of a file */
+static const char *it_where(int v, char *buf)
+{
+    if (v >= V_FILE) {
+        const char *f = g_fres[v - V_FILE]; int l = 0, cut = 0;
+        for (int i = 0; f[i] && i < 40; i++) { if (f[i] == '/') cut = i; }
+        for (l = 0; l < cut && l < 40; l++) buf[l] = f[l];
+        buf[l] = 0;
+        if (!l) strcpy(buf, "This computer");
+        return buf;
+    }
+    if (v >= V_SET) return "Settings";
+    return "";
+}
+static void open_item(int v)
+{
+    chrome_leave_front();
+    if (v >= V_FILE) { desktop_open_path(g_fres[v - V_FILE]); return; }
+    if (v >= V_SET) { settings_next(g_setq[v - V_SET].sect); desktop_open_app("settings"); return; }
+    remember(desktop_app_id(v));
+    desktop_open_app(desktop_app_id(v));
+}
+
 static void build(void)
 {
     int n = desktop_app_count();
     g_nlist = 0;
     if (g_qn) {
-        for (int i = 0; i < n && g_nlist < MAXL; i++) if (!menu_hidden(i) && contains(desktop_app_name(i), g_q)) g_list[g_nlist++] = i;
+        for (int i = 0; i < n && g_nlist < MAXL; i++)
+            if (!menu_hidden(i) && (contains(desktop_app_name(i), g_q) || (g_qn > 2 && (contains(desktop_app_id(i), g_q) || contains(app_words(desktop_app_id(i)), g_q)))))
+                g_list[g_nlist++] = i;
         sort_az();
+        /* the name starting with it first */
+        for (int a = 1; a < g_nlist; a++) {
+            int v = g_list[a];
+            if (lc(desktop_app_name(v)[0]) != lc(g_q[0])) continue;
+            int j = a; while (j > 0 && lc(desktop_app_name(g_list[j - 1])[0]) != lc(g_q[0])) { g_list[j] = g_list[j - 1]; j--; }
+            g_list[j] = v;
+        }
+        if (g_qn >= 2)
+            for (int i = 0; i < NSETQ && g_nlist < MAXL; i++)
+                if (contains(g_setq[i].label, g_q) || contains(g_setq[i].words, g_q)) g_list[g_nlist++] = V_SET + i;
+        /* files: looked for once typing pauses (see startmenu_run) */
+        if (g_qn < 2) { g_nf = 0; g_fq[0] = 0; }
+        else if (strcmp(g_fq, g_q)) { g_nf = 0; g_fwant = get_ticks(); }
+        for (int i = 0; i < g_nf && g_nlist < MAXL; i++) g_list[g_nlist++] = V_FILE + i;
     } else if (g_cat == C_ALL) {
         for (int i = 0; i < n && g_nlist < MAXL; i++) if (!menu_hidden(i)) g_list[g_nlist++] = i;
         sort_az();
@@ -221,7 +331,7 @@ static void sm_paint(int x0, int y0, int x1, int y1)
         if (g_qn) {
             int w = px_text(tx, ty, g_q, fp, 0, fg, fb, sw - (tx - sx) - fp);
             px_fill(tx + w + 1, ty, 2, px_text_h(fp, 0), acc);        /* the caret */
-        } else px_text(tx, ty, "Type to search apps", fp, 0, dim, fb, 0);
+        } else px_text(tx, ty, "Search apps, settings and files", fp, 0, dim, fb, 0);
     }
 
     /* the categories */
@@ -266,17 +376,22 @@ static void sm_paint(int x0, int y0, int x1, int y1)
         if (sel) { b = g_focus ? mixc(0xffffffu, bg, 28) : acc; t = g_focus ? fg : 0xffffffu; }
         else if (hov) b = mixc(0xffffffu, bg, 16);
         if (b != bg) px_round(list_x, ry, list_w - fp / 2, rh - 2, fp / 3, b, bg);
-        const char *id = desktop_app_id(g_list[i]);
-        int ic = wm_icon_find(id);
-        px_icon(list_x + fp / 2, ry + (rh - 2 - lisz) / 2, ic < 0 ? wm_icon_find("_app") : ic, lisz, b);
+        int v = g_list[i];
+        const char *id = it_id(v);
+        px_icon(list_x + fp / 2, ry + (rh - 2 - lisz) / 2, it_icon(v), lisz, b);
         int tx = list_x + fp / 2 + lisz + fp * 3 / 4;
-        int w = px_text(tx, ry + (rh - 2 - px_text_h(fp, 0)) / 2, desktop_app_name(g_list[i]), fp, 0, t, b,
-                        list_w - (tx - list_x) - fp * 3);
-        if (desktop_app_pinned(id, 1))
+        char wb[48]; const char *wh = it_where(v, wb);
+        int ww = *wh ? px_text_w(wh, fp * 3 / 4 + 1, 0) : 0;
+        if (ww > list_w / 2) ww = list_w / 2;
+        int w = px_text(tx, ry + (rh - 2 - px_text_h(fp, 0)) / 2, it_name(v), fp, 0, t, b,
+                        list_w - (tx - list_x) - fp * 3 - ww);
+        if (*wh) px_text(list_x + list_w - fp * 3 / 2 - ww, ry + (rh - 2 - px_text_h(fp * 3 / 4 + 1, 0)) / 2, wh, fp * 3 / 4 + 1, 0,
+                         sel && !g_focus ? 0xffffffu : dim, b, ww);
+        if (v < V_SET && desktop_app_pinned(id, 1))
             px_icon(tx + w + fp / 2, ry + (rh - 2 - px_icon_size(fp)) / 2, wm_icon_find("_star"), px_icon_size(fp), b);
     }
     if (!g_nlist) {
-        const char *m = g_qn ? "No app matches that" : (g_cat == C_FAV ? "Nothing in Favourites yet -- Ctrl+F adds one"
+        const char *m = g_qn ? "Nothing matches that" : (g_cat == C_FAV ? "Nothing in Favourites yet -- Ctrl+F adds one"
                                                      : g_cat == C_REC ? "Apps you open show up here" : "Nothing here");
         px_text(list_x + fp / 2, list_y + rh / 2, m, fp, 0, dim, bg, list_w - fp);
     }
@@ -415,12 +530,6 @@ static int sm_hit(int x, int y, int *i)
     return 5;
 }
 
-static void open_chosen(const char *id)
-{
-    remember(id);
-    chrome_leave_front();
-    desktop_open_app(id);
-}
 
 void startmenu_run(void)
 {
@@ -428,7 +537,7 @@ void startmenu_run(void)
     if (!vga_wm_on()) return;
     wm_busy(1);
     geometry();
-    g_qn = 0; g_q[0] = 0; g_focus = 0; g_sel = 0; g_top = 0; g_hrow = g_hcat = -1; g_hbtn = 0; g_dirty_part = 0;
+    g_qn = 0; g_q[0] = 0; g_fq[0] = 0; g_nf = 0; g_fwant = 0; g_focus = 0; g_sel = 0; g_top = 0; g_hrow = g_hcat = -1; g_hbtn = 0; g_dirty_part = 0;
     g_pwr = 0; g_pwh = -1;
     if (g_cat == C_REC && !g_nrecent) g_cat = C_ALL;
     build();
@@ -436,6 +545,12 @@ void startmenu_run(void)
     vga_wm_set_popup(P_x, P_y, P_w, P_h, sm_paint);
     while (!done) {
         int k = keyboard_getchar(), dirty = 0, i = -1, what;
+        if (k == -1 && g_qn >= 2 && g_fwant && get_ticks() - g_fwant >= 25u) {
+            g_fwant = 0;
+            g_nf = desktop_find_files(g_q, g_fres, 8);
+            strcpy(g_fq, g_q);
+            if (g_nf) { int keep = g_sel; build(); g_sel = keep; dirty = 1; }
+        }
         wm_pointer_update();
         mouse_get_px(&mx, &my);
         if (mx != lx || my != ly) {
@@ -465,6 +580,7 @@ void startmenu_run(void)
         } else if (c) {
             what = sm_hit(cx, cy, &i);
             if (what == 0) done = 1;
+            else if (what == 1 && (c & 2) && g_list[i] >= V_SET) { launch = g_list[i]; done = 1; }
             else if (what == 1 && (c & 2)) {
                 /* v0.9.10: right-click an app -- open it, or pin it to the
                    desktop, the taskbar, Favourites (Kyan: "pinning stuff to
@@ -520,16 +636,16 @@ void startmenu_run(void)
             else if (k == 0x147) g_sel = 0;
             else if (k == 0x14F) g_sel = g_nlist - 1;
             else if (k == 8) { if (g_qn) { g_q[--g_qn] = 0; g_sel = 0; g_top = 0; build(); } }
-            else if ((k == 4 || (kbd_ctrl() && (k == 'd' || k == 'D'))) && g_nlist) {
+            else if ((k == 4 || (kbd_ctrl() && (k == 'd' || k == 'D'))) && g_nlist && g_list[g_sel] < V_SET) {
                 int r = desktop_app_pin_toggle(desktop_app_id(g_list[g_sel]), 0);
                 toast_info(r > 0 ? "Put on the desktop" : r == 0 ? "Taken off the desktop" : "The desktop is full");
             }
-            else if ((k == 20 || (kbd_ctrl() && (k == 't' || k == 'T'))) && g_nlist) {     /* v0.9.10 */
+            else if ((k == 20 || (kbd_ctrl() && (k == 't' || k == 'T'))) && g_nlist && g_list[g_sel] < V_SET) {     /* v0.9.10 */
                 extern int desktop_tb_pin_toggle(const char *id);
                 int r = desktop_tb_pin_toggle(desktop_app_id(g_list[g_sel]));
                 toast_info(r > 0 ? "Pinned to the taskbar" : r == 0 ? "Unpinned from the taskbar" : "The taskbar holds 8 pins -- unpin one first");
             }
-            else if ((k == 6 || (kbd_ctrl() && (k == 'f' || k == 'F'))) && g_nlist) {
+            else if ((k == 6 || (kbd_ctrl() && (k == 'f' || k == 'F'))) && g_nlist && g_list[g_sel] < V_SET) {
                 int r = desktop_app_pin_toggle(desktop_app_id(g_list[g_sel]), 1);
                 toast_info(r > 0 ? "Added to Favourites" : r == 0 ? "Taken out of Favourites" : "Favourites is full");
                 if (g_cat == C_FAV) build();
@@ -547,7 +663,7 @@ void startmenu_run(void)
     g_pwr = 0;
     vga_wm_set_popup(0, 0, 0, 0, 0);
     wm_busy(0);
-    if (launch >= 0) open_chosen(desktop_app_id(launch));
+    if (launch >= 0) open_item(launch);
     else if (lock) desktop_lock_screen();
     else if (pwr >= 0) power_do(pwr);
 }

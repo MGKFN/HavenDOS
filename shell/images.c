@@ -316,6 +316,7 @@ void images_desktop_start(void)
     extern int cfg_perf_mode(void);
     extern int vfs_exists(const char *name);
     if (cfg_perf_mode()) { vga_wm_set_lite(1); return; }
+    { extern int wallpaper_default_once(void); wallpaper_default_once(); }   /* v0.9.19 */
     const char *p = cfg_wall_img();
     if (!p || !p[0] || vga_wm_has_wallpaper()) return;
     {   /* v0.9.15: a built-in one is drawn, not read */

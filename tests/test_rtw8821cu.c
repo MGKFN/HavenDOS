@@ -615,6 +615,19 @@ int main(void)
     rtwu_map_queues(4);
     ok("4 endpoints: management on the fourth (EXTRA), H2C on the first", g_qsel_ep[QSEL_MGMT] == 3 && g_qsel_ep[QSEL_H2C] == 0 && g_qsel_ep[0] == 2);
 
+    printf("\n  which interface is the Wi-Fi\n");
+    {
+        /* 0bda:c820 as the friend's PC saw it: Bluetooth (E0) on 0 and 1, Wi-Fi (FF) on 2 */
+        const rtwu_if_t combo[] = { { 0, 0, 3, 0xe0 }, { 1, 0, 0, 0xe0 }, { 1, 1, 2, 0xe0 }, { 1, 2, 2, 0xe0 }, { 2, 0, 5, 0xff } };
+        ok("the Wi-Fi + Bluetooth combo (0bda:c820): interface 2, not Bluetooth's 0", rtwu_pick_iface(combo, 5) == 2);
+        const rtwu_if_t solo[] = { { 0, 0, 4, 0xff } };
+        ok("a Wi-Fi-only stick: its one interface", rtwu_pick_iface(solo, 1) == 0);
+        const rtwu_if_t odd[] = { { 0, 0, 3, 0xe0 }, { 1, 0, 0, 0xe0 } };
+        ok("no vendor interface among several: none chosen (interface 0 is the fallback)", rtwu_pick_iface(odd, 2) == -1);
+        const rtwu_if_t alt[] = { { 0, 0, 0, 0xff }, { 0, 1, 4, 0xff } };
+        ok("only alternate 0 counts", rtwu_pick_iface(alt, 2) == 0);
+    }
+
     printf("\n  the efuse\n");
     {
         make_efuse(0x22, 1);

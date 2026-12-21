@@ -937,8 +937,37 @@ static void pump(uint32_t ms, volatile int *flag)
     }
 }
 
+/* ── which interface is the Wi-Fi (the combo sticks carry Bluetooth too) ── */
+typedef struct { uint8_t num, alt, nep, cls; } rtwu_if_t;
+static rtwu_if_t g_ifs[16]; static int g_nifs;
+/* the first alternate-0 interface that is vendor-specific (class FF) with
+   room for 1 IN + 2 OUT; else a lone interface; else -1 */
+int rtwu_pick_iface(const rtwu_if_t *v, int n)
+{
+    int alt0 = 0, only = -1;
+    for (int i = 0; i < n; i++) {
+        if (v[i].alt) continue;
+        alt0++; only = v[i].num;
+        if (v[i].cls == 0xff && v[i].nep >= 3) return v[i].num;
+    }
+    return alt0 == 1 ? only : -1;
+}
+static void if_seen(void *ctx, uint8_t num, uint8_t alt, uint8_t nep, uint8_t cls, uint8_t sub, uint8_t proto)
+{
+    (void)ctx; (void)sub; (void)proto;
+    if (g_nifs >= 16) return;
+    g_ifs[g_nifs].num = num; g_ifs[g_nifs].alt = alt; g_ifs[g_nifs].nep = nep; g_ifs[g_nifs].cls = cls;
+    g_nifs++;
+}
+
 /* ── finding the adapter, and the CD-drive mode ───────────────────────── */
 #ifndef RTWU_TEST
+/* v0.9.18.11: WHICH INTERFACE. The friend's stick, 0bda:c820, is the
+   Wi-Fi + Bluetooth combo: interface 0 (and 1) are Bluetooth, class E0,
+   and the Wi-Fi is a vendor-specific interface (class FF) further on --
+   Linux binds rtw8821cu to exactly that (USB_DEVICE_AND_INTERFACE_INFO
+   ..., 0xff, 0xff, 0xff). 0.9.18.7 claimed interface 0 and found the
+   Bluetooth endpoints: one bulk OUT, so "not an adapter". */
 static int find_card(void)
 {
     if (dev()) return 1;
@@ -947,15 +976,32 @@ static int find_card(void)
         const usb_dev_t *d = usb_device(i);
         if (!d || !d->valid || !rtwu_is_id(d->vendor, d->product)) continue;
         usb_dev_t *w = (usb_dev_t *)d;
-        if (usb_claim_interface(w, d->cfgidx, 0, 0) < 0) { klog(KLOG_WARN, "rtw: %4x:%4x would not give its interface", d->vendor, d->product); continue; }
+        g_nifs = 0;
+        int wif = 0;
+        if (usb_survey_config(w, d->cfgidx, if_seen, 0) >= 0) {
+            int p = rtwu_pick_iface(g_ifs, g_nifs);
+            if (p >= 0) wif = p;
+        }
+        int rc = usb_claim_interface(w, d->cfgidx, (uint8_t)wif, 0);
+        if (rc < 0 && d->config) {
+            /* beside the Bluetooth endpoints it did not fit: select the
+               configuration again with only the Wi-Fi interface in it */
+            w->config = 0;
+            rc = usb_claim_interface(w, d->cfgidx, (uint8_t)wif, 0);
+        }
+        if (rc < 0) { klog(KLOG_WARN, "rtw: %4x:%4x would not give its interface %d (%d)", d->vendor, d->product, wif, rc); continue; }
         g_ep_in = 0; g_nout = 0;
         for (int k = 0; k < d->nep; k++) {
             const usb_ep_t *e = &d->ep[k];
-            if (e->iface != 0 || (e->attr & 3) != USB_EP_BULK) continue;
+            if (e->iface != wif || (e->attr & 3) != USB_EP_BULK) continue;
             if (e->addr & 0x80) { if (!g_ep_in) { g_ep_in = e->addr; g_mps_in = e->mps ? e->mps : 512; } }
             else if (g_nout < 4) { g_ep_out[g_nout] = e->addr; g_mps_out[g_nout] = e->mps ? e->mps : 512; g_nout++; }
         }
-        if (!g_ep_in || g_nout < 2) { klog(KLOG_WARN, "rtw: %4x:%4x: %d send endpoints, no receive one?", d->vendor, d->product, g_nout); continue; }
+        if (!g_ep_in || g_nout < 2) {
+            klog(KLOG_WARN, "rtw: %4x:%4x interface %d: %d send endpoints, %s receive one", d->vendor, d->product, wif, g_nout, g_ep_in ? "a" : "no");
+            continue;
+        }
+        klog(KLOG_INFO, "rtw: %4x:%4x Wi-Fi on interface %d (of %d), in %2x, %d out", d->vendor, d->product, wif, g_nifs, g_ep_in, g_nout);
         g_idx = i; g_gen = d->gen;
         rtwu_map_queues(g_nout);
         return 1;

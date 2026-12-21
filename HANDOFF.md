@@ -1,10 +1,22 @@
-# HavenDOS — handoff, 20 December 2026
+# HavenDOS — handoff, 21 December 2026
 
-Current release: **v0.9.18.10** (Stable, GitHub's Latest) (codename "Hypnos"),
+Current release: **v0.9.18.11** (Stable, GitHub's Latest) (codename "Hypnos"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 beta x64-0.9.18 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
+
+## v0.9.18.11 (21 Dec 2026): Realtek combo stick, the right interface
+
+The friend's stick on 0.9.18.10: `wifi start` listed 0BDA:C820 (an ID we
+know) as class E0, 3 endpoints, then "No Realtek RTL8821CU adapter". It is
+the Wi-Fi + Bluetooth combo: interfaces 0/1 are Bluetooth (E0), Wi-Fi is a
+class FF interface further on (Linux matches 0xff/0xff/0xff). find_card()
+claimed interface 0 and saw one bulk OUT. Now it surveys the configuration
+(usb_survey_config), takes the first alt-0 class-FF interface with 3+
+endpoints (rtwu_pick_iface, unit-tested), claims it beside Bluetooth (or
+re-selects the configuration with only it if that does not fit), and logs
+"rtw: ... Wi-Fi on interface N". Still not past this point on hardware.
 
 ## v0.9.18.10 (20 Dec 2026): smooth pointer, music during copies
 

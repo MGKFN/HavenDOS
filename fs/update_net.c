@@ -41,7 +41,11 @@ static uint8_t  g_json[160 * 1024];   /* five releases, notes included */
 static int      g_last_http;          /* the last status or HTTP_ERR_* */
 static int      g_last_len;           /* bytes that last request brought */
 
-int upd_net_last_error(void) { return g_last_http; }
+static int      g_no_release;         /* the list came, with nothing for us */
+
+/* 0 when GitHub answered and had no release for this system: the caller
+   says that rather than "could not be reached: HTTP 200" */
+int upd_net_last_error(void) { return g_no_release ? 0 : g_last_http; }
 const char *upd_net_tag(void) { return g_tag; }
 
 static int net_probe(void)
@@ -68,10 +72,8 @@ static const char *tag_ver(const char *t)
     if (!memcmp(t, "x64-", 4)) return t + 4;
     return t;
 }
-static int find_tag(const char *j, int n)
+static int find_tag(const char *j, int n, int want64)
 {
-    extern int ver_wants_x64(void);
-    int want64 = ver_wants_x64();
     static const char key[] = "\"tag_name\"";
     char cand[sizeof g_tag];
     int found = 0;
@@ -124,9 +126,48 @@ static int net_manifest(upd_manifest_t *m)
     char url[256];
     int n = 0;
     g_tag[0] = 0;
+    extern int ver_wants_x64(void);
+    int want64 = ver_wants_x64();
+    g_no_release = 0;
     if (!get(API_URL, g_json, (int)sizeof g_json - 1, &n, 0)) return UPDM_E_READ;
     g_json[n] = 0;
-    if (!find_tag((const char *)g_json, n)) return UPDM_E_READ;
+    /* 22 Dec 2026: GitHub's list put the five 32-bit releases of one day
+       above every x64- one, so a 64-bit system found no tag at all and said
+       "GitHub could not be reached: HTTP 200". A 64-bit system now also
+       takes the newest ordinary release's number and asks for x64-<it>
+       directly; the list's own x64- tag is the fallback. */
+    char t64[sizeof g_tag];
+    t64[0] = 0;
+    if (want64 && find_tag((const char *)g_json, n, 1)) strcpy(t64, g_tag);
+    if (want64 && find_tag((const char *)g_json, n, 0)) {
+        const char *v = tag_ver(g_tag);
+        if (!t64[0] || ver_cmp(v, tag_ver(t64)) > 0) {
+            char direct[sizeof g_tag];
+            strcpy(direct, "x64-");
+            strncat(direct, v, sizeof direct - 5);
+            strcpy(g_tag, direct);
+            strcpy(url, DL_PREFIX); strcat(url, g_tag); strcat(url, "/update.inf");
+            if (get(url, g_json, (int)sizeof g_json - 1, &n, 0)) {
+                g_json[n] = 0;
+                return upd_manifest_parse((const char *)g_json, (uint32_t)n, m);
+            }
+        }
+        g_tag[0] = 0;
+        if (!t64[0]) {
+            /* no 64-bit build of it yet (it is published minutes after) */
+            if (g_last_http == 200 || g_last_http == 404) g_no_release = 1;
+            return UPDM_E_READ;
+        }
+        strcpy(g_tag, t64);
+    } else if (!want64 && !find_tag((const char *)g_json, n, 0)) {
+        g_no_release = 1;
+        return UPDM_E_READ;
+    } else if (want64 && t64[0]) {
+        strcpy(g_tag, t64);
+    } else if (want64) {
+        g_no_release = 1;
+        return UPDM_E_READ;
+    }
     strcpy(url, DL_PREFIX); strcat(url, g_tag); strcat(url, "/update.inf");
     if (!get(url, g_json, (int)sizeof g_json - 1, &n, 0)) return UPDM_E_READ;
     g_json[n] = 0;

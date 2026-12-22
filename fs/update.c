@@ -395,6 +395,10 @@ static void cmd_update_inner(void) {
     step("Reading update manifest...");
     mc = src->manifest(&man);
     if (mc != UPDM_OK) {
+        extern int upd_net_last_error(void) __attribute__((weak));
+        if (src->kind == UPD_SRC_NET && upd_net_last_error && upd_net_last_error() == 0)
+            err("GitHub has no release for this system yet.");
+        else
         err(upd_manifest_strerror(mc));
         UC_DIM;
         if (src->kind == UPD_SRC_ESP) {
@@ -431,6 +435,7 @@ static void cmd_update_inner(void) {
             if (mc != UPDM_OK) {
                 extern const char *http_strerror(int);
                 int e = upd_net_last_error();
+                if (e == 0) { err("GitHub has no release for this system yet."); vga_puts("\n"); goto done; }
                 err("GitHub could not be reached:");
                 UC_DIM; vga_puts("  ");
                 if (e < 0) vga_puts(http_strerror(e));
@@ -907,7 +912,8 @@ int upd_check(upd_check_t *out)
             extern const char *http_strerror(int);
             int e = upd_net_last_error();
             strcpy(out->why, "GitHub could not be reached: ");
-            if (e < 0) strncat(out->why, http_strerror(e), sizeof out->why - 32);
+            if (e == 0) strcpy(out->why, "GitHub has no release for this system yet.");
+            else if (e < 0) strncat(out->why, http_strerror(e), sizeof out->why - 32);
             else { char b[12]; utoa((uint32_t)e, b, 10); strcat(out->why, "HTTP "); strcat(out->why, b); }
         }
         out->state = UPDC_BAD;
@@ -929,7 +935,8 @@ int upd_check(upd_check_t *out)
                     extern const char *http_strerror(int);
                     int e = upd_net_last_error();
                     strcpy(out->why, "GitHub could not be reached: ");
-                    if (e < 0) strncat(out->why, http_strerror(e), sizeof out->why - 32);
+                    if (e == 0) strcpy(out->why, "GitHub has no release for this system yet.");
+                    else if (e < 0) strncat(out->why, http_strerror(e), sizeof out->why - 32);
                     else { char b[12]; utoa((uint32_t)e, b, 10); strcat(out->why, "HTTP "); strcat(out->why, b); }
                     out->state = UPDC_BAD;
                     return out->state;

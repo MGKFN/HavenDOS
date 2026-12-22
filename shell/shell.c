@@ -3293,6 +3293,34 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
             }
         }
     }
+    else if(!strcmp(cmd,"update") && !strcmp(arg1,"arch")){
+        /* 0.9.19.8: 32-bit or 64-bit kernel from the next `update` on.
+           Kyan (card, 22 Dec): 64-bit is offered, never forced. */
+        extern int ver_arch_pref(void), ver_set_arch_pref(int);
+        extern int ver_cpu_has_lm(void), ver_wants_x64(void);
+        if(!arg2[0]){
+            vga_printf("This kernel is %s. `update` takes the %s kernel%s.\n",
+                       HAVENDOS_ARCH_BITS == 64 ? "64-bit" : "32-bit",
+                       ver_wants_x64() ? "64-bit" : "32-bit",
+                       ver_arch_pref() ? " (your choice, /boot/arch.inf)" : "");
+            vga_puts(ver_cpu_has_lm() ? "This processor runs both.\n"
+                                      : "This processor runs 32-bit only.\n");
+            vga_puts("Change it: update arch 64 | 32 | auto, then `update`.\n");
+        } else {
+            int b = !strcmp(arg2,"64") ? 64 : !strcmp(arg2,"32") ? 32
+                  : !strcmp(arg2,"auto") ? 0 : -1;
+            if(b < 0) vga_puts("update arch 64, 32 or auto.\n");
+            else if(b == 64 && !ver_cpu_has_lm())
+                vga_puts("This processor cannot run 64-bit code. Nothing changed.\n");
+            else if(!ver_set_arch_pref(b))
+                vga_puts("Could not save it: /boot/arch.inf would not write "
+                         "(a live ISO keeps no settings).\n");
+            else
+                vga_printf("Saved. `update` now takes the %s kernel; your files and "
+                           "apps stay, and `rollback` goes back.\n",
+                           ver_wants_x64() ? "64-bit" : "32-bit");
+        }
+    }
     else if(!strcmp(cmd,"update")){
         cmd_update();
     }

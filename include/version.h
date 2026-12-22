@@ -335,11 +335,10 @@
    this file (tools/release_names.py, make_version.py) take the FIRST
    definition of each name, which is the 32-bit line's above; the beta's
    own manifest is written by `make_iso_manifest.py --x64`. */
+/* 22 Dec 2026, 0.9.19.8: the 64-bit kernel is Stable too, on the same
+   channel as the 32-bit one -- the two are architectures of one release.
+   (It was "Beta (64-bit)", CH20, from 0.9.17.1 to 0.9.19.7.) */
 #ifdef __x86_64__
-#undef  HAVENDOS_CHANNEL
-#define HAVENDOS_CHANNEL     "Beta (64-bit)"
-#undef  HAVENDOS_CHANNEL_ID
-#define HAVENDOS_CHANNEL_ID  20
 #define HAVENDOS_ARCH        "x86_64"
 #define HAVENDOS_ARCH_BITS   64
 #else

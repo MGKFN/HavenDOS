@@ -1002,10 +1002,14 @@ const cmddoc_t cmddb[] = {
       "files in place from Windows or Linux. `update channel` shows which "
       "channel this system follows (Beta, Public Beta, Release Preview, "
       "Stable); `update channel stable` changes it -- an update on a less "
-      "stable channel is then refused, by name.",
+      "stable channel is then refused, by name. `update arch 64` moves a "
+      "32-bit install to the 64-bit kernel at the next update (files and "
+      "apps stay); `update arch 32` goes back.",
       "update\tinstall a newer kernel from a stick, the ESP or a CD\n"
       "update channel\tshow which channel this system follows\n"
-      "update channel stable\ttake only Stable updates from now on",
+      "update channel stable\ttake only Stable updates from now on\n"
+      "update arch\tshow whether updates are 32-bit or 64-bit\n"
+      "update arch 64\tswitch to the 64-bit kernel at the next update",
       "rollback install" },
 
     { "rollback", NULL, CDB_DISKS,

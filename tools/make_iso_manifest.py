@@ -31,8 +31,8 @@ def read_version(header):
 
 
 def main():
-    # --x64: the 64-bit beta (Makefile.x64). Its manifest names the Beta
-    # channel and arch=x86_64 whatever the 32-bit line in version.h is on.
+    # --x64: the 64-bit kernel (Makefile.x64). Its manifest adds
+    # arch=x86_64; the channel is version.h's, as for 32-bit.
     args = sys.argv[1:]
     x64 = "--x64" in args
     args = [a for a in args if a != "--x64"]
@@ -65,7 +65,8 @@ def main():
     if x64:
         if data[4] != 2 or data[18] != 0x3E:
             sys.exit("make_iso_manifest: --x64 but %s is not an x86-64 ELF" % kernel)
-        f["channel"] = 20
+        # 0.9.19.8: 64-bit is Stable; the channel is version.h's, as for
+        # 32-bit (it was forced to 20, the Beta channel, until 0.9.19.7).
     text += "channel=CH%02d\nlevel=%d\n" % (f["channel"], f["level"])
     if x64:
         # Updaters from before the 64-bit beta ignore this key; later ones

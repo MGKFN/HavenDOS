@@ -52,9 +52,9 @@ SHARED_HDRS = include/font8x8_ext.h include/retro_images.h include/grub_embed.h 
               include/grub_disk_embed.h include/grub_efi_embed.h
 
 VER := $(shell sed -n 's/^\#define[[:space:]]*HAVENDOS_VER_NUM[[:space:]]*"\([^"]*\)".*/\1/p' include/version.h)
-ISO64 := HavenDOS-$(VER)-x64-beta.iso
+ISO64 := HavenDOS-$(VER)-x64.iso
 
-.PHONY: all kernel iso clean
+.PHONY: dual all kernel iso clean
 all: iso
 kernel: $(B)/havendos64.elf
 
@@ -96,6 +96,10 @@ $(B)/mpy/lib/libm/%.o: third_party/micropython/lib/libm/%.c
 $(B)/mpy/%.o: third_party/micropython/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(MPYFLAGS) -c $< -o $@
+# The generated headers decide which modules exist (moduledefs.h names
+# `haven`): without this a tree built before 0.9.19.1 kept a MicroPython
+# that had no `haven`, and every App Library app stopped at its import.
+$(MPY_OBJS): $(wildcard third_party/micropython/genhdr/*.h third_party/micropython/port/*.h)
 $(LIBMPY): $(MPY_OBJS)
 	@rm -f $@
 	ar rcs $@ $^
@@ -136,11 +140,24 @@ iso: $(B)/havendos64.elf
 	python3 tools/x64_isodir.py isodir $(B)/isodir $(B)/havendos64.elf
 	python3 tools/make_iso_manifest.py --x64 $(B)/isodir/boot/havendos.elf include/version.h $(B)/isodir/update.inf
 	grub-mkrescue -o $(ISO64) $(B)/isodir
-	@echo "64-bit beta ISO: $(ISO64) ($$(du -h $(ISO64) | cut -f1))"
+	@echo "64-bit ISO: $(ISO64) ($$(du -h $(ISO64) | cut -f1))"
 	python3 tools/check_iso_bootable.py $(ISO64)
+
+# ── 0.9.19.8: the Stable ISO, both kernels (run after the 32-bit `make`,
+#    which leaves isodir/ with its kernel and update.inf). GRUB picks the
+#    64-bit kernel where the processor can run it. ──
+DUALISO := HavenDOS-$(VER)-dual.iso
+dual: $(B)/havendos64.elf
+	@test -f isodir/boot/havendos.elf -a -f isodir/update.inf || { echo "dual: run the 32-bit make first"; exit 1; }
+	cp -f $(B)/havendos64.elf $(B)/hdos64.elf
+	python3 tools/make_iso_manifest.py --x64 $(B)/hdos64.elf include/version.h $(B)/upd64.inf
+	python3 tools/x64_isodir.py --dual isodir $(B)/dualdir $(B)/hdos64.elf $(B)/upd64.inf
+	grub-mkrescue -o $(DUALISO) $(B)/dualdir
+	@echo "ISO with both kernels: $(DUALISO) ($$(du -h $(DUALISO) | cut -f1))"
+	python3 tools/check_iso_bootable.py $(DUALISO)
 
 clean:
 	rm -rf build64
-	rm -f HavenDOS-*-x64-beta.iso
+	rm -f HavenDOS-*-x64.iso HavenDOS-*-x64-beta.iso HavenDOS-*-dual.iso
 
 -include $(OBJS2:.o=.d) $(OBJS1:.o=.d)

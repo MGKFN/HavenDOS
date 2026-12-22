@@ -98,6 +98,8 @@ static void describe(void) {
                          c->state == UPDC_ARCH ? "64-bit only: " : "Other channel: ");
         strncat(g_status, c->version, 20);
         if (c->codename[0]) { strcat(g_status, " \""); strncat(g_status, c->codename, 20); strcat(g_status, "\""); }
+        if (c->arch == 64 && HAVENDOS_ARCH_BITS != 64) strcat(g_status, " (64-bit)");
+        if (c->arch != 64 && HAVENDOS_ARCH_BITS == 64) strcat(g_status, " (32-bit)");
         if (c->state == UPDC_NEWER) strcat(g_status, " is ready to install");
         strncpy(g_detail, c->source, 40);
         {
@@ -110,7 +112,7 @@ static void describe(void) {
         strcat(g_detail, c->signed_ == 1 ? "signed by Tech Haven Studios" :
                          c->signed_ == 0 ? "not signed" : "damaged signature");
         if (c->state == UPDC_CHANNEL) strcpy(g_detail, "It is on a less stable channel than this system follows (update channel).");
-        if (c->state == UPDC_ARCH) strcpy(g_detail, "It is the 64-bit beta, and this processor cannot run 64-bit code.");
+        if (c->state == UPDC_ARCH) strcpy(g_detail, "It is the 64-bit kernel, and this processor cannot run 64-bit code.");
         break;
     }
 }
@@ -128,7 +130,18 @@ static uint32_t vga_rgb(const pxui_theme_t *t, uint8_t c) {
 }
 
 /* the buttons, set by render() and read by the loop */
-static prect_t b_check, b_update, b_back, b_restart;
+static prect_t b_check, b_update, b_back, b_restart, b_arch;
+
+/* 0.9.19.8, Kyan (card, 22 Dec): 64-bit is offered, never forced. A
+   32-bit install on a processor that can run 64-bit gets a button; it
+   saves the choice (/boot/arch.inf) and checks again, and Update now
+   then installs the 64-bit kernel of the same release. Files, settings,
+   /APPS and /FIRMWARE stay -- only /boot/havendos.elf changes, and the
+   32-bit kernel is kept for Roll back. */
+static int can_offer_64(void) {
+    return HAVENDOS_ARCH_BITS != 64 && ver_cpu_has_lm() && !ver_wants_x64() &&
+           !(g_checked && g_chk.state == UPDC_NOT_INSTALLED);
+}
 static pxui_in_t g_in;              /* the loop's input, for the buttons' hover and clicks */
 static int g_act;
 
@@ -174,6 +187,12 @@ static void render(void) {
         if (pxui_button(b_update, l[1], 1, !g_busy && g_checked && g_chk.state == UPDC_NEWER && g_chk.signed_ >= 0, in)) g_act = 2;
         if (pxui_button(b_back, l[2], 0, !g_busy && upd_have_backup(), in)) g_act = 3;
         if (pxui_button(b_restart, l[3], 0, !g_busy && g_done_ok, in)) g_act = 4;
+        if (can_offer_64()) {
+            const char *s64 = "Switch to 64-bit";
+            b_arch.w = pxui_text_w(s64) + 32; b_arch.h = bh; b_arch.y = y;
+            b_arch.x = card.x + card.w - 16 - b_arch.w;
+            if (pxui_button(b_arch, s64, 0, !g_busy, in)) g_act = 5;
+        }
     }
 
     /* the progress bar and the log */
@@ -288,6 +307,17 @@ void app_updates(void)
         if (act == 2) do_run(0);
         if (act == 3) do_run(1);
         if (act == 4) machine_reset();
+        if (act == 5) {
+            if (ver_set_arch_pref(64)) {
+                g_done_ok = 0; do_check();
+                if (g_chk.state == UPDC_NEWER)
+                    strcpy(g_detail, "Update now installs the 64-bit kernel. Your files and apps stay; Roll back returns to 32-bit.");
+            } else {
+                strcpy(g_status, "Could not save the choice.");
+                strcpy(g_detail, "/boot/arch.inf would not write. `update arch 64` in the Terminal says more.");
+                g_checked = 1;
+            }
+        }
         memset(&in, 0, sizeof in);
     }
 }

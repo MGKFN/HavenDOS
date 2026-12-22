@@ -98,6 +98,34 @@ jobs:
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
         run: sudo make test
 
+      # 0.9.20 (Kyan, 22 Dec 2026: "64 goes STABLE"): the Stable ISO holds
+      # both kernels. GRUB's `cpuid -l` boots the 64-bit one where the
+      # processor can run it, so an install from it is 64-bit there and
+      # 32-bit everywhere else (tools/x64_isodir.py --dual). It replaces
+      # HavenDOS-<ver>.iso before the bundle and the publish pick it up.
+      # update.inf/havendos.elf below stay the 32-bit pair: the 64-bit pair
+      # is the x64-<ver> release (.github/workflows/beta-x64.yml).
+      - name: 64-bit kernel, and the ISO with both kernels
+        if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
+        env:
+          HAVENDOS_SIGN_KEY: ${{ secrets.HAVENDOS_SIGN_KEY }}
+        run: |
+          ver="${{ steps.v.outputs.ver }}"
+          sudo --preserve-env=HAVENDOS_SIGN_KEY make -f Makefile.x64 kernel
+          sudo --preserve-env=HAVENDOS_SIGN_KEY make -f Makefile.x64 dual
+          grep -q '^arch=x86_64' build64/upd64.inf || { echo "::error::upd64.inf does not say arch=x86_64"; exit 1; }
+          sudo cp -f "HavenDOS-$ver-dual.iso" "HavenDOS-$ver.iso"
+          sudo python3 tools/check_iso_version.py "HavenDOS-$ver.iso"
+
+      - name: The ISO boots the 64-bit kernel on a 64-bit processor
+        if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
+        env:
+          GRUB_WAIT: "25"
+          SHOTS: ${{ runner.temp }}/dual_smoke
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends qemu-system-x86 python3-pil python3-numpy
+          python3 harness/x64_smoke.py "HavenDOS-${{ steps.v.outputs.ver }}.iso"
+
       - name: MT7902 firmware is linux-firmware's
         # v0.9.15.6: the copies in firmware/mediatek came from a third-party
         # repository; this compares them with linux-firmware itself, which

@@ -32,6 +32,8 @@ int         ver_channel(void);                   /* this build's */
 int         ver_subscription(void);
 int         ver_cpu_has_lm(void);                /* the CPU can run x86-64 */
 int         ver_arch_ok(int arch);               /* 0 (32-bit) or 64 runs here */
-int         ver_wants_x64(void);                 /* take the 64-bit beta's releases */
+int         ver_wants_x64(void);                 /* take the 64-bit line's releases */
+int         ver_arch_pref(void);                 /* /boot/arch.inf: 64, 32 or 0 (default) */
+int         ver_set_arch_pref(int bits);         /* 64, 32, or 0 = default; 1 = saved */
 int         ver_set_subscription(int ch);        /* 1 saved, 0 could not */
 #endif

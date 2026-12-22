@@ -661,11 +661,24 @@ static const upd_source_t SRC_USB = {
    zero, which is the honest record of what can be checked. */
 
 static uint32_t g_cd_lba, g_cd_size;
+/* 0.9.19.8: the ISO carries both kernels -- /boot/havendos.elf (32-bit,
+   manifest /update.inf) and /boot/hdos64.elf (64-bit, /upd64.inf; 8.3
+   names, so plain ISO 9660 cannot mangle them into each other). A system
+   on the 64-bit line takes the 64-bit pair when the disc has it. */
+static int g_cd64;
 
 static int cd_src_probe(void)
 {
+    extern int ver_wants_x64(void);
     if(!atapi_init())   return 0;
     if(!iso9660_init()) return 0;
+    g_cd64 = 0;
+    if(ver_wants_x64() &&
+       (iso9660_find("/boot/hdos64.elf", &g_cd_lba, &g_cd_size) ||
+        iso9660_find("/BOOT/HDOS64.ELF", &g_cd_lba, &g_cd_size)) && g_cd_size){
+        g_cd64 = 1;
+        return 1;
+    }
     /* A disc with no kernel on it is not an update source, and finding
        that out here means the version screen is never drawn for one. */
     if(!iso9660_find("/boot/havendos.elf", &g_cd_lba, &g_cd_size) &&
@@ -689,8 +702,14 @@ static int cd_src_manifest(upd_manifest_t *m)
     int r, i;
 
     /* An ISO from 0.8.4 onward carries a real manifest. */
+    if(g_cd64){
+        r = iso9660_read_file("/upd64.inf", buf, sizeof buf - 1);
+        if(r < 1) r = iso9660_read_file("/UPD64.INF", buf, sizeof buf - 1);
+        if(r < 1) return UPDM_E_READ;      /* a 64-bit kernel with no manifest */
+    } else {
     r = iso9660_read_file("/update.inf", buf, sizeof buf - 1);
     if(r < 1) r = iso9660_read_file("/UPDATE.INF", buf, sizeof buf - 1);
+    }
     if(r > 0){
         int code = upd_manifest_parse((const char *)buf, (uint32_t)r, m);
         /* The ISO's own directory entry is the authority on length: a

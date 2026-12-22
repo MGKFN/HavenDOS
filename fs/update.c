@@ -414,7 +414,10 @@ static void cmd_update_inner(void) {
         char v[64];
         strncpy(v, man.version, 63); v[63] = 0; strip_nl(v);
         extern const upd_source_t UPD_SRC_NET_DESC __attribute__((weak));
-        if (src->kind != UPD_SRC_NET && ver_cmp(v, HAVENDOS_VERSION) <= 0 &&
+        /* 0.9.20: the same release for the other architecture IS newer
+           here -- it is what `update arch` asked for */
+        int other_arch = (man.arch == 64) != (HAVENDOS_ARCH_BITS == 64);
+        if (src->kind != UPD_SRC_NET && !other_arch && ver_cmp(v, HAVENDOS_VERSION) <= 0 &&
             &UPD_SRC_NET_DESC && UPD_SRC_NET_DESC.probe()) {
             UC_DIM;
             vga_puts("  That one is not newer -- asking GitHub instead.\n");
@@ -497,11 +500,11 @@ static void cmd_update_inner(void) {
         if (man.arch == 64) {
             UC_NORM; vga_puts("  Kernel  : ");
             update_color(VGA_LIGHT_CYAN, VGA_BLACK);
-            vga_puts("64-bit (x86-64) beta\n\n"); UC_NORM;
+            vga_puts("64-bit (x86-64)\n\n"); UC_NORM;
         }
         if (!ver_arch_ok(man.arch)) {
             update_color(VGA_LIGHT_RED, VGA_BLACK);
-            vga_puts("  This update is the 64-bit beta, and this processor cannot\n");
+            vga_puts("  This update is the 64-bit kernel, and this processor cannot\n");
             vga_puts("  run 64-bit code. Nothing was written.\n\n");
             UC_NORM;
             goto done;
@@ -510,13 +513,15 @@ static void cmd_update_inner(void) {
 
     /* ── Version check ── */
     if ((man.arch == 64) != (HAVENDOS_ARCH_BITS == 64)) {
-        /* v0.9.17.2: Stable 32-bit <-> the 64-bit beta, whatever the
-           numbers -- often the same release built twice. */
+        /* v0.9.17.2: 32-bit <-> 64-bit, whatever the numbers -- often the
+           same release built twice. 0.9.20: both are Stable; `update arch`
+           chooses (/boot/arch.inf). */
         UC_WARN;
         vga_puts(man.arch == 64
-                 ? "  This switches the system to the 64-bit beta kernel.\n"
-                   "  `update channel stable` and `update` switch back.\n\n"
-                 : "  This switches the system back to the 32-bit Stable kernel.\n\n");
+                 ? "  This switches the system to the 64-bit kernel. Your files\n"
+                   "  and apps stay. `rollback` or `update arch 32` goes back.\n\n"
+                 : "  This switches the system back to the 32-bit kernel.\n"
+                   "  `update arch 64` goes back to 64-bit.\n\n");
         UC_NORM;
         if (!confirm("  Switch kernels")) {
             vga_puts("  Update cancelled.\n\n");
@@ -912,7 +917,8 @@ int upd_check(upd_check_t *out)
         {
             char v[32]; strncpy(v, man.version, 31); v[31] = 0; strip_nl(v);
             extern const upd_source_t UPD_SRC_NET_DESC __attribute__((weak));
-            if (src->kind != UPD_SRC_NET && ver_cmp(v, HAVENDOS_VERSION) <= 0 &&
+            int other_arch = (man.arch == 64) != (HAVENDOS_ARCH_BITS == 64);
+            if (src->kind != UPD_SRC_NET && !other_arch && ver_cmp(v, HAVENDOS_VERSION) <= 0 &&
                 &UPD_SRC_NET_DESC && UPD_SRC_NET_DESC.probe()) {
                 upd_manifest_t nm;
                 if (src->release) src->release();
@@ -935,10 +941,11 @@ int upd_check(upd_check_t *out)
         strncpy(out->codename, man.codename, sizeof out->codename - 1);
         out->size = man.size;
         out->signed_ = man.have_sig;
+        out->arch = man.arch;
         out->cmp = ver_cmp(out->version, HAVENDOS_VERSION);
         /* v0.9.17.2: the same number built for the other architecture
-           (Stable 32-bit <-> the 64-bit beta) is a change worth taking,
-           not "up to date" -- it is how a system joins or leaves the beta. */
+           (32-bit <-> 64-bit) is a change worth taking, not "up to date"
+           -- it is how `update arch` switches. */
         if (out->cmp == 0 && (man.arch == 64) != (HAVENDOS_ARCH_BITS == 64))
             out->cmp = 1;
         out->channel_ok = ver_channel_accepts(ver_subscription(), man.channel);

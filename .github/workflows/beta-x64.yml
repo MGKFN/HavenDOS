@@ -1,23 +1,24 @@
-# The 64-bit beta: build, check and publish an x86-64 HavenDOS as a GitHub
-# PRE-release, beside the 32-bit Stable releases. 15 Dec 2026, Kyan: "make
-# an 64 bit test version and publish that as beta so we have an real beta
-# path for HavenDOS".
+# The 64-bit kernel's release: build, check and publish x86-64 HavenDOS as
+# the GitHub release x64-<version>, beside the 32-bit v<version>.
+#
+# 15 Dec 2026 it began as the 64-bit BETA (pre-releases, the Beta channel).
+# 22 Dec 2026, Kyan: "It's on par with 32 bit so 64 goes STABLE" -- from
+# 0.9.20 these are full releases on the Stable channel (version.h's, as for
+# 32-bit). They are never "Latest": that stays v<version>, whose ISO holds
+# both kernels (release.yml). This release carries what the updater
+# downloads on the 64-bit line -- update.inf and havendos.elf.
 #
 # Every push to main runs this, like the Release workflow, and it publishes
-# when the version in include/version.h has no 64-bit beta yet -- so each
-# Stable release gets its 64-bit beta of the same source. Running it by hand
-# rebuilds the current one and replaces its files.
+# when the version in include/version.h has no x64- release yet. Running it
+# by hand rebuilds the current one and replaces its files.
 #
-# The tag is x64-<version>, never v<version>: fs/update_net.c on a 32-bit
-# Stable system skips "x64-" tags, and every updater from before the beta
-# reads "x64-..." as no version at all, so the Stable update path never
-# offers this kernel. A system on the Beta channel with a 64-bit processor
-# takes these instead (ver_wants_x64 in kernel/verinfo.c).
-#
-# It never becomes "Latest" and the Release workflow leaves x64- tags as
-# pre-releases when it turns older ones into full releases.
+# The tag stays x64-<version>: fs/update_net.c takes x64- tags on a system
+# on the 64-bit line (ver_wants_x64 in kernel/verinfo.c) and v- tags on
+# every other. Updaters of 0.9.17 and 0.9.17.1 read "x64-0.9.20" as version
+# 64 and take it: on a Stable channel release that moves them to 64-bit,
+# which their processor runs or the kernel says so on screen.
 
-name: Beta (64-bit)
+name: 64-bit
 
 on:
   push:
@@ -49,7 +50,7 @@ jobs:
           echo "ver=$ver" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if gh release view "$tag" >/dev/null 2>&1; then echo "exists=1" >> "$GITHUB_OUTPUT"; else echo "exists=0" >> "$GITHUB_OUTPUT"; fi
-          echo "HavenDOS $ver 64-bit beta (tag $tag)"
+          echo "HavenDOS $ver 64-bit (tag $tag)"
 
       - name: Already published
         if: steps.v.outputs.exists == '1' && github.event_name == 'push'
@@ -80,7 +81,7 @@ jobs:
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
         env:
           SHOTS: ${{ runner.temp }}/x64_smoke
-        run: python3 harness/x64_smoke.py "HavenDOS-${{ steps.v.outputs.ver }}-x64-beta.iso"
+        run: python3 harness/x64_smoke.py "HavenDOS-${{ steps.v.outputs.ver }}-x64.iso"
 
       - name: Keep the screen of a failed boot
         if: failure()
@@ -90,36 +91,38 @@ jobs:
           path: ${{ runner.temp }}/x64_smoke
           if-no-files-found: ignore
 
-      - name: Publish as a pre-release
+      - name: Publish
         if: steps.v.outputs.exists == '0' || github.event_name == 'workflow_dispatch'
         run: |
           ver="${{ steps.v.outputs.ver }}"
           tag="${{ steps.v.outputs.tag }}"
-          iso="HavenDOS-$ver-x64-beta.iso"
+          iso="HavenDOS-$ver-x64.iso"
           mkdir -p dist64
           cp -f build64/isodir/update.inf dist64/update.inf
           cp -f build64/isodir/boot/havendos.elf dist64/havendos.elf
           grep -q '^arch=x86_64' dist64/update.inf || { echo "::error::update.inf does not say arch=x86_64"; exit 1; }
-          grep -q '^channel=CH20' dist64/update.inf || { echo "::error::update.inf is not on the Beta channel"; exit 1; }
+          ch=$(sed -n 's/^#define[[:space:]]*HAVENDOS_CHANNEL_ID[[:space:]]*\([0-9]*\).*/\1/p' include/version.h | head -1)
+          grep -q "^channel=CH$ch" dist64/update.inf || { echo "::error::update.inf is not on version.h's channel (CH$ch)"; exit 1; }
           notes=$(mktemp)
           {
-            echo "**64-bit beta. Not the normal HavenDOS: that is the latest Stable release.**"
+            echo "**HavenDOS $ver for 64-bit processors -- the files the updater downloads.**"
+            echo "To install or boot HavenDOS, use the ISO of [v$ver](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$ver): it holds both kernels and starts the 64-bit one on a 64-bit PC."
             echo ""
             echo "| File | For |"
             echo "|---|---|"
-            echo "| \`$iso\` | Booting it live (a Ventoy stick is fine) or installing -- BIOS and UEFI, Secure Boot off, a 64-bit processor |"
-            echo "| \`update.inf\`, \`havendos.elf\` | What HavenDOS's updater downloads on the Beta channel (\`update channel beta\`) |"
+            echo "| \`update.inf\`, \`havendos.elf\` | What HavenDOS's updater downloads on a 64-bit system, or after \`update arch 64\` / Updates' Switch to 64-bit. Signed. |"
+            echo "| \`$iso\` | The 64-bit kernel alone on an ISO, for testing |"
             echo ""
             echo "---"
             echo ""
-            cat changelogs/BETA-x64.md
+            cat changelogs/X64.md
           } > "$notes"
           files=("$iso" dist64/update.inf dist64/havendos.elf)
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${files[@]}" --clobber
-            gh release edit "$tag" --notes-file "$notes" --prerelease --latest=false
+            gh release edit "$tag" --notes-file "$notes" --prerelease=false --latest=false
           else
-            gh release create "$tag" "${files[@]}" --prerelease --latest=false \
-              --title "HavenDOS $ver 64-bit beta" --notes-file "$notes" --target "$GITHUB_SHA"
+            gh release create "$tag" "${files[@]}" --prerelease=false --latest=false \
+              --title "HavenDOS $ver (64-bit)" --notes-file "$notes" --target "$GITHUB_SHA"
           fi
           gh release view "$tag" --json url,isPrerelease,assets --jq '.url, .isPrerelease, (.assets[] | "  \(.name)  \(.size)")'

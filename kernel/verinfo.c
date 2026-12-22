@@ -166,14 +166,50 @@ int ver_arch_ok(int arch)
 }
 
 /* Which line of releases this system takes from GitHub (fs/update_net.c):
-   1 for the 64-bit beta's (tags "x64-<version>"), 0 for the ordinary ones.
-   The Beta channel and anything less stable IS the 64-bit beta, on a
-   processor that can run it; Stable is the 32-bit line -- also for a
-   64-bit beta system whose owner went back to Stable, which is how they
-   get off the beta. */
+   1 for the 64-bit line (tags "x64-<version>"), 0 for the 32-bit one.
+
+   22 Dec 2026, 0.9.19.8: 64-bit is Stable (Kyan: "it's on par with 32 bit
+   so 64 goes STABLE"). The two lines are now two architectures of one
+   release, not two channels, so the choice no longer rides on the channel:
+
+     /boot/arch.inf says 64 or 32   that, on a processor that can run it
+                                    (`update arch 64|32`, Updates' switch)
+     else a 64-bit kernel           stays 64-bit, on any channel
+     else a 32-bit kernel           stays 32-bit on Stable; the Beta
+                                    channel still means "try 64-bit", as
+                                    it did while 64-bit was the beta */
 int ver_wants_x64(void)
 {
-    return ver_subscription() < 50 && ver_cpu_has_lm();
+    int p;
+    if(!ver_cpu_has_lm()) return 0;
+    p = ver_arch_pref();
+    if(p == 64) return 1;
+    if(p == 32) return 0;
+    if(HAVENDOS_ARCH_BITS == 64) return 1;
+    return ver_subscription() < 50;
+}
+
+/* /boot/arch.inf: "arch=64" or "arch=32"; missing or anything else = 0,
+   follow the default above. A live ISO keeps no settings, so it writes
+   nothing and stays on the default. */
+#define ARCH_FILE "/boot/arch.inf"
+int ver_arch_pref(void)
+{
+    char b[32]; int n = vfs_read(ARCH_FILE, b, sizeof b - 1), i;
+    if(n <= 0) return 0;
+    b[n] = 0;
+    for(i = 0; b[i]; i++){
+        if(b[i] == '6' && b[i+1] == '4') return 64;
+        if(b[i] == '3' && b[i+1] == '2') return 32;
+    }
+    return 0;
+}
+int ver_set_arch_pref(int bits)
+{
+    const char *t = bits == 64 ? "arch=64\n" : bits == 32 ? "arch=32\n" : "arch=auto\n";
+    int n = 0;
+    while(t[n]) n++;
+    return vfs_write(ARCH_FILE, t, (uint32_t)n) == n;
 }
 
 int ver_subscription(void)

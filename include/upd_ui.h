@@ -22,7 +22,7 @@ int upd_have_backup(void);
 #define UPDC_SAME          4
 #define UPDC_OLDER         5
 #define UPDC_CHANNEL       6   /* on a less stable channel than this system follows */
-#define UPDC_ARCH          7   /* the 64-bit beta, on a processor that cannot run it */
+#define UPDC_ARCH          7   /* a 64-bit kernel, on a processor that cannot run it */
 
 typedef struct {
     int      state;
@@ -33,6 +33,7 @@ typedef struct {
     uint32_t size;
     int      cmp, channel_ok;
     int      signed_;          /* the manifest's have_sig: 1, 0, -1 */
+    int      arch;             /* 0.9.19.8: the manifest's arch, 0 (32-bit) or 64 */
 } upd_check_t;
 int upd_check(upd_check_t *out);
 

@@ -283,6 +283,10 @@ int iso9660_read_file(const char *path, uint8_t *buf, uint32_t max){
 
 #define VERINFO_NO_SYSTEM
 #include "../kernel/verinfo.c"       /* v0.9.7: ver_channel_parse, for channel= */
+/* 0.9.20: the CD source takes /boot/hdos64.elf on a system on the 64-bit
+   line (kernel/verinfo.c ver_wants_x64, outside VERINFO_NO_SYSTEM). */
+static int g_wants64 = 0;
+int ver_wants_x64(void){ return g_wants64; }
 #include "../fs/update_src.c"
 
 /* ── helpers ────────────────────────────────────────────────────────── */

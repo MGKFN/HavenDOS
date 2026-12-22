@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""x64_smoke.py -- the 64-bit beta boots to a shell and says it is 64-bit.
+"""x64_smoke.py -- the 64-bit kernel boots to a shell and says it is 64-bit.
 
-    python3 harness/x64_smoke.py HavenDOS-<ver>-x64-beta.iso
+    python3 harness/x64_smoke.py HavenDOS-<ver>-x64.iso (or the ISO with both kernels)
 
 The gate the Beta workflow (.github/workflows/beta-x64.yml) puts in front
 of a publish: GRUB loads the ELF64, boot/boot64.S reaches long mode, the
@@ -48,7 +48,7 @@ def check(ok, what):
 
 
 def main():
-    print("the 64-bit beta in QEMU (%s)" % os.path.basename(ISO))
+    print("the 64-bit kernel in QEMU (%s)" % os.path.basename(ISO))
     Q.kill_stale()
     shots = os.environ.get("SHOTS", "/tmp/x64_smoke")
     os.makedirs(shots, exist_ok=True)
@@ -68,7 +68,7 @@ def main():
         check(True, "GRUB loaded the ELF64 and the shell prompt came up")
         q.line("ver"); time.sleep(3)
         s = q.screen()
-        check("Beta (64-bit)" in s and "64-bit x86-64" in s, "`ver` names the 64-bit beta")
+        check("64-bit x86-64" in s, "`ver` names the 64-bit kernel")
         q.line("cls"); time.sleep(1)
         q.line("dmesg | grep GDT"); time.sleep(3)
         s = q.screen()

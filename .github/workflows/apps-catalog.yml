@@ -53,6 +53,7 @@ jobs:
           [ -n "$HAVENDOS_SIGN_KEY" ] || { echo "::error::HAVENDOS_SIGN_KEY is not set: an unsigned catalogue is refused by every HavenDOS"; exit 1; }
           python3 tools/apps/build_catalog.py /tmp/catalog
           test -s /tmp/catalog/catalog.sig
+          test -s /tmp/catalog/catalog.signed
 
       - name: Publish on apps-catalog
         if: github.event_name != 'pull_request'

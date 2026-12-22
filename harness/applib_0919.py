@@ -23,6 +23,10 @@ The ISO under test must trust the test key instead of the release key:
   cp /tmp/update_key.real.h include/update_key.h && make     # put it back
 
 SHOTS=<dir> keeps pictures of each step.
+
+Since 0.9.20 the steps below no longer get past first-time setup, which
+looks different: use apptrust_0920.py, apps_0920.py and appcmd_0920.py,
+which take build(), serve() and check() from here.
 """
 import functools
 import hashlib

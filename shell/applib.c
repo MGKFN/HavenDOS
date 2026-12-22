@@ -11,7 +11,7 @@
    or changes one; Kyan reviews and merges it; the "App Library catalogue"
    workflow builds the catalogue (tools/apps/build_catalog.py), signs it
    with the release key and publishes it on the branch apps-catalog.
-   This app downloads catalog.txt and catalog.sig from there, checks the
+   This app downloads catalog.signed from there, checks the
    signature against include/update_key.h (message "havendos-apps-v1\n"
    + the catalogue, so it can never be taken for an update's), and then
    trusts a package or icon only if its size and SHA-512 are the
@@ -505,26 +505,35 @@ static int load_catalog_(void)
     const int cap = 256 * 1024;
     uint8_t *buf = (uint8_t *)kmalloc((size_t)cap + 32);
     if (!buf) { strcpy(g_err, "Not enough memory."); return -1; }
+    /* One file holds the signature (128 hex digits and a newline) and then
+       the list. As two files they could come from different publishes, because
+       GitHub caches each file on its own for a few minutes. */
+    enum { SIGL = 129 };
     const char *pre = "havendos-apps-v1\n";
     int pl = (int)strlen(pre);
-    memcpy(buf, pre, (size_t)pl);
-    int n = fetch("catalog.txt", buf + pl, cap - pl);
+    int n = fetch("catalog.signed", buf, cap);
     if (n < 0) { kfree(buf); return -1; }
-    char sigtxt[160];
-    int sn = fetch("catalog.sig", (uint8_t *)sigtxt, sizeof sigtxt);
+    char sigtxt[SIGL];
     uint8_t sig[64];
-    if (sn < 128 || unhex(sigtxt, sig, 64)) {
-        if (sn >= 0) strcpy(g_err, "The catalogue is not signed, so it was not trusted.");
+    int sok = n > SIGL && buf[SIGL - 1] == '\n';
+    if (sok) { memcpy(sigtxt, buf, SIGL - 1); sigtxt[SIGL - 1] = 0; sok = !unhex(sigtxt, sig, 64); }
+    if (!sok) {
+        strcpy(g_err, "The catalogue is not signed, so it was not trusted.");
         kfree(buf); return -1;
     }
-    if (crypto_ed25519_check(sig, upd_pubkey, buf, (size_t)(pl + n)) != 0) {
+    /* what was signed is the prefix and the list: the prefix goes over the
+       end of the signature, which has been read */
+    uint8_t *msg = buf + SIGL - pl;
+    memcpy(msg, pre, (size_t)pl);
+    n -= SIGL;
+    if (crypto_ed25519_check(sig, upd_pubkey, msg, (size_t)(pl + n)) != 0) {
         strcpy(g_err, "The catalogue's signature is wrong, so it was not trusted.");
         klog(KLOG_WARN, "applib: catalogue signature BAD (%d bytes from %s)", n, g_base);
         kfree(buf); return -1;
     }
     /* good: only now does the list on screen give way to it */
     free_icons(); g_nc = 0;
-    char *t = (char *)buf + pl;
+    char *t = (char *)buf + SIGL;
     t[n] = 0;
     uint32_t serial;
     if (parse_catalog(t, &serial)) { kfree(buf); return -1; }

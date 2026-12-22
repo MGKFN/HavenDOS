@@ -29,6 +29,8 @@ Tested in QEMU, **not tested on a real machine**.
   Bluetooth. Drivers themselves are part of HavenDOS and come with its
   updates; what can be downloaded separately is the software inside a chip.
   `wifi firmware` and `bt firmware` still work.
+- The App Library no longer says "signature is wrong" in the minutes after
+  new apps are published. The list and its signature are one file now.
 
 ## Make your own: the HavenDOS SDK
 

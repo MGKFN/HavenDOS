@@ -8,6 +8,10 @@ other files), checks it, and writes into OUT:
     catalog.sig          128 hex digits: Ed25519 over
                          b"havendos-apps-v1\\n" + catalog.txt
                          with the release key (HAVENDOS_SIGN_KEY), when set
+    catalog.signed       those 128 digits, a newline, then catalog.txt: what
+                         HavenDOS reads from 0.9.20 on. GitHub caches every
+                         file on its own, so for some minutes after a publish
+                         the pair above, which 0.9.19 reads, may not match.
     <id>-<version>.hap   the app's files in one package
     <id>.png             its icon, 128x128
 
@@ -259,6 +263,7 @@ def main():
     import ed25519_sign
     sig = ed25519_sign.sign(seed, b"havendos-apps-v1\n" + cat)
     open(os.path.join(out, "catalog.sig"), "w").write(sig.hex() + "\n")
+    open(os.path.join(out, "catalog.signed"), "wb").write(sig.hex().encode() + b"\n" + cat)
     print("signed")
 
 

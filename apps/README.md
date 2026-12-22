@@ -137,7 +137,8 @@ after it is merged.
 The workflow `.github/workflows/apps-catalog.yml` builds `catalog.txt`
 (`tools/apps/build_catalog.py`), signs it with the same Ed25519 key that
 signs HavenDOS updates (message `havendos-apps-v1`, so it can never pass for
-an update), and publishes it on the branch `apps-catalog`. HavenDOS trusts a
+an update), and publishes both in one file, `catalog.signed`, on the branch
+`apps-catalog` (and as two files, for 0.9.19). HavenDOS trusts a
 catalogue only with that signature, refuses one older than the newest it has
 seen, and installs a package or icon only if its size and SHA-512 are the
 catalogue's. Only apps merged into `main` can be in it.

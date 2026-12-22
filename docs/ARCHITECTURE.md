@@ -15,7 +15,7 @@ flowchart TB
 
     subgraph CORE["Kernel core"]
         boot["Boot, 32-bit<br/>boot/boot.S · GRUB · fs/esp.c"]
-        x64["64-bit beta<br/>boot/boot64.S · Makefile.x64"]
+        x64["64-bit<br/>boot/boot64.S · Makefile.x64"]
         mem["Memory<br/>kernel/pmm.c · heap.c · hmem.c"]
         tasks["Tasks & timers<br/>kernel/task.c · kpoll.c · idt.c · msi.c · pit.c"]
         power["Power & ACPI<br/>kernel/acpi.c (uACPI) · power.c · shell/powermgr.c"]
@@ -87,8 +87,8 @@ flowchart TB
     classDef bus fill:#2a2f45,stroke:#e6ebff,color:#ffffff
     classDef net fill:#4a1520,stroke:#ff9aa8,color:#ffffff
     class desktop,apps,shell,applib see
-    class boot,mem,tasks,power,klog,install core
-    class x64,rtk beta
+    class boot,x64,mem,tasks,power,klog,install core
+    class rtk beta
     class gfx,input,sound,storage,fs,bt dev
     class pci,usb bus
     class netstack,wlan,tether,wired,mt net
@@ -101,14 +101,14 @@ flowchart TB
 
 ## The systems
 
-| System | Where | What it does | Status, 21 Dec 2026 |
+| System | Where | What it does | Status, 22 Dec 2026 |
 | --- | --- | --- | --- |
-| Desktop & windows | `shell/desktop.c`, `drivers/wm_core.inc`, `shell/taskbar.c`, `shell/startmenu.c`, `shell/taskswitch.c` | Pixel desktop, windows, Start menu, taskbar, quick settings, twenty themes | Works on the HP |
+| Desktop & windows | `shell/desktop.c`, `drivers/wm_core.inc`, `shell/taskbar.c`, `shell/startmenu.c`, `shell/taskswitch.c` | Pixel desktop, windows, Start menu, taskbar with search and Bluetooth, Wi-Fi, sound and battery panels, twenty themes | Works on the HP |
 | Apps | `shell/settings.c`, `music.c`, `radio.c`, `hcode.c`, `discord.c`, `pythoncmd.c`, `tetris.c`, `retro.c` and more | Settings, Music and internet radio, Haven Code, Discord, Python, games, Retro PC | Works on the HP |
 | Terminal & shell | `shell/shell.c`, `help.c`, `man.c` | Commands, pipes, `>` and `save` | Works on the HP |
-| App Library | `shell/applib.c`, `third_party/micropython/port/modhaven.c`, `apps/`, `tools/apps/build_catalog.py`, `.github/workflows/apps-catalog.yml` | Community Python apps: a catalogue signed like updates (branch `apps-catalog`), install, update, remove, Start entries; the `haven` module (pixel UI, own folder only, net only when asked); several Python programs at once | New in 0.9.19.1, QEMU only |
+| App Library | `shell/applib.c`, `kernel/apploader.c`, `shell/nativeapp.c`, `sdk/`, `third_party/micropython/port/modhaven.c`, `apps/`, `tools/apps/build_catalog.py`, `.github/workflows/apps-catalog.yml` | A catalogue signed like updates (branch `apps-catalog`): install, update, remove, the `app` command. Python apps in a sandbox (the `haven` module), programs in C made with the SDK (32 and 64-bit, no sandbox), and chip firmware into `/FIRMWARE` | QEMU only |
 | Boot, 32-bit | `boot/boot.S`, `fs/esp.c` | GRUB2 Multiboot, one ISO for BIOS and UEFI | Works on the HP |
-| 64-bit beta | `boot/boot64.S`, `boot/linker64.ld`, `Makefile.x64` | Same source in long mode, RAM above 4 GB, Beta channel (`x64-` releases) | Desktop and sound on the HP; networking untested |
+| 64-bit | `boot/boot64.S`, `boot/linker64.ld`, `Makefile.x64` | Same source in long mode, RAM above 4 GB, Stable since 0.9.20 (`x64-` releases; the ISO holds both kernels) | Works on the HP |
 | Memory | `kernel/pmm.c`, `heap.c`, `hmem.c` | Pages, heap, memory above 4 GB | Works on the HP |
 | Tasks & timers | `kernel/task.c`, `kpoll.c`, `idt.c`, `msi.c`, `pit.c` | Scheduler, interrupts, MSI/MSI-X, APIC timer takeover | Works on the HP |
 | Power & ACPI | `kernel/acpi.c`, `power.c`, `cpuidle.c`, `shell/powermgr.c`, `third_party/uacpi/` | Battery, charger, lid, power key, sleep, deep idle | Battery on the HP; sleep not confirmed |

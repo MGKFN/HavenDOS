@@ -1,11 +1,30 @@
 # HavenDOS — handoff, 22 December 2026
 
-Current release: **v0.9.19.7** (Stable, GitHub's Latest) (codename "Aphrodite"),
+Current release: **v0.9.20** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-beta x64-0.9.19.7 by beta-x64.yml. Paste this file into a new chat, with the
-bundle zip, to pick up where this left off.
+update x64-0.9.20 (Stable too) by beta-x64.yml. Paste this file into a new
+chat, with the bundle zip, to pick up where this left off.
 
+## v0.9.20, the App Library part (22 Dec 2026)
 
+See changelogs/CHANGELOG-v0.9.20.md. Where things are:
+- Programs in C (.hx: a 16-byte note and a PIE ELF; app32.hx and app64.hx in
+  one package): kernel/apploader.c loads them, shell/nativeapp.c is what they
+  can call, the table is sdk/include/haven_abi.h (only ever add at its end).
+  They run in the kernel's address space: no sandbox. sdk/README.md,
+  sdk/hvbuild.py (clang, gcc or zig).
+- bpkg is gone. `app` is app_shell_cmd() in shell/applib.c; a word that is an
+  installed app runs it (applib_shell_word). pkg_music and pkg_calendar are
+  what is left of shell/packages.c.
+- Three kinds in the catalogue: python, native, firmware. Firmware goes to
+  /FIRMWARE with its SHA-512 beside it; drivers/mt7902.c and usb/btusb.c take
+  a file with their built-in hash or one applib_firmware_ok() knows.
+- catalog.signed is the signature and the list in one file; the pair
+  catalog.txt and catalog.sig stays for 0.9.19.
+- Setup's page_apps() (shell/pxsetup.c) is a demo and installs nothing.
+- Tests: tests/test_apploader.c, test_chess.c, test_pinball.c;
+  harness/apps_0920.py, appcmd_0920.py, apptrust_0920.py in QEMU.
+- Not tried on a real machine. Quake: left out, its data may not be passed on.
 
 ## v0.9.20, the clean-up part (on main, 22 Dec 2026)
 

@@ -1,6 +1,6 @@
-# HavenDOS v0.9.20 — real downloads, an SDK and DOOM
+# HavenDOS v0.9.20 "Dionysus" — real downloads, an SDK and DOOM
 
-Tested in QEMU, **not tested on a real machine**.
+22 December 2026. Stable. Tested in QEMU, **not tested on a real machine**.
 
 ## The App Library is where everything comes from
 
@@ -99,3 +99,5 @@ installs one. Python apps still are.
 - DOOM's music is played by a small synthesizer of our own, so it sounds a
   little different from a Sound Blaster.
 - Quake is not in this release.
+- Drivers cannot be downloaded one by one: they are part of the kernel. Only
+  the files a chip needs can.

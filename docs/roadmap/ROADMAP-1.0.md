@@ -16,7 +16,7 @@ same file.
 | **0.9.17** Sound | 26 Dec 2026 – 4 Jan 2027 | Real sound through the speakers, headphones and USB headsets, and a music player for MP3s from USB, CD and disks. |
 | **0.9.18** Power, speed and Bluetooth | 5 Jan 2027 – 13 Jan 2027 | A laptop that sleeps, lasts, reacts on interrupts, never gets stuck on a bad update, and talks Bluetooth. |
 | **0.9.19** The desktop | 14 Jan 2027 – 22 Jan 2027 | A desktop that feels finished: dark mode, notifications, search, more desktops, a second screen, night light and a Task Manager. |
-| **0.9.20** SDK, Store and games | 23 Jan 2027 – 1 Feb 2027 | Apps that aren't built in: an SDK to make them on a PC, a Store to get them, and real games, DOOM first. |
+| **0.9.20** SDK, Store, games and a cleaner desktop | 23 Jan 2027 – 1 Feb 2027 | Apps that aren't built in: an SDK to make them on a PC, a Store to get them, and real games, DOOM first. And a shorter Start menu, a new taskbar and new icons. |
 | **0.9.21** Haven Office and apps | 2 Feb 2027 – 14 Feb 2027 | An office suite for daily work, a video player, and the small apps a laptop is expected to have. |
 | **0.9.22** Online and everywhere | 15 Feb 2027 – 27 Feb 2027 | Mail and the web, five languages and keyboards, and every daily corner polished. Feature freeze at the end of this beta. |
 | **1.0 RC** Release candidates | 28 Feb 2027 – 10 Mar 2027 | Bug fixing only. RC1 28 Feb, RC2 2 Mar, RC3 9 Mar; each one tested on the HP. |
@@ -83,9 +83,9 @@ same file.
 - **Night light.** A warmer screen in the evening: on a schedule or by hand, from quick settings.
 - **Task Manager.** Running apps with their memory and CPU, End task for a stuck app, and the live usage graphs.
 
-## 0.9.20: SDK, Store and games
+## 0.9.20: SDK, Store, games and a cleaner desktop
 
-*23 Jan 2027 – 1 Feb 2027.* Apps that aren't built in: an SDK to make them on a PC, a Store to get them, and real games, DOOM first.
+*23 Jan 2027 – 1 Feb 2027.* Apps that aren't built in: an SDK to make them on a PC, a Store to get them, and real games, DOOM first. And a shorter Start menu, a new taskbar and new icons.
 
 - **SDK.** An app loader for separate app files, and a toolchain to build HavenDOS apps on a PC (Windows, Linux, macOS) with headers, a template and docs (Kyan, 14 Dec: apps made on a PC first).
 - **Package format v2.** bpkg packages with an icon, a Start menu entry, file types they open, and a version, installed per system.
@@ -93,6 +93,16 @@ same file.
 - **DOOM.** doomgeneric ported, with the shareware DOOM1.WAD from the Store; keyboard, mouse, sound effects and music; full screen.
 - **More games.** Polish the built-in games and add Solitaire and 2048 as Store apps; a Games folder in Start.
 - **Chess, Snake and Pinball.** Three more games in the Store, built with the SDK.
+- **Fewer apps in Start.** Updates and Themes move into Settings; Converter into Calculator with many kinds of units; Neofetch into System; Network Info goes. Notifications, Power and the screensavers are no longer apps (Kyan, 22 Dec).
+- **Disks.** Disk Info becomes a disk utility: every disk and partition with its use, name and health, in one window (Kyan, 22 Dec).
+- **Event viewer.** Boot Log and Login Audit Log in one app with a filter and search (Kyan, 22 Dec).
+- **Devices.** PCI and USB devices in one app, with the driver each one uses (Kyan, 22 Dec).
+- **Hex view in Haven Code.** Hex Viewer goes; Haven Code shows any file as hex (Kyan, 22 Dec, asked if it could be combined).
+- **Screensavers full screen.** Chosen in Settings with a preview, always over the whole screen (Kyan, 22 Dec).
+- **Taskbar.** A search box beside Start; the clock opens notifications; Bluetooth, Wi-Fi and sound icons with their own panels instead of quick settings; a better battery icon (Kyan, 22 Dec).
+- **Glass icons.** Every app icon redrawn with depth and light, our own drawings; File Manager between a folder and a face (Kyan, 22 Dec).
+- **Packages that really install.** Package Manager and the package step in setup go; games, extras and firmware come from the App Library and are not built in (Kyan, 22 Dec).
+- **64-bit becomes Stable.** The 64-bit system on the Stable channel, one ISO with both kernels (Kyan, 22 Dec).
 - **Quake (stretch).** Only if DOOM is done early: a software-rendered Quake port with the shareware pak.
 
 ## 0.9.21: Haven Office and apps

@@ -1,0 +1,11 @@
+{
+  "name": "ASCII Art",
+  "version": "1.0.0",
+  "author": "Tech Haven Studios",
+  "category": "Apps",
+  "summary": "Your text in big letters, ready to paste",
+  "description": "Five styles. Copy puts it on the clipboard for the Text Editor or Discord.",
+  "permissions": [],
+  "min_havendos": "0.9.20",
+  "main": "main.py"
+}

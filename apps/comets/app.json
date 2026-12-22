@@ -1,0 +1,11 @@
+{
+  "name": "Comets",
+  "version": "1.0.0",
+  "author": "Tech Haven Studios",
+  "category": "Games",
+  "summary": "Fly, shoot and stay in one piece",
+  "description": "Arrows or A and D turn, Up or W thrusts, Space shoots, P pauses.\nBig comets break into smaller ones. Some leave a shield or a triple shot.",
+  "permissions": [],
+  "min_havendos": "0.9.19.1",
+  "main": "main.py"
+}

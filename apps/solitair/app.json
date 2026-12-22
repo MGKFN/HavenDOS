@@ -1,0 +1,11 @@
+{
+  "name": "Solitaire",
+  "version": "1.0.0",
+  "author": "Tech Haven Studios",
+  "category": "Games",
+  "summary": "Klondike with drag and drop, undo and auto-move",
+  "description": "Sort all 52 cards by suit, from ace to king.\nDrag cards, double-click one to send it up, right-click to send up everything that can go.\nSpace turns a card, U undoes, N deals again.",
+  "permissions": [],
+  "min_havendos": "0.9.19.1",
+  "main": "main.py"
+}

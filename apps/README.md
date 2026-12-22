@@ -104,6 +104,13 @@ while haven.frame():              # False once the window is closed
 Also there: `math`, `random`, `time` (`time.sleep`, `time.ticks_ms`), and
 `print()` (shown if the app stops with an error).
 
+## Trying an app on your PC
+
+`python sdk/tryapp.py apps/myapp` opens it in a window that looks like
+HavenDOS's (it needs Python with Pillow and Tk). It also points out what the
+Python in HavenDOS does not have, like f-strings. Without a screen:
+`python sdk/tryapp.py apps/myapp --do "click 100 80; key a; shot out.png"`.
+
 ## Trying an app on HavenDOS before sending it
 
 Put the folder on a USB stick, then in the Terminal:

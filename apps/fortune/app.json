@@ -1,0 +1,11 @@
+{
+  "name": "Fortune",
+  "version": "1.0.0",
+  "author": "Tech Haven Studios",
+  "category": "Media",
+  "summary": "A line of programmer's wisdom",
+  "description": "Space shows another one, Left goes back.",
+  "permissions": [],
+  "min_havendos": "0.9.20",
+  "main": "main.py"
+}

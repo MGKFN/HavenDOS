@@ -1,0 +1,11 @@
+{
+  "name": "Quiz",
+  "version": "1.0.0",
+  "author": "Tech Haven Studios",
+  "category": "Games",
+  "summary": "Computers, internet, games, science and the world",
+  "description": "Ten questions a round, and the best score for every subject.",
+  "permissions": [],
+  "min_havendos": "0.9.20",
+  "main": "main.py"
+}

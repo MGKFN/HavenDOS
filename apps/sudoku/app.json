@@ -1,0 +1,11 @@
+{
+  "name": "Sudoku",
+  "version": "1.0.0",
+  "author": "Tech Haven Studios",
+  "category": "Games",
+  "summary": "Three levels, notes and hints; keeps your game",
+  "description": "Every puzzle has exactly one answer.\nType a number or click it. Notes puts small numbers in a cell.\nClose it any time: the game is still there when you come back.",
+  "permissions": [],
+  "min_havendos": "0.9.19.1",
+  "main": "main.py"
+}

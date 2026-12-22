@@ -300,7 +300,10 @@ void taskbar_paint(int x0, int y0, int x1, int y1)
         case TI_SEARCH: {
             int gs = isz_tray() * 4 / 5, m = bh / 6;
             if (w <= tb_cell()) { tray_glyph(G_SEARCH, it->x0 + (w - gs) / 2, y + (bh - gs) / 2, gs, 0, fg, ib); break; }
-            uint32_t edge = mixc(0xffffffu, bg, 45), in = mixc(0xffffffu, bg, hov ? 30 : 16);
+            /* white on a light bar was no box at all */
+            int light = ((bg >> 16 & 255) + (bg >> 8 & 255) + (bg & 255)) > 450;
+            uint32_t ink = light ? 0x000000u : 0xffffffu;
+            uint32_t edge = mixc(ink, bg, 45), in = light ? mixc(0xffffffu, bg, hov ? 230 : 160) : mixc(ink, bg, hov ? 30 : 16);
             px_round(it->x0, y + m, w, bh - 2 * m, (bh - 2 * m) / 2, edge, bg);
             px_round(it->x0 + 1, y + m + 1, w - 2, bh - 2 * m - 2, (bh - 2 * m) / 2 - 1, in, edge);
             tray_glyph(G_SEARCH, it->x0 + bh / 4, y + (bh - gs) / 2, gs, 0, dim, in);

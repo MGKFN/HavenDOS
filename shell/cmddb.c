@@ -1177,7 +1177,7 @@ const cmddoc_t cmddb[] = {
       "Shows the sound card (Intel HD Audio), its codec and what plays "
       "through it, the volume and whether it is muted. `sound test` plays "
       "a chime. `sound volume 40` sets the volume, `sound mute` and "
-      "`sound unmute` mute it (the laptop's volume keys and quick settings "
+      "`sound unmute` mute it (the laptop's volume keys and the sound icon "
       "do the same). `sound outputs` lists what can play -- the speakers or "
       "headphones, and a USB headset when one is plugged in -- and `sound "
       "use <n>` picks one. `sound pins` shows the codec's output pins and "

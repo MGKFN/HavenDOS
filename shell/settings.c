@@ -1010,7 +1010,7 @@ static int page_sound(int k, int *sel){
         }
     } else info(y++,"Sound card","none found",VGA_YELLOW);
     if(!ok) put(PX+1,y+1,"`sound` in the Terminal says what was found and why it is not playing.",VGA_DARK_GREY,VGA_BLACK);
-    else put(PX+1,y+1,"The laptop's volume keys and quick settings change the volume too.",VGA_DARK_GREY,VGA_BLACK);
+    else put(PX+1,y+1,"The laptop's volume keys and the sound icon change the volume too.",VGA_DARK_GREY,VGA_BLACK);
     return 1;
 }
 

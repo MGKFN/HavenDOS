@@ -88,7 +88,7 @@ Every release has its full changelog in [`changelogs/`](changelogs/).
 - **Sound:** Intel HD Audio and USB headsets, a mixer, MP3 and WAV, audio CDs, internet radio.
 - **Bluetooth:** the MT7902's Bluetooth: firmware, start and scan. Pairing, mice, keyboards and headphones are next.
 - **Cryptography, in-kernel:** big-number arithmetic with Montgomery reduction, RSA-2048 key generation, SHA-256, AES-128-CBC, X.509 v3 and DER, PKCS#1 v1.5.
-- **Desktop:** a pixel desktop with windows, a Start menu, taskbar and quick settings; a file manager, editor, Haven Code, calculator, calendar, clock, Music with internet radio, Discord, Python, Settings, a System app, games (Minefield, Tetris, 2048, Breakout and more), Retro PC, a manual and a guide. User accounts and twenty themes.
+- **Desktop:** a pixel desktop with windows, a Start menu, and a taskbar with search, Bluetooth, Wi-Fi, sound and battery; a file manager, editor, Haven Code, calculator, calendar, clock, Music with internet radio, Discord, Python, Settings, a System app, games (Minefield, Tetris, 2048, Breakout and more), Retro PC, a manual and a guide. User accounts and twenty themes.
 
 ## System map
 

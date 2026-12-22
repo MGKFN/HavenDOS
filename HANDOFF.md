@@ -7,6 +7,20 @@ bundle zip, to pick up where this left off.
 
 
 
+## v0.9.20, the clean-up part (on main, 22 Dec 2026)
+
+- shell/desktop.c `moved[]`: every app that moved, and where to (a Settings
+  page, a tab of System, Calculator's Convert, Event Log, Haven Code). Rows
+  leave the registry in reg_trim(); reg_alias() keeps old pins, `open <app>`
+  and searches working. The Classic look keeps all the old rows.
+- shell/events.c Event Log, shell/diskutil.c Disk Utility (read only, on
+  purpose), shell/convert.c Convert (tests/test_convert.c), hex view in
+  shell/hcode.c (draw_hex; g_open_hex opens the next file as bytes).
+- shell/traypanels.inc: the Bluetooth, Wi-Fi, sound and battery panels.
+- Settings pages page_saver and page_updates in shell/settings.c.
+- Icons: tools/make_apple_icons.py draws all 61, make_color_icons.py packs
+  them. Kyan's pictures of 7 Dec are in tools/assets/kyan_icons.
+
 ## v0.9.19.7 (22 Dec 2026): the real Classic look
 
 See changelogs/CHANGELOG-v0.9.19.7.md. Where things are:

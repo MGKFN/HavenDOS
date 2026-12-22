@@ -177,7 +177,7 @@ void app_events(void)
         was = e->n;
         if (top > e->n - rows) top = e->n - rows;
         if (top < 0) top = 0;
-        int tw = px_text_w(tab == EV_SIGN ? "2026-12-22 00:00 " : "00000.000 s ", g.fp - 1, 0);
+        int tw = px_text_w(tab == EV_SIGN ? "2026-12-22 00:00 00" : "00000.000 s ", g.fp - 1, 0);
         for (int r = 0; r < rows && top + r < e->n; r++) {
             int i = top + r, ry = y + r * rh + (h - rows * rh) / 2;
             if (!line_of(tab, e->idx[i], w, t, sizeof t, &c, &g)) break;

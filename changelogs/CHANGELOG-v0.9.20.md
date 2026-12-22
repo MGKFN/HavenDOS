@@ -32,6 +32,48 @@ Tested in QEMU, **not tested on a real machine**.
 - The App Library no longer says "signature is wrong" in the minutes after
   new apps are published. The list and its signature are one file now.
 
+## Fewer apps, more in each
+
+The Start menu went from more than 50 apps to 36.
+
+- **Updates and themes** are in Settings. So are the screensavers: one page
+  to pick one and try it, always full screen. "Pipes" was one of them.
+- **Convert** is a tab in Calculator with 15 kinds of unit: length, weight,
+  temperature, volume, area, speed, time, data size, data speed, energy,
+  power, pressure, angle, fuel use and number bases. No currencies: those
+  need live rates.
+- **Disk Utility** replaces Disk Info: every disk, its partitions, what is on
+  them and how much is free, and a speed test. It only reads. It cannot erase
+  or format.
+- **Event Log** replaces Boot Log and the Login Audit Log: everything, only
+  the problems, or who signed in, with a search and a Save button.
+- **System** shows what Neofetch, Network Info, PCI Devices and USB Devices
+  showed. `lspci -v` and `usb -v` in the Terminal still have the full detail.
+- **Haven Code** shows any file as bytes (Ctrl+Shift+P, "Hex or Text") and
+  opens files that are not text that way. The Hex Viewer is gone.
+- Notifications and Power are no apps any more. They are on the taskbar and
+  in Start.
+- Searching for an old name still finds the new place. The Terminal commands
+  are unchanged, and the Classic look keeps its own apps.
+
+## The taskbar
+
+- A search box beside Start.
+- Bluetooth, Wi-Fi, sound and battery each have their own icon and panel. The
+  quick settings button is gone. The battery shows its percentage.
+- Clicking the time and date opens the notifications and the calendar.
+
+## New icons
+
+- Every icon is redrawn as tinted glass. File Manager is a yellow folder with
+  the face of the old icon. They are HavenDOS's own drawings.
+
+## Fixed
+
+- Classic look: Snake waits for your first arrow, and Settings no longer
+  lists two rows that did nothing there.
+- Missing hardware is not logged as a warning any more.
+
 ## 64-bit is Stable
 
 - The release ISO holds both kernels and starts the 64-bit one on a PC that

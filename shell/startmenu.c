@@ -470,6 +470,15 @@ static void power_do(int k)
     toast_info(k == 2 ? "This machine did not restart" : "This machine did not switch off");
 }
 
+/* v0.9.19.3: the same choices on their own, in the middle of the screen,
+   for "Power" opened from a pin or a search (it is no longer an app) */
+extern int pxmenu_run(int x, int y, const char *title, const char *const *items, int n);
+void startmenu_power_menu(void)
+{
+    int k = pxmenu_run(vga_screen_w() / 2 - 90, vga_screen_h() / 3, "Power", pwr_name, NPWR);
+    if (k >= 0) power_do(k);
+}
+
 static void repaint(void){ vga_wm_repaint_popup(P_x - 2, P_y - 2, P_x + P_w + 2, P_y + P_h + 2); }
 
 /* v0.9.8.1: what the pointer lights or unlights is repainted alone -- a

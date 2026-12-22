@@ -88,6 +88,7 @@ extern int app_snake_px(void), app_pong_px(void), app_tetris_px(void), app_2048_
 static void app_tetris_wrap(void);
 static void app_screensaver(void);
 static void app_power(void);
+extern void app_crashtest(void);   /* shell/crashcmd.c, v0.9.19.3 */
 static void notif_center(void);
 static void notif_open(void);
 static void app_boot_ide(void);
@@ -299,6 +300,7 @@ static appreg_t appreg[]={
     {"bpkg",      "Package Manager",  "Pk", app_bpkg,           CAT_SYSTEM},
     {"install",   "Install HavenDOS", "In", app_install,        CAT_SYSTEM, 0, TK_SOLO},
     {"selftest",  "Self Test",        "Se", appx_selftest,      CAT_SYSTEM},
+    {"crashtest", "Crash Tester",     "Ct", app_crashtest,      CAT_SYSTEM, 1},   /* v0.9.19.3 */
 
     /* ---- Hardware --------------------------------------------- */
     {"disk",      "Disk Info",        "Dk", app_diskinfo,       CAT_HARDWARE},
@@ -4073,7 +4075,107 @@ static int parse_due(const char *s, int *y, int *mo, int *d, int *h, int *mi){
     return 1;
 }
 
+/* v0.9.19.3: Reminders in the 0.9.19 look -- a field to add one, a
+   round check to tick it off, the due date on the right (red once it has
+   passed), the same .reminders file as before. */
+#include "../include/pxgx.h"
+static void rem_due_str(const reminder_t *r, char *due){
+    char tmp[8]; due[0]=0;
+    if(r->due_y<=0) return;
+    utoa((uint32_t)r->due_y,tmp,10); strcpy(due,tmp); strcat(due,"-");
+    if(r->due_mo<10) strcat(due,"0");
+    utoa((uint32_t)r->due_mo,tmp,10); strcat(due,tmp); strcat(due,"-");
+    if(r->due_d<10) strcat(due,"0");
+    utoa((uint32_t)r->due_d,tmp,10); strcat(due,tmp);
+    if(r->due_h||r->due_min){
+        strcat(due,"  "); if(r->due_h<10) strcat(due,"0");
+        utoa((uint32_t)r->due_h,tmp,10); strcat(due,tmp); strcat(due,":");
+        if(r->due_min<10) strcat(due,"0");
+        utoa((uint32_t)r->due_min,tmp,10); strcat(due,tmp);
+    }
+}
+static int app_todo_px(void){
+    gx_t g; pxui_in_t in; memset(&in,0,sizeof in); in.key=-1;
+    if(!pxui_begin()) return 0;
+    pxui_end();
+    char nb[REM_TEXT]=""; int focus=1, sel=-1, top=0;
+    for(;;){
+        if(!gx_begin(&g,"Reminders","Type and press Enter to add   Click the circle to tick it off   Delete removes   Esc closes")) break;
+        int open=0; for(int i=0;i<rem_count;i++) if(!reminders[i].done) open++;
+        gx_chipn(&g,"To do",(uint32_t)open);
+        int fh=px_text_h(g.fp,0)+16;
+        prect_t f={18,g.top,g.W-36,fh};
+        int add=pxui_textfield(f,nb,REM_TEXT-1,&focus,"New reminder...",&in);
+        int y0=g.top+fh+14, rh=px_text_h(g.fp,0)+22;
+        int rows=(g.bot-y0)/(rh+8); if(rows<1) rows=1;
+        if(sel>=0){ if(sel<top) top=sel; if(sel>=top+rows) top=sel-rows+1; }
+        if(top>rem_count-rows) top=rem_count-rows;
+        if(top<0) top=0;
+        int tick=-1;
+        if(!rem_count) px_text(18,y0+10,"Nothing to remember yet. Type one above.",g.fp,0,g.mu,g.bg,g.W-36);
+        for(int r=0;r<rows&&top+r<rem_count;r++){
+            int i=top+r; reminder_t *m=&reminders[i];
+            int yy=y0+r*(rh+8);
+            prect_t row={18,yy,g.W-36,rh};
+            int ov=pxui_hit(row,&in);
+            uint32_t b=i==sel?gx_mix(g.card,g.acc,45):ov?gx_mix(g.card,g.tx,10):g.card;
+            px_round(18,yy,g.W-36,rh,10,b,g.bg);
+            int cx=34, cy=yy+rh/2, cr=rh/2-6; if(cr<7) cr=7;
+            prect_t cb={cx-4,yy,cr*2+12,rh};
+            px_round(cx,cy-cr,cr*2,cr*2,cr,m->done?0x30d158:g.mu,b);
+            if(!m->done) px_round(cx+2,cy-cr+2,cr*2-4,cr*2-4,cr-2,b,g.mu);
+            else px_text(cx+cr-px_text_w("v",g.fp,1)/2,cy-px_text_h(g.fp,1)/2,"v",g.fp,1,0xffffff,0x30d158,cr*2);
+            int tx=cx+cr*2+14;
+            char due[24]; rem_due_str(m,due);
+            int dw=due[0]?px_text_w(due,g.fp-2>10?g.fp-2:10,0)+16:0;
+            px_text(tx,yy+11,m->text,g.fp,0,m->done?g.mu:g.tx,b,g.W-36-(tx-18)-dw-12);
+            if(due[0]){
+                uint32_t dc=m->done?g.mu:(rem_alerted[i]?0xff453a:0xff9f0a);
+                px_text(g.W-18-dw,yy+13,due,g.fp-2>10?g.fp-2:10,0,dc,b,dw);
+            }
+            if(in.pressed&&pxui_hit(cb,&in)) tick=i;
+            else if(ov&&in.pressed){ sel=i; focus=0; }
+        }
+        if(rem_count>rows){ prect_t sb={g.W-14,y0,4,g.bot-y0}; pxui_scrollbar(sb,rem_count,rows,&top,&in); }
+        gx_end();
+        if(tick>=0){
+            reminders[tick].done=!reminders[tick].done;
+            if(reminders[tick].done) rem_alerted[tick]=1;
+            reminders_save(); memset(&in,0,sizeof in); in.key=-1; continue;
+        }
+        if(add&&nb[0]){
+            if(rem_count>=REM_MAX){ static const char *const ok[]={"OK"}; pxui_dialog("Reminders","That is the most it holds. Delete one first.",ok,1); }
+            else {
+                char d[20]="";
+                pxui_prompt("When is it due?","Date and time, like 2027-01-15 09:30 -- or leave it empty:",d,19,0);
+                reminder_t *r=&reminders[rem_count];
+                memset(r,0,sizeof(*r));
+                strncpy(r->text,nb,REM_TEXT-1);
+                parse_due(d,&r->due_y,&r->due_mo,&r->due_d,&r->due_h,&r->due_min);
+                rem_alerted[rem_count]=0; rem_count++;
+                reminders_save(); nb[0]=0;
+            }
+            memset(&in,0,sizeof in); in.key=-1; continue;
+        }
+        pxui_wait(&in);
+        int k=in.key;
+        if(k==KEY_RESIZE) continue;
+        if(k==0x1B){ chrome_take_close(); reminders_save(); break; }
+        if(!focus&&sel>=0&&(k==KEY_DEL||k==127||k=='\b')){
+            for(int i=sel;i<rem_count-1;i++){ reminders[i]=reminders[i+1]; rem_alerted[i]=rem_alerted[i+1]; }
+            rem_count--; if(sel>=rem_count) sel=rem_count-1;
+            reminders_save(); in.key=-1;
+        }
+        if(!focus&&k==' '&&sel>=0){ reminders[sel].done=!reminders[sel].done; if(reminders[sel].done) rem_alerted[sel]=1; reminders_save(); }
+        if(!focus&&k==KEY_UP&&sel>0) sel--;
+        if(!focus&&k==KEY_DOWN&&sel<rem_count-1) sel++;
+        if(k>32&&k<127&&!focus){ focus=1; sel=-1; int l=(int)strlen(nb); if(l<REM_TEXT-2){ nb[l]=(char)k; nb[l+1]=0; } in.key=-1; }
+    }
+    return 1;
+}
+
 static void app_todo(void){
+    if(app_todo_px()) return;
     int sel=0;
     while(1){
         vga_clear(); ui_draw_taskbar("Reminders");
@@ -4376,6 +4478,20 @@ void notif_seed(void){
         else { extern int vfs_using_fat32(void);
                if(vfs_using_fat32()) notif_push("FAT32 filesystem OK"); }
     }
+}
+
+/* v0.9.19.3: the apps the 0.9.19 makeover draws in pixels. With the
+   Classic look (boot menu, style=classic) none of them gets a pixel
+   window, and each runs the text version it always had. */
+extern int boot_is_classic(void);
+static int app_made_over(void (*fn)(void)){
+    return fn == app_settings_v2 || fn == app_filemanager || fn == app_texteditor || fn == app_calculator || fn == app_system ||
+           fn == app_snake || fn == app_pong || fn == app_tetris_wrap || fn == app_2048 || fn == app_breakout || fn == app_tictactoe || fn == app_memory ||
+           fn == app_clock || fn == app_stopwatch || fn == app_convert || fn == app_notes || fn == appx_calendar ||
+           /* v0.9.19.3: the rest */
+           fn == appx_pci || fn == appx_usb || fn == appx_bootlog || fn == appx_selftest || fn == appx_fortune || fn == appx_neofetch ||
+           fn == app_logviewer || fn == app_diskinfo || fn == app_netinfo || fn == app_usermanager || fn == appx_themes ||
+           fn == app_todo || fn == app_mines || fn == appx_quiz || fn == appx_paint || fn == app_hexviewer;
 }
 
 /* v0.9.8.2: with the window manager on, the bell's flyout */
@@ -4955,11 +5071,9 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         /* v0.9.9: how its window's content follows the window's size */
         int cf = 0;
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
-        if(fn == app_settings_v2 || fn == app_filemanager || fn == app_texteditor || fn == app_calculator || fn == app_system) cf |= CHF_PIXEL;   /* v0.9.19: in pixels */
+        if(!boot_is_classic() && app_made_over(fn)) cf |= CHF_PIXEL;   /* v0.9.19+: the makeover, not with the Classic look */
         if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord || fn == app_music) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
-        if(fn == app_snake || fn == app_pong || fn == app_tetris_wrap || fn == app_2048 || fn == app_breakout || fn == app_tictactoe || fn == app_memory) cf |= CHF_PIXEL;   /* v0.9.19.2: the games */
-        if(fn == app_clock || fn == app_stopwatch || fn == app_convert || fn == app_notes || fn == appx_calendar) cf |= CHF_PIXEL;   /* v0.9.19.2: small apps */
-        if(fn == app_applib || applib_is_fn(fn)) cf |= CHF_PIXEL;              /* v0.9.19.1: App Library */
+        if(fn == app_applib || applib_is_fn(fn) || fn == app_crashtest) cf |= CHF_PIXEL;              /* v0.9.19.1: App Library */
         if(chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
             boxed = vga_viewport_active() && want_box;
@@ -5100,6 +5214,11 @@ static int app_open_slot(void (*fn)(void))
 static void desktop_run_app(void (*fn)(void), const char *name, int fits)
 {
     if(!fn) return;
+    /* v0.9.19.3: Kyan -- "why is notifications an app in text mode?",
+       "Power is still an app why?". On the desktop they are part of it:
+       the bell's flyout, and the power menu, with no window of their own. */
+    if(vga_wm_on() && fn == notif_center){ extern void notif_flyout_run(void); notif_flyout_run(); return; }
+    if(vga_wm_on() && fn == app_power){ extern void startmenu_power_menu(void); startmenu_power_menu(); return; }
     if(task_ready() && !task_locked()){
         int open = app_open_slot(fn);
         if(open >= 0){
@@ -6017,6 +6136,8 @@ static void app_pong(void){
    NEW SYSTEM APP WRAPPERS
    ================================================================ */
 static void app_hexviewer(void){
+    { extern int app_hexviewer_px(const char *); char first[64]; strcpy(first, g_hex_next); 
+      if(app_hexviewer_px(first)){ g_hex_next[0]=0; return; } }   /* v0.9.19.3 */
     vga_clear(); ui_draw_taskbar("Hex Viewer");
     ui_draw_window(2,2,76,20,"Hex Viewer  -  Enter filename, ESC to cancel");
     vga_puts_at("File: ",5,4,VGA_LIGHT_GREY,VGA_BLACK);
@@ -6074,7 +6195,16 @@ static void app_hexviewer(void){
     keyboard_waitchar();
 }
 
+static void rg_audit(void){
+    static char lb[4096];
+    if(!current_user_admin()){ vga_puts("Admin access required: sign in as an administrator.\n"); return; }
+    int lr=vfs_read(".loginlog",lb,sizeof lb-1);
+    if(lr<=0){ vga_puts("No sign-ins recorded yet.\n"); return; }
+    lb[lr]=0; vga_puts(lb);
+}
 static void app_logviewer(void){
+    { extern int px_report(const char*,const char*,void(*)(void));
+      if(px_report("Login Audit Log",0,rg_audit)) return; }   /* v0.9.19.3 */
     vga_clear(); ui_draw_taskbar("Log Viewer");
     ui_draw_window(2,2,76,20,"Login Audit Log");
     if(!current_user_admin()){

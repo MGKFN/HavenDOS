@@ -403,7 +403,7 @@ static void night_step(int d){
     cfg_set_night(l>0); if(l) cfg_set_night_warm(l==1?30:l==2?60:95);
     cfg_save();
     vga_night_set(l>0, cfg_night_warm());
-    say(VGA_LIGHT_GREEN, l?"Night light on: easier on the eyes in the evening.":"Night light off.");
+    say(VGA_LIGHT_GREEN, l?"Night light on.":"Night light off.");
 }
 static int page_appearance(int k, int *sel){
     int nt=ui_theme_count();
@@ -1369,12 +1369,15 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
         }
         if(m && m[0]){
             uint32_t c = status && status[0] ? t->text : val_rgb(g_msg_col == VGA_WHITE ? VGA_DARK_GREY : g_msg_col, t);
-            int my = nb ? by - g_rh + 6 : by + 4;
-            int mw = px_text_w(m, g_fp, 0) + 44; if(mw > g_pgw) mw = g_pgw;
+            /* v0.9.19.3: top right, beside the page's title -- at the
+               bottom it covered the last row (Night light) on a page
+               that reaches the bottom of the window */
+            int mw = px_text_w(m, g_fp, 0) + 44; if(mw > g_pgw * 6 / 10) mw = g_pgw * 6 / 10;
+            int my = 12, mx = g_px0 + g_pgw - mw;
             uint32_t pb = dark ? 0x2a2e36u : 0xe8e8eeu;
-            px_round(g_px0, my, mw, g_rh - 10, (g_rh - 10) / 2, pb, t->bg);
-            px_round(g_px0 + 12, my + (g_rh - 10) / 2 - 4, 8, 8, 4, status && status[0] ? t->accent : c, pb);
-            px_text(g_px0 + 26, my + (g_rh - 10 - px_text_h(g_fp, 0)) / 2, m, g_fp, 0, t->text, pb, mw - 30);
+            px_round(mx, my, mw, g_rh - 10, (g_rh - 10) / 2, pb, t->bg);
+            px_round(mx + 12, my + (g_rh - 10) / 2 - 4, 8, 8, 4, status && status[0] ? t->accent : c, pb);
+            px_text(mx + 26, my + (g_rh - 10 - px_text_h(g_fp, 0)) / 2, m, g_fp, 0, t->text, pb, mw - 34);
         }
     }
     pxui_present();

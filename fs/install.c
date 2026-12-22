@@ -558,10 +558,21 @@ int havendos_install_target_is_self(int disk){
 static const char s_wd_cfg[]=
     "set timeout=5\n"
     "set default=0\n"
+    /* v0.9.19.3: graphite and red like the USB menu -- colours need no
+       module, so this BIOS GRUB (no gfxterm in its core) shows them too */
+    "set menu_color_normal=light-gray/black\n"
+    "set menu_color_highlight=white/red\n"
+    "set color_normal=light-gray/black\n"
     "\n"
     "menuentry \"HavenDOS " HAVENDOS_VER "\" {\n"
     "    search --no-floppy --set=root --label HAVENDOS\n"
     "    multiboot /boot/havendos.elf mode=desktop gfx=text\n"
+    "    boot\n"
+    "}\n"
+    "\n"
+    "menuentry \"HavenDOS " HAVENDOS_VER "  (Classic look)\" {\n"
+    "    search --no-floppy --set=root --label HAVENDOS\n"
+    "    multiboot /boot/havendos.elf mode=desktop gfx=text style=classic\n"
     "    boot\n"
     "}\n"
     "\n"

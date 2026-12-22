@@ -70,8 +70,14 @@ const pxui_theme_t *pxui_theme(void)
 }
 
 /* ── the canvas ── */
+extern int boot_is_classic(void) __attribute__((weak));
+extern int chrome_is_pixel(void) __attribute__((weak));
+extern int chrome_on(void) __attribute__((weak));
 int pxui_begin(void)
 {
+    /* v0.9.19.3: the Classic look -- an app whose window was not opened
+       for pixels runs its text version, whatever it has in pixels */
+    if (boot_is_classic && boot_is_classic() && chrome_on && chrome_is_pixel && chrome_on() && !chrome_is_pixel()) return 0;
     g_cv = vga_wm_canvas(&g_w, &g_h);
     if (!g_cv) return 0;
     pxui_theme();

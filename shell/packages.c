@@ -561,6 +561,12 @@ static const quiz_q_t quiz_questions[] = {
      {"8","12","10","6"},2},
 };
 #define QUIZ_COUNT 12
+/* v0.9.19.3: the bank for the pixel Quiz (shell/pxmore.c) */
+int quiz_get(int i, const char **q, const char *const **a, int *correct){
+    if(i < 0 || i >= QUIZ_COUNT) return 0;
+    *q = quiz_questions[i].q; *a = quiz_questions[i].a; *correct = quiz_questions[i].correct;
+    return QUIZ_COUNT;
+}
 
 void pkg_quiz(void)
 {

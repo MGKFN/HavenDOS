@@ -85,6 +85,7 @@ SPECS = {
     "manual":     ("#ff9f0a", "#d96d00", "menu_book", "#ffffff"),
     "legal":      ("#8e8e93", "#5a5a5f", "gavel", "#ffffff"),
     "power":      ("#ff453a", "#c41f17", "power_settings_new", "#ffffff"),
+    "crashtest":  ("#ff6b4a", "#d1261a", "plumbing", "#ffffff"),   # v0.9.19.3
     "python":     ("#3d78c8", "#1f4f8f", "@python", "#ffd43b"),
     "updates":    ("#ff5e3a", "#e8361c", "restart_alt", "#ffffff"),
     "code":       ("#2aa1ff", "#0a62d6", "code", "#ffffff"),

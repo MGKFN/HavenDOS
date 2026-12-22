@@ -117,6 +117,20 @@ static int        g_dplan_rc[BLK_MAX_DEV];
 /* defined below, beside the other GPT helpers */
 int inst_disk_has_gpt(int i);
 
+/* v0.9.19.3: an MBR disk -- a memory stick with an ordinary FAT32
+   partition -- was labelled "no partition table". It has one; it is not
+   GPT, and the whole-disk installer still wipes it. Say which. */
+static int g_dmbr[BLK_MAX_DEV];
+static int disk_has_mbr_parts(int i){
+    static uint8_t s0[512];
+    if(!blk_read(i, 0, s0) || s0[510] != 0x55 || s0[511] != 0xAA) return 0;
+    for(int k = 0; k < 4; k++){
+        uint8_t t = s0[446 + k * 16 + 4];
+        if(t && t != 0xEE) return 1;              /* 0xEE is GPT's guard */
+    }
+    return 0;
+}
+
 static void plan_disks(void)
 {
     for(int i = 0; i < blk_count(); i++){
@@ -130,6 +144,7 @@ static void plan_disks(void)
         }
         if(!inst_disk_has_gpt(i)){
             g_dmode[i] = (mb < 15) ? DMODE_SMALL : DMODE_WIPE;
+            g_dmbr[i] = disk_has_mbr_parts(i);
             continue;
         }
         /* A GPT disk. Ask the additive installer what it would do. */
@@ -613,7 +628,7 @@ static int screen_drive_picker(int ndisks){
                 vga_puts_at("TOO SMALL (min 15MB)",42,8+i,WARN,bg);
                 break;
             default:
-                vga_puts_at("no partition table - WIPES disk",42,8+i,
+                vga_puts_at(g_dmbr[i] ? "MBR partitions - WIPES disk" : "no partition table - WIPES disk",42,8+i,
                             VGA_YELLOW,bg);
                 break;
             }

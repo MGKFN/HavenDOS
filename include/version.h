@@ -224,14 +224,15 @@
    a quicker Wi-Fi join, the installer centred. */
 /* v0.9.19.1: the App Library -- community Python apps from the internet, signed catalogue; several Python programs at once. */
 /* v0.9.19.2: 0.9.19 complete -- the games and the small apps in pixels, night light, Windows+L, and the fixes from the QEMU captures. */
-#define HAVENDOS_VER_BUILD  2
+/* v0.9.19.3: the rest made over -- Reminders, Minefield, Quiz, Paint, Hex Viewer and the info apps in pixels; a Crash Tester; Power and Notifications part of the desktop; Classic look and Shell only in every boot menu. */
+#define HAVENDOS_VER_BUILD  3
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.19.2"
+#define HAVENDOS_VER_NUM    "0.9.19.3"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"
@@ -317,7 +318,9 @@
    every one of them goes quiet; nothing else changes. */
 #define HAVENDOS_PRERELEASE 1
 
-#define HAVENDOS_EA_LINE1   "EARLY ACCESS -- BETA SOFTWARE"
+/* v0.9.19.3: "Stable" and "BETA SOFTWARE" on one boot screen read as a
+   contradiction. Every release is Stable now; it is still before 1.0. */
+#define HAVENDOS_EA_LINE1   "BEFORE 1.0 -- STILL BEING BUILT"
 #define HAVENDOS_EA_LINE2   "Expect bugs. Do not keep anything here you cannot lose."
 
 /* ── THE 64-BIT BETA (x86-64) ─────────────────────────────────────────

@@ -257,6 +257,7 @@ static void finish(void)
 
 void app_mines(void)
 {
+    { extern int app_mines_px(void); if(app_mines_px()) return; }   /* v0.9.19.3 (shell/pxmore.c) */
     um_set_mode(0);   /* v0.9.6.3: Mines reads the mouse itself */
     int last_secs = -1;
 

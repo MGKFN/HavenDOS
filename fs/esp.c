@@ -109,6 +109,19 @@ static const char *CFG_TEXT =
     "    boot\n"
     "}\n"
     "\n"
+    /* v0.9.19.3: Kyan -- the old text style, and the shell on its own */
+    "menuentry \"HavenDOS (Classic look)\" {\n"
+    "    search --no-floppy --set=root --label HAVENDOS\n"
+    "    multiboot /boot/havendos.elf mode=desktop gfx=text style=classic\n"
+    "    boot\n"
+    "}\n"
+    "\n"
+    "menuentry \"HavenDOS (Shell only)\" {\n"
+    "    search --no-floppy --set=root --label HAVENDOS\n"
+    "    multiboot /boot/havendos.elf mode=shell gfx=text\n"
+    "    boot\n"
+    "}\n"
+    "\n"
     "menuentry \"Windows Boot Manager\" {\n"
     "    search --no-floppy --set=root --file /EFI/Microsoft/Boot/bootmgfw.efi\n"
     "    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n"
@@ -567,7 +580,7 @@ int esp_refresh_menu(void)
         if(sz > 21 && sz < sizeof cur &&
            fat32_read(P_CFG, cur, sz) == (int)sz &&
            memcmp(cur, "# Written by HavenDOS", 21) == 0 &&
-           !has_sub(cur, sz, "/boot/try3") && !has_sub(cur, sz, "vol=")){
+           !has_sub(cur, sz, "style=classic") && !has_sub(cur, sz, "vol=")){   /* v0.9.19.3: and the Classic look */
             if(write_verified("/EFI/HAVENDOS/grub.old", (const uint8_t *)cur, sz) == ESP_OK &&
                write_verified(P_CFG, (const uint8_t *)CFG_TEXT, cstrlen(CFG_TEXT)) == ESP_OK &&
                fat32_flush())

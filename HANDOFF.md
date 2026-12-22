@@ -1,11 +1,35 @@
-# HavenDOS — handoff, 21 December 2026
+# HavenDOS — handoff, 22 December 2026
 
-Current release: **v0.9.19.2** (Stable, GitHub's Latest) (codename "Aphrodite"),
+Current release: **v0.9.19.3** (Stable, GitHub's Latest) (codename "Aphrodite"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-beta x64-0.9.19.2 by beta-x64.yml. Paste this file into a new chat, with the
+beta x64-0.9.19.3 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
 
+
+## v0.9.19.3 (22 Dec 2026): the rest made over
+
+See changelogs/CHANGELOG-v0.9.19.3.md. Where things are:
+- shell/pxreport.c: px_report(title, hint, gen) runs a command with its
+  output captured (vga_capture) and shows it in a card. Used by PCI, USB,
+  Boot Log, Self Test, Fortune (shell/apps_extra.c) and the Audit Log.
+- shell/pxmore.c: Minefield (plays mines_model.c), Quiz (quiz_get() in
+  shell/packages.c), Paint (320x200 colour-index canvas, BMP save), Hex
+  Viewer (64 KB). Each *_px() returns 0 with no window.
+- Reminders in pixels: app_todo_px() in shell/desktop.c, above app_todo.
+- desktop.c app_made_over(fn): the one list of apps that get a pixel
+  window. Classic look = cmdline style=classic (kernel/main.c
+  boot_is_classic()) turns that list off, so every app runs its text code.
+- Boot menus: fs/esp.c CFG_TEXT has Classic look + Shell only;
+  esp_refresh_menu rewrites any HavenDOS menu without "style=classic", so
+  updaters get them. fs/install.c s_wd_cfg (BIOS) too. ISO grub.cfg has
+  Classic look as the LAST entry (harnesses count entries).
+- desktop_run_app: notif_center opens notif_flyout_run(); app_power opens
+  startmenu_power_menu() (pxmenu in the middle of the screen).
+- Crash Tester: app_crashtest in shell/crashcmd.c; crash panic|reboot|
+  hang|memory added. Icon "crashtest" in tools/make_apple_icons.py.
+- Still own look: sign-in/lock screen. Text on purpose: BOOT IDE, ASCII
+  Art, Retro PC, screensavers. No virtual desktops.
 
 ## v0.9.19.2 (21 Dec 2026): 0.9.19 complete
 

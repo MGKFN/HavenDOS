@@ -606,6 +606,9 @@ void chrome_note_header(void)
 }
 
 int chrome_on(void){ ch_task_t *t = me(); return t && t->on; }
+/* v0.9.19.3: was this window opened for pixels? (the Classic look keeps
+   the made-over apps in text: shell/pxui.c asks) */
+int chrome_is_pixel(void){ ch_task_t *t = me(); return t && t->on && (t->flags & CHF_PIXEL); }
 /* v0.9.15: the title on this task's window bar, or 0 -- ui_kit_panel()
    leaves out a heading that only says it again (Kyan, 7 Dec: "the name
    doesn't need to be embedded") */

@@ -146,7 +146,10 @@ static int screen_account(char *out_name, char *out_pass, int *out_admin){
         for(int x=10;x<70;x++) vga_putchar_at(' ',x,7,VGA_DARK_GREY,VGA_BLACK);
 
         vga_puts_at("Username  (3-15 characters):",14,9,VGA_WHITE,VGA_BLACK);
-        vga_puts_at("Password  (leave blank = no password):",14,12,VGA_WHITE,VGA_BLACK);
+        /* v0.9.19.3: the hint on its own line -- the field at column 43
+           was typed over the end of a 38-character label */
+        vga_puts_at("Password:",14,12,VGA_WHITE,VGA_BLACK);
+        vga_puts_at("(leave it blank for no password)",14,13,VGA_DARK_GREY,VGA_BLACK);
         vga_puts_at("Confirm password:",14,15,VGA_WHITE,VGA_BLACK);
         vga_puts_at("Account type:",14,18,VGA_WHITE,VGA_BLACK);
         vga_puts_at(is_admin?"Administrator":"Standard user",28,18,
@@ -332,9 +335,11 @@ static void screen_addons(void){
             /* Desc */
             const char *ds=bpkg_pkg_desc(i);
             int dx=29;
+            /* v0.9.19.3: grey on the grey of the cursor row was invisible */
+            vga_color_t dfg=is_cur?VGA_LIGHT_GREY:VGA_DARK_GREY;
             for(int k=0;ds[k]&&dx<75;k++,dx++)
-                vga_putchar_at(ds[k],dx,7+i,VGA_DARK_GREY,bg);
-            while(dx<75){ vga_putchar_at(' ',dx,7+i,VGA_DARK_GREY,bg); dx++; }
+                vga_putchar_at(ds[k],dx,7+i,dfg,bg);
+            while(dx<75){ vga_putchar_at(' ',dx,7+i,dfg,bg); dx++; }
         }
 
         /* Count selected */

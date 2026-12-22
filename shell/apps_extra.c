@@ -105,8 +105,8 @@ static int appx_ask(const char *title, const char *hint, char *out, int outsz)
    only entry point, so the desktop uses exactly the same one -- a
    package that gains behaviour gains it in both places at once. */
 
-void appx_paint(void)    { vga_clear(); run_package_app("paint", ""); }
-void appx_quiz(void)     { vga_clear(); run_package_app("quiz", ""); }
+void appx_paint(void)    { extern int app_paint_px(void); if (app_paint_px()) return; vga_clear(); run_package_app("paint", ""); }
+void appx_quiz(void)     { extern int app_quiz_px(void); if (app_quiz_px()) return; vga_clear(); run_package_app("quiz", ""); }
 void appx_hacker(void)   { vga_clear(); run_package_app("hacker", ""); toast_clear(); }
 void appx_music(void)    { vga_clear(); run_package_app("music", ""); }
 
@@ -119,8 +119,24 @@ void appx_calendar(void)
     appx_pause();
 }
 
+
+/* v0.9.19.3: the info apps in the 0.9.19 look -- the same command, its
+   output shown by px_report (shell/pxreport.c) when there is a window. */
+extern int px_report(const char *title, const char *hint, void (*gen)(void));
+static void rg_pci(void){ cmd_lspci("-v"); }
+static void rg_usb(void){ cmd_usb("-v"); }
+static void rg_selftest(void){ cmd_selftest_v6(""); }
+static void rg_fortune(void){ run_package_app("fortune", ""); vga_puts("\n(R for another one)\n"); }
+static void rg_bootlog(void){
+    extern int klog_count(void); extern int klog_line_text(int, char *, int);
+    static char ln[200];
+    int n = klog_count();
+    for(int i = 0; i < n; i++){ klog_line_text(i, ln, (int)sizeof ln); vga_puts(ln); vga_putchar('\n'); }
+}
+
 void appx_fortune(void)
 {
+    if (px_report("Fortune", 0, rg_fortune)) return;
     vga_clear();
     ui_draw_taskbar("Fortune");
     vga_set_cursor(0, 2);
@@ -151,6 +167,7 @@ void appx_ascii_art(void)
 
 void appx_pci(void)
 {
+    if (px_report("PCI Devices", 0, rg_pci)) return;
     vga_clear();
     ui_draw_taskbar("PCI Devices");      /* 0.9.5.1: the same bar as every app */
     vga_set_cursor(0, 2);
@@ -160,6 +177,8 @@ void appx_pci(void)
 
 void appx_usb(void)
 {
+    /* bus-label-ok: the title of the USB device list, not a disk label */
+    if (px_report("USB Devices", 0, rg_usb)) return;
     vga_clear();
     /* bus-label-ok: the title of the USB device list, not a disk label */
     ui_draw_taskbar("USB Devices");      /* 0.9.5.1: the same bar as every app */
@@ -170,6 +189,7 @@ void appx_usb(void)
 
 void appx_bootlog(void)
 {
+    if (px_report("Boot Log", 0, rg_bootlog)) return;
     vga_clear();
     ui_draw_taskbar("Boot Log");      /* 0.9.5.1: the same bar as every app */
     vga_set_cursor(0, 2);
@@ -179,6 +199,7 @@ void appx_bootlog(void)
 
 void appx_selftest(void)
 {
+    if (px_report("Self Test", 0, rg_selftest)) return;
     vga_clear();
     ui_draw_taskbar("Self Test");      /* 0.9.5.1: the same bar as every app */
     vga_set_cursor(0, 2);
@@ -188,6 +209,8 @@ void appx_selftest(void)
 
 void appx_neofetch(void)
 {
+    { extern int vga_wm_on(void); extern void app_system_open(const char*);
+      if (vga_wm_on()) { app_system_open("overview"); return; } }   /* v0.9.19.3 */
     vga_clear();
     ui_draw_taskbar("Neofetch");      /* 0.9.5.1: the same bar as every app */
     vga_set_cursor(0, 2);

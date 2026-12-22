@@ -49,6 +49,7 @@
 #include "../include/string.h"
 #include "../include/vga.h"
 #include "../include/appguard.h"
+#include "../include/machine_asm.h"
 
 static void up(const char *s){ vga_puts(s); }
 
@@ -154,6 +155,41 @@ static void fault_stack(void)
 #endif
 }
 
+/* ── v0.9.19.3: the system-wide ones (Kyan: "some way to force" a kernel
+   panic, an app crash and a system crash, to test them) ───────────── */
+
+/* A real KERNEL PANIC: the same null write, with the app guard put down
+   first, so nothing catches it and the panic screen is what you get. */
+static void fault_panic(void)
+{
+    appguard_leave();
+    fault_null();
+}
+
+/* The machine resets: an empty interrupt table, then an interrupt. The
+   CPU cannot deliver it, cannot deliver the double fault either, and
+   gives up (a triple fault) -- which every PC turns into a reset. */
+static void fault_reboot(void){ machine_triple_fault(); }
+
+/* The machine stops: interrupts off, then halt, forever. Nothing can
+   answer -- not the keyboard, not the mouse, not the clock. A hung
+   driver looks like this. Only the power button gets out. */
+static void fault_hang(void){ machine_park(); }
+
+/* Memory runs out: 1 MB at a time until the heap says no, then all of
+   it back. Shows how much there was, and that asking for more than
+   there is returns "no" instead of crashing. */
+extern void *kmalloc(uint32_t size);
+extern void  kfree(void *p);
+static uint32_t fault_oom(void)
+{
+    static void *blk[4096];
+    uint32_t n = 0;
+    while(n < 4096){ void *p = kmalloc(1024u * 1024u); if(!p) break; blk[n++] = p; }
+    for(uint32_t i = 0; i < n; i++) kfree(blk[i]);
+    return n;
+}
+
 static void explain_where(void)
 {
     if(appguard_armed()){
@@ -188,6 +224,10 @@ static void usage(void)
     up("  crash wild      call a wild pointer     (#PF)\n");
     vga_set_color(VGA_LIGHT_RED, VGA_BLACK);
     up("  crash stack     run the stack off its end\n");
+    up("  crash panic     a fault with no guard: the KERNEL PANIC screen\n");
+    up("  crash reboot    a triple fault: the PC resets at once\n");
+    up("  crash hang      interrupts off, halt: the machine freezes\n");
+    up("  crash memory    take memory until there is none, give it back\n");
     vga_set_color(VGA_WHITE, VGA_BLACK);
     up("                  -- THIS ONE NEEDS A REBOOT. It overwrites\n");
     up("                     memory below the stack on its way down,\n");
@@ -229,6 +269,17 @@ void cmd_crash(const char *arg1)
         up("Executing ud2.\n\n"); explain_where(); fault_opcode();
     } else if(!strcmp(arg1,"wild")){
         up("Calling through 0xF0000000.\n\n"); explain_where(); fault_wild();
+    } else if(!strcmp(arg1,"panic")){
+        up("Faulting with the guard down: expect the KERNEL PANIC screen.\n"); fault_panic();
+    } else if(!strcmp(arg1,"reboot")){
+        up("Triple fault: the PC resets.\n"); fault_reboot();
+    } else if(!strcmp(arg1,"hang")){
+        up("Freezing the machine. Hold the power button to get out.\n"); fault_hang();
+    } else if(!strcmp(arg1,"memory")){
+        up("Taking memory 1 MB at a time...\n");
+        uint32_t mb = fault_oom();
+        up("  got "); putu(mb); up(" MB before the heap said no, and gave it all back.\n");
+        return;
     } else if(!strcmp(arg1,"stack")){
         up("Running the stack off its end.\n\n");
         vga_set_color(VGA_LIGHT_RED, VGA_BLACK);
@@ -254,4 +305,91 @@ void cmd_crash(const char *arg1)
     up("\ncrash: the fault did NOT happen -- this is a problem with the\n");
     up("test, not good news. Report it.\n");
     vga_set_color(VGA_WHITE, VGA_BLACK);
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   v0.9.19.3: CRASH TESTER -- the same faults as buttons, in a window.
+   The app ones come back to the desktop ("Program stopped"); the
+   system ones ask first, because they end the session.
+   ════════════════════════════════════════════════════════════════════ */
+#include "../include/pxgx.h"
+#include "../include/wm.h"
+#include "../include/keys.h"
+extern int keyboard_waitchar(void);
+static const struct { const char *name, *what; int sys; } g_ct[] = {
+    { "Divide by zero",     "The app divides by 0 (#DE). The guard catches it: back to the desktop.", 0 },
+    { "Null pointer",       "The app writes to address 0 (#PF). Caught: back to the desktop.",       0 },
+    { "Bad instruction",    "The app runs ud2 (#UD). Caught: back to the desktop.",                  0 },
+    { "Wild pointer",       "The app calls into unmapped memory (#PF). Caught.",                     0 },
+    { "Out of memory",      "Takes memory 1 MB at a time until none is left, then gives it back.",   0 },
+    { "Kernel panic",       "A fault with no guard: the KERNEL PANIC screen. Restart after.",        1 },
+    { "Freeze",             "Interrupts off, halt: nothing answers. Hold the power button.",         1 },
+    { "Reboot (triple fault)", "The CPU gives up and the PC resets at once.",                        1 },
+    { "Stack overflow",     "Runs the stack off its end: memory is trashed, the machine wedges.",    1 },
+};
+#define NCT ((int)(sizeof g_ct / sizeof g_ct[0]))
+static void ct_run(int i){
+    switch(i){
+    case 0: fault_divide(); break;
+    case 1: fault_null(); break;
+    case 2: fault_opcode(); break;
+    case 3: fault_wild(); break;
+    case 5: fault_panic(); break;
+    case 6: fault_hang(); break;
+    case 7: fault_reboot(); break;
+    case 8: fault_stack(); break;
+    }
+}
+void app_crashtest(void){
+    gx_t g; pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
+    if(!pxui_begin()){
+        usage(); up("\nPress a key.\n"); keyboard_waitchar(); return;
+    }
+    pxui_end();
+    int top = 0; char msg[80] = "";
+    for(;;){
+        if(!gx_begin(&g, "Crash Tester", "For testing: each button breaks something on purpose   Wheel or arrows scroll   Esc closes")) break;
+        char rc[12]; gx_u2s(appguard_crash_count(), rc); gx_chip(&g, "Caught this boot", rc);
+        int rh = px_text_h(g.fp, 1) + px_text_h(g.fp - 1, 0) + 22, y = g.top;
+        int fit = (g.bot - g.top) / rh; if(fit < 1) fit = 1;
+        if(in.wheel){ top -= in.wheel; }
+        if(top > NCT - fit) top = NCT - fit;
+        if(top < 0) top = 0;
+        int run = -1;
+        for(int i = top; i < NCT && y + rh <= g.bot; i++, y += rh){
+            uint32_t cb = g.card;
+            px_round(18, y, g.W - 36, rh - 6, 12, cb, g.bg);
+            px_round(30, y + (rh - 6) / 2 - 5, 10, 10, 5, g_ct[i].sys ? 0xff453a : 0xff9f0a, cb);
+            px_text(50, y + 8, g_ct[i].name, g.fp, 1, g.tx, cb, g.W - 220);
+            px_text(50, y + 10 + px_text_h(g.fp, 1), g_ct[i].what, g.fp - 1, 0, g.mu, cb, g.W - 220);
+            int bw = gx_button_w(&g, "Run");
+            if(gx_button(&g, g.W - 30 - bw, y + (rh - 6 - px_text_h(g.fp, 1) - 14) / 2, "Run", g_ct[i].sys, &in)) run = i;
+        }
+        if(NCT > fit){ prect_t sb = { g.W - 12, g.top, 4, fit * rh - 6 }; pxui_scrollbar(sb, NCT, fit, &top, &in); }
+        if(msg[0]) px_text(18, g.bot - px_text_h(g.fp, 0) + 4, msg, g.fp, 0, 0x30d158, g.bg, g.W - 36);
+        gx_end();
+        if(run >= 0){
+            memset(&in, 0, sizeof in); in.key = -1;
+            if(g_ct[run].sys){
+                static const char *const b[2] = { "Cancel", "Do it" };
+                if(pxui_dialog(g_ct[run].name, "This ends the session: anything unsaved is lost. Go ahead?", b, 2) != 1) continue;
+            }
+            if(run == 4){
+                uint32_t mb = fault_oom();
+                strcpy(msg, "Out of memory: got "); char m[12]; gx_u2s(mb, m); strcat(msg, m);
+                strcat(msg, " MB before the heap said no, and gave it all back.");
+                continue;
+            }
+            ct_run(run);
+            continue;
+        }
+        pxui_take_wheel(1);
+        pxui_wait(&in);
+        int k = in.key;
+        if(k == KEY_RESIZE) continue;
+        if(gx_quit(k)) break;
+        if(k == KEY_DOWN) top++;
+        if(k == KEY_UP) top--;
+    }
+    pxui_take_wheel(0);
 }

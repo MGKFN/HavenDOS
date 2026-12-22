@@ -8,7 +8,7 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. Since 14 December 2026 every release is published as Stable, so the newest one is always "Latest" on the releases page.
 
-## Current version: 0.9.19.2 "Aphrodite": the desktop, premium
+## Current version: 0.9.19.3 "Aphrodite": the desktop, premium
 
 Settings, Files, Calculator, Text Editor, System, the games, Clock, Calendar, Converter and Notes are drawn in pixels, every app has an Apple-like icon, there is a new Alt+Tab, Light mode, new wallpapers, a size setting for big screens and search in Start. See [the changelog](changelogs/CHANGELOG-v0.9.19.md).
 
@@ -21,6 +21,7 @@ It's the real HavenDOS running in an x86 emulator on your own device, on a PC or
 
 The 0.9.19 line, most recent first:
 
+- **0.9.19.3.** The rest made over: Reminders, Minefield, Quiz, Paint, Hex Viewer and the hardware and log apps in the new style, a Crash Tester for forcing app crashes and kernel panics, Power and Notifications as part of the desktop, and a Classic look and Shell only entry in every boot menu. [Changelog](changelogs/CHANGELOG-v0.9.19.3.md).
 - **0.9.19.2.** 0.9.19 complete: the games (2048, Tetris, Snake, Memory, Tic-Tac-Toe, Breakout, Pong) and Clock/Stopwatch/Timer, Calendar, Converter and Notes in the new style, night light, Windows+L locks, and fixes. [Changelog](changelogs/CHANGELOG-v0.9.19.2.md).
 - **0.9.19.1.** The App Library: community Python apps from the internet, installed in one click, each in its own folder. Several Python programs can be open at once. [Changelog](changelogs/CHANGELOG-v0.9.19.1.md).
 - **0.9.19.** The desktop, premium (above).

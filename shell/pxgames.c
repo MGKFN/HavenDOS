@@ -597,7 +597,8 @@ newgame:;
             prect_t r = { x, y, cs, cs };
             int ov = pxui_hit(r, &in);
             if(ov && in.released) clicked = i;
-            uint32_t c = (ov && !b[i] && !res) || (i == sel && !in.in && !res) ? g.card2 : g.card;
+            /* v0.9.19.3: the squares a shade off the board, or no grid shows */
+            uint32_t c = (ov && !b[i] && !res) || (i == sel && !in.in && !res) ? gx_mix(g.card2, g.tx, 40) : g.card2;
             px_round(x + 4, y + 4, cs - 8, cs - 8, 12, c, g.card);
             int m = cs / 4;
             if(b[i] == 1){

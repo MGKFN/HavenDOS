@@ -282,6 +282,9 @@ int boot_is_live(void){ return g_live; }
    No setup wizard, signed in as guest straight away. Implies live. */
 static int g_demo = 0;
 int boot_is_demo(void){ return g_demo; }
+/* v0.9.19.3: the Classic look -- every app in its text style (boot menu) */
+static int g_classic = 0;
+int boot_is_classic(void){ return g_classic; }
 
 static void diag_beep_short(void){
     diag_leds(0x07);
@@ -372,6 +375,7 @@ static void apply_cmdline(const char *s){
             safeboot_set_rollback_boot();
         }
         else if(tok_eq(p,"demo"))         { g_demo=1; g_live=1; }
+        else if(tok_eq(p,"style=classic")) g_classic=1;
         /* v0.8.5.2 -- the escape hatch for a firmware that will not hand
            the xHCI over. If SMM keeps its USB legacy emulation running,
            every keystroke arrives twice: once at port 0x60 and once

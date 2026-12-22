@@ -70,4 +70,5 @@ void pxui_tooltip(int x, int y, const char *text);
 int  pxui_menu(int x, int y, const char *const *items, int n);
 int  pxui_dialog(const char *title, const char *msg, const char *const *buttons, int n);
 /* v0.9.19: a line of text in a box (buf holds the starting text); 1 = OK */
+int  pxui_prompt_any(const char *title, const char *msg, char *buf, int cap, int secret);   /* "" is an answer */
 int  pxui_prompt(const char *title, const char *msg, char *buf, int cap, int secret);

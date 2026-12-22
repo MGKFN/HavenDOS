@@ -80,6 +80,7 @@ void cmd_theme(const char *arg){
             return;
         }
         ui_set_theme(n);
+        { extern void settings_wall_follow(void); settings_wall_follow(); }     /* v0.9.19.5: Daylight stayed behind */
         vga_set_color(VGA_LIGHT_GREEN,VGA_BLACK);
         vga_printf("Theme: %s (saved). The desktop shows it when you go back.\n",ui_theme_name(n));
         vga_set_color(VGA_WHITE,VGA_BLACK);

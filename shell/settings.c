@@ -374,7 +374,7 @@ static int mode_light(void){ return !strcmp(ui_theme_name(ui_current_theme()),"S
 /* v0.9.19.1: the default wallpaper follows ANY theme choice, not only the
    Mode row -- picking Studio from the list left Daylight behind, and the
    white icon labels were hard to read on it. */
-static void wall_follow(void){
+void settings_wall_follow(void){
     int light=mode_light();
     int w=wallpaper_builtin_of(cfg_wall_img());
     if(w==(light?6:9)){
@@ -388,7 +388,7 @@ static void mode_toggle(void){
     int t=theme_by_name(light?"Studio Light":"Studio");
     if(t<0) return;
     ui_set_theme(t);
-    wall_follow();
+    settings_wall_follow();
     if(vga_wm_on()){ extern void vga_wm_repaint_all(void) __attribute__((weak)); if(vga_wm_repaint_all) vga_wm_repaint_all(); }
     say(VGA_LIGHT_GREEN, light?"Light mode.":"Dark mode.");
 }
@@ -414,7 +414,7 @@ static int page_appearance(int k, int *sel){
     else if(*sel==nt+3 && (k==KEY_LEFT||k==KEY_RIGHT)) mode_toggle();
     else if(*sel==nt+4 && (k==KEY_LEFT||k==KEY_RIGHT)) night_step(k==KEY_RIGHT?1:-1);
     else if(k=='\n'||k=='\r'||k==' '){
-        if(*sel<nt){ ui_set_theme(*sel); wall_follow(); say(VGA_LIGHT_GREEN,"Theme applied and saved."); }
+        if(*sel<nt){ ui_set_theme(*sel); settings_wall_follow(); say(VGA_LIGHT_GREEN,"Theme applied and saved."); }
         else if(*sel==nt) wall_step(1);
         else if(*sel==nt+1){ cfg_set_desk_info(!cfg_desk_info()); cfg_save(); say(VGA_LIGHT_GREEN,"Saved."); }
         else if(*sel==nt+2){ cfg_set_desk_small(!cfg_desk_small()); cfg_save();
@@ -426,9 +426,12 @@ static int page_appearance(int k, int *sel){
 
     int lw = PW>=60 ? 30 : PW;            /* the left column; preview right */
     int savePW=PW; PW=lw;
-    int list_h = H-6;
-    int top = (*sel < nt && *sel >= list_h-2) ? *sel-(list_h-3) : 0;
-    if(top<0) top=0;
+    /* v0.9.19.5: the list is rows 3..H-7. This counted one row more, so with
+       the last theme (Studio Light) chosen its row was not drawn -- and a
+       click counts its steps from the chosen row: with none, no click on
+       this page did anything until the page was left. */
+    int shown = H-9; if(shown<1) shown=1;
+    int top = (*sel < nt && *sel >= shown) ? *sel-shown+1 : 0;
     int y=3;
     put(PX+1,2,"Theme",VGA_DARK_GREY,VGA_BLACK);
     g_row_next=top;
@@ -763,7 +766,7 @@ static int page_accounts(int k, int *sel){
     }
     else if(k) return 0;
 
-    put(PX+1,2,"Account         Role    Password  Last login",VGA_DARK_GREY,VGA_BLACK);
+    put(PX+1,2," Account         Role    Password  Last sign-in",VGA_DARK_GREY,VGA_BLACK);
     int y=3;
     for(int i=0;i<n && y<H-5;i++,y++){
         char lab[80]; int p=0;
@@ -785,7 +788,7 @@ static int page_accounts(int k, int *sel){
         if(cfg_autologin() && !strcmp(cfg_autologin_user(),nm)){ for(const char *c="  auto";*c&&p<78;c++) lab[p++]=*c; }
         lab[p]=0;
         row(y,*sel==i,lab,0,VGA_WHITE);
-        if(ps!=1 && *sel!=i) put(PX+26,y,ps==2?"DEFAULT":"none",VGA_YELLOW,VGA_BLACK);
+        if(ps!=1 && *sel!=i && !g_px) put(PX+26,y,ps==2?"DEFAULT":"none",VGA_YELLOW,VGA_BLACK);
     }
     row(y+1,*sel==n,"+ New account",0,VGA_WHITE);
     if(*sel<n && get_user_pwstate(*sel)==2)
@@ -1269,7 +1272,9 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
                          e->col == VGA_LIGHT_GREEN ? 0x34C759u : e->col == VGA_LIGHT_RED ? 0xFF453Au : t->text;
             int heading = e->col == VGA_DARK_GREY && i + 1 < nl && (L[i+1].kind == SE_ROW || L[i+1].kind == SE_INFO) && L[i+1].y == e->y + 1;
             int x = g_px0 + (e->x - 1) * g_cw;
-            if(heading) px_text(g_px0 + 6, y + g_rh - px_text_h(g_fp - 1, 1) - 6, e->a, g_fp - 1, 1, t->muted, t->bg, full);
+            /* v0.9.19.5: a heading with columns stands over the rows' columns */
+            if(heading && has_cols(e->a)) cols_text(g_px0 + 16, y + g_rh - px_text_h(g_fp, 0) - 6, e->a, t->muted, t->bg, full - 16, t);
+            else if(heading) px_text(g_px0 + 6, y + g_rh - px_text_h(g_fp - 1, 1) - 6, e->a, g_fp - 1, 1, t->muted, t->bg, full);
             else if(has_cols(e->a)) cols_text(x, y + (g_rh - px_text_h(g_fp,0)) / 2, e->a, c, t->bg, full - (x - g_px0), t);
             else px_text(x, y + (g_rh - px_text_h(g_fp - 1, 0)) / 2, e->a, g_fp - 1, 0, c, t->bg, full - (x - g_px0));
             continue;
@@ -1498,8 +1503,11 @@ void settings_open(const char *section){
     for(;;){
         if(g_px){
             frame(sect,focus,0);
-            int used = run_page(sect, focus ? key : 0, &sel[sect]);
-            if(focus && key && used){ frame(sect,focus,0); run_page(sect,0,&sel[sect]); }
+            /* v0.9.19.5: draw again whether the page took the key or not. A
+               page returns before drawing on a key it does not know, so
+               Space on About left the page empty. */
+            run_page(sect, focus ? key : 0, &sel[sect]);
+            if(focus && key){ frame(sect,focus,0); run_page(sect,0,&sel[sect]); }
             keep_shown(sect,focus);
             if(!nq) render_px(g_se,g_nse,sect,focus,0);
             if(nq){ key=q[0]; for(int i=1;i<nq;i++) q[i-1]=q[i]; nq--; }
@@ -1527,6 +1535,7 @@ void settings_open(const char *section){
                         else {
                             int j=g_hits_s[i].idx, c=-1, r=0;
                             for(int k=0;k<g_nshown;k++) if(g_shown[k].kind==SE_ROW){ if(g_shown[k].sel) c=g_shown[k].idx; r++; }
+                            if(c<0) c=sel[sect];          /* the chosen row is not in view */
                             int was=focus; focus=1;
                             if(c>=0){ for(int k=c;k<j && nq<60;k++) q[nq++]=KEY_DOWN; for(int k=c;k>j && nq<60;k--) q[nq++]=KEY_UP; }
                             /* Accounts and Desktop: a click chooses, a double click (or a button) acts */
@@ -1545,12 +1554,10 @@ void settings_open(const char *section){
         vga_begin_frame();
         frame(sect,focus,page_keys(sect));
         /* Pages take the key and draw; with focus on the sidebar they only draw. */
-        int used = run_page(sect, focus ? key : 0, &sel[sect]);
-        if(focus && key && !used){
-            /* not the page's: navigation */
-        }
-        /* redraw once more so a page's state change shows this frame */
-        if(focus && key && used){
+        run_page(sect, focus ? key : 0, &sel[sect]);
+        /* redraw once more so a page's state change shows this frame, and
+           so a key the page does not know leaves it on the screen */
+        if(focus && key){
             frame(sect,focus,page_keys(sect));
             run_page(sect,0,&sel[sect]);
         }

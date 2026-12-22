@@ -150,7 +150,7 @@ extern void app_hcode(void);        /* shell/hcode.c, v0.9.13 */
 extern void hcode_set_open(const char *path);
 extern void app_wallpapers(void);    /* shell/wallpapers.c, v0.9.15 */
 extern void images_set_open(const char *path);
-static void app_python(void){ extern int python_main(const char *); vga_clear(); python_main(0); }  /* v0.9.10 */
+static void app_python(void){ extern int python_main(const char *); extern int python_px(void); if(python_px()) return; vga_clear(); python_main(0); }  /* v0.9.10 */
 /* v0.9.5.1: new games (shell/games2.c) and apps (shell/apps2.c) */
 extern void app_2048(void);
 extern void app_breakout(void);
@@ -350,18 +350,42 @@ static appreg_t appreg[]={
     APPLIB_SLOT_ROWS
 };
 #define NREG_BUILTIN ((int)(sizeof(appreg)/sizeof(appreg[0])) - APPLIB_SLOTS)
+static int g_nbuiltin = NREG_BUILTIN;
 static int g_nreg = NREG_BUILTIN;
 #define NREG g_nreg
+extern int boot_is_classic(void);
+
+/* v0.9.19.5: Haven Code runs H programs now, so BOOT IDE is only there
+   with the Classic look. Its row leaves the registry, once. */
+static void reg_trim(void)
+{
+    static int done;
+    if (done) return;
+    done = 1;
+    if (boot_is_classic()) return;
+    for (int i = 0; i < g_nbuiltin; i++) if (appreg[i].fn == app_boot_ide) {
+        memmove(&appreg[i], &appreg[i + 1], (size_t)(NREG_BUILTIN + APPLIB_SLOTS - i - 1) * sizeof appreg[0]);
+        g_nbuiltin--; g_nreg--;
+        return;
+    }
+}
+/* ids that became another app's, in pins and `open` */
+static const char *reg_alias(const char *id)
+{
+    if (!strcmp(id, "havencode") && !boot_is_classic()) return "code";
+    return id;
+}
 
 /* v0.9.19: shell/applib.c calls this after installing or removing an app
    (and once at boot): its apps become the registry's last rows, so Start,
    search, pins and the taskbar find them like any other. */
 void desktop_apps_changed(void)
 {
+    reg_trim();
     int n = applib_count();
     if (n > APPLIB_SLOTS) n = APPLIB_SLOTS;
     for (int i = 0; i < n; i++) {
-        appreg_t *r = &appreg[NREG_BUILTIN + i];
+        appreg_t *r = &appreg[g_nbuiltin + i];
         const char *c = applib_category(i);
         r->id = applib_regid(i); r->name = applib_name(i); r->icon = "Ap";
         r->fn = applib_fn(i);
@@ -369,8 +393,8 @@ void desktop_apps_changed(void)
                : !strcmp(c, "System") ? CAT_SYSTEM : CAT_APPS;
         r->fits = 1; r->tasking = TK_PAUSE;
     }
-    for (int i = n; i < APPLIB_SLOTS; i++) memset(&appreg[NREG_BUILTIN + i], 0, sizeof appreg[0]);
-    g_nreg = NREG_BUILTIN + n;
+    for (int i = n; i < APPLIB_SLOTS; i++) memset(&appreg[g_nbuiltin + i], 0, sizeof appreg[0]);
+    g_nreg = g_nbuiltin + n;
 }
 
 /* ---- Top-level start menu rows ------------------------------- */
@@ -448,8 +472,8 @@ static void pin_load(const char *path, char ids[][PIN_IDLEN], int *n,
         char saved=*e; *e=0;
         /* v0.9.5: the four system apps became one. */
         if(!strcmp(p,"sysinfo")||!strcmp(p,"sysinfop")||
-           !strcmp(p,"dashboard")||!strcmp(p,"sysmon")){
-            const char *nid="system";
+           !strcmp(p,"dashboard")||!strcmp(p,"sysmon")||reg_alias(p)!=p){
+            const char *nid=reg_alias(p)!=p?reg_alias(p):"system";
             if(pin_index(ids,*n,nid)<0 && *n<PIN_MAX){
                 strncpy(ids[*n],nid,PIN_IDLEN-1); ids[*n][PIN_IDLEN-1]=0; (*n)++;
             }
@@ -581,6 +605,7 @@ int desktop_switch_to(int slot);
 static char lcase(char c){ return (c>='A'&&c<='Z')?(char)(c+32):c; }
 int desktop_open_by_name(const char *w){
     if(!w||!w[0]) return -1;
+    w=reg_alias(w);
     for(int i=0;i<NREG;i++) if(!strcmp(appreg[i].id,w)){ desktop_run_app(appreg[i].fn,appreg[i].name,appreg[i].fits); return i; }
     int n=(int)strlen(w);
     for(int i=0;i<NREG;i++){
@@ -635,9 +660,11 @@ const char *desktop_app_icon_id(const char *name){
     return "_app";
 }
 void desktop_lock_screen(void){
-    vga_wm_solo(1);
+    /* v0.9.19.5: the stage from the start, so the cells never flash */
+    int st = !boot_is_classic() && vga_stage_begin();
+    if(!st) vga_wm_solo(1);
     login_screen();
-    vga_wm_solo(0);
+    if(st) vga_stage_end(); else vga_wm_solo(0);
 }
 
 /* ---- Views ---------------------------------------------------
@@ -745,7 +772,7 @@ static int ext_is(const char *name, const char *list){   /* list: "c,h,py" */
     }
     return 0;
 }
-#define EXT_CODE  "c,h,py,asm,s,json,md,mk,js,css,html,htm,xml,yml,yaml,sh,bsh,inc,nasm"
+#define EXT_CODE  "boot,c,h,py,asm,s,json,md,mk,js,css,html,htm,xml,yml,yaml,sh,bsh,inc,nasm"
 #define EXT_IMAGE "png,bmp"
 static const char *deskf_icon(int k){
     const char *b=deskf_base(k);
@@ -950,6 +977,16 @@ static int icon_hit(int mx,int my){
     return -1;
 }
 
+/* v0.9.19.5: a live session's warning, as a pill in the corner of the
+   pixel desktop; the text strip below keeps it for the Classic look */
+static int desk_note_px(void){
+    extern int boot_is_live(void);
+    extern int boot_is_classic(void);
+    return vga_wm_on() && boot_is_live() && !boot_is_classic();
+}
+static void desk_note(void){
+    if(desk_note_px()) vga_wm_desk_note(D_COLS/2, INFO_SEP_Y, D_COLS, INFO_Y+1, "Live: nothing saved");
+}
 static void draw_icons(int sel, int menu_open){
     theme_t *th=ui_theme();
 
@@ -976,7 +1013,7 @@ static void draw_icons(int sel, int menu_open){
 
     if(vga_wm_on()) vga_wm_desk_icons_begin();
     if(!icon_count){
-        if(vga_wm_on()) vga_wm_desk_icons_end();
+        if(vga_wm_on()){ desk_note(); vga_wm_desk_icons_end(); }
         vga_puts_at("No desktop shortcuts.",2,3,th->desk_fg,th->desk_bg);
         vga_puts_at("Windows key or ESC opens",2,5,th->desk_fg,th->desk_bg);
         vga_puts_at("the start menu;",2,6,th->desk_fg,th->desk_bg);
@@ -1042,7 +1079,7 @@ static void draw_icons(int sel, int menu_open){
         }
     }
 
-    if(vga_wm_on()) vga_wm_desk_icons_end();
+    if(vga_wm_on()){ desk_note(); vga_wm_desk_icons_end(); }
     int total_rows = (icon_count + ncols - 1)/ncols;
     if(total_rows > rows_vis){
         int bar_x = field_w < D_COLS ? field_w : D_COLS-1;
@@ -1063,7 +1100,7 @@ static void draw_infopanel(void){
        live session, where it is the warning that nothing is kept. */
     /* v0.9.15: on the pixel desktop memory and uptime are in the taskbar's
        quick panel, so the strip shows only a live session's warning */
-    if((!cfg_desk_info() || vga_wm_on()) && !boot_is_live()){
+    if(((!cfg_desk_info() || vga_wm_on()) && !boot_is_live()) || desk_note_px()){
         for(int y=INFO_SEP_Y;y<=INFO_Y;y++)
             for(int x=0;x<D_COLS;x++){
                 char c=' '; vga_color_t fg=th->desk_bg;
@@ -1407,6 +1444,7 @@ static int ctx_menu_activate(int sel){
     case CTXA_DISPLAY: {
         int nt=(ui_current_theme()+1)%ui_theme_count();
         ui_set_theme(nt);
+        { extern void settings_wall_follow(void); settings_wall_follow(); }
         char msg[32]="Theme: ";
         strcat(msg,ui_theme_name(nt));
         toast_info(msg);
@@ -4381,6 +4419,7 @@ static void app_tetris_wrap(void){
 }
 
 static void app_screensaver(void){
+    { extern int saver_app(void); if(saver_app()) return; }  /* v0.9.19.5 */
     vga_clear();
     vga_set_color(VGA_WHITE, VGA_BLACK);
     vga_puts_at("Screensaver",34,10,VGA_LIGHT_CYAN,VGA_BLACK);
@@ -4397,12 +4436,14 @@ static void app_screensaver(void){
 
 
 static void app_matrix(void){
+    { extern int saver_window(int); if(saver_window(0)) return; }
     vga_clear();
     screensaver_run_matrix();
     vga_clear(); toast_clear();
 }
 
 static void app_pipes(void){
+    { extern int saver_window(int); if(saver_window(2)) return; }
     vga_clear();
     screensaver_run_pipes();
     vga_clear(); toast_clear();
@@ -4491,7 +4532,11 @@ static int app_made_over(void (*fn)(void)){
            /* v0.9.19.3: the rest */
            fn == appx_pci || fn == appx_usb || fn == appx_bootlog || fn == appx_selftest || fn == appx_fortune || fn == appx_neofetch ||
            fn == app_logviewer || fn == app_diskinfo || fn == app_netinfo || fn == app_usermanager || fn == appx_themes ||
-           fn == app_todo || fn == app_mines || fn == appx_quiz || fn == appx_paint || fn == app_hexviewer;
+           fn == app_todo || fn == app_mines || fn == appx_quiz || fn == appx_paint || fn == app_hexviewer ||
+           /* v0.9.19.5: and the last ones */
+           fn == appx_guide || fn == appx_manual || fn == appx_legal || fn == app_install || fn == app_bpkg || fn == appx_ascii_art ||
+           fn == app_screensaver || fn == app_matrix || fn == app_pipes || fn == appx_stars || fn == appx_hacker || fn == app_retro || fn == app_python ||
+           fn == app_music || fn == app_crashtest;       /* text versions for the Classic look, since v0.9.19.5 */
 }
 
 /* v0.9.8.2: with the window manager on, the bell's flyout */
@@ -4680,6 +4725,7 @@ static void app_bpkg(void){
     extern int         bpkg_install(const char*);
     extern int         bpkg_remove(const char*);
 
+    { extern int bpkg_px(void); if(bpkg_px()) return; }      /* v0.9.19.5 */
     int sel=0, tab=0; /* tab 0=available, tab 1=installed */
     int total=bpkg_registry_count();
 
@@ -4807,6 +4853,25 @@ static void app_bpkg(void){
 void installer_run(void){ app_install(); }
 
 static void app_install(void){
+    /* v0.9.19.5: in pixels -- why it cannot, or the installer over the
+       whole screen */
+    {
+        extern int  px_notice(const char *icon, const char *title, const char *text, const char *button);
+        extern int  boot_is_live(void);
+        extern int  havendos_install_image_available(void);
+        if(boot_is_live()){
+            if(px_notice("install", "You are trying HavenDOS live",
+                         "Nothing on this computer's disks is changed while you try it, so installing is a separate start.\n\n"
+                         "- Restart the computer from the same stick or disc\n"
+                         "- Choose \"Install to Disk\" in the boot menu\n\n"
+                         "No disk has been touched.\n", "Close")) return;
+        } else if(!havendos_install_image_available()){
+            if(px_notice("install", "This copy cannot install HavenDOS",
+                         "It has no system image to copy, and no readable /boot/havendos.elf on its disk.\n\n"
+                         "- Start from the HavenDOS ISO to install or reinstall\n\n"
+                         "Your disk has not been touched.\n", "Close")) return;
+        }
+    }
     /* The unified scan lives in iso_installer.c and covers both buses; this
        app used to run its own VirtIO-only one and hand the installer a VirtIO
        index, which is why it announced "No VirtIO drives found" on a machine
@@ -5072,8 +5137,8 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         int cf = 0;
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
         if(!boot_is_classic() && app_made_over(fn)) cf |= CHF_PIXEL;   /* v0.9.19+: the makeover, not with the Classic look */
-        if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord || fn == app_music) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
-        if(fn == app_applib || applib_is_fn(fn) || fn == app_crashtest) cf |= CHF_PIXEL;              /* v0.9.19.1: App Library */
+        if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
+        if(fn == app_applib || applib_is_fn(fn)) cf |= CHF_PIXEL;              /* v0.9.19.1: App Library */
         if(chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
             boxed = vga_viewport_active() && want_box;
@@ -5261,6 +5326,7 @@ int desktop_switch_to(int slot)
    the crash guard and the layout check all apply. */
 int desktop_open_app(const char *id)
 {
+    id = reg_alias(id);
     for(int i=0;i<NREG;i++){
         if(appreg[i].id && !strcmp(appreg[i].id,id)){
             desktop_run_app(appreg[i].fn, appreg[i].name, appreg[i].fits);

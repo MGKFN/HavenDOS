@@ -348,10 +348,37 @@ static void ct_run(int i){
     case 9: fault_stack(); break;
     }
 }
+/* v0.9.19.5: the same list in text, for the Classic look */
+#include "../include/theme.h"
+extern void vga_begin_frame(void);
+extern void vga_end_frame(void);
+static void ct_text(void){
+    int sel = 0; char msg[90] = "";
+    for(;;){
+        vga_begin_frame();
+        ui_kit_begin("Crash Tester", "Up/Down choose   Enter breaks it on purpose   ESC close");
+        for(int i = 0; i < NCT; i++) ui_kit_row(2, 2 + i, vga_cols() - 4, i == sel, g_ct[i].name);
+        vga_puts_at(g_ct[sel].what, 3, 4 + NCT, VGA_WHITE, VGA_BLACK);
+        if(g_ct[sel].sys) vga_puts_at("This ends the session: anything unsaved is lost. Y does it.", 3, 5 + NCT, VGA_LIGHT_RED, VGA_BLACK);
+        if(msg[0]) vga_puts_at(msg, 3, 7 + NCT, VGA_LIGHT_GREEN, VGA_BLACK);
+        vga_end_frame();
+        int k = keyboard_waitchar();
+        if(k == 27 || k == 'q' || k == 'Q') return;
+        if(k == KEY_UP && sel) sel--;
+        if(k == KEY_DOWN && sel < NCT - 1) sel++;
+        int go = g_ct[sel].sys ? (k == 'y' || k == 'Y') : (k == '\n' || k == '\r');
+        if(!go) continue;
+        if(sel == 4) strcpy(msg, fault_null() ? "The write to address 0 went through: not guarded yet." : "The write to address 0 had no effect.");
+        else if(sel == 5){
+            char m[12]; gx_u2s(fault_oom(), m);
+            strcpy(msg, "Got "); strcat(msg, m); strcat(msg, " MB before the heap said no, and gave it all back.");
+        } else ct_run(sel);
+    }
+}
 void app_crashtest(void){
     gx_t g; pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
     if(!pxui_begin()){
-        usage(); up("\nPress a key.\n"); keyboard_waitchar(); return;
+        ct_text(); return;
     }
     pxui_end();
     int top = 0; char msg[120] = "";

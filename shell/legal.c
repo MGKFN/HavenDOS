@@ -234,11 +234,46 @@ int legal_show_document(const char *title, const char *sub,
     }
 }
 
+/* ── v0.9.19.5: the same documents in pixels ─────────────────────────
+   The lines above are typed for 80 columns. legal_markup() turns them into
+   the guide's markup (include/pxdoc.h): a numbered or capital line is a
+   heading, "- " a bullet, the rest paragraphs. */
+#include "../include/pxdoc.h"
+extern int setup_doc_px(const char *title, const char *text, int step, int total);
+static const char *legal_markup(int which){
+    static char out[2][5200]; static int done[2];
+    const char **l = which ? privacy_lines : tos_lines;
+    int n = which ? (int)(sizeof privacy_lines/sizeof privacy_lines[0]) : (int)(sizeof tos_lines/sizeof tos_lines[0]);
+    char *o = out[which]; int k = 0;
+    if(done[which]) return o;
+    for(int i=0;i<n;i++){
+        const char *t=l[i]; int in=0;
+        while(*t==' '){ t++; in++; }
+        if(t[0]=='-' && t[1]=='-') continue;                      /* "-- end --" */
+        int head = !in && ((t[0]>='1'&&t[0]<='9'&&t[1]=='.') || (t[0]>='A'&&t[0]<='Z'&&t[1]>='A'&&t[1]<='Z'));
+        if(k+(int)strlen(t)+4 >= (int)sizeof out[0]) break;
+        if(head){
+            /* "2. EXPERIMENTAL SOFTWARE" -> "2. Experimental software" */
+            o[k++]='#'; o[k++]=' ';
+            int up=1;
+            for(;*t;t++){ char c=*t; if(c>='A'&&c<='Z'){ if(!up) c=(char)(c+32); up=0; } o[k++]=c; }
+        } else while(*t) o[k++]=*t++;
+        o[k++]='\n';
+    }
+    o[k]=0; done[which]=1;
+    return o;
+}
+static const char *const legal_names[]={"Terms of Service","Privacy Policy"};
+static const char *legal_text(int i){ return legal_markup(i); }
+int legal_px(void){ return px_reader("Terms and Privacy", legal_names, 0, 2, 0, legal_text, 0); }
+
 int legal_show_tos(void){
+    { int r=setup_doc_px("Terms of Service", legal_markup(0), 1, 7); if(r>=0) return r; }
     return legal_show_document("Terms of Service","Terms of Service",
         tos_lines,(int)(sizeof(tos_lines)/sizeof(tos_lines[0])),1,7);
 }
 int legal_show_privacy(void){
+    { int r=setup_doc_px("Privacy Policy", legal_markup(1), 2, 7); if(r>=0) return r; }
     return legal_show_document("Privacy Policy","Privacy Policy",
         privacy_lines,(int)(sizeof(privacy_lines)/sizeof(privacy_lines[0])),2,7);
 }

@@ -934,8 +934,12 @@ static void fbc_ptr_touch(void)
 
 /* The arrow's tip at physical cell (col,row), fx/fy pixels into it.
    0 if there is no framebuffer: the caller draws the old cell pointer. */
+/* v0.9.19.5: no pointer at all while a screensaver has the screen; whoever
+   polls the mouse still calls vga_pointer_show() */
+static int g_ptr_blocked;
 int vga_pointer_show(int col, int row, int fx, int fy, int down)
 {
+    if (g_ptr_blocked) return 1;
     if (!fbc_active || !fbc_addr || (!g_vis && !wm_is_on)) return 0;
     if (fx < 0) fx = 0;
     if (fx >= (int)fbc_cwp) fx = (int)fbc_cwp - 1;
@@ -976,6 +980,7 @@ void vga_pointer_hide(void)
     fbc_ptr_on = 0;
     if (fbc_active && fbc_addr && (g_vis || wm_is_on)) fbc_ptr_touch();
 }
+void vga_pointer_block(int on){ g_ptr_blocked = on; if (on) vga_pointer_hide(); }
 int vga_pointer_pixels(void){ return fbc_active && fbc_addr != 0; }
 /* v0.9.10: off for a moment (a screenshot without the pointer in it),
    then back where it was */

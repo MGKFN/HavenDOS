@@ -51,6 +51,7 @@
 #define WMC_CLOSE     6
 #define WMC_PANEL     7
 
+#define WM_BG_HERE 0xFD000000u     /* v0.9.19.5: what the canvas shows there */
 #define WM_BG_GRAD 0xFF000000u     /* "the wallpaper's gradient" as a bg */
 
 typedef void (*wm_paint_fn)(int x0, int y0, int x1, int y1);
@@ -89,6 +90,7 @@ int  vga_wm_solo_on(void);
 void vga_wm_full(int slot, int on);
 void vga_wm_desk_icons_begin(void);
 void vga_wm_desk_icon(int x0, int y0, int x1, int y1, const char *icon, const char *name, int sel);
+void vga_wm_desk_note(int x0, int y0, int x1, int y1, const char *text);   /* v0.9.19.5: a pill, right-aligned; 19 characters */
 void vga_wm_desk_icons_end(void);
 void vga_wm_set_bar(wm_paint_fn fn);
 void vga_wm_repaint_bar(void);
@@ -131,6 +133,13 @@ void px_line(int x0, int y0, int x1, int y1, int t, uint32_t c, uint32_t bg);
    no window manager -- the boot splash. 1 begins, 0 ends, 2 ends and
    hands the whole screen back to the cells. */
 void vga_px_direct(int on);
+/* v0.9.19.5: the whole screen as one picture the current console draws
+   with pxui -- the sign-in screen, setup, the installer, screensavers */
+int  vga_stage_begin(void);
+void vga_stage_end(void);
+int  vga_stage_on(void);
+const uint32_t *vga_wall_pixels(void);
+void px_glass(int x, int y, int w, int h, int r, uint32_t tint, int a);
 uint32_t vga_px_read(int x, int y);
 uint32_t *vga_fb_pixels(int *w, int *h, int *pitch);   /* v0.9.10 */
 /* v0.9.10: draw into a buffer of your own with every px_* call */

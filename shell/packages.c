@@ -112,6 +112,9 @@ static int ascii_char_idx(char c) {
     return 36;
 }
 
+/* v0.9.19.5: a letter's row, for the window (shell/pxtools.c) */
+const char *ascii_art_row(char c, int row){ return ascii_font[ascii_char_idx(c)][row]; }
+
 void pkg_ascii_art(const char *text)
 {
     /* Clear area */
@@ -665,6 +668,35 @@ quiz_done:;
 /* HACKER (retro terminal animation)                                */
 /* ─────────────────────────────────────────────────────────────── */
 
+/* v0.9.19.5: shared with the window (shell/pxtools.c) */
+const char *const hacker_lines[] = {
+    "Initializing TechHaven exploit framework v3.1.4...",
+    "Loading payload modules................ [OK]",
+    "Scanning network topology 10.0.2.0/24..",
+    "  Host 10.0.2.2   [GATEWAY]  ports: 22,80,443",
+    "  Host 10.0.2.15  [LOCAL]    ports: none",
+    "Bypassing firewall rules............... [OK]",
+    "Injecting polymorphic shellcode......... [OK]",
+    "Escalating privileges.................. [OK]",
+    "Accessing mainframe..................... [OK]",
+    "Downloading secret files...............",
+    "  /etc/shadow ............... [ENCRYPTED]",
+    "  /root/launch_codes.txt .... [NOT FOUND]",
+    "  /var/log/havendos.log ..... [OK]",
+    "Covering tracks........................ [OK]",
+    "Installing persistence backdoor........ [OK]",
+    "Exfiltrating 1.2 TB of data............",
+    "  Progress: ########## 100%",
+    "Done. Connection closed.",
+    "",
+    "         [ THIS IS FAKE - HavenDOS " HAVENDOS_VER " ]",
+    "         [ Just a fun animation. Relax.   ]",
+    "",
+    "Press any key to exit...",
+};
+#define HACK_N ((int)(sizeof(hacker_lines)/sizeof(hacker_lines[0])))
+const int hacker_nlines = HACK_N;
+
 void pkg_hacker(void)
 {
     for(int y=0;y<25;y++) for(int x=0;x<80;x++)
@@ -673,32 +705,8 @@ void pkg_hacker(void)
     /* Flush any keystrokes left over from the menu selection */
     while(keyboard_getchar() != -1) {}
 
-    static const char *lines[] = {
-        "Initializing TechHaven exploit framework v3.1.4...",
-        "Loading payload modules................ [OK]",
-        "Scanning network topology 10.0.2.0/24..",
-        "  Host 10.0.2.2   [GATEWAY]  ports: 22,80,443",
-        "  Host 10.0.2.15  [LOCAL]    ports: none",
-        "Bypassing firewall rules............... [OK]",
-        "Injecting polymorphic shellcode......... [OK]",
-        "Escalating privileges.................. [OK]",
-        "Accessing mainframe..................... [OK]",
-        "Downloading secret files...............",
-        "  /etc/shadow ............... [ENCRYPTED]",
-        "  /root/launch_codes.txt .... [NOT FOUND]",
-        "  /var/log/havendos.log ..... [OK]",
-        "Covering tracks........................ [OK]",
-        "Installing persistence backdoor........ [OK]",
-        "Exfiltrating 1.2 TB of data............",
-        "  Progress: ########## 100%",
-        "Done. Connection closed.",
-        "",
-        "         [ THIS IS FAKE - HavenDOS " HAVENDOS_VER " ]",
-        "         [ Just a fun animation. Relax.   ]",
-        "",
-        "Press any key to exit...",
-    };
-    int n=(int)(sizeof(lines)/sizeof(lines[0]));
+    int n=HACK_N;
+    const char *const *lines=hacker_lines;
 
     for(int i=0;i<n;i++){
         sleep_ms(80+(i<8?120:i<16?80:40));

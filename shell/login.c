@@ -19,6 +19,11 @@ extern void notif_push(const char *);   /* v0.9.6 */
 #include "../include/types.h"
 #include "../include/theme.h"
 #include "../include/rtc.h"
+#include "../include/keys.h"
+#include "../include/wm.h"
+#include "../include/pxstage.h"
+#include "../include/pxgx.h"
+#include "../include/kpoll.h"
 
 extern int  keyboard_waitchar(void);
 extern int  keyboard_getchar(void);
@@ -660,7 +665,251 @@ static int has_own_account(void){
     return 0;
 }
 
+/* ================================================================
+   v0.9.19.5: THE SAME SCREENS IN PIXELS, on the stage
+   (include/pxstage.h). The rules are the text screens' rules: who is
+   shown, who needs no password, what is logged, and three wrong
+   passwords restart the machine.
+   ================================================================ */
+extern uint32_t boot_ms(void);
+extern int px_account_form(char *name, char *pass, int *admin, int min_pass, int step, int n);
+
+static void px_clock(stage_t *s, int y){
+    static const char *const mon[]={"January","February","March","April","May","June","July",
+        "August","September","October","November","December"};
+    static const char *const dow[]={"Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"};
+    uint8_t h,m,s2,d,mo; uint16_t yr;
+    rtc_get_time(&h,&m,&s2); rtc_get_date(&d,&mo,&yr);
+    char t[6]={(char)('0'+h/10),(char)('0'+h%10),':',(char)('0'+m/10),(char)('0'+m%10),0};
+    int big = s->H >= 700 ? 96 : 48;
+    stage_ctext(s->W/2, y, t, big, 1, s->fg, WM_BG_HERE, 0);
+    if(mo<1||mo>12||d<1) return;
+    /* the day of the week (Sakamoto) */
+    static const uint8_t k[]={0,3,2,5,0,3,5,1,4,6,2,4};
+    int Y=yr-(mo<3), w=(Y+Y/4-Y/100+Y/400+k[mo-1]+d)%7;
+    char ds[40]; strcpy(ds,dow[w]); strcat(ds," ");
+    char n[8]; utoa(d,n,10); strcat(ds,n); strcat(ds," "); strcat(ds,mon[mo-1]);
+    stage_ctext(s->W/2, y+px_text_h(big,1)+2, ds, 24, 0, s->fg, WM_BG_HERE, 0);
+}
+
+/* the signing-in moment: the person, a spinner, under a second */
+static int welcome_px(const char *name, int first){
+    if(!stage_open()) return 0;
+    char m[48]; strcpy(m, first ? "Welcome, " : "Welcome back, "); strncat(m, name, 16);
+    uint32_t t0=boot_ms();
+    while(boot_ms()-t0 < 700u){
+        stage_t s; if(!stage_frame(&s)) break;
+        int cy=s.H/2-40;
+        stage_avatar(s.W/2, cy-40, 56, name);
+        stage_ctext(s.W/2, cy+32, m, 32, 1, s.fg, WM_BG_HERE, s.W-40);
+        stage_spinner(s.W/2, cy+32+px_text_h(32,1)+46, 18, boot_ms()-t0, s.fg);
+        stage_show();
+        kpoll_sleep_ms(60);
+    }
+    stage_close();
+    return 1;
+}
+
+static void lg_in(int i, const char *what){
+    logged_in_idx=i;
+    vfs_set_user(users[i].name,users[i].admin);
+    audit(users[i].name,what);
+    setup_user_home(users[i].name);
+    shell_set_home(users[i].name);
+}
+
+/* "seconds", or a key: 1 goes on signing in, 0 the user stopped it */
+static int countdown_px(const char *name, int secs){
+    if(!stage_open()) return -1;
+    int r=1; uint32_t t0=boot_ms();
+    for(;;){
+        uint32_t el=boot_ms()-t0;
+        if(el>=(uint32_t)secs*1000u) break;
+        stage_t s; if(!stage_frame(&s)) break;
+        int left=secs-(int)(el/1000u);
+        char m[48]="Signing in in "; char n[8]; utoa((uint32_t)left,n,10); strcat(m,n); strcat(m,left==1?" second":" seconds");
+        stage_avatar(s.W/2, s.H/2-80, 56, name);
+        stage_ctext(s.W/2, s.H/2-8, name, 32, 1, s.fg, WM_BG_HERE, s.W-40);
+        stage_ctext(s.W/2, s.H/2+40, m, 18, 0, s.mu, WM_BG_HERE, 0);
+        stage_ctext(s.W/2, s.H/2+70, "Press any key to choose someone else", 14, 0, s.mu, WM_BG_HERE, 0);
+        stage_show();
+        pxui_in_t in;
+        stage_wait(&in,250);
+        if(in.key>=0 || in.pressed){ r=0; break; }
+    }
+    stage_close();
+    return r;
+}
+
+/* the first screen of a machine without an account of its own (a live
+   start, mostly). 0: no pixels here; 1: done -- login_done says how */
+static int creator_px(void){
+    if(!stage_open()) return 0;
+    pxui_in_t in; memset(&in,0,sizeof in); in.key=-1;
+    int sel=0, pick=-1;
+    while(pick<0){
+        stage_t s; if(!stage_frame(&s)) break;
+        const pxui_theme_t *t=pxui_theme();
+        prect_t c=stage_card(&s, s.fp*38, s.fp*28);
+        int fp=s.fp, y=c.y+fp*2;
+        stage_ctext(c.x+c.w/2, y, "Welcome to HavenDOS", 32, 1, t->text, t->bg, c.w-fp*2); y+=px_text_h(32,1);
+        stage_ctext(c.x+c.w/2, y, "How would you like to start?", fp, 0, t->muted, t->bg, 0); y+=fp*3;
+        static const char *const nm[2]={"Create an account","Use a built-in account"};
+        static const char *const ds[2]={"Your own name and password. Best for your own PC.","admin, bootos or guest"};
+        static const char *const ic[2]={"_user","users"};
+        int rh=fp*5+4;
+        for(int i=0;i<2;i++){
+            prect_t r={c.x+fp*2, y, c.w-fp*4, rh};
+            int hot=pxui_hit(r,&in);
+            if(hot && (in.pressed || in.released)) sel=i;
+            uint32_t bg = t->raised;
+            px_round(r.x-2,r.y-2,r.w+4,r.h+4,14, i==sel?t->accent:t->bg, t->bg);
+            px_round(r.x,r.y,r.w,r.h,12,bg,i==sel?t->accent:t->bg);
+            int is=px_icon_size(rh-fp*2);
+            px_icon(r.x+fp, r.y+(rh-is)/2, wm_icon_find(ic[i]), is, bg);
+            px_text(r.x+is+fp*2, r.y+fp, nm[i], fp+2, 1, t->text, bg, r.w-is-fp*3);
+            px_text(r.x+is+fp*2, r.y+fp+px_text_h(fp+2,1), ds[i], fp, 0, t->muted, bg, r.w-is-fp*3);
+            if(hot && in.released) pick=i;
+            y+=rh+fp;
+        }
+        stage_show();
+        if(pick>=0) break;
+        stage_wait(&in,0);
+        if(in.key==KEY_UP) sel=0;
+        if(in.key==KEY_DOWN) sel=1;
+        if(in.key=='\t') sel=!sel;
+        if(in.key=='\n'||in.key=='\r') pick=sel;
+        if(pick==0){
+            char nu[16]="",np[16]=""; int adm=1;
+            if(user_count>=MAX_USERS || !px_account_form(nu,np,&adm,3,0,0)){ pick=-1; memset(&in,0,sizeof in); in.key=-1; continue; }
+            int k=user_count++;
+            strncpy(users[k].name,nu,15); users[k].name[15]=0;
+            users[k].pw_hash=pw_hash(np); users[k].admin=adm;
+            memset(np,0,sizeof np);
+            accounts_save();
+            lg_in(k,"account created + login");
+            login_done=1;
+            welcome_px(nu,1);
+        }
+    }
+    stage_close();
+    return 1;
+}
+
+/* sign in: the clock, the person, their password. 0: no pixels here */
+static int login_px(void){
+    if(!stage_open()) return 0;
+    pxui_in_t in; memset(&in,0,sizeof in); in.key=-1;
+    int sel=0, tries=0, in_ok=0; char pw[16]="";
+    uint32_t shake=0;
+    /* the person who was signed in comes first: this is the lock screen too */
+    for(int i=0;i<vis_count;i++) if(vis_users[i]==logged_in_idx) sel=i;
+    for(;;){
+        stage_t s; if(!stage_frame(&s)) break;            /* in_ok stays 0: nobody signed in */
+        const pxui_theme_t *t=pxui_theme();
+        int fp=s.fp, ui=vis_users[sel], open=users[ui].pw_hash==pw_hash(""), go=0;
+        px_clock(&s, s.H/12);
+        int cx=s.W/2, r=fp*4, y=s.H/2-fp*2;
+        if(r>64) r=64;
+        stage_avatar(cx, y, r, users[ui].name); y+=r+fp/2;
+        stage_ctext(cx, y, users[ui].name, 24, 1, s.fg, WM_BG_HERE, s.W-40); y+=px_text_h(24,1);
+        stage_ctext(cx, y, users[ui].admin?"Administrator":"Standard user", fp, 0, s.mu, WM_BG_HERE, 0); y+=px_text_h(fp,0)+fp;
+        int fw=fp*20, fh=fp*2+12;
+        uint32_t gl=s.light?0xffffffu:0x101014u;
+        prect_t f={cx-fw/2, y, fw, fh};
+        if(open){
+            prect_t b={cx-fp*6, y, fp*12, fh};
+            int hot=pxui_hit(b,&in);
+            px_round(b.x,b.y,b.w,b.h,fh/2, hot?gx_mix(t->accent,0xffffffu,40):t->accent, WM_BG_HERE);
+            stage_ctext(cx, y+(fh-px_text_h(fp,1))/2, "Sign in", fp, 1, t->on_accent, hot?gx_mix(t->accent,0xffffffu,40):t->accent, 0);
+            if(hot && in.released) go=1;
+        } else {
+            px_glass(f.x-1,f.y-1,f.w+2,f.h+2,fh/2+1,0xffffffu, s.light?200:70);
+            px_glass(f.x,f.y,f.w,f.h,fh/2,gl, s.light?230:170);
+            uint32_t ftx=s.light?0x1c1c1eu:0xffffffu;
+            int n=(int)strlen(pw), dot=fp/2+1, x=f.x+fh/2;
+            if(!n) px_text(x, y+(fh-px_text_h(fp,0))/2, "Password", fp, 0, gx_mix(ftx,gl,100), WM_BG_HERE, 0);
+            for(int i=0;i<n;i++) px_round(x+i*(dot+4), y+(fh-dot)/2, dot, dot, dot/2, ftx, WM_BG_HERE);
+            px_fill(x+(n?n*(dot+4):-3), y+fh/4, 2, fh/2, t->accent);
+            prect_t a={f.x+f.w-fh+4, y+4, fh-8, fh-8};
+            int hot=pxui_hit(a,&in);
+            uint32_t ac=n?(hot?gx_mix(t->accent,0xffffffu,40):t->accent):gx_mix(gl,ftx,50);
+            px_round(a.x,a.y,a.w,a.h,a.w/2,ac,WM_BG_HERE);
+            int ax=a.x+a.w/2, ay=a.y+a.h/2, q=a.w/5;
+            uint32_t ar=n?t->on_accent:gx_mix(ftx,gl,80);
+            px_line(ax-q,ay,ax+q,ay,1,ar,ac); px_line(ax+q,ay,ax,ay-q,1,ar,ac); px_line(ax+q,ay,ax,ay+q,1,ar,ac);
+            if(hot && in.released && n) go=1;
+        }
+        y+=fh+fp;
+        if(tries && shake){
+            char m[64]="Wrong password. "; m[16]=(char)('0'+3-tries); m[17]=0;
+            strcat(m, 3-tries==1?" try left, then the PC restarts":" tries left");
+            int w=px_text_w(m,fp,1)+fp*2, h=px_text_h(fp,1)+fp-2;
+            px_round(cx-w/2,y,w,h,h/2,0xd70015u,WM_BG_HERE);
+            px_text(cx-w/2+fp,y+(h-px_text_h(fp,1))/2,m,fp,1,0xffffffu,0xd70015u,0);
+        }
+        /* the others, bottom left */
+        if(vis_count>1){
+            int tr=fp+6, th=tr*2+14, tw=fp*4+tr*2;
+            for(int i=0;i<vis_count;i++){ int w=px_text_w(users[vis_users[i]].name,fp,0)+tr*2+fp*2+8; if(w>tw) tw=w; }
+            int max=(s.H-fp*2)/th; if(max>6) max=6;
+            int cnt=vis_count<max?vis_count:max, first=sel>=cnt?sel-cnt+1:0;
+            for(int i=0;i<cnt;i++){
+                int k=first+i, u=vis_users[k];
+                prect_t b={fp*2, s.H-fp*2-(cnt-i)*th, tw, th-4};
+                int hot=pxui_hit(b,&in);
+                if(k==sel||hot) px_glass(b.x,b.y,b.w,b.h,12,s.light?0x000000u:0xffffffu,k==sel?50:26);
+                stage_avatar(b.x+tr+5, b.y+b.h/2, tr, users[u].name);
+                px_text(b.x+tr*2+fp+4, b.y+(b.h-px_text_h(fp,0))/2, users[u].name, fp, 0, s.fg, WM_BG_HERE, b.w-tr*2-fp*2);
+                if(hot && in.released && k!=sel){ sel=k; pw[0]=0; shake=0; tries=0; in.released=0; go=-1; }
+            }
+        }
+        const char *ver="HavenDOS " HAVENDOS_VER;
+        px_text(s.W-fp*2-px_text_w(ver,fp,0), s.H-fp*2-px_text_h(fp,0), ver, fp, 0, s.mu, WM_BG_HERE, 0);
+        stage_show();
+        if(go==-1){ in.key=-1; in.pressed=in.released=0; continue; }
+        if(!go){
+            /* again when the minute changes */
+            uint8_t h0,m0,s0; rtc_get_time(&h0,&m0,&s0);
+            stage_wait(&in,(60-s0)*1000+50);
+            int k=in.key, n=(int)strlen(pw);
+            if(k==KEY_UP && sel>0){ sel--; pw[0]=0; shake=0; tries=0; }
+            else if(k==KEY_DOWN && sel<vis_count-1){ sel++; pw[0]=0; shake=0; tries=0; }
+            else if(k==27){ pw[0]=0; shake=0; }
+            else if(k=='\b'||k==127){ if(n) pw[n-1]=0; shake=0; }
+            else if(k>=32&&k<127&&n<14&&!open){ pw[n]=(char)k; pw[n+1]=0; shake=0; }
+            else if(k=='\n'||k=='\r') go = open||n;
+            if(!go) continue;
+        }
+        ui=vis_users[sel];
+        if(users[ui].pw_hash==pw_hash("")){
+            lg_in(ui,"login OK (no password)");
+            welcome_px(users[ui].name,0);
+            in_ok=1;
+            break;
+        }
+        int idx=try_login(users[ui].name,pw);
+        memset(pw,0,sizeof pw);
+        if(idx>=0){ lg_in(idx,"login OK"); welcome_px(users[idx].name,0); in_ok=1; break; }
+        audit(users[ui].name,"login FAILED");
+        tries++; shake=1;
+        memset(&in,0,sizeof in); in.key=-1;
+        if(tries>=3){
+            if(stage_frame(&s)){
+                stage_ctext(s.W/2,s.H/2-40,"Too many wrong passwords",32,1,s.fg,WM_BG_HERE,0);
+                stage_ctext(s.W/2,s.H/2+10,"The PC restarts in 3 seconds",18,0,s.mu,WM_BG_HERE,0);
+                stage_show();
+            }
+            sleep_ms(3000);
+            machine_reset();
+        }
+    }
+    stage_close();
+    return in_ok;
+}
+
 static void first_boot_creator(void){
+    if(creator_px()) return;
     int sel=0;
     while(1){
         /* Theme bg */
@@ -783,6 +1032,7 @@ static void welcome_line(int y, const char *msg, vga_color_t col){
 }
 
 void login_welcome(const char *username, int first_boot){
+    if(welcome_px(username, first_boot)) return;      /* v0.9.19.5 */
     vga_viewport_clear();   /* v0.9.7.1: the whole screen, not a dialog's box */
     vga_set_color(VGA_WHITE,VGA_BLACK);
     vga_clear();
@@ -867,6 +1117,10 @@ void login_welcome(const char *username, int first_boot){
 
    login_screen_inner() is the screen itself, unchanged. */
 static void login_screen_inner(void);
+/* v0.9.19.5: somebody has been signed in since power-on. Automatic
+   sign-in and the first-boot welcome are for the start of the PC: with
+   automatic sign-in on, Lock signed the same user straight back in. */
+static int signed_once = 0;
 void login_screen(void){
     um_set_mode(0);   /* v0.9.6.3: the login screen reads the mouse itself */
     char before[32];
@@ -884,6 +1138,7 @@ void login_screen(void){
 
     task_pin_front();
     login_screen_inner();
+    signed_once = 1;
     task_unpin_front();
 
     vga_viewport_clear();
@@ -919,7 +1174,7 @@ static void login_screen_inner(void){
     extern int cfg_autologin_timeout(void);
     extern int boot_is_demo(void) __attribute__((weak));
     int demo = boot_is_demo && boot_is_demo();
-    if(cfg_autologin() || demo){                 /* v0.9.15.21: the web demo signs in as guest */
+    if(!signed_once && (cfg_autologin() || demo)){                 /* v0.9.15.21: the web demo signs in as guest */
         int timeout=demo ? 0 : cfg_autologin_timeout();
         const char *au=demo ? "guest" : cfg_autologin_user();
         /* find the user first */
@@ -927,7 +1182,9 @@ static void login_screen_inner(void){
         for(int i=0;i<user_count;i++)
             if(strcmp(users[i].name,au)==0){ aidx=i; break; }
         if(aidx>=0){
-            if(timeout>0){
+            int cd = timeout>0 ? countdown_px(au,timeout) : 1;     /* v0.9.19.5 */
+            if(cd==0) aidx=-1;
+            if(cd<0){
                 /* Show brief countdown on a dark screen */
                 vga_viewport_clear();
                 vga_set_color(VGA_WHITE,VGA_BLACK); vga_clear();
@@ -971,7 +1228,7 @@ static void login_screen_inner(void){
        setup had made one. Now it asks whether any account besides the
        three built in (admin, bootos, guest) exists, which is what "first
        boot" meant. */
-    if(!login_done && !has_own_account()){
+    if(!signed_once && !login_done && !has_own_account()){
         first_boot_creator();
         if(login_done) return;
     }
@@ -979,6 +1236,8 @@ static void login_screen_inner(void){
 
     /* Build visible user list respecting hidden account settings */
     build_vis_list();
+
+    if(login_px()) return;                            /* v0.9.19.5 */
 
     int user_sel=0, attempts=0;
     int pw_mode=0;

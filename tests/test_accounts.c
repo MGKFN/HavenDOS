@@ -110,9 +110,10 @@ void shell_set_home(const char *u){ (void)u; }
 
 static int  g_hidden[16];
 int  cfg_acct_hidden(int i){ return (i>=0 && i<16) ? g_hidden[i] : 0; }
-int  cfg_autologin(void){ return 0; }
+static int t_auto;               /* v0.9.19.5: automatic sign-in, for the Lock check */
+int  cfg_autologin(void){ return t_auto; }
 int  cfg_autologin_timeout(void){ return 0; }
-const char *cfg_autologin_user(void){ return ""; }
+const char *cfg_autologin_user(void){ return t_auto ? "guest" : ""; }
 
 uint32_t pmm_total_blocks(void){ return 1024; }
 /* 0.9.5.1: the welcome screen asks these instead of naming two NICs and
@@ -150,6 +151,35 @@ void utoa(uint32_t v, char *buf, int base)
 void notif_push(const char *m){ (void)m; }
 void klog(int l, const char *f, ...){ (void)l; (void)f; }
 #include "../shell/login.c"
+/* v0.9.19.5: the pixel screens (shell/pxstage.c) are not linked here. No
+   stage, so login.c takes its text path, as in the Classic look; the rest
+   can never be reached and only has to link. */
+#include <setjmp.h>
+static jmp_buf t_asks; static int t_armed;
+int  stage_open(void){ if(t_armed) longjmp(t_asks, 1); return 0; }
+void stage_close(void){}
+int  stage_frame(stage_t *s){ (void)s; return 0; }
+void stage_show(void){}
+int  stage_wait(pxui_in_t *in, int ms){ (void)in;(void)ms; return 0; }
+prect_t stage_card(stage_t *s, int w, int h){ (void)s; prect_t r={0,0,w,h}; return r; }
+void stage_avatar(int cx,int cy,int r,const char *n){ (void)cx;(void)cy;(void)r;(void)n; }
+int  stage_ctext(int cx,int y,const char *s,int px,int b,uint32_t f,uint32_t g,int m){ (void)cx;(void)y;(void)s;(void)px;(void)b;(void)f;(void)g;(void)m; return 0; }
+void stage_spinner(int cx,int cy,int r,uint32_t t,uint32_t c){ (void)cx;(void)cy;(void)r;(void)t;(void)c; }
+uint32_t boot_ms(void){ return 0; }
+uint32_t gx_mix(uint32_t a,uint32_t b,int t){ (void)b;(void)t; return a; }
+int  px_account_form(char *n,char *p,int *a,int m,int st,int c){ (void)n;(void)p;(void)a;(void)m;(void)st;(void)c; return 0; }
+void px_fill(int x,int y,int w,int h,uint32_t c){ (void)x;(void)y;(void)w;(void)h;(void)c; }
+void px_glass(int x,int y,int w,int h,int r,uint32_t t,int a){ (void)x;(void)y;(void)w;(void)h;(void)r;(void)t;(void)a; }
+void px_icon(int x,int y,int i,int s,uint32_t b){ (void)x;(void)y;(void)i;(void)s;(void)b; }
+int  px_icon_size(int w){ return w; }
+void px_line(int a,int b,int c,int d,int t,uint32_t e,uint32_t f){ (void)a;(void)b;(void)c;(void)d;(void)t;(void)e;(void)f; }
+void px_round(int x,int y,int w,int h,int r,uint32_t c,uint32_t b){ (void)x;(void)y;(void)w;(void)h;(void)r;(void)c;(void)b; }
+int  px_text(int x,int y,const char *s,int p,int b,uint32_t f,uint32_t g,int m){ (void)x;(void)y;(void)s;(void)p;(void)b;(void)f;(void)g;(void)m; return 0; }
+int  px_text_w(const char *s,int p,int b){ (void)s;(void)p;(void)b; return 0; }
+int  px_text_h(int p,int b){ (void)b; return p; }
+int  pxui_hit(prect_t r,const pxui_in_t *in){ (void)r;(void)in; return 0; }
+const pxui_theme_t *pxui_theme(void){ static pxui_theme_t t; return &t; }
+int  wm_icon_find(const char *n){ (void)n; return 0; }
 /* v0.9.6.3: shell/uimouse.c is not linked here */
 void um_set_mode(int m){ (void)m; }
 
@@ -335,6 +365,18 @@ int main(void)
         user_count = 0; memset(users, 0, sizeof(users));
         accounts_load();
         ck("roles survive a reload", get_user_admin(try_login("kyan", "NewPass9")) == 0, "");
+    }
+
+    head("v0.9.19.5: Lock stays locked with automatic sign-in");
+    {
+        t_auto = 1; logged_in_idx = -1;
+        login_screen();
+        ck("the first sign-in after power-on is automatic",
+           logged_in_idx >= 0 && !strcmp(users[logged_in_idx].name, "guest"), "");
+        int asked = 1;
+        if(!setjmp(t_asks)){ t_armed = 1; login_screen(); asked = 0; }
+        t_armed = 0; t_auto = 0;
+        ck("Lock after that asks who it is", asked, "it signed guest straight back in");
     }
 
     printf("\n%d/%d passed\n", total - fails, total);

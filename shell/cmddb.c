@@ -629,8 +629,8 @@ const cmddoc_t cmddb[] = {
       "or opens its interactive prompt with no file. H has var, if/then/"
       "else/end, while/do, input, println and a small library (abs, len, "
       "str).\n\n"
-      "It is a package: `bpkg install h-lang` first. HavenCode on the "
-      "desktop is its editor.",
+      "It is a package: `bpkg install h-lang` first. Haven Code on the "
+      "desktop is its editor: F5 runs the program there.",
       "h\tthe H prompt\n"
       "h ~/count.h\trun a program",
       "bpkg run" },

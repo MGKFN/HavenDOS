@@ -593,6 +593,32 @@ int bpkg_install(const char *id)
     return (dl == 0) ? 0 : 1;  /* 0=full install, 1=installed (no download) */
 }
 
+/* v0.9.19.5: a package that is part of the kernel, switched on without
+   asking the server for anything -- first-time setup, where there is no
+   network yet and a wait for one looked like a hang */
+int bpkg_registry_count(void);
+int bpkg_is_builtin(const char *id)
+{
+    for(int i = 0; i < PKG_BUILTIN_COUNT; i++) if(strcmp(pkg_builtin[i].id, id) == 0) return 1;
+    return 0;
+}
+int bpkg_install_builtin(const char *id)
+{
+    bpkg_load_db();
+    if(bpkg_is_installed(id)) return -2;
+    if(installed_count >= PKG_MAX) return -3;
+    for(int i = 0; i < bpkg_registry_count(); i++) {
+        if(strcmp(pkg_registry[i].id, id) != 0) continue;
+        strncpy(installed_ids[installed_count], id, 23);
+        installed_ids[installed_count][23] = 0;
+        installed_count++;
+        bpkg_save_db();
+        bpkg_apply_side_effects(id);
+        return 0;
+    }
+    return -1;
+}
+
 const char *bpkg_install_msg(const char *id)
 {
     if(g_install_msg[0]) return g_install_msg;

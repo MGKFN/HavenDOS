@@ -45,6 +45,7 @@ extern uint32_t pmm_free_blocks(void);
 extern uint32_t pmm_total_blocks(void);
 extern void ui_draw_taskbar(const char*);
 extern void ui_draw_corner_clock(void);
+#include "../include/appguard.h"
 extern void ui_set_theme(int);
 extern int ui_theme_count(void);
 extern const char *ui_theme_name(int);
@@ -3950,7 +3951,22 @@ void shell_run(void){
            and Settings > Shell actually stick. A command that sets its own
            colours still does; it just no longer has the last word. */
         vga_set_color((vga_color_t)sh_fg,(vga_color_t)sh_bg);
-        run_pipeline(line);
+        /* v0.9.19.5: a command that crashes comes back to the prompt. In a
+           Terminal window the window's own guard is armed already and this
+           one refuses, so nothing changes there; the shell without a
+           desktop (Shell Mode) had none, and `crash div` was a panic. */
+        {
+            int own=!appguard_armed();
+            if(own && appguard_enter("a command")){
+                vga_capture(0); pipe_mode=0; pipe_buf_len=0;
+                vga_set_color(VGA_LIGHT_RED,VGA_BLACK);
+                vga_printf("\nThe command crashed: %s. You are back at the prompt.\n",appguard_exception_name());
+                vga_set_color((vga_color_t)sh_fg,(vga_color_t)sh_bg);
+                continue;
+            }
+            run_pipeline(line);
+            if(own) appguard_leave();
+        }
         vga_set_color((vga_color_t)sh_fg,(vga_color_t)sh_bg);
     }
 }

@@ -194,9 +194,45 @@ static void fill(int x, int y, int w, int h, vga_color_t bg){
     for(int r = 0; r < h; r++) for(int c = 0; c < w; c++) vga_putchar_at(' ', x + c, y + r, VGA_WHITE, bg);
 }
 
+/* ── v0.9.19.5: in pixels ─────────────────────────────────────────────
+   The old machine's screen as large as fits in the window, on a dark
+   surround, in the colours it had; the lists and messages around it in
+   the 0.9.19 look. g_px: this Retro PC has a window with pixels. */
+#include "../include/pxui.h"
+#include "../include/pxgx.h"
+#include "../include/pxcon.h"
+#include "../include/wm.h"
+static int g_px;
+static void px_machine(const uint8_t *cells, int cols, int rows, int cx, int cy, const char *note){
+    static uint8_t old[80 * 25 * 2 + 4]; static int ow, oh, ox, oy;
+    int W, H, n = cols * rows * 2;
+    if(!pxui_begin()) return;
+    W = pxui_w(); H = pxui_h();
+    if(n > 80 * 25 * 2) n = 80 * 25 * 2;
+    if(W != ow || H != oh){ px_fill(0, 0, W, H, 0x101114); ow = W; oh = H; }
+    else if(!note && ox == cx && oy == cy && !memcmp(old, cells, (size_t)n)){ pxui_end(); return; }
+    memcpy(old, cells, (size_t)n); ox = cx; oy = cy;
+    {
+        int fp = pxui_theme()->px, fh = px_text_h(fp, 0) + 14;
+        prect_t r = { 10, 10, W - 20, H - 14 - fh };
+        px_vga_cells(r, cells, cols, rows, cx, cy);
+        px_fill(0, H - fh, W, fh, 0x101114);
+        px_text(14, H - fh + 6, note ? note : "F4 leaves the old PC", fp, 0, note ? 0xffb340 : 0x8e8e93, 0x101114, W - 28);
+    }
+    pxui_present(); pxui_end();
+}
+/* it has stopped: 1 start it again, 0 leave */
+static int px_stopped(const char *title, const char *l1, const char *l2, const char *l3){
+    static const char *const b[] = { "Start it again", "Back to the list" };
+    char m[260];
+    klog_snprintf(m, sizeof m, "%s%s%s%s%s", l1 ? l1 : "", l2 ? " " : "", l2 ? l2 : "", l3 ? " " : "", l3 ? l3 : "");
+    return pxui_dialog(title, m, b, 2) == 0;
+}
+
 static void draw_pc(const pc_t *p){
     pc_screen_t s;
     pc_screen(p, &s);
+    if(g_px){ px_machine(s.cells, s.cols, s.rows, s.cursor_on ? s.cx : -1, s.cy, 0); return; }
     vga_begin_frame();
     for(int y = 0; y < 25; y++)
         for(int x = 0; x < 80; x++){
@@ -271,6 +307,7 @@ static void run_image(const char *title, const uint8_t *img, uint32_t size, cons
     pc_init(p, mem, &g_host, 0, fd, fdsz, size, hd, PC_HD_BYTES);
     klog(KLOG_INFO, "retro: booting %s (%u bytes), hard disk %s", title, size, hdpath);
     if(pc_boot(p) != 0){
+        if(g_px){ static const char *const b[] = { "OK" }; pxui_dialog("This image will not boot", p->notice, b, 1); goto out; }
         draw_stopped("This image will not boot.", p->notice, 0, 0);
         keyboard_waitchar();
         goto out;
@@ -302,6 +339,13 @@ static void run_image(const char *title, const uint8_t *img, uint32_t size, cons
                 why = p->notice; where[0] = 0;
             }
             draw_pc(p);
+            if(g_px){
+                if(!px_stopped(r == EMU_FAULT ? "The old PC stopped" : "The old PC has finished", why,
+                               r == EMU_FAULT ? "Retro PC is an 80186 with the 386's 16-bit additions." : 0, where[0] ? where : 0)) break;
+                memset(fd, 0, fdsz); memcpy(fd, img, size);
+                if(pc_boot(p) != 0) break;
+                continue;
+            }
             draw_stopped(r == EMU_FAULT ? "The old PC stopped: it used an instruction" :
                          "The old PC has stopped.",
                          r == EMU_FAULT ? why : why,
@@ -357,6 +401,11 @@ out:
 static void draw_386(const pc386_t *p){
     pc386_screen_t s;
     pc386_screen(p, &s);
+    if(g_px){
+        px_machine(s.cells, 80, 25, s.cursor_on && !s.graphics ? s.cx : -1, s.cy,
+                   s.graphics ? "It switched to a graphics mode Retro PC cannot show yet. F4 leaves." : 0);
+        return;
+    }
     vga_begin_frame();
     for(int y = 0; y < 25; y++)
         for(int x = 0; x < 80; x++){
@@ -371,11 +420,51 @@ static void draw_386(const pc386_t *p){
     if(s.cursor_on && !s.graphics) vga_set_cursor(s.cx, s.cy);
 }
 
+/* one row of a list in this app; 1 when it was clicked */
+static int px_row(gx_t *g, int y, int h, int on, const char *a, const char *right, const pxui_in_t *in){
+    prect_t r = { 18, y, g->W - 36, h };
+    int hot = pxui_hit(r, in), ty = y + (h - px_text_h(g->fp + 1, 0)) / 2;
+    uint32_t bg = on ? g->acc : hot ? g->card2 : g->card, fg = on ? pxui_theme()->on_accent : g->tx;
+    px_round(r.x, r.y, r.w, r.h, 9, bg, g->bg);
+    int rw = right ? px_text_w(right, g->fp, 0) : 0;
+    px_text(r.x + 14, ty, a, g->fp + 1, on, fg, bg, r.w - rw - 44);
+    if(right) px_text(r.x + r.w - rw - 14, ty + 1, right, g->fp, 0, on ? fg : g->mu, bg, 0);
+    return hot && in->pressed;
+}
+static int px_pick_entry(const char *title, pc386_entry_t *e, int n, int sel){
+    pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
+    int top = 0;
+    for(;;){
+        gx_t g; int go = 0;
+        if(!gx_begin(&g, title, "Up and Down choose   Enter starts it   Esc goes back   F4 leaves a running PC")) return -1;
+        int rh = g.fp * 2 + 8, y = g.top, foot = g.fp * 4;
+        px_text(18, y, "Its boot menu, as GRUB showed it", g.fp + 1, 0, g.mu, g.bg, g.W - 36); y += g.fp * 2 + 6;
+        int rows = (g.bot - y - foot) / (rh + 4); if(rows < 1) rows = 1;
+        if(sel < top) top = sel;
+        if(sel >= top + rows) top = sel - rows + 1;
+        for(int r = 0; r < rows && top + r < n; r++){
+            int i = top + r, gr = strstr(e[i].args, "gfx=mode13") || strstr(e[i].args, "gfx=vesa");
+            if(px_row(&g, y + r * (rh + 4), rh, i == sel, e[i].title[0] ? e[i].title : e[i].path, e[i].mb2 ? "64-bit" : gr ? "graphics" : 0, &in)){ sel = i; if(in.dbl) go = 1; }
+        }
+        px_text(18, g.bot - foot + 8, e[sel].mb2 ? "A 64-bit kernel: Retro PC's 386 cannot run it yet." :
+                (strstr(e[sel].args, "gfx=mode13") || strstr(e[sel].args, "gfx=vesa")) ? "Graphics entries start, but the screen is not shown yet: choose a text one." :
+                "A 32-bit kernel, loaded the way GRUB loads it, on an emulated 386.", g.fp, 0, g.mu, g.bg, g.W - 36);
+        { int w = gx_button_w(&g, "Start"); go |= gx_button(&g, g.W - 18 - w, g.bot - foot + 4, "Start", 1, &in); }
+        gx_end();
+        if(go || in.key == '\n' || in.key == '\r') return sel;
+        pxui_wait(&in);
+        if(gx_quit(in.key)) return -1;
+        if(in.key == KEY_UP && sel) sel--;
+        if(in.key == KEY_DOWN && sel < n - 1) sel++;
+    }
+}
+
 /* GRUB's menu, as GRUB would draw it. The entry to boot, or -1. */
 static int pick_entry(const char *title, pc386_entry_t *e, int n){
     int sel = 0;
     for(int i = 0; i < n; i++)
         if(!e[i].mb2 && strstr(e[i].args, "gfx=text") && !strstr(e[i].args, "mode=safe")){ sel = i; break; }
+    if(g_px) return px_pick_entry(title, e, n, sel);
     for(;;){
         vga_color_t sf, sb; ui_sel_colors(&sf, &sb);
         vga_begin_frame();
@@ -422,6 +511,7 @@ static void run_386(const char *title, const uint8_t *kernel, uint32_t klen,
     n = iso ? pc386_iso_menu(iso, isosz, ent, PC386_ENTRY_MAX, &why)
             : pc386_cfg_menu(cfg, (int)cfglen, ent, PC386_ENTRY_MAX, &why);
     if(n <= 0){
+        if(g_px){ static const char *const b[] = { "OK" }; klog(KLOG_INFO, "retro: %s: %s", title, why); pxui_dialog("This will not boot here", why, b, 1); return; }
         vga_begin_frame(); ui_kit_begin("Retro PC", "Any key goes back");
         put(4, 4, title, VGA_WHITE, VGA_BLACK);
         put(4, 6, "This will not boot here:", VGA_LIGHT_GREY, VGA_BLACK);
@@ -447,6 +537,7 @@ again:
     }
     pc386_init(p, mem, memsz, &g_host386, 0);
     if((iso ? pc386_boot(p, iso, isosz, &ent[sel]) : pc386_boot_kernel(p, kernel, (int)klen, &ent[sel])) != 0){
+        if(g_px){ static const char *const b[] = { "OK" }; klog(KLOG_INFO, "retro: %s: %s", title, p->notice); pxui_dialog("This kernel will not boot", p->notice, b, 1); goto out; }
         draw_stopped("This kernel will not boot.", p->notice, 0, 0);
         klog(KLOG_INFO, "retro: %s: %s", title, p->notice);
         keyboard_waitchar();
@@ -468,6 +559,13 @@ again:
                 hex(where + 7, p->cpu.fault_eip, 8);
                 klog(KLOG_INFO, "retro: the 386 stopped %s: %s", where, p->cpu.fault_why);
             } else where[0] = 0;
+            if(g_px){
+                if(!px_stopped(r == X86_FAULT ? "The 386 crashed" : "The old PC has finished", r == X86_FAULT ? p->cpu.fault_why :
+                               r == X86_HALT ? "It halted the CPU with interrupts off." : p->notice, where[0] ? where : 0, 0)) break;
+                pc386_init(p, mem, memsz, &g_host386, 0);
+                if((iso ? pc386_boot(p, iso, isosz, &ent[sel]) : pc386_boot_kernel(p, kernel, (int)klen, &ent[sel])) != 0) break;
+                continue;
+            }
             draw_stopped(r == X86_FAULT ? "The 386 stopped: it crashed." :
                          r == X86_HALT ? "It halted the CPU with interrupts off: it has finished." :
                          "The old PC has stopped.",
@@ -632,11 +730,87 @@ static void rescan(void){
    palette, which suits HavenDOS and not a 1990s DOS screen, so Retro PC
    runs on the standard palette and gives the theme's back on the way out. */
 static void app_retro_body(void);
+static void app_retro_px(void);
 void app_retro(void){
     extern void ui_theme_apply_palette(void);
+    if(pxui_begin()){ pxui_end(); g_px = 1; app_retro_px(); g_px = 0; return; }    /* v0.9.19.5: its own colours, no palette */
     vga_set_palette(0, 0, 0);
     app_retro_body();
     ui_theme_apply_palette();
+}
+static void run_entry(int sel){
+    if(sel < RETRO_NIMAGES && retro_images[sel].multiboot){
+        run_386(retro_images[sel].title, retro_images[sel].data, retro_images[sel].size,
+                retro_images[sel].cfg, retro_images[sel].cfg_size, 0, 0);
+    } else if(sel < RETRO_NIMAGES){
+        char hdpath[24];
+        strcpy(hdpath, RETRO_DIR "/"); strcat(hdpath, retro_images[sel].id); strcat(hdpath, ".HDD");
+        run_image(retro_images[sel].title, retro_images[sel].data, retro_images[sel].size, hdpath);
+    } else if(sel < RETRO_NIMAGES + g_ndisk){
+        char path[32];
+        strcpy(path, RETRO_DIR "/"); strcat(path, g_disk[sel - RETRO_NIMAGES]);
+        run_file(path);
+    } else {
+        run_usb(&g_usb[sel - RETRO_NIMAGES - g_ndisk]);
+    }
+}
+static void app_retro_px(void){
+    pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
+    int sel = 0, top = 0;
+    if(g_next[0]){
+        char path[64];
+        strcpy(path, g_next); g_next[0] = 0;
+        run_file(path);
+        return;
+    }
+    rescan();
+    for(;;){
+        gx_t g; char tb[40], w2[90]; const char *l1, *l2 = 0;
+        int n = RETRO_NIMAGES + g_ndisk + g_nusb, go = 0, look = 0;
+        if(sel >= n) sel = n - 1;
+        if(!gx_begin(&g, "Retro PC", "Up and Down choose   Enter starts it   F4 leaves a running PC   Esc closes")) break;
+        int rh = g.fp * 2 + 8, y = g.top, foot = g.fp * 9;
+        px_text(18, y, "The old builds, on emulated PCs: an 8086 for K-DOS, a 386 for BOOT OS", g.fp + 1, 0, g.mu, g.bg, g.W - 36); y += g.fp * 2 + 6;
+        int rows = (g.bot - y - foot) / (rh + 4); if(rows < 1) rows = 1;
+        if(in.wheel){ sel -= in.wheel; if(sel < 0) sel = 0; if(sel >= n) sel = n - 1; }
+        if(sel < top) top = sel;
+        if(sel >= top + rows) top = sel - rows + 1;
+        for(int r = 0; r < rows && top + r < n; r++)
+            if(px_row(&g, y + r * (rh + 4), rh, top + r == sel, entry_text(top + r, tb), entry_where(top + r), &in)){ sel = top + r; if(in.dbl) go = 1; }
+        if(sel < RETRO_NIMAGES){
+            l1 = retro_images[sel].about;
+            if(retro_images[sel].multiboot) l2 = "A 32-bit kernel, with the boot menu its CD had. No disk of its own.";
+            else { klog_snprintf(w2, sizeof w2, "Its hard disk is " RETRO_DIR "/%s.HDD, a file, never a real disk.", retro_images[sel].id); l2 = w2; }
+        } else if(is_iso(entry_text(sel, tb))){
+            l1 = "A CD image: its boot menu is offered, and a 32-bit kernel on it starts on the 386.";
+            l2 = "It is read into memory and never written.";
+        } else if(sel < RETRO_NIMAGES + g_ndisk) l1 = "An image from the HavenDOS disk. Its hard disk is a .HDD file beside it.";
+        else { l1 = "An image from a USB stick, read into memory. Nothing is written to the stick."; l2 = "Its hard disk is a .HDD file in RETRO on the HavenDOS disk."; }
+        y = g.bot - foot + 8;
+        px_text(18, y, l1, g.fp + 1, 1, g.tx, g.bg, g.W - 36); y += g.fp * 2;
+        if(l2) px_text(18, y, l2, g.fp, 0, g.mu, g.bg, g.W - 36);
+        y += g.fp * 2;
+        px_text(18, y, "Your own: .IMG floppies and .ISO CDs in a folder called RETRO on a USB stick.", g.fp, 0, g.mu, g.bg, g.W - 36);
+        y += g.fp + 12;
+        { int w = gx_button_w(&g, "Start"), x = g.W - 18 - w;
+          go |= gx_button(&g, x, y, "Start", 1, &in);
+          x -= gx_button_w(&g, "Look for images again") + 10;
+          look = gx_button(&g, x, y, "Look for images again", 0, &in); }
+        gx_end();
+        if(go || in.key == '\n' || in.key == '\r'){
+            pxui_take_wheel(0);
+            run_entry(sel);
+            memset(&in, 0, sizeof in); in.key = -1;
+            continue;
+        }
+        if(look || in.key == 'r' || in.key == 'R'){ rescan(); memset(&in, 0, sizeof in); in.key = -1; continue; }
+        pxui_take_wheel(1);
+        pxui_wait(&in);
+        if(gx_quit(in.key)) break;
+        if(in.key == KEY_UP && sel) sel--;
+        if(in.key == KEY_DOWN && sel < n - 1) sel++;
+    }
+    pxui_take_wheel(0);
 }
 static void app_retro_body(void){
     int sel = 0, top = 0;
@@ -695,20 +869,7 @@ static void app_retro_body(void){
         if(k == KEY_UP && sel > 0) sel--;
         if(k == KEY_DOWN && sel < n - 1) sel++;
         if(k == '\n' || k == '\r'){
-            if(sel < RETRO_NIMAGES && retro_images[sel].multiboot){
-                run_386(retro_images[sel].title, retro_images[sel].data, retro_images[sel].size,
-                        retro_images[sel].cfg, retro_images[sel].cfg_size, 0, 0);
-            } else if(sel < RETRO_NIMAGES){
-                char hdpath[24];
-                strcpy(hdpath, RETRO_DIR "/"); strcat(hdpath, retro_images[sel].id); strcat(hdpath, ".HDD");
-                run_image(retro_images[sel].title, retro_images[sel].data, retro_images[sel].size, hdpath);
-            } else if(sel < RETRO_NIMAGES + g_ndisk){
-                char path[32];
-                strcpy(path, RETRO_DIR "/"); strcat(path, g_disk[sel - RETRO_NIMAGES]);
-                run_file(path);
-            } else {
-                run_usb(&g_usb[sel - RETRO_NIMAGES - g_ndisk]);
-            }
+            run_entry(sel);
         }
     }
 }

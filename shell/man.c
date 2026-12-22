@@ -400,8 +400,44 @@ static int br_next(int from, int dir){
     return from;
 }
 
+/* v0.9.19.5: the Manual in pixels: a command's page in the guide's markup */
+#include "pxdoc.h"
+static char mt_buf[6144]; static int mt_n;
+static void mt(const char *s){ while (*s && mt_n < (int)sizeof mt_buf - 1) mt_buf[mt_n++] = *s++; mt_buf[mt_n] = 0; }
+static const char *man_text(int i){
+    int it = br_item[i];
+    if (it < 0) return "";
+    const cmddoc_t *d = &cmddb[it];
+    mt_n = 0;
+    mt("# "); mt(d->name); mt("\n"); mt(d->summary); mt("\n\n");
+    for (const char *s = d->synopsis; *s; ) {
+        mt("> "); while (*s && *s != '\n' && mt_n < (int)sizeof mt_buf - 1) mt_buf[mt_n++] = *s++;
+        mt("\n"); if (*s) s++;
+    }
+    mt("\n"); mt(d->desc); mt("\n");
+    if (d->examples) {
+        mt("\n# Examples\n");
+        for (const char *s = d->examples; *s; ) {
+            mt("> "); while (*s && *s != '\n' && mt_n < (int)sizeof mt_buf - 1) mt_buf[mt_n++] = *s++;
+            mt("\n"); if (*s) s++;
+        }
+    }
+    if (d->aliases) { mt("\n# Also typed as\n"); mt(d->aliases); mt("\n"); }
+    if (d->see) { mt("\n# See also\n"); mt(d->see); mt("\n"); }
+    return mt_buf;
+}
+static int man_px(void){
+    static const char *names[BR_MAX]; static uint8_t head[BR_MAX];
+    for (int i = 0; i < br_n; i++) {
+        head[i] = br_item[i] < 0;
+        names[i] = head[i] ? cmddb_cats[-br_item[i] - 1].title : cmddb[br_item[i]].name;
+    }
+    return px_reader("Manual", names, head, br_n, 0, man_text, 1);
+}
+
 void man_browse(void){
     br_build();
+    if (man_px()) return;
     int sel = br_next(-1, 1), top = 0;
     for (;;) {
         int rows = vga_rows(), cols = vga_cols();

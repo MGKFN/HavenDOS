@@ -54,6 +54,10 @@ const pxui_theme_t *pxui_theme(void)
     t->text = wm_rgb(WMC_TEXT);
     t->muted = wm_rgb(WMC_TEXT_OFF);
     t->accent = wm_rgb(WMC_TITLE);
+    /* v0.9.19.5: Studio's title colour is a navy that is hard to tell from
+       the background: buttons and the chosen row then get the colour the
+       Start menu uses */
+    { int d = luma(t->accent) - luma(t->bg); if (d < 0) d = -d; if (d < 45) t->accent = wm_rgb(WMC_ACCENT); }
     if (luma(t->accent) < 40 || t->hc) t->accent = vga_palette_rgb(14);       /* HC: yellow */
     t->on_accent = luma(t->accent) > 150 ? 0x101010u : 0xffffffu;
     t->panel = luma(t->bg) > 128 ? lift(t->bg, -14) : lift(t->bg, 14);
@@ -77,7 +81,7 @@ int pxui_begin(void)
 {
     /* v0.9.19.3: the Classic look -- an app whose window was not opened
        for pixels runs its text version, whatever it has in pixels */
-    if (boot_is_classic && boot_is_classic() && chrome_on && chrome_is_pixel && chrome_on() && !chrome_is_pixel()) return 0;
+    if (!vga_stage_on() && boot_is_classic && boot_is_classic() && chrome_on && chrome_is_pixel && chrome_on() && !chrome_is_pixel()) return 0;
     g_cv = vga_wm_canvas(&g_w, &g_h);
     if (!g_cv) return 0;
     pxui_theme();
@@ -105,10 +109,11 @@ void pxui_poll(pxui_in_t *in)
     in->key = keyboard_getchar();
     if (in->key == '\t') in->focus_next = kbd_shift() ? -1 : 1;
     mouse_get_px(&sx, &sy);
-    vga_wm_rect(task_current(), &x, &y, &w, &h);
+    if (vga_stage_on()) { x = y = 0; }
+    else vga_wm_rect(task_current(), &x, &y, &w, &h);
     in->mx = sx - x; in->my = sy - y;
     vga_wm_hit(sx, sy, &s, &part);
-    in->in = s == task_current() && part == WMP_CONTENT;
+    in->in = (s == task_current() || vga_stage_on()) && part == WMP_CONTENT;
     in->down = (mouse_buttons_raw() & 1) != 0;
     in->pressed = in->down && !g_was_down && in->in;
     in->released = !in->down && g_was_down;
@@ -479,6 +484,11 @@ int pxui_dialog(const char *title, const char *msg, const char *const *buttons, 
    buf holds the starting text. secret shows dots. Ctrl+V pastes. */
 int pxui_prompt(const char *title, const char *msg, char *buf, int cap, int secret)
 {
+    return pxui_prompt_any(title, msg, buf, cap, secret) && buf[0];
+}
+/* the same, and an empty answer is an answer */
+int pxui_prompt_any(const char *title, const char *msg, char *buf, int cap, int secret)
+{
     int was = px_canvas_active();
     if (!was && !pxui_begin()) return 0;
     int px = g_th.px, lh = pxui_line_h();
@@ -517,5 +527,5 @@ int pxui_prompt(const char *title, const char *msg, char *buf, int cap, int secr
         if (secret && in.key == '\b') {}   /* handled at the top of the next frame */
     }
     if (!was) pxui_end();
-    return r == 1 && buf[0];
+    return r == 1;
 }

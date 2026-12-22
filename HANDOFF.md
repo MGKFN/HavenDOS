@@ -1,11 +1,33 @@
 # HavenDOS — handoff, 22 December 2026
 
-Current release: **v0.9.19.4** (Stable, GitHub's Latest) (codename "Aphrodite"),
+Current release: **v0.9.19.5** (Stable, GitHub's Latest) (codename "Aphrodite"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-beta x64-0.9.19.4 by beta-x64.yml. Paste this file into a new chat, with the
+beta x64-0.9.19.5 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
 
+
+## v0.9.19.5 (22 Dec 2026): the whole OS in the new style
+
+See changelogs/CHANGELOG-v0.9.19.5.md. Where things are:
+- shell/pxstage.c + include/pxstage.h: "the stage", the whole screen as one
+  pixel canvas for what runs before or over the desktop: sign-in, lock
+  (shell/login.c), setup (shell/pxsetup.c), the installer
+  (shell/iso_installer_px.inc), idle screensaver (shell/pxsaver.c).
+  stage_open() refuses in Classic look, without a framebuffer or without
+  memory; the caller then runs its old text screen. Both must keep working.
+- shell/pxdoc.c: Manual, User Guide, Terms and Privacy. shell/pxcon.c: a
+  pixel console with scrollback (Python). shell/pxtools.c: Package Manager,
+  ASCII Art, Hacker Mode, px_notice(). shell/retro.c app_retro_px().
+- Haven Code (shell/hcode.c) runs .boot and .h programs through hooks in
+  shell/boot_lang.c. BOOT IDE is registered only in Classic look.
+- login.c signed_once: automatic sign-in happens once per power-on, so Lock
+  stays locked.
+- shell.c shell_run() guards each command: a crash returns to the prompt.
+- QEMU harnesses that READ setup, sign-in, installer or app text need
+  style=classic on the kernel line; the new screens have no text cells.
+- Still text on purpose: the Terminal, Shell and Safe Mode, the kernel panic
+  screen, the boot log, and everything in Classic look.
 
 ## v0.9.19.4 (22 Dec 2026): fixes from the HP
 

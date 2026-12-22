@@ -38,7 +38,7 @@ extern int         ui_theme_count(void);
 extern const char *ui_theme_name(int);
 extern void        ui_set_theme(int);
 extern void        ui_draw_desktop(void);
-extern int         bpkg_install(const char *id);
+extern int         bpkg_install_builtin(const char *id);
 extern int         bpkg_registry_count(void);
 extern const char *bpkg_pkg_id(int i);
 extern const char *bpkg_pkg_name(int i);
@@ -364,7 +364,7 @@ static void screen_addons(void){
                 cls(); hdr("Installing",3);
                 vga_puts_at("Installing packages...",29,8,VGA_LIGHT_CYAN,VGA_BLACK);
                 vga_puts_at(bpkg_pkg_name(i),32,10,VGA_WHITE,VGA_BLACK);
-                bpkg_install(bpkg_pkg_id(i));
+                bpkg_install_builtin(bpkg_pkg_id(i));
                 sleep_ms(150);
             }
             break;
@@ -419,7 +419,19 @@ static void run_setup_inner(void);
    HP's 128x48 that put it in the top-left corner with the boot log
    still on screen around it. It now runs in an 80x25 box in the
    middle of a cleared screen -- the viewport every app gets. */
+/* what both wizards end with (v0.9.19.5: shell/pxsetup.c is the other) */
+void setup_save(const char *uname){
+    cfg_set_setup_done(1);
+    cfg_set_acct_hidden(0,1); /* admin hidden */
+    cfg_set_acct_hidden(1,1); /* bootos hidden */
+    cfg_set_acct_hidden(2,1); /* guest hidden */
+    cfg_set_autologin(0);
+    cfg_set_autologin_user(uname);
+    cfg_save();
+}
+extern int setup_px(void);
 void run_setup_wizard(void){
+    if(setup_px()) return;          /* v0.9.19.5 */
     vga_viewport_clear();
     vga_set_color(VGA_WHITE,VGA_BLACK);
     vga_clear();
@@ -458,13 +470,7 @@ static void run_setup_inner(void){
     screen_summary(uname,is_admin,theme_sel);
 
     /* Mark setup done, hide default accounts, save config */
-    cfg_set_setup_done(1);
-    cfg_set_acct_hidden(0,1); /* admin hidden */
-    cfg_set_acct_hidden(1,1); /* bootos hidden */
-    cfg_set_acct_hidden(2,1); /* guest hidden */
-    cfg_set_autologin(0);
-    cfg_set_autologin_user(uname);
-    cfg_save();
+    setup_save(uname);
 
     /* Brief wipe */
     for(int y=0;y<25;y++){

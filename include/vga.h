@@ -311,6 +311,7 @@ int  vga_font_smooth_on(void);
 void vga_set_font_smooth(int on);
 int  vga_pointer_show(int col, int row, int fx, int fy, int down);
 void vga_pointer_hide(void);
+void vga_pointer_block(int on);                        /* v0.9.19.5: 1 = never shown until 0 */
 int  vga_pointer_pixels(void);
 /* A window's shadow and round corners, in cells, inclusive. Slots 0-3. */
 void vga_deco_window(int slot, int x0, int y0, int x1, int y1);

@@ -58,7 +58,7 @@ typedef enum {
     TK_READFILE, TK_WRITEFILE, TK_EXISTS,
 } tok_t;
 
-#define BOOT_SRC_MAX  8192
+#define BOOT_SRC_MAX  32768
 #define BOOT_VARS     32
 #define BOOT_STRVAL   64
 
@@ -382,21 +382,54 @@ static void skip_block(int stop_on_else){
     }
 }
 
+/* ── Where a program prints and reads ───────────────────────────────
+   v0.9.19.5: Haven Code runs H programs in its output panel, so what a
+   program prints goes to whoever runs it. Nobody set: the screen. */
+
+static void (*g_io_out)(const char *s, int n);
+static int  (*g_io_in)(char *buf, int cap);      /* 0: the user cancelled */
+static int  (*g_io_stop)(void);                  /* 1: the user wants it to end */
+static int  g_stopped;
+
+void boot_set_io(void (*out)(const char *, int), int (*in)(char *, int), int (*stop)(void)){
+    g_io_out=out; g_io_in=in; g_io_stop=stop;
+}
+static void h_puts(const char *s){
+    if(g_io_out) g_io_out(s,(int)strlen(s)); else vga_puts(s);
+}
+static void h_clear(void){
+    if(g_io_out) g_io_out("\f",1); else vga_clear();
+}
+static void h_stop_now(void){ g_stopped=1; g_tok=TK_EOF; g_pos=g_src_len; }
+static int h_stopped(void){
+    if(!g_stopped && g_io_stop && g_io_stop()) h_stop_now();
+    return g_stopped;
+}
+static void h_wait(int ms){
+    if(ms<=0) return;
+    if(!g_io_stop){ sleep_ms((uint32_t)ms); return; }
+    while(ms>0 && !h_stopped()){ int n=ms>50?50:ms; sleep_ms((uint32_t)n); ms-=n; }
+}
+
 /* ── Input helper ──────────────────────────────────────────────── */
 
 static void boot_input_line(char *buf, int max){
     int pos=0; buf[0]=0;
+    if(g_io_in){
+        if(!g_io_in(buf,max)){ buf[0]=0; h_stop_now(); }
+        return;
+    }
     vga_set_color(VGA_LIGHT_CYAN, VGA_BLACK);
-    vga_puts("? ");
+    h_puts("? ");
     while(1){
         int c=keyboard_waitchar();
-        if(c=='\n'||c=='\r'){ vga_puts("\n"); break; }
+        if(c=='\n'||c=='\r'){ h_puts("\n"); break; }
         if((c=='\b'||c==127)&&pos>0){
             pos--; buf[pos]=0;
-            vga_puts("\b \b");
+            h_puts("\b \b");
         } else if(c>=32&&c<127&&pos<max-1){
             buf[pos++]=c; buf[pos]=0;
-            char ch[2]={c,0}; vga_puts(ch);
+            char ch[2]={c,0}; h_puts(ch);
         }
     }
     vga_set_color(VGA_WHITE, VGA_BLACK);
@@ -456,31 +489,31 @@ static void parse_stmts(int stop_on_else){
         if(g_tok==TK_PRINT||g_tok==TK_PRINTLN){
             int nl=(g_tok==TK_PRINTLN); next_token();
             if(g_tok==TK_STR){
-                vga_puts(g_tok_str); next_token();
+                h_puts(g_tok_str); next_token();
             } else if(g_tok==TK_IDENT){
                 boot_var_t *v=var_find(g_tok_str);
                 next_token();
-                if(v&&v->is_str) vga_puts(v->sval);
-                else if(v){ char tmp[20]; itoa(v->ival,tmp,10); vga_puts(tmp); }
+                if(v&&v->is_str) h_puts(v->sval);
+                else if(v){ char tmp[20]; itoa(v->ival,tmp,10); h_puts(tmp); }
             } else {
                 int val=parse_expr_int();
-                char tmp[20]; itoa(val,tmp,10); vga_puts(tmp);
+                char tmp[20]; itoa(val,tmp,10); h_puts(tmp);
             }
             /* concatenation with + */
             while(g_tok==TK_PLUS&&!g_error){
                 next_token();
-                if(g_tok==TK_STR){ vga_puts(g_tok_str); next_token(); }
+                if(g_tok==TK_STR){ h_puts(g_tok_str); next_token(); }
                 else if(g_tok==TK_IDENT){
                     boot_var_t *v=var_find(g_tok_str);
                     next_token();
-                    if(v&&v->is_str) vga_puts(v->sval);
-                    else if(v){ char tmp[20]; itoa(v->ival,tmp,10); vga_puts(tmp); }
+                    if(v&&v->is_str) h_puts(v->sval);
+                    else if(v){ char tmp[20]; itoa(v->ival,tmp,10); h_puts(tmp); }
                 } else {
                     int val=parse_expr_int();
-                    char tmp[20]; itoa(val,tmp,10); vga_puts(tmp);
+                    char tmp[20]; itoa(val,tmp,10); h_puts(tmp);
                 }
             }
-            if(nl) vga_puts("\n");
+            if(nl) h_puts("\n");
             continue;
         }
 
@@ -501,13 +534,13 @@ static void parse_stmts(int stop_on_else){
         }
 
         /* clear */
-        if(g_tok==TK_CLEAR){ next_token(); vga_clear(); continue; }
+        if(g_tok==TK_CLEAR){ next_token(); h_clear(); continue; }
 
         /* wait N  (milliseconds) */
-        if(g_tok==TK_WAIT){ next_token(); int ms=parse_expr_int(); sleep_ms((uint32_t)ms); continue; }
+        if(g_tok==TK_WAIT){ next_token(); int ms=parse_expr_int(); h_wait(ms); continue; }
 
         /* stop */
-        if(g_tok==TK_STOP){ g_tok=TK_EOF; return; }
+        if(g_tok==TK_STOP){ h_stop_now(); return; }   /* v0.9.19.5: also out of a loop */
 
         /* if cond then ... [else ...] end */
         if(g_tok==TK_IF){
@@ -533,18 +566,20 @@ static void parse_stmts(int stop_on_else){
             next_token();
             int iter=0;
             while(!g_error){
+                if(h_stopped()) return;
                 int cond=parse_cond();
                 skip_nl();
                 if(g_tok==TK_DO) next_token();
                 skip_nl();
                 if(!cond){ skip_block(0); break; }
                 parse_stmts(0);
+                if(g_stopped) return;
                 if(g_tok==TK_END) next_token();
                 /* rewind to while */
                 g_pos=loop_pos; g_line=loop_line;
                 next_token();
                 iter++;
-                if(iter>10000){ boot_err("infinite loop guard"); break; }
+                if(iter>10000 && !g_io_stop){      /* with a stop key there is no need */ boot_err("infinite loop guard"); break; }
             }
             continue;
         }
@@ -648,10 +683,29 @@ static void parse_stmts(int stop_on_else){
    PUBLIC API
    ================================================================ */
 
+/* One program at a time: the interpreter's state is these globals, and a
+   program that waits for a key lets the other windows run. A task that is
+   gone (its app crashed) holds nothing. */
+extern int      task_current(void);
+extern uint32_t task_id(int slot);
+extern int      task_find_id(uint32_t id);
+static uint32_t g_run_id; static int g_run_on;
+int boot_busy(void){
+    return g_run_on && g_run_id!=task_id(task_current()) && task_find_id(g_run_id)>=0;
+}
+
+static int run_source(const char *src);
 /* Run BOOT source from string, returns 1=ok, 0=error */
 int boot_run_source(const char *src){
+    if(boot_busy()){ vga_puts("H: another H program is running, end that one first\n"); return 0; }
+    g_run_id=task_id(task_current()); g_run_on=1;
+    int r=run_source(src);
+    g_run_on=0;
+    return r;
+}
+static int run_source(const char *src){
     /* init state */
-    g_error=0; g_errmsg[0]=0;
+    g_error=0; g_errmsg[0]=0; g_stopped=0;
     g_var_count=0;
     g_line=1;
 
@@ -665,8 +719,8 @@ int boot_run_source(const char *src){
     parse_stmts(0);
 
     if(g_error){
-        vga_puts("\nH error: "); vga_puts(g_errmsg);
-        vga_puts(" (line "); char ln[8]; utoa((uint32_t)g_line,ln,10); vga_puts(ln); vga_puts(")\n");
+        h_puts("\nH error: "); h_puts(g_errmsg);
+        h_puts(" (line "); char ln[8]; utoa((uint32_t)g_line,ln,10); h_puts(ln); h_puts(")\n");
         return 0;
     }
     return 1;
@@ -677,7 +731,7 @@ int boot_run_file(const char *path){
     static char fbuf[BOOT_SRC_MAX];
     int n=vfs_read(path,fbuf,BOOT_SRC_MAX-1);
     if(n<=0){
-        vga_puts("H: cannot open file: "); vga_puts(path); vga_puts("\n");
+        h_puts("H: cannot open file: "); h_puts(path); h_puts("\n");
         return 0;
     }
     fbuf[n]=0;

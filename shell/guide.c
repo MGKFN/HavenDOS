@@ -174,8 +174,8 @@ static const char *const pages[] = {
 "\n"
 "# The H language\n"
 "H is HavenDOS's own programming language. Install it with bpkg install "
-"h-lang; then h opens its prompt and h <file.h> runs a program. HavenCode on "
-"the desktop is its editor.\n",
+"h-lang; then h opens its prompt and h <file.h> runs a program. Haven Code on "
+"the desktop is its editor, and F5 runs the program there.\n",
 
 /* 6 */
 "# Settings\n"
@@ -287,6 +287,19 @@ static const char *const pages[] = {
 };
 
 #define NPAGES ((int)(sizeof pages / sizeof pages[0]))
+
+/* v0.9.19.5: the app, in pixels; 0 when there is no window for them */
+#include "pxdoc.h"
+static const char *guide_text(int i){ return pages[i]; }
+int guide_px(void){
+    static const char *names[NPAGES];
+    for(int i=0;i<NPAGES;i++){
+        const char *t=titles[i];
+        for(const char *p=t; p[0]&&p[1]&&p[2]; p++) if(p[0]=='-'&&p[1]=='-'&&p[2]==' '){ t=p+3; break; }
+        names[i]=t;
+    }
+    return px_reader("User Guide", names, 0, NPAGES, 0, guide_text, 0);
+}
 
 void cmd_guide_page(const char *arg){
     int start = (arg && arg[0]) ? atoi(arg) - 1 : 0;

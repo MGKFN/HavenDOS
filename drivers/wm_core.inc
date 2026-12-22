@@ -216,6 +216,15 @@ static void win_title(const wm_win_t *w, int *x0, int *y0, int *x1, int *y1)
     }
 }
 
+/* v0.9.19.5: THE STAGE -- a picture the size of the screen that one console
+   draws in pixels, over everything: the sign-in screen, setup, the
+   installer, the screensavers. It is a "whole screen" layer like
+   vga_wm_solo()'s, so the pointer, the clicks, night light and other
+   tasks' windows behave as they do there; only what is painted differs. */
+static uint32_t *wm_stage, wm_stage_pg;
+static uint16_t *wm_stage_cells;
+static int       wm_stage_depth, wm_stage_was_on;
+
 static int front_full(void)
 {
     return wm_front > 0 && wm_front < WM_SLOTS && wm_w[wm_front].on && wm_w[wm_front].full
@@ -224,7 +233,7 @@ static int front_full(void)
 static void wm_rebuild(void)
 {
     wm_nL = 0;
-    if (wm_solo_depth) {
+    if (wm_solo_depth || wm_stage_depth) {
         wm_L[wm_nL++] = (wm_layer_t){ LT_SOLO, -1, 0, 0, (int)fbc_w, (int)fbc_h, 0, 0 };
         return;
     }
@@ -727,6 +736,8 @@ static inline uint32_t mix(uint32_t fg, uint32_t bg, uint32_t a)
    gradient, or (v0.9.10) the wallpaper picture */
 static inline uint32_t bg_at(uint32_t bg, int x, int y)
 {
+    if (bg == WM_BG_HERE)                    /* v0.9.19.5: what the canvas already shows */
+        return wm_cv && x >= 0 && y >= 0 && x < wm_cvw && y < wm_cvh ? wm_cv[y * wm_cvw + x] : 0;
     if (bg != WM_BG_GRAD) return bg;
     if (wm_wall && !wm_lite && x >= 0 && y >= 0 && x < wm_wall_w && y < wm_wall_h)
         return wm_wall[(uint32_t)y * (uint32_t)wm_wall_w + (uint32_t)x];
@@ -1062,6 +1073,31 @@ void px_round(int x, int y, int w, int h, int r, uint32_t c, uint32_t bg)
             else if (in) wm_px(xx, yy, mix(bg_at(c, xx, yy), bg_at(bg, xx, yy), (uint32_t)in * 255u / 16u));
         }
 }
+/* v0.9.19.5: glass -- `tint` over what the canvas shows, `a` of 255, with
+   round corners. Only on a canvas: it reads what is under it. */
+void px_glass(int x, int y, int w, int h, int r, uint32_t tint, int a)
+{
+    if (!wm_cv) return;
+    if (r * 2 > w) r = w / 2;
+    if (r * 2 > h) r = h / 2;
+    for (int yy = y < 0 ? 0 : y; yy < y + h && yy < wm_cvh; yy++)
+        for (int xx = x < 0 ? 0 : x; xx < x + w && xx < wm_cvw; xx++) {
+            int cx, cy, in = 16;
+            if (xx < x + r) cx = x + r; else if (xx >= x + w - r) cx = x + w - r - 1; else cx = -1;
+            if (yy < y + r) cy = y + r; else if (yy >= y + h - r) cy = y + h - r - 1; else cy = -1;
+            if (cx >= 0 && cy >= 0 && r) {
+                in = 0;
+                for (int sy = 0; sy < 4; sy++)
+                    for (int sx = 0; sx < 4; sx++) {
+                        int dx = (xx - cx) * 8 + sx * 2 - 3, dy = (yy - cy) * 8 + sy * 2 - 3;
+                        if (dx * dx + dy * dy <= (r * 8 + 4) * (r * 8 + 4)) in++;
+                    }
+            }
+            if (!in) continue;
+            uint32_t *p = &wm_cv[yy * wm_cvw + xx];
+            *p = mix(tint, *p, (uint32_t)(a * in / 16));
+        }
+}
 /* A line from (x0,y0) to (x1,y1), `t` pixels thick, edges mixed into bg. */
 void px_line(int x0, int y0, int x1, int y1, int t, uint32_t c, uint32_t bg)
 {
@@ -1195,6 +1231,13 @@ static void di_paint(const wm_di_t *d)
     di_rect(d, &x0, &y0, &x1, &y1);
     int h = y1 - y0, w = x1 - x0, fp = vga_wm_font_px();
     uint32_t bg = WM_BG_GRAD;
+    if (d->sel == 2) {           /* v0.9.19.5: a note at the right, not an icon */
+        int tw = px_text_w(d->name, fp, 0), ph = px_text_h(fp, 0) + 8, pw = tw + 2 * fp, px = x1 - pw - 8, py = y0 + (h - ph) / 2;
+        uint32_t pb = wm_rgb(WMC_PANEL);
+        px_round(px, py, pw, ph, ph / 2, pb, WM_BG_GRAD);
+        px_text(px + fp, py + 4, d->name, fp, 0, wm_rgb(WMC_TEXT), pb, 0);
+        return;
+    }
     if (h >= 64) {
         /* v0.9.8.2: the icon on top, its name centred under it, on two
            lines if it needs them -- as every other desktop does */
@@ -1260,6 +1303,12 @@ void vga_wm_desk_icon(int x0, int y0, int x1, int y1, const char *icon, const ch
     d->icon = wm_icon_find(icon);
     if (d->icon < 0) d->icon = wm_icon_find("_app");
     for (int n = 0; name[n] && n < 19; n++) d->name[n] = name[n];
+}
+void vga_wm_desk_note(int x0, int y0, int x1, int y1, const char *text)
+{
+    if (wm_ndi_new >= DI_MAX) return;
+    vga_wm_desk_icon(x0, y0, x1, y1, "_app", text, 0);
+    wm_di_new[wm_ndi_new - 1].sel = 2;
 }
 /* the new set takes over; what changed is repainted */
 void vga_wm_desk_icons_end(void)
@@ -1389,6 +1438,14 @@ static void paint_layer(int i)
                     (int)fbc_ox, (int)fbc_oy, 0, 0, g_cols, g_rows);
         break;
     case LT_SOLO:
+        if (wm_stage_depth) {
+            for (int y = wm_cy0; y < wm_cy1; y++) {
+                const uint32_t *src = wm_stage + (uint32_t)y * fbc_w + (uint32_t)wm_cx0;
+                fb_row(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)wm_cx0, src, (size_t)(wm_cx1 - wm_cx0));
+                if (MIR_ON) memcpy32(wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)wm_cx0, src, (size_t)(wm_cx1 - wm_cx0));
+            }
+            break;
+        }
         paint_margins(i);
         if (L->slot > 0)
             paint_cells(i, wm_w[L->slot].cells, wm_painted[L->slot], (int)fbc_ox, (int)fbc_oy, 0, 0, g_cols, g_rows);
@@ -1471,6 +1528,7 @@ void vga_wm_repaint_title(int slot)
 static int cur_target(int *layer, uint16_t **painted, int *slot)
 {
     *layer = -1; *slot = 0; *painted = 0;
+    if (wm_stage_depth) return 0;                  /* the cells are not on the screen */
     if (wm_nL && wm_L[0].type == LT_SOLO) {
         int sl = wm_L[0].slot;
         if (shadow != (sl > 0 ? wm_w[sl].cells : wm_solo_cells)) return 0;
@@ -1914,7 +1972,47 @@ void vga_wm_solo(int on)
     wm_rebuild();
     vga_wm_repaint_all();
 }
-int vga_wm_solo_on(void){ return wm_solo_depth > 0 || front_full(); }
+int vga_wm_solo_on(void){ return wm_solo_depth > 0 || wm_stage_depth > 0 || front_full(); }
+
+/* 1: the current console has the stage; pxui_begin() draws on it. 0: no
+   pixels here or no memory -- the caller shows its text screen. The window
+   manager is switched on for it when it is off (before the desktop). */
+int vga_stage_begin(void)
+{
+    if (!fbc_active || !fbc_addr || fbc_w < 640u || fbc_h < 400u) return 0;
+    if (wm_stage_depth) {
+        if (wm_stage_cells != shadow) return 0;
+        wm_stage_depth++;
+        return 1;
+    }
+    uint32_t pg = (fbc_w * fbc_h * 4u + 4095u) / 4096u;
+    wm_stage = (uint32_t *)pmm_alloc_big(pg);
+    if (!wm_stage) return 0;
+    wm_stage_pg = pg; wm_stage_cells = shadow;
+    for (uint32_t k = 0; k < fbc_w * fbc_h; k++) wm_stage[k] = 0;
+    wm_stage_was_on = wm_is_on;
+    wm_stage_depth = 1;
+    if (!wm_is_on) vga_wm_enable(1);
+    else { wm_rebuild(); vga_wm_repaint_all(); }
+    return 1;
+}
+void vga_stage_end(void)
+{
+    if (!wm_stage_depth || wm_stage_cells != shadow) return;
+    if (--wm_stage_depth) return;
+    pmm_free_big(wm_stage, wm_stage_pg);
+    wm_stage = 0; wm_stage_cells = 0;
+    wm_invalidate_all();
+    if (!wm_stage_was_on) { vga_wm_enable(0); return; }
+    wm_rebuild();
+    vga_wm_repaint_all();
+}
+int vga_stage_on(void){ return wm_stage_depth > 0 && wm_stage_cells == shadow; }
+/* the wallpaper picture, the size of the screen, or 0 */
+const uint32_t *vga_wall_pixels(void)
+{
+    return wm_wall && wm_wall_w == (int)fbc_w && wm_wall_h == (int)fbc_h ? wm_wall : 0;
+}
 
 /* A window that has the whole screen whenever it is in front: full
    screen, or an app on a grid with no room for a title bar (80x25). */
@@ -2166,6 +2264,11 @@ void px_canvas_end(void)
    the current console has no window or no memory for its pixels. */
 uint32_t *vga_wm_canvas(int *w, int *h)
 {
+    if (wm_stage_depth && wm_stage_cells == shadow) {
+        if (w) *w = (int)fbc_w;
+        if (h) *h = (int)fbc_h;
+        return wm_stage;
+    }
     for (int k = 1; k < WM_SLOTS; k++) {
         wm_win_t *v = &wm_w[k];
         if (!v->on || v->cells != shadow) continue;
@@ -2184,6 +2287,10 @@ uint32_t *vga_wm_canvas(int *w, int *h)
 /* What the app drew in (x,y,w,h) of its canvas, onto the screen. */
 void vga_wm_present(int x, int y, int w, int h)
 {
+    if (wm_stage_depth && wm_stage_cells == shadow) {
+        vga_wm_repaint_rect(x, y, x + w, y + h);
+        return;
+    }
     for (int k = 1; k < WM_SLOTS; k++) {
         wm_win_t *v = &wm_w[k];
         if (!v->on || v->cells != shadow || !v->surf) continue;

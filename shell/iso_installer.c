@@ -1054,16 +1054,7 @@ static void screen_no_drives(void){
 }
 
 /* ── Screen: install error ───────────────────────────────────────── */
-static void screen_error(int code){
-    cls(); hdr("Install Failed",0,6);
-    puts_center("Installation failed.",10,WARN,BODY_BG);
-    char cs[8]; cs[0]='E'; utoa((uint32_t)(-code),cs+1,10);
-    puts_center(cs,12,BODY_FG,BODY_BG);
-
-    /* One line per code. This used to print "Check disk is writable and
-       large enough (min 15MB)" for every failure there is, which on the
-       most common one -- a disk too LARGE for FAT16 -- told the reader to
-       go and check the opposite of the actual problem. */
+static const char *install_why(int code){
     const char *why;
     switch(code){
         case -2:  why = "Disk is smaller than the 15MB minimum."; break;
@@ -1078,6 +1069,19 @@ static void screen_error(int code){
         case -11: why = "No kernel to install: no image, no /boot/havendos.elf."; break;
         default:  why = "See the code above; dmesg has the detail.";    break;
     }
+    return why;
+}
+static void screen_error(int code){
+    cls(); hdr("Install Failed",0,6);
+    puts_center("Installation failed.",10,WARN,BODY_BG);
+    char cs[8]; cs[0]='E'; utoa((uint32_t)(-code),cs+1,10);
+    puts_center(cs,12,BODY_FG,BODY_BG);
+
+    /* One line per code. This used to print "Check disk is writable and
+       large enough (min 15MB)" for every failure there is, which on the
+       most common one -- a disk too LARGE for FAT16 -- told the reader to
+       go and check the opposite of the actual problem. */
+    const char *why = install_why(code);
     puts_center(why,14,BODY_FG,BODY_BG);
     footer("Press any key to return to drive selection.");
     keyboard_waitchar();
@@ -1089,7 +1093,9 @@ static void screen_error(int code){
    sat in the top-left corner of a black screen. Now the whole panel takes
    the installer's colour and the 80x25 box is centred in it. */
 static void wizard_body(void);
+#include "iso_installer_px.inc"
 void iso_install_wizard(void){
+    if(wizard_px()) return;
     int boxed = 0;
     if(!vga_viewport_active() && (vga_cols() > 80 || vga_rows() > 25)){
         for(int y = 0; y < vga_rows(); y++) for(int x = 0; x < vga_cols(); x++) vga_putchar_at(' ', x, y, BODY_FG, BODY_BG);

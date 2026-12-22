@@ -54,6 +54,11 @@ static void (*g_out_hook)(const char *s, int n);
    window's) keeps its own until it ends */
 static void (*g_next_hook)(const char *s, int n);
 void python_set_output(void (*fn)(const char *s, int n)) { g_next_hook = fn; }
+/* v0.9.19.5: the prompt in a pixel window (shell/pxcon.c) reads its own
+   keys: it has a pointer, a wheel and a paste besides. Only the one
+   prompt window sets it, and only a program with an output hook asks. */
+static int (*g_key_hook)(void);
+void python_set_keys(int (*fn)(void)) { g_key_hook = fn; }
 
 /* ── v0.9.19: several Python programs at once ─────────────────────
    MicroPython keeps all its state in one global, mp_state_ctx, and a
@@ -137,7 +142,7 @@ int mp_hal_stdin_rx_chr(void) {
     if (!g_out_hook) vga_flush();
     for (;;) {
         void *me = py_park();
-        int c = keyboard_waitchar();
+        int c = g_key_hook && me && ((pyinst_t *)me)->out ? g_key_hook() : keyboard_waitchar();
         py_unpark(me);
         const char *seq = 0;
         switch (c) {

@@ -107,7 +107,7 @@ static int appx_ask(const char *title, const char *hint, char *out, int outsz)
 
 void appx_paint(void)    { extern int app_paint_px(void); if (app_paint_px()) return; vga_clear(); run_package_app("paint", ""); }
 void appx_quiz(void)     { extern int app_quiz_px(void); if (app_quiz_px()) return; vga_clear(); run_package_app("quiz", ""); }
-void appx_hacker(void)   { vga_clear(); run_package_app("hacker", ""); toast_clear(); }
+void appx_hacker(void)   { extern int hacker_px(void); if (hacker_px()) return; vga_clear(); run_package_app("hacker", ""); toast_clear(); }
 void appx_music(void)    { vga_clear(); run_package_app("music", ""); }
 
 void appx_calendar(void)
@@ -146,6 +146,7 @@ void appx_fortune(void)
 
 void appx_ascii_art(void)
 {
+    { extern int ascii_art_px(void); if (ascii_art_px()) return; }      /* v0.9.19.5 */
     char text[40];
     vga_clear();
     ui_draw_taskbar("ASCII Art");
@@ -230,6 +231,8 @@ void appx_chat(void)
 
 void appx_guide(void)
 {
+    extern int guide_px(void);
+    if (guide_px()) return;     /* v0.9.19.5 */
     vga_clear();
     vga_set_cursor(0, 0);
     cmd_guide();                /* paged, waits for a key per page */
@@ -244,6 +247,8 @@ void appx_manual(void)
 
 void appx_legal(void)
 {
+    extern int legal_px(void);
+    if (legal_px()) return;     /* v0.9.19.5 */
     /* 0.9.5.1: the standard bar, a panel and a footer. */
     ui_kit_begin("Terms and Privacy", "1 terms   2 privacy   ESC back");
     int px=(vga_cols()-40)/2; if(px<0) px=0;
@@ -260,6 +265,7 @@ void appx_legal(void)
 
 void appx_stars(void)
 {
+    { extern int saver_window(int); if (saver_window(1)) return; }
     vga_clear();
     screensaver_run_stars();
     vga_clear();

@@ -25,6 +25,9 @@
 #include "../include/sound.h"
 #include "../include/player.h"
 #include "../include/radio.h"
+#include "../include/vga.h"
+#include "../include/keys.h"
+#include "../include/theme.h"
 
 extern void  vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t));
 extern int   usbv_present(void);
@@ -267,17 +270,74 @@ static int wait_tick(pxui_in_t *in, uint32_t ms, uint32_t ch0)
     return in->key;
 }
 
+/* v0.9.19.5: the Classic look and Shell only -- the library as a list of
+   text rows, the same player under it */
+static void music_text(void)
+{
+    extern void vga_begin_frame(void); extern void vga_end_frame(void);
+    extern void vga_clear_to_eol(void) __attribute__((weak));
+    extern int  keyboard_getchar(void);
+    extern int  chrome_take_close(void);
+    int sel = 0, top = 0;
+    uint32_t drawn = 0, ch = 0; int again = 1;
+    if (!g_scanned) scan();
+    if (g_open[0]) {
+        int k = lib_find(g_open);
+        if (k < 0) { scan(); k = lib_find(g_open); }
+        if (k >= 0) { sel = k; play_from(k); }
+        g_open[0] = 0;
+    }
+    for (;;) {
+        if (again || ch != player_changes() || get_ticks() - drawn >= 50u) {
+            mark_playing();
+            int st = player_state(), W = vga_cols(), H = vga_rows(), rows = H - 9;
+            char l[160], a[16], b[16];
+            if (sel >= g_n) sel = g_n ? g_n - 1 : 0;
+            if (sel < top) top = sel;
+            if (sel >= top + rows) top = sel - rows + 1;
+            vga_begin_frame();
+            ui_kit_begin("Music", "Enter play  Space pause  N next  P previous  +/- volume  R rescan  ESC close");
+            if (!g_n) vga_puts_at("No music found. Put MP3 or WAV files on a USB stick or CD, then press R.", 3, 3, VGA_LIGHT_GREY, VGA_BLACK);
+            for (int r = 0; r < rows && top + r < g_n; r++) {
+                strncpy(l, g_row[top + r], 150); l[150] = 0;
+                if ((int)strlen(l) > W - 8) l[W - 8] = 0;
+                ui_kit_row(2, 2 + r, W - 4, top + r == sel, l);
+            }
+            strcpy(l, st == PLAYER_STOPPED ? "Nothing playing" : player_title());
+            l[W - 8 < 150 ? W - 8 : 150] = 0;
+            vga_puts_at(l, 3, H - 5, VGA_WHITE, VGA_BLACK);
+            tstr(player_pos_ms(), a); tstr(player_len_ms(), b);
+            strcpy(l, st == PLAYER_PLAYING ? "Playing  " : st == PLAYER_STOPPED ? "Stopped  " : "Paused   ");
+            strcat(l, a); strcat(l, " / "); strcat(l, player_is_radio() ? "LIVE" : b); strcat(l, "    Volume ");
+            utoa((uint32_t)snd_volume(), a, 10); strcat(l, a); strcat(l, "%");
+            vga_puts_at(l, 3, H - 4, VGA_LIGHT_GREY, VGA_BLACK);
+            uint32_t len = player_len_ms(); int bw = W - 6;
+            int f = len ? (int)((uint64_t)bw * player_pos_ms() / len) : 0;
+            for (int x = 0; x < bw; x++) vga_putchar_at(' ', 3 + x, H - 3, VGA_WHITE, x < f ? VGA_CYAN : VGA_DARK_GREY);
+            vga_end_frame(); vga_flush();
+            drawn = get_ticks(); ch = player_changes(); again = 0;
+        }
+        int k = keyboard_getchar();
+        if (k < 0) { kpoll_sleep_ms(15); continue; }
+        again = 1;
+        if (k == 27) { chrome_take_close(); break; }
+        if (k == 'q' || k == 'Q') break;
+        if (k == KEY_UP && sel) sel--;
+        if (k == KEY_DOWN && sel < g_n - 1) sel++;
+        if ((k == '\n' || k == '\r') && g_n) play_from(sel);
+        if (k == ' ') player_toggle();
+        if (k == 'n' || k == 'N') player_next();
+        if (k == 'p' || k == 'P') player_prev();
+        if (k == '+' || k == '=') snd_set_volume(snd_volume() + 5);
+        if (k == '-') snd_set_volume(snd_volume() - 5);
+        if (k == 'r' || k == 'R') scan();
+    }
+}
+
 void app_music(void)
 {
     pxui_in_t in; memset(&in, 0, sizeof in);
-    if (!pxui_begin()) {
-        extern void vga_clear(void); extern void vga_puts(const char *);
-        extern int keyboard_waitchar(void);
-        vga_clear();
-        vga_puts("Music draws in pixels: open it from the desktop. In the Shell, `play <file>` plays one.\n");
-        keyboard_waitchar();
-        return;
-    }
+    if (!pxui_begin()) { music_text(); return; }
     pxui_end();
     if (!g_scanned) scan();
     int sel = 0, top = 0, dragging_vol = 0;
@@ -305,7 +365,7 @@ void app_music(void)
             char s[80]; utoa((uint32_t)g_n, s, 10);
             strcat(s, g_n == 1 ? " song" : " songs");
             if (!snd_ready()) strcat(s, "   -   no sound card is working");
-            pxui_text(pad, pad + lh + 12, s, t->muted, t->bg, W - 2 * pad - 130);
+            pxui_text(pad, pad + lh + 22, s, t->muted, t->bg, W - 2 * pad - 130);
         }
         prect_t b_scan = { W - pad - 120, pad + 4, 120, lh + 14 };
         int act_scan = g_tab == 0 ? pxui_button(b_scan, "Rescan", 0, 1, &in) : 0;

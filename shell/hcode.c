@@ -11,7 +11,7 @@
      - undo and redo (Ctrl+Z, Ctrl+Y), the clipboard, find and replace
        (Ctrl+F, Ctrl+H, F3), go to line (Ctrl+G), comment (Ctrl+/)
      - Ctrl+Shift+P the command palette, Ctrl+P a file by name
-     - F5 runs a .py file with the built-in Python, its output in a panel
+     - F5 runs a Python (.py) or H (.boot, .h) file, its output in a panel
        at the bottom (Ctrl+J); Ctrl+C stops it
      - Dark, Light and High Contrast themes; Ctrl+= and Ctrl+- the size
 
@@ -40,6 +40,11 @@ extern int   clip_len(void);
 extern int   chrome_take_close(void) __attribute__((weak));
 extern const char *current_username(void) __attribute__((weak));
 extern int   python_main(const char *path) __attribute__((weak));
+extern int   boot_run_source(const char *src);         /* the H language, shell/boot_lang.c */
+extern int   boot_busy(void);
+extern void  boot_set_io(void (*out)(const char *, int), int (*in)(char *, int), int (*stop)(void));
+extern int   keyboard_getchar(void);
+extern int   keyboard_take_ctrl_c(void);
 extern void  python_set_output(void (*fn)(const char *s, int n)) __attribute__((weak));
 extern int   mouse_get_wheel(void);
 
@@ -166,7 +171,8 @@ typedef struct { int ins; int r, c; char *txt; int len; int group; } undo_t;
 #define LANG_JSON 4
 #define LANG_MD   5
 #define LANG_MAKE 6
-static const char *LANG_NAME[] = { "Plain Text", "C", "Python", "Assembly", "JSON", "Markdown", "Makefile" };
+#define LANG_H    7         /* TechHaven's H language: .boot, and a .h that is not a C header */
+static const char *LANG_NAME[] = { "Plain Text", "C", "Python", "Assembly", "JSON", "Markdown", "Makefile", "H" };
 
 typedef struct {
     char    path[160];
@@ -238,11 +244,35 @@ static int lang_of(const char *name)
     for (const char *p = dot + 1; *p && k < 7; p++) e[k++] = (*p >= 'A' && *p <= 'Z') ? (char)(*p + 32) : *p;
     e[k] = 0;
     if (!strcmp(e, "c") || !strcmp(e, "h") || !strcmp(e, "inc") || !strcmp(e, "cpp")) return LANG_C;
+    if (!strcmp(e, "boot")) return LANG_H;
     if (!strcmp(e, "py")) return LANG_PY;
     if (!strcmp(e, "asm") || !strcmp(e, "s") || !strcmp(e, "nasm")) return LANG_ASM;
     if (!strcmp(e, "json")) return LANG_JSON;
     if (!strcmp(e, "md")) return LANG_MD;
     return LANG_TEXT;
+}
+
+/* a .h is a C header or an H program: C has a # line, a brace or a ; */
+static int is_dot_h(const char *name)
+{
+    int n = (int)strlen(name);
+    return n > 2 && name[n - 2] == '.' && (name[n - 1] == 'h' || name[n - 1] == 'H');
+}
+static int h_or_c(const doc_t *d)
+{
+    for (int r = 0; r < d->nl; r++) {
+        const line_t *l = &d->L[r];
+        int k = 0, q = 0;
+        while (k < l->n && (l->s[k] == ' ' || l->s[k] == '\t')) k++;
+        if (k < l->n && l->s[k] == '#') return LANG_C;
+        if (k + 1 < l->n && l->s[k] == '/' && (l->s[k + 1] == '/' || l->s[k + 1] == '*')) return LANG_C;
+        if (k + 3 <= l->n && !strncmp(l->s + k, "rem", 3)) continue;
+        for (; k < l->n; k++) {
+            if (l->s[k] == '"') q = !q;
+            else if (!q && (l->s[k] == ';' || l->s[k] == '{')) return LANG_C;
+        }
+    }
+    return LANG_H;
 }
 
 /* raw edits, no undo record */
@@ -437,6 +467,7 @@ static int doc_load(doc_t *d, const char *path)
         if (n > 0) { int er, ec; raw_insert(d, 0, 0, buf, n, &er, &ec); }
         kfree(buf);
     }
+    if (is_dot_h(path)) d->lang = h_or_c(d);
     d->dirty = 0;
     return 1;
 }
@@ -472,6 +503,8 @@ static const char *const KW_PY[] = { "def","class","return","if","elif","else","
     "lambda","yield","global","nonlocal","assert","del","async","await", 0 };
 static const char *const TY_PY[] = { "None","True","False","self","print","len","range","int","str","float",
     "list","dict","set","tuple","input","open", 0 };
+static const char *const KW_H[] = { "var","if","then","else","end","while","do","stop","and","or","not", 0 };
+static const char *const TY_H[] = { "print","println","input","clear","wait","abs","len","str","readfile","writefile","exists", 0 };
 static const char *const KW_ASM[] = { "mov","add","sub","mul","imul","div","idiv","inc","dec","and","or","xor",
     "not","neg","shl","shr","sar","rol","ror","cmp","test","jmp","je","jne","jz","jnz","jg","jge","jl","jle",
     "ja","jae","jb","jbe","call","ret","push","pop","lea","int","iret","cli","sti","hlt","nop","in","out",
@@ -549,6 +582,10 @@ static int hl_line(doc_t *d, int r, int state, uint32_t *col)
                 i = e; continue;
             }
         }
+        if (d->lang == LANG_H && (i == 0 || !is_id(s[i - 1])) && n - i >= 3 && !strncmp(s + i, "rem", 3) && (n - i == 3 || !is_id(s[i + 3]))) {
+            while (i < n) col[i++] = T->t_com;
+            break;
+        }
         /* strings */
         if (c == '"' || c == '\'' || (d->lang == LANG_PY && c == 'f' && i + 1 < n && (s[i + 1] == '"' || s[i + 1] == '\''))) {
             int st = i;
@@ -579,6 +616,7 @@ static int hl_line(doc_t *d, int r, int state, uint32_t *col)
             const char *const *kw = 0, *const *ty = 0;
             if (d->lang == LANG_C) { kw = KW_C; ty = TY_C; }
             if (d->lang == LANG_PY) { kw = KW_PY; ty = TY_PY; }
+            if (d->lang == LANG_H) { kw = KW_H; ty = TY_H; }
             if (d->lang == LANG_ASM) { kw = KW_ASM; ty = TY_ASM; }
             uint32_t cc = T->t_text;
             if (d->lang == LANG_JSON) {
@@ -723,6 +761,7 @@ static void panel_put(const char *s, int n, int kind)
             continue;
         }
         if (c == '\r') continue;
+        if (c == '\f') { g_npl = 0; panel_newline(); continue; }     /* an H program's clear */
         if (c == '\n') { panel_newline(); continue; }
         char *l = g_pl[g_npl - 1];
         int k = (int)strlen(l);
@@ -748,7 +787,7 @@ static int  g_replace_on;
 static int  g_psel;
 
 static const char *const CMDS[] = {
-    "File: New File...", "File: Save", "File: Close Tab", "Go to Line...", "Run: Run Python File (F5)",
+    "File: New File...", "File: Save", "File: Close Tab", "Go to Line...", "Run: Run File (F5)",
     "View: Toggle Sidebar", "View: Toggle Panel", "View: Toggle Minimap",
     "Theme: Dark", "Theme: Light", "Theme: High Contrast", "View: Zoom In", "View: Zoom Out",
     "Edit: Find", "Edit: Replace", "Edit: Select All", "Edit: Undo", "Edit: Redo",
@@ -1142,24 +1181,81 @@ static void close_doc(int i)
     if (g_cur >= g_nd) g_cur = g_nd - 1;
 }
 
-static void out_hook(const char *s, int n) { panel_put(s, n, 0); render(); }
+/* A program that prints in a tight loop must not spend its time drawing
+   the window: at most 25 frames a second, and one more at the end. */
+extern uint32_t boot_ms(void);
+static void out_hook(const char *s, int n)
+{
+    static uint32_t last;
+    panel_put(s, n, 0);
+    uint32_t now = boot_ms();
+    if (now - last >= 40) { render(); last = boot_ms(); }
+}
+
+/* what an H program reads: a box over the window, the answer kept in the
+   output like in a terminal. Cancel or Esc ends the program. */
+static int h_in(char *buf, int cap)
+{
+    const char *q = g_npl ? g_pl[g_npl - 1] : "";
+    char msg[PL_W];
+    strcpy(msg, q[0] ? q : "The program asks for a value");
+    render();
+    buf[0] = 0;
+    if (!pxui_prompt_any("Program input", msg, buf, cap, 0)) return 0;
+    panel_put(buf, (int)strlen(buf), 0); panel_put("\n", 1, 0);
+    render();
+    return 1;
+}
+static int g_h_ended;
+static int h_stop(void)
+{
+    static uint32_t last;
+    uint32_t now = boot_ms();
+    if (now - last < 20) return 0;
+    last = now;
+    render();
+    int k = keyboard_getchar();          /* also lets the other windows run */
+    if (k == 27 || keyboard_take_ctrl_c()) { g_h_ended = 1; return 1; }
+    return 0;
+}
 
 static void run_current(void)
 {
     if (g_cur < 0) return;
     doc_t *d = &g_doc[g_cur];
-    if (d->lang != LANG_PY) {
+    if (is_dot_h(d->name)) { int l = h_or_c(d); if (l != d->lang) { d->lang = l; d->st_ok = 0; } }
+    if (d->lang != LANG_PY && d->lang != LANG_H) {
+        const char *a = "F5 runs Python (.py) and H (.boot, .h) programs.\n";
+        const char *b = "C and assembly arrive with the HavenDOS SDK in 0.9.20.\n";
         g_panel = 1; g_npl = 0;
-        panel_put("Only Python files run here so far (F5 on a .py).\n", 49, 2);
-        panel_put("C, assembly and make arrive with the HavenDOS SDK in 0.9.14.\n", 61, 2);
+        panel_put(a, (int)strlen(a), 2);
+        panel_put(b, (int)strlen(b), 2);
         return;
     }
-    if (!python_main || !python_set_output) return;
+    if (d->lang == LANG_PY && (!python_main || !python_set_output)) return;
     if (d->dirty) doc_save(d);
     g_panel = 1; g_npl = 0; g_running = 1;
-    char hdr[200]; strcpy(hdr, "> python "); strncat(hdr, d->path, 150); strcat(hdr, "\n");
+    char hdr[200]; strcpy(hdr, d->lang == LANG_H ? "> h " : "> python "); strncat(hdr, d->path, 150); strcat(hdr, "\n");
     panel_put(hdr, (int)strlen(hdr), 1);
     render();
+    if (d->lang == LANG_H) {
+        int n; char *src = raw_text(d, 0, 0, d->nl - 1, d->L[d->nl - 1].n, &n);
+        int r = 1;
+        g_h_ended = 0;
+        if (boot_busy()) {
+            const char *b = "Another window is running an H program. End that one first.\n";
+            panel_put(b, (int)strlen(b), 2); r = 0;
+        } else if (src) {
+            boot_set_io(out_hook, h_in, h_stop);
+            r = boot_run_source(src);
+            boot_set_io(0, 0, 0);
+        }
+        if (src) kfree(src);
+        g_running = 0;
+        const char *m = g_h_ended ? "\n[stopped]\n" : r ? "\n[done]\n" : "\n[ended with an error]\n";
+        panel_put(m, (int)strlen(m), 2);
+        return;
+    }
     python_set_output(out_hook);
     {   /* from the top of the disk: Python resolves a bare path against the
            Terminal's folder (make_path), and "/" means the top */
@@ -1175,7 +1271,7 @@ static void run_current(void)
 
 static void toggle_comment(doc_t *d)
 {
-    const char *mark = d->lang == LANG_PY || d->lang == LANG_MAKE ? "# " : d->lang == LANG_ASM ? "; " : "// ";
+    const char *mark = d->lang == LANG_PY || d->lang == LANG_MAKE ? "# " : d->lang == LANG_ASM ? "; " : d->lang == LANG_H ? "rem " : "// ";
     int ml = (int)strlen(mark);
     int r1, c1, r2, c2;
     sel_order(d, &r1, &c1, &r2, &c2);

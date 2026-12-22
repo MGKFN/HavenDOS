@@ -254,6 +254,23 @@ uint64_t inst_disk_sectors(int i)            { return disk_sectors(i); }
 #define SEL_BG   VGA_CYAN
 #define SEL_FG   VGA_BLACK
 
+/* v0.9.19.4: why the highlighted disk cannot be used, and what would
+   change that -- which is only sometimes making room. */
+static void noroom_reason(int i, int row)
+{
+    int rc = g_dplan_rc[i];
+    vga_puts_at(havendos_install_add_strerror(rc),6,row,WARN,BODY_BG);
+    if(rc == INSTADD_E_NOSPACE || rc == INSTADD_E_TOOSMALL){
+        vga_puts_at("Shrink a partition in Windows' Disk Management "
+                    "to make room, then retry.",6,row+1,VGA_LIGHT_GREY,BODY_BG);
+    } else if(rc == INSTADD_E_ESP){
+        vga_puts_at(esp_strerror(g_dplan[i].esp_rc),6,row+1,BODY_FG,BODY_BG);
+        vga_puts_at("Nothing was written to this disk.",6,row+2,VGA_LIGHT_GREY,BODY_BG);
+    } else {
+        vga_puts_at("Nothing was written to this disk.",6,row+1,VGA_LIGHT_GREY,BODY_BG);
+    }
+}
+
 /* ── Helpers ─────────────────────────────────────────────────────── */
 static void cls(void){
     for(int y=0;y<25;y++)
@@ -622,7 +639,7 @@ static int screen_drive_picker(int ndisks){
                    reason tells them whether shrinking a partition in
                    Windows would change the answer. */
                 vga_puts_at(havendos_install_add_shortstr(g_dplan_rc[i]),
-                            42,8+i,WARN,bg);
+                            42,8+i,is_sel?SEL_FG:WARN,bg);
                 break;
             case DMODE_SMALL:
                 vga_puts_at("TOO SMALL (min 15MB)",42,8+i,WARN,bg);
@@ -652,6 +669,11 @@ static int screen_drive_picker(int ndisks){
                     "before anything is.",
                     6,hint_row+1,VGA_DARK_GREY,BODY_BG);
 
+        /* v0.9.19.4: the reason stays up while the disk is highlighted. It
+           used to show for three seconds after Enter, and it always ended
+           in "shrink a partition", also when space was not the problem. */
+        if(g_dmode[sel]==DMODE_NOROOM) noroom_reason(sel, hint_row+2);
+
         int c=keyboard_waitchar();
         if(c==27) return -1;
         if(c==0x148&&sel>0) sel--;
@@ -671,13 +693,7 @@ static int screen_drive_picker(int ndisks){
                 sleep_ms(2500);
                 break;
             case DMODE_NOROOM:
-                vga_puts_at(havendos_install_add_strerror(g_dplan_rc[sel]),
-                            6,hint_row+2,WARN,BODY_BG);
-                vga_puts_at("Shrink a partition in Windows' Disk Management "
-                            "to make room, then retry.",
-                            6,hint_row+3,VGA_LIGHT_GREY,BODY_BG);
-                sleep_ms(3000);
-                break;
+                break;              /* the reason is on the screen already */
             default:
                 vga_puts_at("Drive too small - minimum 15MB required.",
                             6,hint_row+2,WARN,BODY_BG);
@@ -792,10 +808,19 @@ static int screen_additive_preview(int drive, int writable)
                 6,row,ACC,BODY_BG); row++;
     vga_puts_at("/EFI/HAVENDOS/grubx64.efi and grub.cfg, and "
                 "/EFI/BOOT/BOOTX64.EFI",8,row,VGA_LIGHT_GREY,BODY_BG); row++;
-    if(pl->esp.has_fallback){
+    if(pl->esp.has_fallback && pl->esp.fallback_is_ours){
+        vga_puts_at("the BOOTX64.EFI already there is HavenDOS's own, and is "
+                    "replaced.",8,row,VGA_LIGHT_GREY,BODY_BG);
+        row++;
+    } else if(pl->esp.already_saved){
+        vga_puts_at("the BOOTX64.EFI already there is saved as",
+                    8,row,VGA_LIGHT_GREY,BODY_BG);
+        vga_puts_at(pl->esp.backup_name,51,row,ACC,BODY_BG);
+        row++;
+    } else if(pl->esp.has_fallback){
         vga_puts_at("the BOOTX64.EFI already there is COPIED to",
                     8,row,VGA_YELLOW,BODY_BG);
-        vga_puts_at(pl->esp.backup_name,50,row,ACC,BODY_BG);
+        vga_puts_at(pl->esp.backup_name,51,row,ACC,BODY_BG);
         row++;
         vga_puts_at("first, and never overwritten before that copy is "
                     "verified.",8,row,VGA_LIGHT_GREY,BODY_BG);
@@ -1143,8 +1168,8 @@ static void wizard_body(void){
                 vga_puts_at(havendos_install_add_strerror(ret),6,6,WARN,BODY_BG);
                 if(ret==INSTADD_E_ESP)
                     vga_puts_at(esp_strerror(rep.esp_rc),6,8,WARN,BODY_BG);
-                vga_puts_at("The partition table and every existing "
-                            "partition are unchanged.",
+                vga_puts_at("Windows and every partition that was there "
+                            "are unchanged.",
                             6,10,VGA_LIGHT_GREY,BODY_BG);
                 keyboard_waitchar();
                 /* The disk has changed, so the cached plans have not. */

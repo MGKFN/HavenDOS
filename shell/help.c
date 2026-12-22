@@ -34,7 +34,7 @@ static void hp_reset(void){ hp_lines = 0; hp_stop = 0; }
 static void hp_nl(void){
     if (hp_stop) return;
     vga_putchar('\n');
-    if (++hp_lines >= vga_rows() - 2) {
+    if (++hp_lines >= vga_rows() - 2 && !vga_captured()) {
         vga_set_color(VGA_BLACK, VGA_LIGHT_GREY);
         vga_puts(" -- more -- any key, Q stops ");
         vga_set_color(VGA_WHITE, VGA_BLACK);

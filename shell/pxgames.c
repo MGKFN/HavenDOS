@@ -78,8 +78,8 @@ int gx_begin(gx_t *g, const char *title, const char *hint){
 /* a score chip, top right, placed right to left */
 void gx_chip(gx_t *g, const char *label, const char *val){
     int lw = px_text_w(label, g->fp - 1, 0), vw = px_text_w(val, g->fp + 2, 1);
-    int w = (lw > vw ? lw : vw) + 24, h = 12 + px_text_h(g->fp + 2, 1);
-    int x = g->chip_x - w, y = 8;
+    int w = (lw > vw ? lw : vw) + 24, h = 4 + px_text_h(g->fp - 1, 0) + px_text_h(g->fp + 2, 1);   /* v0.9.19.4: both lines fit */
+    int x = g->chip_x - w, y = 6;
     if(x < g->W / 2) return;
     px_round(x, y, w, h, 10, g->card, g->bg);
     px_text(x + (w - lw) / 2, y + 3, label, g->fp - 1, 0, g->mu, g->card, w);

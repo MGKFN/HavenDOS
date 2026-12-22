@@ -225,14 +225,15 @@
 /* v0.9.19.1: the App Library -- community Python apps from the internet, signed catalogue; several Python programs at once. */
 /* v0.9.19.2: 0.9.19 complete -- the games and the small apps in pixels, night light, Windows+L, and the fixes from the QEMU captures. */
 /* v0.9.19.3: the rest made over -- Reminders, Minefield, Quiz, Paint, Hex Viewer and the info apps in pixels; a Crash Tester; Power and Notifications part of the desktop; Classic look and Shell only in every boot menu. */
-#define HAVENDOS_VER_BUILD  3
+/* v0.9.19.4: fixes from the HP -- the kernel panic screen shows over the desktop, the installer copes with another system's boot file, shows the real reason and is not drawn over, uninstall cleans up, the boot menu's automatic choice is Windows again; `bootmenu`. */
+#define HAVENDOS_VER_BUILD  4
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.19.3"
+#define HAVENDOS_VER_NUM    "0.9.19.4"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

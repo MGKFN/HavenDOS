@@ -20,13 +20,47 @@ extern int inst_disk_has_gpt(int i);
 #define P_CFG           "/EFI/HAVENDOS/grub.cfg"
 #include "../include/grub_theme.h"   /* v0.9.7.8: the theme files, to remove */
 #define P_FALLBACK      "/EFI/BOOT/BOOTX64.EFI"
-#define P_FALLBACK_BAK  "/EFI/BOOT/BOOTX64.HDB"
+#define P_DIR_UPDATE    "/EFI/HAVENDOS/update"
+#define P_CFG_OLD       "/EFI/HAVENDOS/grub.old"
 #define P_WINDOWS       "/EFI/Microsoft/Boot/bootmgfw.efi"
 
 /* The label fs/espmake.c writes, and nothing else does. */
 #define OUR_ESP_LABEL   "HAVENBOOT"
 
 static int s_un_disk;
+
+extern int esp_newest_backup(void);          /* fs/esp.c */
+
+/* v0.9.19.4: a staged update lives in \EFI\HAVENDOS\update, under
+   whatever kernel name its manifest gave. The directory is ours, so what
+   is in it goes too. Names first, deletes after: deleting from inside a
+   directory walk changes the directory being walked. */
+static char s_up_name[16][64];
+static int  s_up_n;
+static void up_collect(const char *name, int is_dir, uint32_t size)
+{
+    int i = 0;
+    (void)size;
+    if(is_dir || s_up_n >= 16) return;
+    while(name[i] && i < 63){ s_up_name[s_up_n][i] = name[i]; i++; }
+    if(name[i]) return;                      /* too long to be one of ours */
+    s_up_name[s_up_n++][i] = 0;
+}
+static void remove_staged_update(void)
+{
+    s_up_n = 0;
+    if(!fat32_exists(P_DIR_UPDATE)) return;
+    fat32_list_dir(P_DIR_UPDATE, up_collect);
+    for(int i = 0; i < s_up_n; i++){
+        char p[96]; int k = 0, j = 0;
+        const char *d = P_DIR_UPDATE "/";
+        while(d[k]){ p[k] = d[k]; k++; }
+        while(s_up_name[i][j]) p[k++] = s_up_name[i][j++];
+        p[k] = 0;
+        (void)fat32_delete(p);
+    }
+    (void)fat32_rmdir(P_DIR_UPDATE);
+}
 
 static int un_rd(void *ctx, uint64_t lba, uint8_t *buf){
     (void)ctx; return inst_disk_read(s_un_disk, lba, buf);
@@ -132,7 +166,7 @@ int uninst_survey(int disk, uninst_report_t *r)
 
     r->has_havendos_dir = fat32_exists(P_DIR_HAVENDOS);
     r->has_our_loader   = fat32_exists(P_LOADER);
-    r->has_backup       = fat32_exists(P_FALLBACK_BAK);
+    r->has_backup       = esp_newest_backup() >= 0;
 
     if(fat32_exists(P_FALLBACK)){
         /* Ours, or somebody else's? The test fs/esp.c uses: our
@@ -154,7 +188,10 @@ int uninst_survey(int disk, uninst_report_t *r)
 
     fat32_unmount();
 
-    if(!r->has_havendos_dir && !r->has_backup && !r->fallback_is_ours
+    /* v0.9.19.4: a backup beside a loader that is not ours is not
+       something to undo -- see uninst_run(). */
+    if(!r->has_havendos_dir && !(r->has_backup && !r->fallback_foreign)
+       && !r->fallback_is_ours
        && r->part_index < 0 && !r->esp_is_ours)
         return UNINST_E_NOTHING;
     return UNINST_OK;
@@ -228,12 +265,19 @@ int uninst_run(int disk, int dry_run, uninst_report_t *r)
 
         /* THE LOADER COMES FIRST. A machine that loses power after
            this step boots the way it did before HavenDOS existed. */
-        if(sv.has_backup){
+        if(sv.fallback_foreign){
+            /* Left exactly where it is, on purpose. v0.9.19.4: this was
+               asked AFTER the backup, so an Ubuntu installed since
+               HavenDOS would have had its loader replaced by the older
+               one HavenDOS had saved. The backup stays too. */
+        } else if(sv.has_backup){
+            /* the newest one: that is the loader ours replaced */
+            const char *bak = esp_backup_path(esp_newest_backup());
             if(!dry_run){
-                if(!copy_verified(P_FALLBACK_BAK, P_FALLBACK)){
+                if(!copy_verified(bak, P_FALLBACK)){
                     fat32_unmount(); return UNINST_E_LOADER;
                 }
-                if(!fat32_delete(P_FALLBACK_BAK)){
+                if(!fat32_delete(bak)){
                     fat32_unmount(); return UNINST_E_LOADER;
                 }
             }
@@ -248,11 +292,12 @@ int uninst_run(int disk, int dry_run, uninst_report_t *r)
             }
             r->did_restore_loader = 1;
         }
-        /* sv.fallback_foreign: left exactly where it is, on purpose. */
 
         if(sv.has_havendos_dir){
             if(!dry_run){
                 if(fat32_exists(P_CFG))    (void)fat32_delete(P_CFG);
+                if(fat32_exists(P_CFG_OLD)) (void)fat32_delete(P_CFG_OLD);
+                remove_staged_update();
                 if(fat32_exists(P_LOADER)) (void)fat32_delete(P_LOADER);
                 /* v0.9.7.8: and the boot menu's theme, which an install
                    from 0.9.7.8 on writes beside them. Ours by name, from

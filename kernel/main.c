@@ -1680,6 +1680,12 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
         /* vfs_init() already tried every bus for FAT16 and then FAT32.
            If both failed, we're running from ISO with no formatted
            HavenDOS partition — go to installer.                      */
+        /* v0.9.19.4: the loading screen comes down first. It kept drawing
+           its dots and log lines straight onto the pixels, over the
+           installer, which draws in cells. */
+        { extern int  bootsplash_active(void);
+          extern void bootsplash_end(int replay);
+          if(bootsplash_active()) bootsplash_end(0); }
         iso_install_wizard();
         vga_clear();
         for(int y=0;y<vga_rows();y++) for(int x=0;x<vga_cols();x++)
@@ -1697,8 +1703,9 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
           extern int esp_refresh_menu(void);
           safeboot_boot();
           int er = esp_refresh_menu();
-          if(er > 0) klog(KLOG_OK, "safe update: the EFI boot menu now goes back to the old kernel after two failed starts");
+          if(er > 0) klog(KLOG_OK, "boot menu: updated -- Classic look, Shell only, and back to the old kernel after two failed starts");
           else if(er < 0) klog(KLOG_WARN, "safe update: could not update the EFI boot menu (grub.old kept)");
+          { extern const char *esp_refresh_why(void); klog(er < 0 ? KLOG_WARN : KLOG_INFO, "boot menu: %s", esp_refresh_why()); }
       } }
 
     reminders_load();

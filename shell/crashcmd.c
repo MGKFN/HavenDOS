@@ -74,11 +74,28 @@ static void fault_divide(void)
     (void)n;
 }
 
-static void fault_null(void)
+/* Address 0. v0.9.19.4, MEASURED: this does not fault. The low memory is
+   mapped (32-bit mostly runs with paging off, and the BIOS's data at
+   0x400 is read through the same page), so a write through a null
+   pointer succeeds and is not noticed. Every `crash null` "caught" before
+   this was gcc: it saw a constant null and compiled a ud2. So this one
+   says what happened instead of claiming a catch, and puts the word
+   back. Returns 1 if the write went through. */
+static int fault_null(void)
 {
-    volatile uint32_t *p = (volatile uint32_t *)0;
-    *p = 0xDEAD;                  /* #PF, exception 14 -- page 0 is
-                                     deliberately left unmapped */
+    volatile uint32_t *volatile p = (volatile uint32_t *)0;
+    uint32_t was = *p;
+    *p = 0xDEAD;
+    int through = *p == 0xDEAD;
+    *p = was;
+    return through;
+}
+
+/* #GP, exception 13: a segment that does not exist. The one bad access the
+   CPU refuses on this kernel whatever is mapped. */
+static void fault_gp(void)
+{
+    __asm__ __volatile__("mov %0, %%fs" :: "r"((uint16_t)0xFFF0));
 }
 
 static void fault_opcode(void)
@@ -91,29 +108,14 @@ static void fault_opcode(void)
 
 static void fault_wild(void)
 {
-    /* A call through a wild pointer, which is what a corrupted vtable
-       or a freed callback actually looks like. It faults on
-       INSTRUCTION FETCH rather than on a data access, which is a
-       different path through the CPU than `crash null` takes.
-
-       ── WHY NOT 0xF0000000, WHICH THIS USED TO BE ───────────────────
-
-       FOUND BY BOOTING IT. The first version called 0xF0000000 on the
-       reasoning that it is far above installed RAM. It did not fault.
-       This kernel has ONE page directory with a FLAT 4 GB IDENTITY
-       MAPPING -- include/appguard.h says so in the course of
-       explaining why this is not a sandbox -- so 0xF0000000 is a
-       perfectly valid linear address. The call went there, read
-       whatever the chipset returns for unbacked physical memory, and
-       executed it. What happened next was not a clean exception and
-       not reproducible.
-
-       An address being outside RAM does not make it unmapped. The
-       first page IS unmapped, which is what makes `crash null` work,
-       so a wild call belongs in it too -- not at 0, so that this is
-       visibly a different vector from the null write rather than the
-       same one spelled differently. */
-    void (*fn)(void) = (void (*)(void))0x00000010u;
+    /* A call through a wild pointer, which is what a corrupted vtable or
+       a freed callback looks like. v0.9.19.4: it used to call 0x10, on
+       the belief that page 0 is not mapped. It is, so the CPU ran the
+       BIOS's old interrupt table as code and crashed on whatever came
+       up. Now the pointer leads into data -- as a wild one usually does
+       -- and this data holds no instruction. */
+    static const volatile uint8_t junk[8] = { 0x0F, 0x0B, 0x0F, 0x0B, 0x0F, 0x0B, 0x0F, 0x0B };
+    void (*volatile fn)(void) = (void (*)(void))(uintptr_t)junk;
     fn();
 }
 
@@ -158,12 +160,12 @@ static void fault_stack(void)
 /* ── v0.9.19.3: the system-wide ones (Kyan: "some way to force" a kernel
    panic, an app crash and a system crash, to test them) ───────────── */
 
-/* A real KERNEL PANIC: the same null write, with the app guard put down
+/* A real KERNEL PANIC: an invalid instruction, with the app guard put down
    first, so nothing catches it and the panic screen is what you get. */
 static void fault_panic(void)
 {
     appguard_leave();
-    fault_null();
+    fault_opcode();
 }
 
 /* The machine resets: an empty interrupt table, then an interrupt. The
@@ -219,9 +221,10 @@ static void usage(void)
     up("crash -- fault on purpose, to test the app guard\n\n");
     up("  crash where     is a guard armed right now? faults nothing\n");
     up("  crash div       divide by zero          (#DE)\n");
-    up("  crash null      write through a null    (#PF)\n");
+    up("  crash gp        a segment that is not there (#GP)\n");
+    up("  crash null      write to address 0: NOT caught yet\n");
     up("  crash opcode    an invalid instruction  (#UD)\n");
-    up("  crash wild      call a wild pointer     (#PF)\n");
+    up("  crash wild      call a wild pointer     (#UD)\n");
     vga_set_color(VGA_LIGHT_RED, VGA_BLACK);
     up("  crash stack     run the stack off its end\n");
     up("  crash panic     a fault with no guard: the KERNEL PANIC screen\n");
@@ -264,11 +267,15 @@ void cmd_crash(const char *arg1)
     if(!strcmp(arg1,"div")){
         up("Dividing by zero.\n\n"); explain_where(); fault_divide();
     } else if(!strcmp(arg1,"null")){
-        up("Writing through a null pointer.\n\n"); explain_where(); fault_null();
+        up("Writing to address 0.\n");
+        if(fault_null()) up("  It went through: this version does not guard address 0.\n  Nothing was damaged, the old value is back.\n");
+        return;
+    } else if(!strcmp(arg1,"gp")){
+        up("Loading a segment that does not exist.\n\n"); explain_where(); fault_gp();
     } else if(!strcmp(arg1,"opcode")){
         up("Executing ud2.\n\n"); explain_where(); fault_opcode();
     } else if(!strcmp(arg1,"wild")){
-        up("Calling through 0xF0000000.\n\n"); explain_where(); fault_wild();
+        up("Calling through a wild pointer.\n\n"); explain_where(); fault_wild();
     } else if(!strcmp(arg1,"panic")){
         up("Faulting with the guard down: expect the KERNEL PANIC screen.\n"); fault_panic();
     } else if(!strcmp(arg1,"reboot")){
@@ -318,26 +325,27 @@ void cmd_crash(const char *arg1)
 extern int keyboard_waitchar(void);
 static const struct { const char *name, *what; int sys; } g_ct[] = {
     { "Divide by zero",     "The app divides by 0 (#DE). The guard catches it: back to the desktop.", 0 },
-    { "Null pointer",       "The app writes to address 0 (#PF). Caught: back to the desktop.",       0 },
+    { "Bad memory access",  "The app loads a segment that isn't there (#GP). Caught.",               0 },
     { "Bad instruction",    "The app runs ud2 (#UD). Caught: back to the desktop.",                  0 },
-    { "Wild pointer",       "The app calls into unmapped memory (#PF). Caught.",                     0 },
+    { "Wild pointer",       "The app calls an address that holds no code (#UD). Caught.",            0 },
+    { "Null pointer",       "The app writes to address 0. Not caught yet: says what happened.",      0 },
     { "Out of memory",      "Takes memory 1 MB at a time until none is left, then gives it back.",   0 },
     { "Kernel panic",       "A fault with no guard: the KERNEL PANIC screen. Restart after.",        1 },
     { "Freeze",             "Interrupts off, halt: nothing answers. Hold the power button.",         1 },
     { "Reboot (triple fault)", "The CPU gives up and the PC resets at once.",                        1 },
-    { "Stack overflow",     "Runs the stack off its end: memory is trashed, the machine wedges.",    1 },
+    { "Stack overflow",     "Runs the stack off its end: the PC freezes or restarts.",    1 },
 };
 #define NCT ((int)(sizeof g_ct / sizeof g_ct[0]))
 static void ct_run(int i){
     switch(i){
     case 0: fault_divide(); break;
-    case 1: fault_null(); break;
+    case 1: fault_gp(); break;
     case 2: fault_opcode(); break;
     case 3: fault_wild(); break;
-    case 5: fault_panic(); break;
-    case 6: fault_hang(); break;
-    case 7: fault_reboot(); break;
-    case 8: fault_stack(); break;
+    case 6: fault_panic(); break;
+    case 7: fault_hang(); break;
+    case 8: fault_reboot(); break;
+    case 9: fault_stack(); break;
     }
 }
 void app_crashtest(void){
@@ -346,7 +354,7 @@ void app_crashtest(void){
         usage(); up("\nPress a key.\n"); keyboard_waitchar(); return;
     }
     pxui_end();
-    int top = 0; char msg[80] = "";
+    int top = 0; char msg[120] = "";
     for(;;){
         if(!gx_begin(&g, "Crash Tester", "For testing: each button breaks something on purpose   Wheel or arrows scroll   Esc closes")) break;
         char rc[12]; gx_u2s(appguard_crash_count(), rc); gx_chip(&g, "Caught this boot", rc);
@@ -375,6 +383,11 @@ void app_crashtest(void){
                 if(pxui_dialog(g_ct[run].name, "This ends the session: anything unsaved is lost. Go ahead?", b, 2) != 1) continue;
             }
             if(run == 4){
+                strcpy(msg, fault_null() ? "The write to address 0 went through: this version does not guard it. Nothing was damaged."
+                                         : "The write to address 0 had no effect.");
+                continue;
+            }
+            if(run == 5){
                 uint32_t mb = fault_oom();
                 strcpy(msg, "Out of memory: got "); char m[12]; gx_u2s(mb, m); strcat(msg, m);
                 strcat(msg, " MB before the heap said no, and gave it all back.");

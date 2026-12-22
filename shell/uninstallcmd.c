@@ -92,7 +92,7 @@ void cmd_uninstall(void)
 
     if(u.did_restore_loader && u.did_delete_backup){
         line("    * put your ORIGINAL boot loader back", VGA_WHITE);
-        line("      (\\EFI\\BOOT\\BOOTX64.HDB -> BOOTX64.EFI, then remove the backup)",
+        line("      (the backup in \\EFI\\BOOT goes back to BOOTX64.EFI)",
              VGA_DARK_GREY);
     } else if(u.did_restore_loader){
         line("    * remove \\EFI\\BOOT\\BOOTX64.EFI", VGA_WHITE);

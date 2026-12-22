@@ -181,21 +181,12 @@ static void draw(int n, uint32_t *img, int w, int h)
 int wallpaper_builtin_apply(int n)
 {
     if (n < 0 || n >= WP_N) return -1;
-    int w = vga_screen_w(), h = vga_screen_h();
-    /* v0.9.19.3: whole pages when the heap has no 4 MB in one piece --
-       after a while of use, Light -> Dark found none, and the Daylight
-       wallpaper stayed behind the dark desktop */
-    extern void *pmm_alloc_big(uint32_t pages);
-    extern void  pmm_free_big(void *p, uint32_t pages);
-    uint32_t pg = ((uint32_t)(w * h * 4) + 4095u) / 4096u;
-    int big = 0;
-    uint32_t *img = (uint32_t *)kmalloc((uint32_t)(w * h * 4));
-    if (!img) { img = (uint32_t *)pmm_alloc_big(pg); big = 1; }
+    /* v0.9.19.4: straight into the wallpaper's own memory */
+    uint32_t *img = vga_wm_wall_buf();
     if (!img) return -1;
-    draw(n, img, w, h);
-    int r = vga_wm_set_wallpaper(img, w, h);
-    if (big) pmm_free_big(img, pg); else kfree(img);
-    return r;
+    draw(n, img, vga_screen_w(), vga_screen_h());
+    vga_wm_wall_drawn();
+    return 0;
 }
 
 /* v0.9.19: the first start of a desktop gets a wallpaper (once: if the

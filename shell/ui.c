@@ -726,6 +726,7 @@ int ui_page_line(void)
 {
     int rows = vga_rows();
     if (rows < 6) rows = 25;              /* a grid too small to page */
+    { extern int vga_captured(void) __attribute__((weak)); if (vga_captured && vga_captured()) return 1; }
     if (++g_page_lines < rows - 2) return 1;
 
     g_page_lines = 0;

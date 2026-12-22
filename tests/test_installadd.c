@@ -1650,6 +1650,70 @@ int main(void)
         ck("the table verifies afterwards", table_verifies(), 0);
     }
 
+    /* v0.9.19.4: Kyan's laptop. HavenDOS, then Ubuntu's shim written over
+       the fallback path, plus what a year of updates leaves behind. */
+    head("another system took the boot file since: uninstall leaves it");
+    {
+        inst_add_t r6;
+        uninst_report_t u;
+        esp_report_t e6;
+        int r;
+        static char shim[5000];
+        memset(shim, 0x5A, sizeof shim);
+
+        g_esp_foreign_loader = 1;
+        build_disk(1024ull * 1024 * 1024 * 1024 / 512 / 2);
+        ck("the fixture is ready", reset_esp(0, 0), 0);
+        g_esp_foreign_loader = 0;
+        r = havendos_install_additive(MODEL_DISK, 0, &r6, 0);
+        ck("HavenDOS installs", r == INSTADD_OK, r);
+
+        ck("the ESP mounts", fat32_mount_dev(un_rd, un_wr, 0, 2048), 0);
+        ck("a shim lands on the fallback path",
+           fat32_delete("/EFI/BOOT/BOOTX64.EFI")
+           && fat32_write("/EFI/BOOT/BOOTX64.EFI", shim, sizeof shim), 0);
+        ck("and an update left its files",
+           fat32_write("/EFI/HAVENDOS/grub.old", "old", 3)
+           && fat32_mkdir("/EFI/HAVENDOS/update")
+           && fat32_write("/EFI/HAVENDOS/update/havendos.elf", shim, sizeof shim)
+           && fat32_write("/EFI/HAVENDOS/update/update.inf", "x", 1), 0);
+        fat32_flush(); fat32_unmount();
+
+        r = uninst_run(MODEL_DISK, 0, &u);
+        ck("the uninstall succeeds", r == UNINST_OK, r);
+        ck("it does not claim to have put a loader back", !u.did_restore_loader, 0);
+        ck("our partition is gone", u.did_remove_part, 0);
+        ck("the ESP mounts again", fat32_mount_dev(un_rd, un_wr, 0, 2048), 0);
+        {
+            static char rb[6000];
+            int n = fat32_read("/EFI/BOOT/BOOTX64.EFI", rb, sizeof rb);
+            ck("THE SHIM IS STILL THERE, BYTE FOR BYTE",
+               n == (int)sizeof shim && memcmp(rb, shim, sizeof shim) == 0, n);
+        }
+        ck("the older backup is kept", fat32_exists("/EFI/BOOT/BOOTX64.HDB"), 0);
+        ck("\\EFI\\HAVENDOS is gone, staged update and all",
+           !fat32_exists("/EFI/HAVENDOS"), 0);
+        fat32_unmount();
+        ck("nothing is left to undo",
+           uninst_survey(MODEL_DISK, &u) == UNINST_E_NOTHING, 0);
+
+        r = havendos_install_additive(MODEL_DISK, 0, &r6, 0);
+        ck("and HavenDOS installs again beside the old backup",
+           r == INSTADD_OK, r);
+        ck("both loaders are kept",
+           fat32_mount_dev(un_rd, un_wr, 0, 2048)
+           && fat32_exists("/EFI/BOOT/BOOTX64.HDB")
+           && fat32_file_size("/EFI/BOOT/BOOTX64.HD1") == sizeof shim, 0);
+        fat32_unmount();
+        r = uninst_run(MODEL_DISK, 0, &u);
+        ck("this uninstall puts the shim back", r == UNINST_OK && u.did_restore_loader, r);
+        (void)e6;
+        ck("the shim, not the older one",
+           fat32_mount_dev(un_rd, un_wr, 0, 2048)
+           && fat32_file_size("/EFI/BOOT/BOOTX64.EFI") == sizeof shim, 0);
+        fat32_unmount();
+    }
+
     head("an ESP WE made is removed too; one we did not is kept");
     {
         inst_add_t r5;

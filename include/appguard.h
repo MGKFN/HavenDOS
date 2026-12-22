@@ -24,9 +24,11 @@
    in ring 0 -- so an app can write anywhere it likes and nothing stops
    it. What this catches is the fault AFTER the damage:
 
-     caught        a divide by zero, a jump through a null or wild
-                   pointer, an invalid opcode, a read or write to an
-                   unmapped page, a stack that ran off its end
+     caught        a divide by zero, a jump to something that is not
+                   code, an invalid opcode, a bad segment, a stack that
+                   ran off its end
+     NOT caught    a read or write through a null pointer: address 0
+                   is mapped (measured in v0.9.19.4)
      NOT caught    a write to kernel memory that SUCCEEDS. If an app
                    corrupts the heap, the VFS table or another app's
                    state and then returns normally, the guard never

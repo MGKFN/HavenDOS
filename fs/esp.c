@@ -59,8 +59,12 @@ static const uint32_t grub_efi_img_size = 0;
    machine whose owner has to go into the firmware menu to get their work
    back. `search --file` finds the ESP wherever it is rather than assuming
    a disk number. */
+/* v0.9.19.4: the menu's own number. esp_refresh_menu() rewrites a menu
+   without this line, so change it whenever the entries change. */
+#define MENU_MARK "# menu 3"
 static const char *CFG_TEXT =
     "# Written by HavenDOS " HAVENDOS_VER " at install time.\n"
+    MENU_MARK "\n"
     "# Both entries are here on purpose: the second one is how you get\n"
     "# Windows back, and it is first in the list for a reason.\n"
     "set timeout=8\n"
@@ -109,7 +113,22 @@ static const char *CFG_TEXT =
     "    boot\n"
     "}\n"
     "\n"
-    /* v0.9.19.3: Kyan -- the old text style, and the shell on its own */
+    "menuentry \"Windows Boot Manager\" {\n"
+    "    search --no-floppy --set=root --file /EFI/Microsoft/Boot/bootmgfw.efi\n"
+    "    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n"
+    "}\n"
+    "\n"
+    "menuentry \"HavenDOS (previous version)\" {\n"
+    "    search --no-floppy --set=root --label HAVENDOS\n"
+    "    multiboot /boot/havendos.bak mode=desktop gfx=text\n"
+    "    boot\n"
+    "}\n"
+    "\n"
+    /* v0.9.19.3: Kyan -- the old text style, and the shell on its own.
+       v0.9.19.4: AFTER Windows and the previous version. `set default=1`
+       above counts entries, and in 0.9.19.3 these two sat second and third,
+       so a new install started the Classic look by itself instead of
+       Windows. tests/test_esp.c checks what entry 1 is. */
     "menuentry \"HavenDOS (Classic look)\" {\n"
     "    search --no-floppy --set=root --label HAVENDOS\n"
     "    multiboot /boot/havendos.elf mode=desktop gfx=text style=classic\n"
@@ -119,17 +138,6 @@ static const char *CFG_TEXT =
     "menuentry \"HavenDOS (Shell only)\" {\n"
     "    search --no-floppy --set=root --label HAVENDOS\n"
     "    multiboot /boot/havendos.elf mode=shell gfx=text\n"
-    "    boot\n"
-    "}\n"
-    "\n"
-    "menuentry \"Windows Boot Manager\" {\n"
-    "    search --no-floppy --set=root --file /EFI/Microsoft/Boot/bootmgfw.efi\n"
-    "    chainloader /EFI/Microsoft/Boot/bootmgfw.efi\n"
-    "}\n"
-    "\n"
-    "menuentry \"HavenDOS (previous version)\" {\n"
-    "    search --no-floppy --set=root --label HAVENDOS\n"
-    "    multiboot /boot/havendos.bak mode=desktop gfx=text\n"
     "    boot\n"
     "}\n"
     "\n"
@@ -252,8 +260,14 @@ static int loader_is_pe32plus(const uint8_t *img, uint32_t len)
  *     case, where the loader embedded in the new release differs from
  *     the one embedded in the old one.
  *
- * Anything else at that path belongs to somebody else, and if the backup
- * name is also taken we still refuse, exactly as before.
+ * Anything else at that path belongs to somebody else and is copied aside
+ * before it is replaced.
+ *
+ * v0.9.19.4: and if BOOTX64.HDB is taken by then, the copy gets the next
+ * name (include/esp.h) instead of the install being refused. Found on
+ * Kyan's laptop: HavenDOS was installed, Ubuntu put its shim at the
+ * fallback path, HavenDOS was removed by hand and then would not install
+ * again. Both files matter, so both are kept.
  *
  * Both comparisons read through fs/fat32.c in 512-byte pieces rather than
  * staging whole files in memory: survey() runs on the preview screen,
@@ -310,6 +324,14 @@ static int fallback_is_ours(void)
     return 0;
 }
 
+/* The newest backup on the mounted ESP, or -1. */
+int esp_newest_backup(void)
+{
+    for(int i = ESP_BACKUPS - 1; i >= 0; i--)
+        if(fat32_exists(esp_backup_path(i))) return i;
+    return -1;
+}
+
 static int survey(esp_report_t *rep)
 {
     uint32_t cl;
@@ -329,6 +351,7 @@ static int survey(esp_report_t *rep)
     rep->backup_name[0] = 0;
 
     rep->fallback_is_ours = 0;
+    rep->already_saved = 0;
 
     if(rep->has_fallback && fallback_is_ours()){
         /* v0.8.4 -- the reinstall case. What is at the fallback path is a
@@ -338,13 +361,21 @@ static int survey(esp_report_t *rep)
         rep->fallback_is_ours = 1;
     } else if(rep->has_fallback){
         /* Something that is not ours is at the fallback path. It is
-           replaced only after a copy is made, and if the copy's name is
-           itself taken we stop rather than decide which of two previous
-           backups matters. */
-        if(fat32_exists(P_FALLBACK_BAK)) return ESP_E_BACKUP;
-        rep->would_back_up = 1;
+           replaced only after a copy is made, under the first name after
+           the newest backup there is, so no earlier backup is written
+           over. If the newest backup IS this file, it is saved already. */
+        int newest = esp_newest_backup();
+        const char *to;
+        if(newest >= 0 && file_eq_file(P_FALLBACK, esp_backup_path(newest))){
+            rep->already_saved = 1;
+            to = esp_backup_path(newest);
+        } else {
+            if(newest + 1 >= ESP_BACKUPS) return ESP_E_BACKUP;
+            to = esp_backup_path(newest + 1);
+            rep->would_back_up = 1;
+        }
         {
-            const char *s = P_FALLBACK_BAK; int i = 0;
+            const char *s = to; int i = 0;
             while(s[i] && i < (int)sizeof rep->backup_name - 1){
                 rep->backup_name[i] = s[i]; i++;
             }
@@ -421,7 +452,7 @@ int esp_install_mounted(esp_report_t *rep, int havendos_part, int dry_run)
         uint8_t *buf = (uint8_t *)pmm_alloc_contig(blocks);
         if(!buf) return ESP_E_BACKUP;
         int ok = (fat32_read_at(P_FALLBACK, 0, (char *)buf, sz) == (int)sz);
-        if(ok) ok = (write_verified(P_FALLBACK_BAK, buf, sz) == ESP_OK);
+        if(ok) ok = (write_verified(rep->backup_name, buf, sz) == ESP_OK);
         pmm_free_contig(buf, blocks);
         if(!ok) return ESP_E_BACKUP;
         rep->would_back_up = 1;
@@ -472,7 +503,7 @@ const char *esp_strerror(int code)
     case ESP_E_NOESP:      return "no EFI System Partition on this disk";
     case ESP_E_MOUNT:      return "the EFI System Partition would not mount";
     case ESP_E_SPACE:      return "not enough free space on the EFI partition";
-    case ESP_E_BACKUP:     return "a boot file is already backed up there; refusing";
+    case ESP_E_BACKUP:     return "the boot file already there could not be backed up";
     case ESP_E_WRITE:      return "a write to the EFI partition failed";
     case ESP_E_VERIFY:     return "a file read back wrong after writing";
     case ESP_E_READONLY:   return "that disk cannot be written to";
@@ -563,35 +594,49 @@ static int has_sub(const char *h, uint32_t n, const char *needle)
     return 0;
 }
 
-int esp_refresh_menu(void)
+/* v0.9.19.4: why the last refresh did nothing -- 0.9.19.3 on Kyan's HP
+   kept the old menu (no Classic look, no Shell only) and nothing said why.
+   The boot log and `bootmenu` say it now. */
+static const char *g_refresh_why = "not run yet";
+const char *esp_refresh_why(void){ return g_refresh_why; }
+
+/* force: rewrite a HavenDOS-written menu even when it looks current */
+int esp_refresh_menu_ex(int force)
 {
     extern int boot_is_live(void);
     extern int inst_disk_count(void);
     extern int inst_disk_is_boot(int i);
     static char cur[8192];
-    if(boot_is_live()) return 0;
+    if(boot_is_live()){ g_refresh_why = "this is a live session"; return 0; }
+    int seen = 0;
     for(int d = 0; d < inst_disk_count(); d++){
-        if(!inst_disk_is_boot(d) || !inst_disk_has_gpt(d)) continue;
-        if(inst_disk_is_readonly(d)) return 0;
+        if(!inst_disk_is_boot(d)) continue;
+        seen = 1;
+        if(!inst_disk_has_gpt(d)){ g_refresh_why = "the boot disk has no GPT (a BIOS install: its menu is on the HavenDOS partition)"; continue; }
+        if(inst_disk_is_readonly(d)){ g_refresh_why = "the boot disk is read-only"; return 0; }
         esp_report_t rep;
-        if(mount_esp(d, &rep, 1) != ESP_OK) return 0;
+        int mr = mount_esp(d, &rep, 1);
+        if(mr != ESP_OK){ g_refresh_why = "the EFI partition could not be mounted"; return 0; }
         int r = 0;
         uint32_t sz = fat32_exists(P_CFG) ? fat32_file_size(P_CFG) : 0;
-        if(sz > 21 && sz < sizeof cur &&
-           fat32_read(P_CFG, cur, sz) == (int)sz &&
-           memcmp(cur, "# Written by HavenDOS", 21) == 0 &&
-           !has_sub(cur, sz, "style=classic") && !has_sub(cur, sz, "vol=")){   /* v0.9.19.3: and the Classic look */
+        if(!sz) g_refresh_why = "the EFI partition has no /EFI/HAVENDOS/grub.cfg";
+        else if(sz >= sizeof cur) g_refresh_why = "grub.cfg is bigger than 8 KB";
+        else if(fat32_read(P_CFG, cur, sz) != (int)sz) g_refresh_why = "grub.cfg could not be read";
+        else if(sz <= 21 || memcmp(cur, "# Written by HavenDOS", 21) != 0) g_refresh_why = "grub.cfg was not written by HavenDOS -- left alone";
+        else if(has_sub(cur, sz, "vol=")) g_refresh_why = "grub.cfg is a two-system menu from `migrate` -- left alone";
+        else if(!force && has_sub(cur, sz, MENU_MARK)) g_refresh_why = "the menu is current";
+        else {
             if(write_verified("/EFI/HAVENDOS/grub.old", (const uint8_t *)cur, sz) == ESP_OK &&
                write_verified(P_CFG, (const uint8_t *)CFG_TEXT, cstrlen(CFG_TEXT)) == ESP_OK &&
-               fat32_flush())
-                r = 1;
-            else
-                r = -1;
+               fat32_flush()){ r = 1; g_refresh_why = "rewritten (the old one is grub.old)"; }
+            else { r = -1; g_refresh_why = "writing grub.cfg failed (grub.old kept)"; }
         }
         fat32_unmount();
         return r;
     }
+    if(!seen) g_refresh_why = "the boot disk was not found among the disks";
     return 0;
 }
+int esp_refresh_menu(void){ return esp_refresh_menu_ex(0); }
 
 #endif /* ESP_NO_KERNEL_GLUE */

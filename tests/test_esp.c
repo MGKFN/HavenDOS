@@ -456,10 +456,11 @@ int main(void)
         fat32_unmount();
         ck("fsck is clean after reinstalling", fsck_clean(scratch,"second install"), 0);
 
-        /* ── but a stranger's loader at the fallback path, with the backup
-              name already taken, is still refused ──────────────────────
-           The fix must not turn into "overwrite whatever is there". This
-           is the case the old rule existed for, and it still holds. */
+        /* ── a stranger's loader at the fallback path, with the backup
+              name already taken ─────────────────────────────────────────
+           Refused until v0.9.19.4, which left Kyan's laptop unable to
+           install: HavenDOS, then Ubuntu's shim over it, then HavenDOS
+           again. Both files are somebody's, so both are kept. */
         ck("remount", open_img(scratch,"r+b")
            && fat32_mount_dev(img_read,img_write,0,0), 0);
         {
@@ -482,13 +483,45 @@ int main(void)
         memset(&rep,0,sizeof rep);
         r = esp_install_mounted(&rep, 1, 1);
         ck("that is NOT ours", !rep.fallback_is_ours, 0);
-        ck("and with the backup name taken it is still refused",
-           r == ESP_E_BACKUP, r);
-        ck("and the original loader is STILL in the backup", ({
+        ck("and with the first backup name taken it gets the next one",
+           r == ESP_OK && rep.would_back_up
+           && streq(rep.backup_name, "/EFI/BOOT/BOOTX64.HD1"), r);
+        memset(&rep,0,sizeof rep);
+        r = esp_install_mounted(&rep, 1, 0);
+        ck("the install goes through", r == ESP_OK, r);
+        ck("and the original loader is STILL in the first backup", ({
             static char rb[70000];
             int n = fat32_read(P_FALLBACK_BAK, rb, sizeof rb);
             n == (int)sizeof other && crc32b(rb,(unsigned)n) == other_crc; }), 0);
+        ck("and the stranger's is in the second, byte for byte", ({
+            static char rb[FAKE_LOADER_SZ + 1]; unsigned i; int bad = 0;
+            int n = fat32_read("/EFI/BOOT/BOOTX64.HD1", rb, sizeof rb);
+            for(i = 0; i < FAKE_LOADER_SZ; i++)
+                if((unsigned char)rb[i] != (unsigned char)(i * 7u + 3u)) bad = 1;
+            n == FAKE_LOADER_SZ && !bad; }), 0);
+
+        /* the same stranger again (Ubuntu reinstalls its shim): saved
+           already, so no third copy */
+        ck("the stranger comes back", ({
+            static char rb[FAKE_LOADER_SZ + 1];
+            int n = fat32_read("/EFI/BOOT/BOOTX64.HD1", rb, sizeof rb);
+            fat32_delete(P_FALLBACK) && fat32_write(P_FALLBACK, rb, (uint32_t)n); }), 0);
+        memset(&rep,0,sizeof rep);
+        r = esp_install_mounted(&rep, 1, 0);
+        ck("it is recognised as saved already", r == ESP_OK && rep.already_saved
+           && !rep.would_back_up, r);
+        ck("and there is no third copy", !fat32_exists("/EFI/BOOT/BOOTX64.HD2"), 0);
+
+        /* every name taken: now it stops */
+        ck("the last name is taken too",
+           fat32_write("/EFI/BOOT/BOOTX64.HD9", "x", 1), 0);
+        ck("yet another stranger", fat32_delete(P_FALLBACK)
+           && fat32_write(P_FALLBACK, "MZ stranger", 11), 0);
+        memset(&rep,0,sizeof rep);
+        r = esp_install_mounted(&rep, 1, 1);
+        ck("with no backup name left it is refused", r == ESP_E_BACKUP, r);
         fat32_unmount();
+        ck("fsck is clean after all of that", fsck_clean(scratch,"stacked backups"), 0);
     }
 
     head("a full EFI partition is refused before anything is written");
@@ -707,6 +740,22 @@ int main(void)
         ck("with mode=desktop, or the installed system boots the installer",
            has_mode, 0);
         ck("and gfx=text, as fs/install.c's own grub.cfg does", has_gfx, 0);
+
+        /* v0.9.19.4: `set default=1` counts entries. 0.9.19.3 put two new
+           ones above Windows, and a new install started the Classic look by
+           itself. Entry 1 has to stay Windows. */
+        {
+            int k = 0, win = 0, classic = 0, shell_only = 0;
+            for(i = 0; i + 32 <= n; i++){
+                if(memcmp(CFG_TEXT + i, "\nmenuentry \"", 12) != 0) continue;
+                if(k == 1 && memcmp(CFG_TEXT + i + 12, "Windows Boot Manager", 20) == 0) win = 1;
+                if(memcmp(CFG_TEXT + i + 12, "HavenDOS (Classic", 17) == 0) classic = 1;
+                if(memcmp(CFG_TEXT + i + 12, "HavenDOS (Shell", 15) == 0) shell_only = 1;
+                k++;
+            }
+            ck("entry 1, the one that starts by itself, is Windows", win, 0);
+            ck("the Classic look and Shell only are in the menu", classic && shell_only, 0);
+        }
 
         /* install=1 is the ISO's entry, not an installed system's. */
         {

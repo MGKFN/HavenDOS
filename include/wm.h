@@ -145,5 +145,10 @@ void vga_wm_present(int x, int y, int w, int h);
 void vga_wm_set_lite(int on);
 int  vga_wm_lite(void);
 int  vga_wm_set_wallpaper(const uint32_t *img, int w, int h);   /* 0 takes it off */
+uint32_t *vga_wm_wall_buf(void);    /* v0.9.19.4: its screen-sized memory, to draw into... */
+void vga_wm_wall_drawn(void);       /* ...and show */
+int  px_mono(int x, int y, const char *s, int n, int px, uint32_t fg, uint32_t bg);   /* fixed-width text */
+int  px_mono_w(int px);
+int  px_mono_h(int px);
 int  vga_wm_has_wallpaper(void);
 #endif

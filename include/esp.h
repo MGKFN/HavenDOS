@@ -54,7 +54,7 @@
 #define ESP_E_NOESP      (-2)   /* no EFI System Partition on it           */
 #define ESP_E_MOUNT      (-3)   /* the ESP would not mount as FAT32        */
 #define ESP_E_SPACE      (-4)   /* not enough free space                   */
-#define ESP_E_BACKUP     (-5)   /* a backup name is taken; refusing        */
+#define ESP_E_BACKUP     (-5)   /* no backup could be made; refusing       */
 #define ESP_E_WRITE      (-6)   /* a write failed                          */
 #define ESP_E_VERIFY     (-7)   /* a file read back wrong -- the bad one   */
 #define ESP_E_READONLY   (-8)   /* the disk is not writable                */
@@ -77,7 +77,26 @@ typedef struct {
                                  reinstall must NOT back it up over the
                                  copy of the one that was there first     */
     char     backup_name[32]; /* where the existing fallback would go      */
+    int      already_saved;   /* v0.9.19.4: ...or it is the newest backup
+                                 already, so there is nothing to copy      */
 } esp_report_t;
+
+/* v0.9.19.4: the backups of loaders that were at \EFI\BOOT\BOOTX64.EFI
+   before ours, oldest first: BOOTX64.HDB, then BOOTX64.HD1 .. HD9. They
+   are a stack. An install adds the next one and never writes over an
+   earlier one; an uninstall puts the newest back. fs/esp.c writes them
+   and fs/uninstall.c restores them, so the names are here, once. */
+#define ESP_BACKUPS 10
+static inline const char *esp_backup_path(int i)
+{
+    static const char *const n[ESP_BACKUPS] = {
+        "/EFI/BOOT/BOOTX64.HDB", "/EFI/BOOT/BOOTX64.HD1",
+        "/EFI/BOOT/BOOTX64.HD2", "/EFI/BOOT/BOOTX64.HD3",
+        "/EFI/BOOT/BOOTX64.HD4", "/EFI/BOOT/BOOTX64.HD5",
+        "/EFI/BOOT/BOOTX64.HD6", "/EFI/BOOT/BOOTX64.HD7",
+        "/EFI/BOOT/BOOTX64.HD8", "/EFI/BOOT/BOOTX64.HD9" };
+    return (i >= 0 && i < ESP_BACKUPS) ? n[i] : n[0];
+}
 
 /* Find the ESP on disk `disk` and fill in `rep`. Reads only. */
 int esp_find(int disk, esp_report_t *rep);

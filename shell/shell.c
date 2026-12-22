@@ -401,7 +401,7 @@ static const char *shell_cmds[]={
     "2048","breakout","convert","memory","notes","stopwatch","tictactoe","ttt",
     "adduser","alias","ascii-art","banner","base64","beep","boot","bpkg",
     "calc","calendar","cat","cd","chat","chmod","chown","clear",
-    "cls","color","copy","cowsay","cp","crash","curl","dashboard","date",
+    "bootmenu","cls","color","copy","cowsay","cp","crash","curl","dashboard","date",
     "del","deluser","df","diff","dir","disk","dmesg","dns",
     "echo","edit","env","exfat","exit","export","fat16","fat32","fg","find","fortune","gfx","grep",
     "guide","h","hacker","hash","head","help","hex","history",
@@ -2527,7 +2527,7 @@ void cmd_dmesg_pager(void){
                 shown++;
             }
             klog_print_line(i);
-            if(++shown>=per && i<total-1){
+            if(++shown>=per && i<total-1 && !vga_captured()){
                 shown=0;
                 vga_set_color(VGA_DARK_GREY,VGA_BLACK);
                 vga_puts("-- more -- (any key, Q to stop)");
@@ -3650,6 +3650,13 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     else if(!strcmp(cmd,"gfx"))      cmd_gfx(arg1,arg2);
     else if(!strcmp(cmd,"pair"))     cmd_pair(arg1);
     else if(!strcmp(cmd,"crash"))    cmd_crash(arg1);
+    else if(!strcmp(cmd,"bootmenu")){   /* v0.9.19.4: rewrite the EFI boot menu, and say why not */
+        extern int esp_refresh_menu_ex(int); extern const char *esp_refresh_why(void);
+        int r = esp_refresh_menu_ex(1);
+        vga_puts(r > 0 ? "Boot menu updated: HavenDOS, Windows, previous version, Classic look, Shell only.\n"
+                       : r < 0 ? "Could not update the boot menu: " : "Boot menu not changed: ");
+        if(r <= 0){ vga_puts(esp_refresh_why()); vga_putchar('\n'); }
+    }
     else if(!strcmp(cmd,"layout"))   desktop_layout_audit();
     else if(!strcmp(cmd,"selftest")) cmd_selftest_v6(arg1);
     else if(!strcmp(cmd,"screenshot")){ extern void cmd_screenshot(const char*); cmd_screenshot(arg1); }   /* v0.9.10 */

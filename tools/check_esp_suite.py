@@ -34,8 +34,13 @@ BUGS = [
 
     ("a previous backup is silently overwritten",
      "the second install eats the file the first one saved",
-     "        if(fat32_exists(P_FALLBACK_BAK)) return ESP_E_BACKUP;",
-     "        ;"),
+     "            to = esp_backup_path(newest + 1);",
+     "            to = esp_backup_path(0);"),
+
+    ("running out of backup names is not noticed",
+     "the eleventh loader is written over the first one",
+     "            if(newest + 1 >= ESP_BACKUPS) return ESP_E_BACKUP;",
+     "            ;"),
 
     ("free space is not checked at all",
      "a FAT32 volume that runs out mid-write leaves a truncated loader",
@@ -94,8 +99,8 @@ BUGS = [
 
     ("the backup copy is never verified",
      "a corrupt copy is worse than no copy, because it is trusted",
-     "        if(ok) ok = (write_verified(P_FALLBACK_BAK, buf, sz) == ESP_OK);",
-     "        if(ok){ fat32_write(P_FALLBACK_BAK,(const char*)buf,sz); ok=1; }"),
+     "        if(ok) ok = (write_verified(rep->backup_name, buf, sz) == ESP_OK);",
+     "        if(ok){ fat32_write(rep->backup_name,(const char*)buf,sz); ok=1; }"),
 
     ("the grub.cfg offers no way back to Windows",
      "an install that takes the boot path and does not give Windows back",
@@ -115,13 +120,13 @@ BUGS = [
 
     ("the menu has no kernel command line",
      "FOUND BY BOOTING IT: the installed system comes up as the installer",
-     "    \"    multiboot /boot/havendos.elf mode=desktop gfx=text\\n\"",
-     "    \"    multiboot /boot/havendos.elf\\n\""),
+     "    \"        multiboot /boot/havendos.elf mode=desktop gfx=text\\n\"",
+     "    \"        multiboot /boot/havendos.elf\\n\""),
 
     ("the menu boots the installed system into the installer",
      "install=1 belongs to the ISO's entry and nowhere else",
-     "    \"    multiboot /boot/havendos.elf mode=desktop gfx=text\\n\"",
-     "    \"    multiboot /boot/havendos.elf mode=desktop gfx=text install=1\\n\""),
+     "    \"        multiboot /boot/havendos.elf mode=desktop gfx=text\\n\"",
+     "    \"        multiboot /boot/havendos.elf mode=desktop gfx=text install=1\\n\""),
 
     ("the loader is written at the wrong length",
      "an off-by-one in a size is a loader the firmware refuses",
@@ -130,8 +135,8 @@ BUGS = [
 
     ("the config is written with a truncated length",
      "the same mistake on the file that holds the Windows entry",
-     "    r = write_verified(P_CFG, (const uint8_t *)CFG_TEXT, cstrlen(CFG_TEXT));",
-     "    r = write_verified(P_CFG, (const uint8_t *)CFG_TEXT, 40);"),
+     "        r = write_verified(P_CFG, (const uint8_t *)cfg, cstrlen(cfg));",
+     "        r = write_verified(P_CFG, (const uint8_t *)cfg, 40);"),
 
     # Also not injected: ignoring a failed mkdir. On a read-only mount the
     # following write_verified() fails anyway, so the mkdir check is a

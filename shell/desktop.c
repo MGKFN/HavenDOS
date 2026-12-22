@@ -5272,9 +5272,46 @@ int desktop_open_app(const char *id)
 
 /* The screen a person sees instead of a panic. Deliberately not red
    and not alarming: the system is fine, one program is not. */
+/* v0.9.19.4: in the app's window, in pixels. The text version below was
+   drawn into the cells of a window that shows only pixels, so the app
+   seemed to hang until a key was pressed. */
+static int desktop_app_crashed_px(void)
+{
+    if(px_canvas_active()) px_canvas_end();      /* the app died with a frame open */
+    if(!vga_wm_on() || !pxui_begin()) return 0;
+    pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
+    while(keyboard_haschar()) (void)keyboard_getchar();   /* the dead app's keys */
+    char head[64], why[80];
+    strncpy(head, appguard_name(), 40); head[40] = 0; strcat(head, " stopped");
+    strcpy(why, "Cause: "); strncat(why, appguard_exception_name(), 70);
+    const char *more = appguard_crash_count() >= 3
+        ? "That is several crashes since the start: a restart may help."
+        : "Nothing else was closed, and your files are untouched.";
+    for(;;){
+        const pxui_theme_t *t = pxui_theme();
+        int W = pxui_w(), H = pxui_h(), fp = t->px, lh = px_text_h(fp, 0) + 8, cx = W / 2;
+        int y = H / 2 - (lh * 5 + 40) / 2; if(y < 8) y = 8;
+        px_fill(0, 0, W, H, t->bg);
+        px_round(cx - 22, y, 44, 44, 22, 0xff453a, t->bg);
+        px_fill(cx - 2, y + 10, 4, 15, 0xffffff); px_fill(cx - 2, y + 29, 4, 4, 0xffffff);
+        y += 58;
+        px_text(cx - px_text_w(head, fp + 6, 1) / 2, y, head, fp + 6, 1, t->text, t->bg, W - 20); y += px_text_h(fp + 6, 1) + 8;
+        px_text(cx - px_text_w(why, fp, 0) / 2, y, why, fp, 0, t->muted, t->bg, W - 20); y += lh;
+        px_text(cx - px_text_w(more, fp, 0) / 2, y, more, fp, 0, t->muted, t->bg, W - 20); y += lh + 10;
+        prect_t b = { cx - 60, y, 120, lh + 8 };
+        int done = pxui_button(b, "Close", 1, 1, &in);
+        pxui_present(); pxui_end();
+        if(done) break;
+        pxui_wait(&in);
+        if(in.key == 27 || in.key == '\n' || in.key == '\r' || in.key == ' ') break;
+        if(!pxui_begin()) break;
+    }
+    return 1;
+}
 static void desktop_app_crashed(void)
 {
     theme_t *th = ui_theme();
+    if(desktop_app_crashed_px()) return;
     int w = 54, h = 11;
     int x = (D_COLS - w) / 2, y = (D_ROWS - h) / 2;
     if(x < 0) x = 0;

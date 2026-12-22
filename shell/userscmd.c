@@ -171,7 +171,7 @@ void cmd_loginlog(void){
         vga_puts("  ");
         for(const char *c=p; c<e; c++) vga_putchar(*c);
         vga_putchar('\n');
-        if(++lines >= vga_rows()-2 && *e && e[1]){
+        if(++lines >= vga_rows()-2 && *e && e[1] && !vga_captured()){
             vga_set_color(VGA_BLACK, VGA_LIGHT_GREY);
             vga_puts(" -- more -- any key, Q stops ");
             vga_set_color(VGA_LIGHT_GREY, VGA_BLACK);

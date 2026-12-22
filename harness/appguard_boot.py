@@ -267,7 +267,7 @@ def part_guarded(q):
     check("and nothing has been recovered yet", n0 == 0, f"it says {n0}")
 
     t0 = None
-    forms = ["div", "null", "opcode", "wild"]
+    forms = ["div", "gp", "opcode", "wild"]   # null does not fault: page 0 is mapped (0.9.19.4)
     for i, how in enumerate(forms):
         if not open_shell_from_desktop(q):
             check(f"the Shell opens before crash {i+1} ({how})", False,

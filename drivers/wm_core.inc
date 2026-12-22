@@ -774,6 +774,57 @@ int px_text(int x, int y, const char *s, int px, int bold, uint32_t fg, uint32_t
     return x - x0;
 }
 
+/* v0.9.19.4: fixed-width text in pixels, from the console's own master
+   (font_aa, 32x64 a glyph), so columns line up and the line-drawing
+   characters join. A report used the UI font on a grid until now, and an
+   "m" wider than its cell came out as dots. Each size is made once. */
+#define MONO_SIZES 4
+static struct { int w, h; uint8_t *a; uint32_t pg; } mono_c[MONO_SIZES];
+static int mono_next;
+int px_mono_w(int px){ int w = (px * 6 + 5) / 10; return w < 5 ? 5 : w > 32 ? 32 : w; }
+int px_mono_h(int px){ int h = px_mono_w(px) * 2; return h; }
+static const uint8_t *mono_glyphs(int w, int h)
+{
+    for (int i = 0; i < MONO_SIZES; i++) if (mono_c[i].a && mono_c[i].w == w && mono_c[i].h == h) return mono_c[i].a;
+    int s = mono_next; mono_next = (mono_next + 1) % MONO_SIZES;
+    if (mono_c[s].a) { pmm_free_big(mono_c[s].a, mono_c[s].pg); mono_c[s].a = 0; }
+    uint32_t pg = ((uint32_t)(256 * w * h) + 4095u) / 4096u;
+    uint8_t *a = (uint8_t *)pmm_alloc_big(pg);
+    if (!a) return 0;
+    for (int g = 0; g < 256; g++) {
+        const unsigned char *src = font_aa + g * (32 * 64 / 2);
+        for (int y = 0; y < h; y++) {
+            int y0 = y * 64 / h, y1 = (y + 1) * 64 / h; if (y1 <= y0) y1 = y0 + 1;
+            for (int x = 0; x < w; x++) {
+                int x0 = x * 32 / w, x1 = (x + 1) * 32 / w, sum = 0, n = 0; if (x1 <= x0) x1 = x0 + 1;
+                for (int sy = y0; sy < y1; sy++) for (int sx = x0; sx < x1; sx++) {
+                    int i = sy * 32 + sx; uint8_t b = src[i / 2];
+                    sum += (i & 1) ? (b & 15) : (b >> 4); n++;
+                }
+                int v = sum * 17 / n; v = v * 5 / 4; if (v > 255) v = 255;
+                a[(g * h + y) * w + x] = (uint8_t)v;
+            }
+        }
+    }
+    mono_c[s].w = w; mono_c[s].h = h; mono_c[s].a = a; mono_c[s].pg = pg;
+    return a;
+}
+/* n characters of s (n < 0: all) with the top left at x,y. Returns the width. */
+int px_mono(int x, int y, const char *s, int n, int px, uint32_t fg, uint32_t bg)
+{
+    int w = px_mono_w(px), h = px_mono_h(px), x0 = x;
+    const uint8_t *a = mono_glyphs(w, h);
+    if (!a) return n < 0 ? px_text(x, y, s, px, 0, fg, bg, 0) : 0;
+    for (int k = 0; n < 0 ? s[k] != 0 : k < n; k++, x += w) {
+        const uint8_t *g = a + (uint32_t)((uint8_t)s[k]) * (uint32_t)(w * h);
+        for (int gy = 0; gy < h; gy++) for (int gx = 0; gx < w; gx++) {
+            uint32_t v = g[gy * w + gx];
+            if (v) wm_px(x + gx, y + gy, v == 255u ? fg : mix(fg, bg_at(bg, x + gx, y + gy), v));
+        }
+    }
+    return x - x0;
+}
+
 static int icon_same(const char *a, const char *b)
 {
     while (*a && *a == *b) { a++; b++; }
@@ -2170,14 +2221,32 @@ int vga_wm_lite(void){ return wm_lite; }
    top and bottom, never stretched), kept: the desktop's background pixels
    come from it instead of the theme's gradient. Its own memory, freed
    when it is taken off. */
+/* v0.9.19.4: the wallpaper's own memory, the size of the screen, made once
+   and kept. A new wallpaper is drawn into it. Asking for 4 MB again for
+   each one failed on a small PC after a while, and Light mode's wallpaper
+   stayed behind the dark desktop. */
+uint32_t *vga_wm_wall_buf(void)
+{
+    uint32_t WW = fbc_w, HH = fbc_h, pg = (WW * HH * 4u + 4095u) / 4096u;
+    if (!fbc_active) return 0;
+    if (wm_wall && wm_wall_pg != pg) { pmm_free_big(wm_wall, wm_wall_pg); wm_wall = 0; }
+    if (!wm_wall) wm_wall = (uint32_t *)pmm_alloc_big(pg);
+    if (!wm_wall) { wm_wall_pg = 0; return 0; }
+    wm_wall_pg = pg; wm_wall_w = (int)WW; wm_wall_h = (int)HH;
+    return wm_wall;
+}
+void vga_wm_wall_drawn(void)
+{
+    fbc_forget();
+    if (wm_is_on) { wm_invalidate_all(); vga_wm_repaint_all(); }
+}
 int vga_wm_set_wallpaper(const uint32_t *img, int iw, int ih)
 {
-    if (wm_wall) { pmm_free_big(wm_wall, wm_wall_pg); wm_wall = 0; wm_wall_pg = 0; }
-    if (img && iw > 0 && ih > 0 && fbc_active) {
-        uint32_t WW = fbc_w, HH = fbc_h, pg = (WW * HH * 4u + 4095u) / 4096u;
-        wm_wall = (uint32_t *)pmm_alloc_big(pg);
-        if (!wm_wall) return -1;
-        wm_wall_pg = pg; wm_wall_w = (int)WW; wm_wall_h = (int)HH;
+    if (!img || iw <= 0 || ih <= 0 || !fbc_active) {
+        if (wm_wall) { pmm_free_big(wm_wall, wm_wall_pg); wm_wall = 0; wm_wall_pg = 0; }
+    } else {
+        uint32_t WW = fbc_w, HH = fbc_h;
+        if (!vga_wm_wall_buf()) return -1;
         /* cover: the scale that fills both, the middle of the picture */
         uint64_t sx = (uint64_t)iw * 65536u / WW, sy = (uint64_t)ih * 65536u / HH, k = sx < sy ? sx : sy;
         uint64_t ox = ((uint64_t)iw * 65536u - k * WW) / 2u, oy = ((uint64_t)ih * 65536u - k * HH) / 2u;
@@ -2199,8 +2268,7 @@ int vga_wm_set_wallpaper(const uint32_t *img, int iw, int ih)
             }
         }
     }
-    fbc_forget();
-    if (wm_is_on) { wm_invalidate_all(); vga_wm_repaint_all(); }
+    vga_wm_wall_drawn();
     return 0;
 }
 int vga_wm_has_wallpaper(void){ return wm_wall != 0; }

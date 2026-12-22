@@ -897,14 +897,29 @@ const cmddoc_t cmddb[] = {
       NULL,
       "ps dmesg" },
 
+    { "bootmenu", NULL, CDB_SYSTEM,
+      "bootmenu",
+      "Rewrite the EFI boot menu",
+      "Writes this version's boot menu to the EFI partition: HavenDOS, "
+      "Classic look, Shell only, Windows, the previous version and Firmware "
+      "setup. The old menu is kept as grub.old. HavenDOS also does this by "
+      "itself at start-up when the menu is out of date; if it did not, "
+      "this says why.",
+      NULL,
+      "update" },
+
     { "crash", NULL, CDB_SYSTEM,
-      "crash where\ncrash div|null|opcode|wild|stack",
+      "crash where\ncrash div|gp|opcode|wild|null|stack\ncrash panic|hang|reboot|memory",
       "Test the crash guard on purpose",
       "Causes a real CPU fault to prove HavenDOS recovers from it: div "
-      "divides by zero, null writes through a null pointer, opcode runs "
-      "an invalid instruction, wild calls a bad address. where only says "
-      "whether the guard is armed.\n\n"
-      "stack cannot be recovered from: it needs a reboot.",
+      "divides by zero, gp loads a segment that is not there, opcode runs "
+      "an invalid instruction, wild calls a bad address. null writes to "
+      "address 0, which is not caught yet. where only says whether the "
+      "guard is armed.\n\n"
+      "stack cannot be recovered from: it needs a reboot. panic shows the "
+      "KERNEL PANIC screen, hang freezes the PC, reboot resets it, memory "
+      "takes all free memory and gives it back. The Crash Tester app has "
+      "the same as buttons.",
       NULL,
       "selftest" },
 

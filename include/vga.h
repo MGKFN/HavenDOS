@@ -260,6 +260,7 @@ void vga_end_frame(void);
 void vga_scroll(void);
 void vga_putchar(char c);
 void vga_capture(void (*fn)(char));   /* v0.9.18.5: 0 = back to the screen */
+int  vga_captured(void);              /* output is being captured: do not page */
 void vga_puts(const char *s);
 void vga_printf(const char *fmt, ...);
 void vga_set_color(vga_color_t fg, vga_color_t bg);

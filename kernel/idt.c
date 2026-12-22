@@ -371,6 +371,8 @@ void isr_handler(regs_t *r) {
     if(r->int_no != 8 && appguard_armed())
         appguard_fault((uint32_t)r->int_no, (uint32_t)REG_IP(r));   /* does not return */
 
+    { extern void vga_panic_takeover(void) __attribute__((weak));   /* v0.9.19.4: off the windows, onto the screen */
+      if(vga_panic_takeover) vga_panic_takeover(); }
     vga_set_color(VGA_WHITE, VGA_RED);
     /* ── v0.8.8: THE WHOLE GRID, not 80x25 ────────────────────────────
        This painted a fixed 80x25 rectangle.  Correct while that was the
@@ -436,7 +438,8 @@ void isr_handler(regs_t *r) {
                r->esi, r->edi, r->ebp);
 #endif
     vga_set_cursor(2,14);
-    vga_puts("System halted. Please reboot.");
+    vga_puts("System halted. Hold the power button to turn off, then start again.");
+    vga_flush();
     for(;;) __asm__ volatile("hlt");
 }
 

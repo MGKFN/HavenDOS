@@ -1,11 +1,35 @@
 # HavenDOS — handoff, 22 December 2026
 
-Current release: **v0.9.19.3** (Stable, GitHub's Latest) (codename "Aphrodite"),
+Current release: **v0.9.19.4** (Stable, GitHub's Latest) (codename "Aphrodite"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-beta x64-0.9.19.3 by beta-x64.yml. Paste this file into a new chat, with the
+beta x64-0.9.19.4 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
 
+
+## v0.9.19.4 (22 Dec 2026): fixes from the HP
+
+See changelogs/CHANGELOG-v0.9.19.4.md. Where things are:
+- drivers/vga.c vga_panic_takeover(), called by isr_handler: window manager
+  off, viewport and capture off, the boot console's cells on the screen.
+- fs/esp.c: backups of a foreign \EFI\BOOT\BOOTX64.EFI are a stack,
+  BOOTX64.HDB, .HD1 .. .HD9 (include/esp.h esp_backup_path). Install adds
+  the next, uninstall restores the newest and leaves a foreign loader alone.
+- MENU_MARK ("# menu N") in CFG_TEXT: raise N whenever CFG_TEXT changes, or
+  installed systems keep the old menu. Entry 1 must stay Windows
+  (default=1); tests/test_esp.c checks it. GRUB reads the menu before
+  HavenDOS starts, so a refreshed menu shows on the SECOND start.
+- vga_captured(): pagers ask it and never wait while output is captured.
+- px_mono()/px_mono_w/px_mono_h (wm_core.inc, wm.h): fixed-width text in
+  pixels from the console font. Use it for anything with columns.
+- desktop_app_crashed_px() in shell/desktop.c: the app-crash screen.
+- Address 0 is MAPPED on this kernel: null reads and writes do not fault.
+- `bootmenu` rewrites the EFI menu by hand and says why it did or did not.
+- kernel/main.c ends the boot splash before iso_install_wizard().
+- Next, 0.9.19.5: everything still in text gets the new style (sign-in and
+  lock, setup, legal, installer, ASCII Art, Retro PC, screensavers, Hacker
+  Mode, Manual, Guide, Package Manager). Haven Code runs H programs and
+  replaces BOOT IDE, which stays in Classic look only.
 
 ## v0.9.19.3 (22 Dec 2026): the rest made over
 

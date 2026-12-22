@@ -2032,6 +2032,9 @@ void vga_scroll(void){
    character of vga_putchar() goes to it instead of the screen. */
 static void (*g_vga_capture)(char);
 void vga_capture(void (*fn)(char)){ g_vga_capture = fn; }
+/* v0.9.19.4: a pager asks this -- nobody reads a captured page, so waiting
+   for a key there left PCI and USB Devices empty until one was pressed */
+int  vga_captured(void){ return g_vga_capture != 0; }
 void vga_putchar(char c){
     if(g_vga_capture){ g_vga_capture(c); return; }
     if(c=='\n'){cur_x=0;cur_y++;if(cur_y>=vga_rows())vga_scroll();update_hw_cursor();return;}
@@ -2349,3 +2352,21 @@ void vga_set_font_smooth(int on)
 }
 
 #include "wm_core.inc"        /* v0.9.8: the window manager's pixels */
+
+/* v0.9.19.4: the panic screen takes the whole screen. With the window
+   manager on, the cells the handler drew went into the faulting app's
+   window (or nowhere), the desktop stayed as it was, and the PC just
+   looked frozen -- Kyan's HP, Crash Tester > Kernel panic. No repaint of
+   the windows here: whatever they need may be what broke. The handler
+   draws straight to the screen, and flushes when it is done. */
+void vga_panic_takeover(void)
+{
+    g_vga_capture = 0;                 /* `>` and px_report must not eat it */
+    defer_depth = 0;                   /* nor a frame that will never end */
+    wm_is_on = 0;
+    vga_viewport_clear();
+    shadow = shadow_boot; g_vis = 1; g_screen_owner = shadow;
+    fbc_painted_valid = 0;             /* every cell is unknown: paint them all */
+    if (fbc_active && fbc_addr) fbc_clear_margin();
+    g_console_ready = 1;
+}

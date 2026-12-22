@@ -68,6 +68,36 @@ def heart(d, k, x, y, u):
     d.polygon([((x + a * u) * k, (y + b * u) * k) for a, b in ((-21.5, -4), (0, 24), (21.5, -4), (0, -10))], fill=255)
 
 
+def chess(p):
+    for i in range(4):
+        for j in range(4):
+            if (i + j) & 1:
+                p.rr(44 + i * 42, 44 + j * 42, 42, 42, 0, "#e9d4ae", shadow=False)
+    p.layer(lambda d, k: d.polygon([(a * k * 1.9 + 33 * k, b * k * 1.9 + 28 * k) for a, b in KNIGHT], fill=255), "#ffffff")
+    p.rr(82, 180, 112, 20, 8, "#ffffff")
+    p.dot(111, 91, 5, "#5a3c28", shadow=False)
+
+
+def pinball(p):
+    p.line([(58, 170), (112, 196)], 26, "#f4f1ea"); p.line([(60, 171), (110, 195)], 12, "#e5483c", shadow=False)
+    p.line([(198, 170), (144, 196)], 26, "#f4f1ea"); p.line([(196, 171), (146, 195)], 12, "#e5483c", shadow=False)
+    p.dot(84, 88, 34, "#ffffff"); p.dot(84, 88, 26, "#f0b23c", shadow=False); p.dot(84, 88, 13, "#ffffff", shadow=False)
+    p.dot(156, 124, 25, "#aab4c6"); p.dot(153, 120, 19, "#d3dae6", shadow=False); p.dot(146, 112, 7, "#ffffff", shadow=False)
+
+
+def doom(p):
+    """a gate full of fire, and a skull in it"""
+    p.poly([(52, 208), (52, 104), (88, 58), (168, 58), (204, 104), (204, 208)], "#2a0d0a")
+    p.poly([(68, 208), (68, 110), (96, 74), (160, 74), (188, 110), (188, 208)], "#ff5a1f", shadow=False)
+    p.poly([(84, 208), (84, 120), (106, 92), (150, 92), (172, 120), (172, 208)], "#ffb431", shadow=False)
+    p.dot(128, 134, 38, "#fff6e6"); p.rr(106, 154, 44, 36, 8, "#fff6e6", shadow=False)
+    p.poly([(100, 128), (122, 136), (118, 150), (102, 148)], "#2a0d0a", shadow=False)
+    p.poly([(156, 128), (134, 136), (138, 150), (154, 148)], "#2a0d0a", shadow=False)
+    p.poly([(128, 150), (122, 163), (134, 163)], "#2a0d0a", shadow=False)
+    for x in (116, 126, 136):
+        p.rr(x, 172, 4, 18, 1, "#2a0d0a", shadow=False)
+
+
 def solitair(p):
     p.rr(92, 62, 84, 118, 12, "#2f62c9", rot=16)
     p.rr(82, 68, 84, 118, 12, "#dfe7f5", rot=4)
@@ -160,7 +190,13 @@ def asciiart(p):
                 p.rr(56 + c * 30, 56 + r * 30, 25, 25, 6, "#ffffff" if (r + c) % 2 else "#ffe3b8")
 
 
+KNIGHT = [(33, 80), (34, 68), (42, 57), (47, 48), (40, 51), (32, 55), (25, 56), (21, 50), (24, 43), (30, 35), (34, 27), (39, 21), (41, 10),
+          (48, 17), (58, 21), (68, 32), (73, 48), (74, 64), (73, 80)]
+
 ICONS = {
+    "chess": ("#b98257", "#7a4a2c", chess),
+    "pinball": ("#2b5aa8", "#10214f", pinball),
+    "doom": ("#c2261b", "#5a0c0a", doom),
     "solitair": ("#2fae74", "#12704a", solitair),
     "sudoku": ("#6ea8ff", "#2f62c9", sudoku),
     "four": ("#4b8bff", "#1f56c4", four),

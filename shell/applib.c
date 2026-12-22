@@ -62,7 +62,29 @@ extern int   keyboard_waitchar(void);
 #define MAXC  128            /* apps in the catalogue */
 #define MAXI  32             /* apps installed (desktop.c has as many slots) */
 #define ICS   128            /* the icon size kept (cards 64, details 96: box-filtered) */
-#define PKG_MAX (5u * 1024 * 1024)
+#define PKG_MAX (48u * 1024 * 1024)
+
+/* v0.9.20: what a package is ("kind" in the catalogue; none: python) */
+enum { K_PYTHON, K_NATIVE, K_FIRMWARE };
+#define HX_FILE (sizeof(void *) == 8 ? "app64.hx" : "app32.hx")
+extern void *pmm_alloc_contig(uint32_t n);
+extern void  pmm_free_contig(void *p, uint32_t n);
+extern uint32_t boot_ms(void);
+extern int   nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap);
+
+/* One download or install at a time: `app` in a Terminal and the App
+   Library window share the catalogue, and a download lets other tasks run. */
+static uint32_t g_busy;
+extern int      task_current(void);
+extern uint32_t task_id(int slot);
+extern int      task_find_id(uint32_t id);
+static int busy_take(void)
+{
+    if (g_busy && g_busy != task_id(task_current()) + 1 && task_find_id(g_busy - 1) >= 0) return 0;
+    g_busy = task_id(task_current()) + 1;
+    return 1;
+}
+static void busy_give(void) { g_busy = 0; }
 
 /* ── small helpers ──────────────────────────────────────────────── */
 
@@ -128,10 +150,13 @@ static int unhex(const char *s, uint8_t *out, int n)
 
 typedef struct {
     char id[12], regid[16], name[28], version[16], author[36], category[14], main[16], min[16];
-    int  net;
+    int  net, kind;
+    char opens[32];          /* the file types it opens: "png bmp" */
 } inst_t;
 static inst_t g_in[MAXI];
-static int g_nin;
+static int g_nin;            /* all of them; the firmware packages are last */
+static int g_nrun;           /* the ones that can be opened: Start has these */
+static char g_opened[MAXI][96];   /* the document the next run of a slot starts with */
 
 static void app_dir(char *d, const char *id) { cat2(d, "APPS/", id, 32); }
 
@@ -180,13 +205,20 @@ void applib_scan(void)
     g_nin = 0; g_scan_n = 0;
     if (vfs_is_dir("APPS")) vfs_list_dir("APPS", scan_cb);
     char inf[1024];
+    g_nrun = 0;
+    for (int pass = 0; pass < 2; pass++)
     for (int k = 0; k < g_scan_n && g_nin < MAXI; k++) {
         char p[48]; app_dir(p, g_scan_names[k]); strcat(p, "/APP.INF");
         int n = vfs_read(p, inf, sizeof inf - 1);
         if (n <= 0) continue;
         inf[n] = 0;
+        char kd[12]; inf_value(inf, "kind", kd, sizeof kd);
+        int kind = !strcmp(kd, "native") ? K_NATIVE : !strcmp(kd, "firmware") ? K_FIRMWARE : K_PYTHON;
+        if ((kind == K_FIRMWARE) != pass) continue;
         inst_t *a = &g_in[g_nin];
         memset(a, 0, sizeof *a);
+        a->kind = kind;
+        inf_value(inf, "opens", a->opens, sizeof a->opens);
         cpyn(a->id, g_scan_names[k], sizeof a->id);
         cat2(a->regid, "app.", a->id, sizeof a->regid);
         inf_value(inf, "name", a->name, sizeof a->name);
@@ -199,14 +231,34 @@ void applib_scan(void)
         if (!a->name[0] || !applib_file_ok(a->main)) continue;
         register_icon(a->id, a->regid);
         g_nin++;
+        if (!pass) g_nrun = g_nin;
     }
     if (desktop_apps_changed) desktop_apps_changed();
 }
 
-int applib_count(void) { return g_nin; }
+int applib_count(void) { return g_nrun; }
 const char *applib_regid(int i)    { return i >= 0 && i < g_nin ? g_in[i].regid : ""; }
 const char *applib_name(int i)     { return i >= 0 && i < g_nin ? g_in[i].name : ""; }
 const char *applib_category(int i) { return i >= 0 && i < g_nin ? g_in[i].category : ""; }
+/* v0.9.20: the installed app that opens files ending in .ext, or -1 */
+int applib_opener(const char *ext)
+{
+    for (int i = 0; i < g_nrun; i++)
+        for (const char *p = g_in[i].opens; *p; ) {
+            int n = 0;
+            while (ext[n] && p[n] == (ext[n] >= 'A' && ext[n] <= 'Z' ? ext[n] + 32 : ext[n])) n++;
+            if (n && !ext[n] && (!p[n] || p[n] == ' ')) return i;
+            while (*p && *p != ' ') p++;
+            while (*p == ' ') p++;
+        }
+    return -1;
+}
+int applib_open_with(int slot, const char *path)
+{
+    if (slot < 0 || slot >= g_nrun) return -1;
+    cpyn(g_opened[slot], path, sizeof g_opened[slot]);
+    return desktop_open_app(g_in[slot].regid);
+}
 static int inst_find(const char *id) { for (int i = 0; i < g_nin; i++) if (!strcmp(g_in[i].id, id)) return i; return -1; }
 
 /* ── running one ────────────────────────────────────────────────── */
@@ -242,6 +294,16 @@ static void applib_run(int slot)
     pxui_end();
     char root[32]; app_dir(root, a.id);
     klog(KLOG_INFO, "applib: run %s %s (%s%s)", a.id, a.version, a.main, a.net ? ", net" : "");
+    if (a.kind == K_NATIVE) {
+        char opened[96], why[96];
+        strcpy(opened, g_opened[slot]); g_opened[slot][0] = 0;
+        if (nativeapp_run(a.id, root, HX_FILE, a.net, opened, why, sizeof why) < 0) {
+            static const char *const ok[] = { "Close" };
+            char title[48]; cat2(title, a.name, " did not open", sizeof title);
+            if (pxui_begin()) { pxui_dialog(title, why, ok, 1); pxui_end(); }
+        }
+        return;
+    }
     int run = -1;
     for (int k = 0; k < 8 && run < 0; k++) if (!g_runs[k].buf) run = k;
     char *out = (char *)kmalloc(OUTCAP);
@@ -256,13 +318,25 @@ static void applib_run(int slot)
     const char *said = out ? out : "";
     const char *tb = strstr(said, "Traceback");
     if (rc < 0 || tb) {
-        const char *m = tb ? tb : said;
-        int l = (int)strlen(m);
-        if (l > 600) m += l - 600;
-        klog(KLOG_WARN, "applib: %s stopped: %s", a.id, m);
+        /* the log gets it all, a line each; the person the last line (what
+           went wrong) and the line before it that says where */
+        char what[200] = "", where[80] = "";
+        for (const char *p = tb ? tb : said; *p; ) {
+            char l[200]; int n = 0;
+            while (*p && *p != '\n') { if (n < 199 && *p != '\r') l[n++] = *p; p++; }
+            l[n] = 0;
+            if (*p) p++;
+            const char *q = l; while (*q == ' ') q++;
+            if (!*q) continue;
+            klog(KLOG_WARN, "applib: %s stopped: %s", a.id, q);
+            if (!strncmp(q, "File ", 5)) cpyn(where, q, sizeof where);
+            else cpyn(what, q, sizeof what);
+        }
         static const char *const ok[] = { "Close" };
-        char title[48]; cat2(title, a.name, " stopped", sizeof title);
-        if (pxui_begin()) { pxui_dialog(title, m[0] ? m : "It ended with an error.", ok, 1); pxui_end(); }
+        char title[48], msg[300]; cat2(title, a.name, " stopped", sizeof title);
+        cpyn(msg, what[0] ? what : "It ended with an error.", sizeof msg);
+        if (where[0]) { strcat(msg, "  ("); strcat(msg, where); strcat(msg, ")"); }
+        if (pxui_begin()) { pxui_dialog(title, msg, ok, 1); pxui_end(); }
     }
     if (out) kfree(out);
 }
@@ -285,7 +359,8 @@ int applib_is_fn(void (*fn)(void)) { for (int i = 0; i < MAXI; i++) if (g_slot[i
 typedef struct {
     char id[12], name[28], version[16], author[36], category[14], summary[64], min[16], main[16], pkg[32], icon[24];
     char desc[640];
-    int  net, size, iconsize;
+    int  net, size, iconsize, kind;
+    char opens[32];
     uint8_t sha[64], iconsha[64];
     uint32_t *ic;            /* ICS x ICS ARGB, or 0 */
     int  icst;               /* 0 not yet, 1 have it, -1 failed */
@@ -311,11 +386,24 @@ static void base_url(void)
     strcpy(g_base, CAT_DEFAULT);
 }
 
+/* v0.9.20: who shows how far a package download is, if anyone: the window
+   a bar, the `app` command its dots */
+static void (*g_show)(int cur, int total);
+static int   g_want;
+static void fetch_progress(int cur, int total)
+{
+    static uint32_t last;
+    if (!g_show || !g_want || boot_ms() - last < 120) return;
+    last = boot_ms();
+    g_show(cur, total > 0 ? total : g_want);
+}
+
 /* body into buf (cap bytes); the length, or -1 with g_err set */
 static int fetch(const char *name, uint8_t *buf, int cap)
 {
     char url[224]; cat2(url, g_base, name, sizeof url);
     http_resp_t r; memset(&r, 0, sizeof r);
+    r.progress = fetch_progress;
     r.body = buf; r.body_max = cap; r.follow_redirect = 1;
     int st = http_get(url, &r);
     if (st < 0) {
@@ -373,6 +461,8 @@ static int parse_catalog(char *t, uint32_t *serial)
             }
             else if (!strcmp(line, "perm")) { if (!strcmp(v, "net")) c->net = 1; }
             else if (!strcmp(line, "min")) cpyn(c->min, v, sizeof c->min);
+            else if (!strcmp(line, "kind")) c->kind = !strcmp(v, "native") ? K_NATIVE : !strcmp(v, "firmware") ? K_FIRMWARE : !strcmp(v, "python") ? K_PYTHON : -1;
+            else if (!strcmp(line, "opens")) cpyn(c->opens, v, sizeof c->opens);
             else if (!strcmp(line, "main")) cpyn(c->main, v, sizeof c->main);
             else if (!strcmp(line, "size")) c->size = atou(v);
             else if (!strcmp(line, "sha512")) { if (strlen(v) != 128 || unhex(v, c->sha, 64)) c->size = -1; }
@@ -381,7 +471,7 @@ static int parse_catalog(char *t, uint32_t *serial)
             else if (!strcmp(line, "iconsize")) c->iconsize = atou(v);
             else if (!strcmp(line, "iconsha")) { if (strlen(v) != 128 || unhex(v, c->iconsha, 64)) c->iconsize = -1; }
             else if (!strcmp(line, "end")) {
-                if (c->name[0] && c->version[0] && c->size > 0 && (uint32_t)c->size <= PKG_MAX && c->pkg[0]
+                if (c->kind >= 0 && c->name[0] && c->version[0] && c->size > 0 && (uint32_t)c->size <= PKG_MAX && c->pkg[0]
                     && applib_file_ok(c->main) && c->iconsize > 0 && c->iconsize <= 512 * 1024) g_nc++;
                 c = 0;
             }
@@ -398,7 +488,15 @@ static void free_icons(void)
 }
 
 /* Download, check and read the catalogue. 0, or -1 with g_err. */
+static int load_catalog_(void);
 static int load_catalog(void)
+{
+    if (!busy_take()) { strcpy(g_err, "The App Library is busy with another download: try again when it is done."); return -1; }
+    int r = load_catalog_();
+    busy_give();
+    return r;
+}
+static int load_catalog_(void)
 {
     g_err[0] = 0;
     base_url();
@@ -447,7 +545,15 @@ static int load_catalog(void)
 }
 
 /* One icon a call, the next one not yet tried; 1 if it tried one. */
+static int load_next_icon_(void);
 static int load_next_icon(void)
+{
+    if (!busy_take()) return 0;
+    int r = load_next_icon_();
+    busy_give();
+    return r;
+}
+static int load_next_icon_(void)
 {
     for (int i = 0; i < g_nc; i++) {
         ce_t *c = &g_c[i];
@@ -521,7 +627,7 @@ static void clear_dir(const char *dir, int keep_data)
 
 static int write_inf(const ce_t *c)
 {
-    char inf[512], p[48];
+    char inf[768], p[48];
     inf[0] = 0;
     strcat(inf, "name="); strcat(inf, c->name); strcat(inf, "\n");
     strcat(inf, "version="); strcat(inf, c->version); strcat(inf, "\n");
@@ -530,30 +636,98 @@ static int write_inf(const ce_t *c)
     strcat(inf, "main="); strcat(inf, c->main); strcat(inf, "\n");
     strcat(inf, "min="); strcat(inf, c->min); strcat(inf, "\n");
     strcat(inf, c->net ? "net=1\n" : "net=0\n");
+    strcat(inf, c->kind == K_NATIVE ? "kind=native\n" : c->kind == K_FIRMWARE ? "kind=firmware\n" : "kind=python\n");
+    if (c->opens[0]) { strcat(inf, "opens="); strcat(inf, c->opens); strcat(inf, "\n"); }
     app_dir(p, c->id); strcat(p, "/APP.INF");
     return vfs_write(p, inf, (uint32_t)strlen(inf)) == (int)strlen(inf) ? 0 : -1;
 }
 
+/* v0.9.20: a firmware package's files go to /FIRMWARE, where the drivers
+   look (drivers/mt7902.c, usb/btusb.c). Beside each goes its SHA-512, <8
+   letters>.S5: the driver takes a file it has no built-in hash for only
+   when that is right -- it was, when the signed package was unpacked. */
+static int fw_path(char *p, int cap, const char *name, int sum)
+{
+    cat2(p, "/FIRMWARE/", name, cap);
+    int d = 10;
+    for (int i = 10; p[i]; i++) { if (p[i] >= 'a' && p[i] <= 'z') p[i] -= 32; }
+    if (!sum) return 1;
+    while (p[d] && p[d] != '.') d++;
+    if (d + 4 > cap) return 0;
+    strcpy(p + d, ".S5");
+    return 1;
+}
+static int fw_put(const char *name, const uint8_t *data, uint32_t n)
+{
+    char p[48], hex[132]; uint8_t h[64];
+    if (!vfs_is_dir("/FIRMWARE")) vfs_mkdir("/FIRMWARE");
+    fw_path(p, sizeof p, name, 0);
+    if (vfs_write(p, (const char *)data, n) != (int)n) return -1;
+    crypto_sha512(h, data, n);
+    for (int i = 0; i < 64; i++) { hex[2 * i] = "0123456789abcdef"[h[i] >> 4]; hex[2 * i + 1] = "0123456789abcdef"[h[i] & 15]; }
+    fw_path(p, sizeof p, name, 1);
+    return vfs_write(p, hex, 128) == 128 ? 0 : -1;
+}
+/* For the drivers: 1 if data is what a signed package put at /FIRMWARE/NAME */
+int applib_firmware_ok(const char *path, const uint8_t *data, uint32_t n)
+{
+    char p[48], hex[132]; uint8_t h[64], w[64];
+    const char *name = path;
+    for (const char *q = path; *q; q++) if (*q == '/') name = q + 1;
+    if (!fw_path(p, sizeof p, name, 1) || !vfs_exists(p) || vfs_read(p, hex, 129) < 128 || unhex(hex, w, 64)) return 0;
+    crypto_sha512(h, data, n);
+    return !same64(h, w);
+}
+static int is_fw_file(const char *name) { int l = (int)strlen(name); return l > 4 && !strcmp(name + l - 4, ".bin"); }
+
+static int install_(const ce_t *c, uint8_t *b);
+static int unpack(const ce_t *c, const uint8_t *b, int n);
 /* Download, check and unpack one app. 0, or -1 with g_err. */
-static int install(const ce_t *c)
+static int install(const ce_t *cat)
 {
     g_err[0] = 0;
-    uint8_t *b = (uint8_t *)kmalloc((size_t)c->size + 16);
-    if (!b) { strcpy(g_err, "Not enough memory for this app."); return -1; }
+    ce_t *c = (ce_t *)kmalloc(sizeof *c);       /* a copy: another task may load a new catalogue */
+    if (!c) { strcpy(g_err, "Not enough memory."); return -1; }
+    *c = *cat;
+    /* not kmalloc: a big app is more than the heap holds in one piece */
+    uint32_t pages = ((uint32_t)c->size + 16u + 4095u) / 4096u;
+    uint8_t *b = (uint8_t *)pmm_alloc_contig(pages);
+    int rc = -1;
+    if (!b) strcpy(g_err, "Not enough memory for this app.");
+    else if (!busy_take()) strcpy(g_err, "The App Library is busy with another download: try again when it is done.");
+    else {
+        g_want = c->size;
+        rc = install_(c, b);
+        g_want = 0;
+        busy_give();
+    }
+    if (b) pmm_free_contig(b, pages);
+    kfree(c);
+    return rc;
+}
+static int install_(const ce_t *c, uint8_t *b)
+{
     int n = fetch(c->pkg, b, c->size + 16);
-    if (n < 0) { kfree(b); return -1; }
+    if (n < 0) return -1;
     uint8_t h[64];
     crypto_sha512(h, b, (size_t)n);
     if (n != c->size || same64(h, c->sha)) {
         strcpy(g_err, "The download is not what the catalogue signed: not installed.");
         klog(KLOG_WARN, "applib: %s: package %d bytes, catalogue says %d, or SHA-512 differs", c->id, n, c->size);
-        kfree(b); return -1;
+        return -1;
     }
+    return unpack(c, b, n);
+}
+
+/* b is the package, checked against the signed catalogue (or, for `app
+   add`, taken on the person's word): its files into APPS/<id>. */
+static int unpack(const ce_t *c, const uint8_t *b, int n)
+{
     /* check every entry before writing any */
     int files = 0, have_main = 0;
     for (int pass = 0; pass < 2; pass++) {
         const uint8_t *p = b, *end = b + n;
-        if (n < 5 || memcmp(p, "HAP1\n", 5)) { strcpy(g_err, "Not an app package."); kfree(b); return -1; }
+        if (n < 5 || memcmp(p, "HAP1\n", 5)) { strcpy(g_err, "Not an app package."); return -1; }
         p += 5;
         if (pass == 1) {
             char d[32]; app_dir(d, c->id);
@@ -563,31 +737,36 @@ static int install(const ce_t *c)
         }
         for (;;) {
             if (p + 2 <= end && p[0] == 'E' && p[1] == '\n') break;
-            if (p + 2 > end || p[0] != 'F' || p[1] != ' ') { strcpy(g_err, "The package is damaged."); kfree(b); return -1; }
+            if (p + 2 > end || p[0] != 'F' || p[1] != ' ') { strcpy(g_err, "The package is damaged."); return -1; }
             p += 2;
             uint32_t sz = 0;
             while (p < end && *p >= '0' && *p <= '9') sz = sz * 10 + (uint32_t)(*p++ - '0');
-            if (p >= end || *p != ' ') { strcpy(g_err, "The package is damaged."); kfree(b); return -1; }
+            if (p >= end || *p != ' ') { strcpy(g_err, "The package is damaged."); return -1; }
             p++;
             char name[16]; int k = 0;
             while (p < end && *p != '\n' && k < 15) name[k++] = (char)*p++;
             name[k] = 0;
             if (p >= end || *p != '\n' || !applib_file_ok(name) || sz > (uint32_t)(end - p - 1)) {
-                strcpy(g_err, "The package has a file it should not."); kfree(b); return -1;
+                strcpy(g_err, "The package has a file it should not."); return -1;
             }
             p++;
             if (pass == 0) { files++; if (!strcmp(name, c->main)) have_main = 1; }
             else {
+                if (c->kind == K_FIRMWARE && is_fw_file(name)) {
+                    if (fw_put(name, p, sz)) { strcpy(g_err, "Could not write to /FIRMWARE (is the disk full?)."); return -1; }
+                    p += sz;
+                    continue;
+                }
                 char fp[48]; app_dir(fp, c->id); strcat(fp, "/"); strcat(fp, name);
                 if (vfs_write(fp, (const char *)p, sz) != (int)sz) {
-                    strcpy(g_err, "Could not write the app's files (is the disk full?)."); kfree(b); return -1;
+                    strcpy(g_err, "Could not write the app's files (is the disk full?)."); return -1;
                 }
             }
             p += sz;
         }
-        if (pass == 0 && (!files || !have_main)) { strcpy(g_err, "The package has no main file."); kfree(b); return -1; }
+        if (pass == 0 && (!files || !have_main)) { strcpy(g_err, "The package has no main file."); return -1; }
     }
-    kfree(b);
+   
     if (write_inf(c)) { strcpy(g_err, "Could not write APP.INF."); return -1; }
     klog(KLOG_INFO, "applib: installed %s %s (%d files)", c->id, c->version, files);
     return 0;
@@ -596,6 +775,17 @@ static int install(const ce_t *c)
 static void uninstall(const char *id)
 {
     char d[32]; app_dir(d, id);
+    int k = inst_find(id);
+    if (k >= 0 && g_in[k].kind == K_FIRMWARE)
+        for (char *f = g_in[k].opens; *f; ) {         /* for firmware: the files it put there */
+            char name[16], p[48]; int n = 0;
+            while (*f && *f != ' ' && n < 11) name[n++] = *f++;
+            strcpy(name + n, ".bin");
+            while (*f == ' ') f++;
+            if (!applib_file_ok(name)) break;
+            fw_path(p, sizeof p, name, 0); vfs_delete(p);
+            fw_path(p, sizeof p, name, 1); vfs_delete(p);
+        }
     clear_dir(d, 0);
     vfs_delete(d);
     klog(KLOG_INFO, "applib: removed %s", id);
@@ -674,6 +864,21 @@ static void status_frame(const char *msg)
     pxui_end();
 }
 
+static char g_doing[80];
+static void window_progress(int cur, int total)
+{
+    if (!pxui_begin()) return;
+    const pxui_theme_t *t = pxui_theme();
+    int W = pxui_w(), H = pxui_h(), lh = pxui_line_h();
+    prect_t r = { W / 2 - 220, H / 2 - lh * 2, 440, lh * 4 };
+    pxui_panel(r, t->panel);
+    pxui_text(r.x + 20, r.y + lh * 3 / 4, g_doing, t->text, t->panel, r.w - 40);
+    prect_t b = { r.x + 20, r.y + lh * 5 / 2, r.w - 40, 10 };
+    pxui_progress(b, total > 0 ? (int)((uint32_t)cur / ((uint32_t)total / 100u + 1u)) : 0);
+    pxui_present();
+    pxui_end();
+}
+
 static int confirm(const char *title, const char *msg, const char *yes)
 {
     const char *b[2] = { yes, "Cancel" };
@@ -689,9 +894,13 @@ static int do_install(ce_t *c, int is_update)
     }
     char s[80]; cat2(s, is_update ? "Updating " : "Installing ", c->name, sizeof s); strcat(s, "...");
     status_frame(s);
-    if (install(c)) { toast_error(g_err[0] ? g_err : "Install failed"); return -1; }
+    strcpy(g_doing, s);
+    g_show = window_progress;
+    int bad = install(c);
+    g_show = 0;
+    if (bad) { toast_error(g_err[0] ? g_err : "Install failed"); return -1; }
     applib_scan();
-    char m[64]; cat2(m, c->name, is_update ? " is up to date" : " is installed: it is in Start", sizeof m);
+    char m[64]; cat2(m, c->name, is_update ? " is up to date" : c->kind == K_FIRMWARE ? " is installed" : " is installed: it is in Start", sizeof m);
     toast_success(m);
     return 0;
 }
@@ -743,9 +952,11 @@ void app_applib(void)
                 prect_t r = { bx, by, bw, bh };
                 if (pxui_button(r, "Install", 1, 1, &in) || in.key == '\n') { pxui_end(); do_install(c, 0); RESTART }
             } else {
-                prect_t r = { bx, by, bw, bh };
-                if (pxui_button(r, "Open", 1, 1, &in) || in.key == '\n') { pxui_end(); desktop_open_app(g_in[k].regid); RESTART }
-                bx += bw + 12;
+                if (c->kind != K_FIRMWARE) {
+                    prect_t r = { bx, by, bw, bh };
+                    if (pxui_button(r, "Open", 1, 1, &in) || in.key == '\n') { pxui_end(); desktop_open_app(g_in[k].regid); RESTART }
+                    bx += bw + 12;
+                }
                 if (has_update(c)) {
                     prect_t u = { bx, by, bw, bh };
                     if (pxui_button(u, "Update", 0, 1, &in)) { pxui_end(); do_install(c, 1); RESTART }
@@ -754,15 +965,20 @@ void app_applib(void)
                 prect_t d = { bx, by, bw, bh };
                 if (pxui_button(d, "Remove", 0, 1, &in)) {
                     pxui_end();
-                    char m[120]; cat2(m, "Remove ", c->name, sizeof m); strcat(m, " and the files it saved?");
+                    char m[120]; cat2(m, "Remove ", c->name, sizeof m);
+                    strcat(m, c->kind == K_FIRMWARE ? "? The hardware stops working until it is installed again." : " and the files it saved?");
                     if (confirm("Remove app", m, "Remove")) { uninstall(c->id); applib_scan(); toast_info("Removed"); }
                     RESTART
                 }
             }
             y = by + bh + 24;
-            pxui_text_px(pad, y, "Permissions", t->px, 1, t->text, t->bg, W - 2 * pad); y += lh + 6;
-            pxui_text(pad, y, c->net ? "Uses the internet." : "No internet.", t->muted, t->bg, W - 2 * pad); y += lh + 2;
-            pxui_text(pad, y, "Keeps its files in its own folder; cannot read yours or other apps'.", t->muted, t->bg, W - 2 * pad); y += lh + 18;
+            if (c->kind != K_FIRMWARE) {
+                pxui_text_px(pad, y, "Permissions", t->px, 1, t->text, t->bg, W - 2 * pad); y += lh + 6;
+                pxui_text(pad, y, c->net ? "Uses the internet." : "No internet.", t->muted, t->bg, W - 2 * pad); y += lh + 2;
+                /* a native app is not walled in the way Python is: do not say it is */
+                pxui_text(pad, y, c->kind == K_NATIVE ? "Runs as a full program, not in a sandbox. Checked and signed by the HavenDOS project."
+                                                      : "Keeps its files in its own folder; cannot read yours or other apps'.", t->muted, t->bg, W - 2 * pad); y += lh + 18;
+            }
             pxui_text_px(pad, y, "About", t->px, 1, t->text, t->bg, W - 2 * pad); y += lh + 6;
             if (c->summary[0]) { pxui_text(pad, y, c->summary, t->text, t->bg, W - 2 * pad); y += lh + 6; }
             for (const char *p = c->desc; *p && y < H - lh; ) {
@@ -863,7 +1079,7 @@ void app_applib(void)
                 else {
                     c = &g_c[list[j]]; nm = c->name; sub = c->summary; who = c->author;
                     k = inst_find(c->id);
-                    act = too_new(c) ? 0 : k < 0 ? 1 : has_update(c) ? 2 : 3;
+                    act = too_new(c) ? 0 : k < 0 ? 1 : has_update(c) ? 2 : c->kind == K_FIRMWARE ? 0 : 3;
                 }
                 if (c && c->icst == 1) blit_icon(ix, iy, c->ic, isz);
                 else if (k >= 0 && wm_icon_find(g_in[k].regid) >= 0) px_icon(ix + (isz - 48) / 2, iy + (isz - 48) / 2, wm_icon_find(g_in[k].regid), 48, cb);
@@ -886,7 +1102,7 @@ void app_applib(void)
                     break;
                 }
                 if (!used && in.pressed && hov && c) { sel = list[j]; }
-                else if (!used && in.pressed && hov && !c && k >= 0) desktop_open_app(g_in[k].regid);
+                else if (!used && in.pressed && hov && !c && k >= 0 && k < g_nrun) desktop_open_app(g_in[k].regid);
             }
             if (!px_canvas_active()) RESTART        /* a card's button ended the frame */
         }
@@ -911,3 +1127,178 @@ void app_applib(void)
 
 /* at boot, from the desktop: the installed apps into Start */
 void applib_boot(void) { applib_scan(); }
+
+/* ── the `app` command ──────────────────────────────────────────── */
+
+extern int vga_cols(void);
+static int g_dots;
+static void dots_progress(int cur, int total)
+{
+    int d = total > 0 ? (int)((uint32_t)cur / ((uint32_t)total / 40u + 1u)) : 0;
+    while (g_dots < d && g_dots < 40) { vga_puts("."); g_dots++; }
+}
+static void put_row(const char *id, const char *name, const char *ver, const char *what)
+{
+    char l[128]; int n = 0;
+    const char *f[3] = { id, name, ver }; static const int w[3] = { 10, 26, 10 };
+    for (int k = 0; k < 3; k++) {
+        int i = 0;
+        for (; f[k][i] && i < w[k] - 1; i++) l[n++] = f[k][i];
+        for (; i < w[k]; i++) l[n++] = ' ';
+    }
+    int max = vga_cols() - n;             /* one line each */
+    if (max > (int)sizeof l - n) max = (int)sizeof l - n;
+    if (max > 1) cpyn(l + n, what, max); else l[n] = 0;
+    vga_puts(l); vga_puts("\n");
+}
+static ce_t *cat_find(const char *id) { for (int i = 0; i < g_nc; i++) if (!strcmp(g_c[i].id, id)) return &g_c[i]; return 0; }
+static int cmd_get(ce_t *c, int update)
+{
+    char name[28]; strcpy(name, c->name);
+    vga_puts(update ? "Updating " : "Installing "); vga_puts(name); vga_puts(" ");
+    g_dots = 0; g_show = dots_progress;
+    int bad = install(c);
+    g_show = 0;
+    vga_puts("\n");
+    if (bad) { vga_puts(g_err); vga_puts("\n"); return -1; }
+    applib_scan();
+    vga_puts(name); vga_puts(update ? " is up to date.\n" : " is installed.\n");
+    return 0;
+}
+
+/* `app add <file.hap>`: a package from a disk, made by sdk/hvbuild.py. It
+   carries its own app.inf, and nobody signed it, so it asks first. */
+static const uint8_t *hap_find(const uint8_t *b, int n, const char *want, uint32_t *len)
+{
+    const uint8_t *p = b + 5, *end = b + n;
+    if (n < 7 || memcmp(b, "HAP1\n", 5)) return 0;
+    while (end - p > 4 && p[0] == 'F' && p[1] == ' ') {
+        uint32_t sz = 0; int k = 0; char name[16];
+        for (p += 2; p < end && *p >= '0' && *p <= '9'; p++) sz = sz * 10 + (uint32_t)(*p - '0');
+        if (p < end) p++;
+        while (p < end && *p != '\n') { if (k < 15) name[k++] = (char)*p; p++; }
+        name[k] = 0;
+        if (p >= end || sz > (uint32_t)(end - p - 1)) return 0;
+        p++;
+        if (!strcmp(name, want)) { *len = sz; return p; }
+        p += sz;
+    }
+    return 0;
+}
+static int32_t g_fsize; static char g_fname[32];
+static void fsize_cb(const char *name, int is_dir, uint32_t size)
+{
+    int i = 0;
+    for (; name[i] && g_fname[i]; i++) if ((name[i] | 32) != (g_fname[i] | 32)) return;
+    if (!name[i] && !g_fname[i] && !is_dir) g_fsize = (int32_t)size;
+}
+static void cmd_add(const char *path)
+{
+    char dir[96]; int cut = -1;
+    cpyn(dir, path, sizeof dir);
+    for (int i = 0; dir[i]; i++) if (dir[i] == '/') cut = i;
+    cpyn(g_fname, dir + cut + 1, sizeof g_fname);
+    if (cut >= 0) dir[cut ? cut : 1] = 0; else strcpy(dir, ".");
+    g_fsize = -1;
+    vfs_list_dir(dir, fsize_cb);
+    /* the live system's own disk does not list files in its root: read it
+       to see how long it is */
+    int known = g_fsize >= 0;
+    if (!known && vfs_exists(path) && !vfs_is_dir(path)) g_fsize = 8 << 20;
+    if (g_fsize < 16 || (uint32_t)g_fsize > PKG_MAX) { vga_puts("There is no package there: app add /USB/MYAPP.HAP\n"); return; }
+    uint32_t pages = ((uint32_t)g_fsize + 16u + 4095u) / 4096u, il = 0;
+    uint8_t *b = (uint8_t *)pmm_alloc_contig(pages);
+    ce_t *c = (ce_t *)kmalloc(sizeof *c);
+    char inf[768]; const uint8_t *ip = 0;
+    if (b && c) {
+        int n = vfs_read(path, (char *)b, (uint32_t)g_fsize + 1u);
+        memset(c, 0, sizeof *c);
+        if (known ? n == g_fsize : n > 16 && n < g_fsize) ip = hap_find(b, n, "app.inf", &il);
+        if (ip && il < sizeof inf) {
+            memcpy(inf, ip, il); inf[il] = 0;
+            char v[16];
+            inf_value(inf, "id", c->id, sizeof c->id); inf_value(inf, "name", c->name, sizeof c->name);
+            inf_value(inf, "version", c->version, sizeof c->version); inf_value(inf, "author", c->author, sizeof c->author);
+            inf_value(inf, "category", c->category, sizeof c->category); inf_value(inf, "main", c->main, sizeof c->main);
+            inf_value(inf, "min", c->min, sizeof c->min); inf_value(inf, "opens", c->opens, sizeof c->opens);
+            inf_value(inf, "net", v, sizeof v); c->net = v[0] == '1';
+            inf_value(inf, "kind", v, sizeof v); c->kind = !strcmp(v, "native") ? K_NATIVE : K_PYTHON;
+        }
+        g_err[0] = 0;
+        if (!ip || !applib_id_ok(c->id) || !c->name[0] || !applib_file_ok(c->main)) vga_puts("That is not a package made with the HavenDOS SDK.\n");
+        else if (too_new(c)) { vga_puts("It needs HavenDOS "); vga_puts(c->min); vga_puts(".\n"); }
+        else {
+            vga_puts(c->name); vga_puts(" "); vga_puts(c->version); vga_puts(" by "); vga_puts(c->author);
+            vga_puts("\nNobody checked this package. ");
+            vga_puts(c->kind == K_NATIVE ? "It can do anything on this computer.\n" : "It runs in the Python sandbox.\n");
+            vga_puts("Install it only if you made it or trust who did. Install? (y/n) ");
+            int k = keyboard_waitchar();
+            vga_puts(k == 'y' || k == 'Y' ? "y\n" : "n\n");
+            if (k == 'y' || k == 'Y') {
+                if (unpack(c, b, n)) { vga_puts(g_err); vga_puts("\n"); }
+                else { applib_scan(); vga_puts(c->name); vga_puts(" is installed: it is in Start.\n"); }
+            }
+        }
+    } else vga_puts("Not enough memory.\n");
+    if (c) kfree(c);
+    if (b) pmm_free_contig(b, pages);
+}
+
+/* app [list | search <word> | install <id> | remove <id> | update [<id>] |
+   open <id>] -- the same catalogue, checks and folders as the window. */
+void app_shell_cmd(const char *verb, const char *arg)
+{
+    applib_scan();
+    if (!verb[0] || !strcmp(verb, "installed")) {
+        if (!g_nin) vga_puts("No apps installed. `app list` shows what there is.\n");
+        for (int i = 0; i < g_nin; i++) put_row(g_in[i].id, g_in[i].name, g_in[i].version, g_in[i].category);
+        return;
+    }
+    int k = arg[0] ? inst_find(arg) : -1;
+    if (!strcmp(verb, "remove")) {
+        if (k < 0) { vga_puts("That app is not installed: `app` lists the ones that are.\n"); return; }
+        char name[28]; strcpy(name, g_in[k].name);
+        uninstall(arg); applib_scan();
+        vga_puts(name); vga_puts(" is removed.\n");
+        return;
+    }
+    if (!strcmp(verb, "open")) {
+        if (k < 0 || k >= g_nrun) vga_puts("That app is not installed: `app` lists the ones that are.\n");
+        else if (desktop_open_app(g_in[k].regid) < 0) vga_puts("Apps open on the desktop.\n");
+        return;
+    }
+    if (!strcmp(verb, "add") && arg[0]) { cmd_add(arg); return; }
+    int ls = !strcmp(verb, "list"), se = !strcmp(verb, "search"), in = !strcmp(verb, "install"), up = !strcmp(verb, "update");
+    if ((!ls && !se && !in && !up) || ((se || in) && !arg[0])) {
+        vga_puts("app                 the installed apps\napp list            everything in the App Library\n"
+                 "app search <word>\napp install <id>\napp update [<id>]\napp remove <id>\napp open <id>\n"
+                 "app add <file.hap>  a package from a disk\n");
+        return;
+    }
+    if (load_catalog()) { vga_puts(g_err); vga_puts("\n"); return; }
+    if (ls || se) {
+        int shown = 0;
+        for (int i = 0; i < g_nc; i++) {
+            ce_t *c = &g_c[i];
+            if (se && !ci_contains(c->name, arg) && !ci_contains(c->summary, arg) && !ci_contains(c->id, arg)) continue;
+            char what[96];
+            cat2(what, too_new(c) ? "needs a newer HavenDOS" : has_update(c) ? "update ready" : inst_find(c->id) >= 0 ? "installed" : c->summary, "", sizeof what);
+            put_row(c->id, c->name, c->version, what);
+            shown++;
+        }
+        if (!shown) vga_puts("Nothing matches that.\n");
+        return;
+    }
+    if (up && !arg[0]) {
+        int n = 0;
+        for (int i = 0; i < g_nc; i++) if (has_update(&g_c[i]) && !too_new(&g_c[i])) { n++; if (cmd_get(&g_c[i], 1)) return; }
+        if (!n) vga_puts("Every app is up to date.\n");
+        return;
+    }
+    ce_t *c = cat_find(arg);
+    if (!c) { vga_puts("There is no app with that id: `app list` shows them.\n"); return; }
+    if (too_new(c)) { vga_puts("It needs HavenDOS "); vga_puts(c->min); vga_puts(": run `update` first.\n"); return; }
+    if (k >= 0 && !has_update(c)) { vga_puts("It is installed, and up to date.\n"); return; }
+    if (k < 0 && c->net) vga_puts("This app uses the internet.\n");
+    cmd_get(c, k >= 0);
+}

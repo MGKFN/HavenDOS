@@ -46,6 +46,7 @@ PORT = 18093
 # workflow's secret HAVENDOS_SIGN_KEY.
 TEST_SEED = "7e" * 32
 COLS, ROWS = 128, 50
+ONLY = ("hello", "dice")             # apps_0920.py empties this and tests them all
 results = []
 
 
@@ -74,6 +75,10 @@ def build(www, seed, extra_app=True):
     if os.path.exists(apps):
         shutil.rmtree(apps)
     shutil.copytree(os.path.join(ROOT, "apps"), apps)
+    if ONLY:                              # the cards are chosen by position
+        for a in os.listdir(apps):
+            if a not in ONLY and os.path.isdir(os.path.join(apps, a)):
+                shutil.rmtree(os.path.join(apps, a))
     # the ISO under test may still carry the last release's number
     for a in os.listdir(apps):
         j = os.path.join(apps, a, "app.json")
@@ -101,7 +106,7 @@ def build(www, seed, extra_app=True):
     # build_catalog reads ROOT/apps; point it at the copy
     code = ("import sys,runpy; sys.argv=['b','%s'];"
             "import importlib.util as u; s=u.spec_from_file_location('b','%s/tools/apps/build_catalog.py');"
-            "m=u.module_from_spec(s); s.loader.exec_module(m); m.APPS='%s'; m.main()") % (www, ROOT, apps)
+            "m=u.module_from_spec(s); s.loader.exec_module(m); m.APPS='%s'; m.vernum=lambda v:(9,); m.main()") % (www, ROOT, apps)
     subprocess.check_call([sys.executable, "-c", code], env=env, stdout=subprocess.DEVNULL)
 
 

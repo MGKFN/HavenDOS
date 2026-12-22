@@ -1016,17 +1016,19 @@ const cmddoc_t cmddb[] = {
       NULL,
       "update" },
 
-    { "bpkg", NULL, CDB_DISKS,
-      "bpkg list\nbpkg install|remove|info <id>\nbpkg update\n"
-      "bpkg server <url>",
-      "The package manager",
-      "list shows the packages and which are installed. install and "
-      "remove add or take away one; info describes it. update fetches "
-      "the package index from the server, and server changes where that "
-      "is.",
-      "bpkg list\twhat there is\n"
-      "bpkg install h-lang\tthe H language",
-      "h" },
+    { "app", "bpkg", CDB_DISKS,
+      "app [list]\napp search <word>\napp install|remove|open <id>\n"
+      "app update [<id>]\napp add <file.hap>",
+      "The App Library",
+      "Alone, it shows the apps you installed; list shows everything in "
+      "the App Library, search looks for a word. install downloads an app "
+      "and puts it in Start, remove takes it away with the files it saved, "
+      "and update brings one app, or all of them, up to date. Every "
+      "download is checked against a signed catalogue. add installs a "
+      "package you made with the SDK from a disk, and asks first.",
+      "app list\twhat there is\n"
+      "app install doom\tget DOOM",
+      "open" },
 
     { "fat32", NULL, CDB_DISKS,
       "fat32\nfat32 ls <n>[:dir]\nfat32 cat <n>:<path>",

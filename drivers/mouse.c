@@ -184,9 +184,19 @@ static int g_ptr_wanted;
 void mouse_note_typing(void){ g_ptr_wanted = 0; }
 int  mouse_pointer_wanted(void){ return g_ptr_wanted; }
 
+/* v0.9.20: how far the mouse itself moved since the last call, wherever
+   the pointer is -- games turn with it (shell/nativeapp.c) */
+static int g_mot_x, g_mot_y;
+void mouse_take_motion(int *dx, int *dy)
+{
+    *dx = g_mot_x; *dy = g_mot_y;
+    g_mot_x = g_mot_y = 0;
+}
+
 static void mouse_apply(int raw_dx, int raw_dy, int new_btn)
 {
     int dx, dy, nx, dnx, ny, dny;
+    g_mot_x += raw_dx; g_mot_y += raw_dy;
 
     if(raw_dx || raw_dy || new_btn != mouse_btn_prev) g_ptr_wanted = 1;
 

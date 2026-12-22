@@ -1,0 +1,11 @@
+{
+  "name": "Pinball",
+  "version": "1.0.0",
+  "author": "Tech Haven",
+  "category": "Games",
+  "summary": "The harbour table: buoys, a lighthouse, three balls",
+  "description": "A pinball table at a harbour by night.\nHit the buoys, sink the four boats, and roll through B-A-Y at the top to raise the multiplier. Three visits to the lighthouse bring a storm: three balls at once.\nLeft and Right arrows (or Z and M) are the flippers, hold Down or Space to pull the plunger, Up nudges the table. Nudge it too much and it tilts. F11 for the full screen.",
+  "kind": "native",
+  "permissions": [],
+  "min_havendos": "0.9.20"
+}

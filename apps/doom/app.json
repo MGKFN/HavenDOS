@@ -1,0 +1,14 @@
+{
+  "name": "DOOM",
+  "version": "1.0.0",
+  "author": "id Software and Tech Haven",
+  "category": "Games",
+  "summary": "The 1993 classic: the whole first episode",
+  "description": "Knee-Deep in the Dead, the nine levels of the shareware version 1.9, with sound effects and music.\nArrows or WASD walk and turn, Ctrl or the mouse button shoots, Space opens doors, Shift runs, Esc is the menu.\nF11 is full screen.\nThe program is free software (GPL 2): its source is in apps/doom/src of the HavenDOS repository. The game's data is id Software's shareware DOOM1.WAD, unchanged.",
+  "kind": "native",
+  "permissions": [],
+  "min_havendos": "0.9.20",
+  "build": {
+    "cflags": ["-DHAVENDOS", "-DCMAP256", "-DDOOMGENERIC_RESX=320", "-DDOOMGENERIC_RESY=200", "-DFEATURE_SOUND", "-DNORMALUNIX", "-DLINUX", "-w", "-fno-strict-aliasing", "-fwrapv"]
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "Chess",
+  "version": "1.0.0",
+  "author": "Tech Haven",
+  "category": "Games",
+  "summary": "Against the computer, or two at one board",
+  "description": "Chess with all its rules: castling, en passant, promotion, and a draw by repetition or after fifty moves.\nFour levels, from one that slips now and then to one that thinks four seconds about a move. Or play with two at one keyboard.\nDrag a piece, or click it and then where it goes. Undo as far as you like; a game you close is there when you come back.",
+  "kind": "native",
+  "permissions": [],
+  "min_havendos": "0.9.20"
+}

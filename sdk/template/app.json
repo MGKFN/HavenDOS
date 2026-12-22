@@ -1,0 +1,11 @@
+{
+  "name": "My App",
+  "version": "1.0.0",
+  "author": "You",
+  "category": "Apps",
+  "summary": "One line that says what it does",
+  "description": "More about it.\nAs many lines as you like.",
+  "kind": "native",
+  "permissions": [],
+  "min_havendos": "0.9.20"
+}

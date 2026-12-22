@@ -401,7 +401,7 @@ static void tab_collect(const char *name, int is_dir, uint32_t size){
    neither is something anyone tab-completes. */
 static const char *shell_cmds[]={
     "2048","breakout","convert","memory","notes","stopwatch","tictactoe","ttt",
-    "adduser","alias","ascii-art","banner","base64","beep","boot","bpkg",
+    "adduser","alias","app","ascii-art","banner","base64","beep","boot","bpkg",
     "calc","calendar","cat","cd","chat","chmod","chown","clear",
     "bootmenu","cls","color","copy","cowsay","cp","crash","curl","dashboard","date",
     "del","deluser","df","diff","dir","disk","dmesg","dns",
@@ -3315,18 +3315,14 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         cmd_rollback();
     }
 
+    /* v0.9.20: the App Library from the prompt (shell/applib.c). The
+       package manager it replaces answers with where things went. */
+    else if(!strcmp(cmd,"app")){
+        extern void app_shell_cmd(const char *verb, const char *arg);
+        app_shell_cmd(arg1,arg2);
+    }
     else if(!strcmp(cmd,"bpkg")){
-        extern void bpkg_shell_cmd(const char*);
-        /* Reconstruct full args string */
-        char bpkg_args[64]="";
-        if(arg1[0]){
-            strncpy(bpkg_args,arg1,32);
-            if(arg2[0]){
-                strncat(bpkg_args," ",sizeof(bpkg_args)-1-strlen(bpkg_args));
-                strncat(bpkg_args,arg2,sizeof(bpkg_args)-1-strlen(bpkg_args));
-            }
-        }
-        bpkg_shell_cmd(bpkg_args);
+        vga_puts("Packages are apps now: `app list` shows them, `app install <id>` gets one.\n");
     }
 
     else if(!strcmp(cmd,"boot")||!strcmp(cmd,"h")||!strcmp(cmd,"hplusplus")){

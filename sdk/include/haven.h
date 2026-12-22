@@ -1,0 +1,139 @@
+/* haven.h -- everything a HavenDOS app can do (SDK, v0.9.20).
+ *
+ *     #include <haven.h>
+ *
+ *     int main(void)
+ *     {
+ *         hv_input in;
+ *         int n = 0;
+ *         while (hv_frame(&in)) {                 // 0 once the window is closed
+ *             hv_theme t = hv_get_theme();
+ *             hv_clear(t.bg);
+ *             hv_text(20, 20, "Hello", 28, 1, t.text, t.bg);
+ *             if (hv_button(20, 70, 140, 36, "Click me", 1)) n++;
+ *             hv_textf(20, 120, 0, 0, t.muted, t.bg, "%d clicks", n);
+ *         }                                        // the next hv_frame shows it
+ *         return 0;
+ *     }
+ *
+ * Every frame draws the whole window again, from top to bottom. A control
+ * (hv_button ...) draws itself and says at once whether it was used.
+ * Colours are 0xRRGGBB. A text size of 0 is the system's own size.
+ *
+ * The C library that comes with it (sdk/include/c) has the usual string.h,
+ * stdlib.h, stdio.h and math.h; fopen() works on the app's own files. */
+#ifndef HAVEN_H
+#define HAVEN_H
+
+#include <haven_abi.h>
+#include <stdarg.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef haven_input_t hv_input;
+typedef haven_theme_t hv_theme;
+typedef haven_date_t  hv_date;
+
+extern const haven_abi_t *hv_sys;           /* the system's own table */
+
+/* Ask for a bigger stack than 256 KB: HV_STACK(1024 * 1024); in one file */
+typedef struct { char magic[8]; uint32_t bytes; } hv_stack_t;
+extern const hv_stack_t hv_stack_note;
+#define HV_STACK(n) const hv_stack_t hv_stack_note = { { 'H', 'V', 'S', 'T', 'A', 'C', 'K', ':' }, (n) }
+
+/* ── the window ── */
+/* Shows what was drawn, waits for something to happen (a key, the mouse,
+   or about half a second), and starts a new frame. */
+static inline int  hv_frame(hv_input *in)   { return hv_sys->frame(in, 1); }
+/* The same without waiting, 60 times a second: for games. */
+static inline int  hv_tick(hv_input *in)    { return hv_sys->frame(in, 0); }
+/* The same without any pause, for a program that keeps its own time. */
+static inline int  hv_poll(hv_input *in)    { return hv_sys->frame(in, -1); }
+/* The pixels: w * h of 0x00RRGGBB, good until the next frame */
+static inline uint32_t *hv_canvas(int *w, int *h) { return hv_sys->canvas((int32_t *)w, (int32_t *)h); }
+static inline int  hv_width(void)           { int32_t w, h; hv_sys->canvas(&w, &h); return w; }
+static inline int  hv_height(void)          { int32_t w, h; hv_sys->canvas(&w, &h); return h; }
+static inline void hv_fullscreen(int on)    { hv_sys->fullscreen(on); }
+/* The keys themselves, going down and up: HV_SC_... Call until it says 0. */
+static inline int  hv_key_event(int *code, int *down) { return hv_sys->key_event((int32_t *)code, (int32_t *)down); }
+/* How far the mouse moved since the last call, even at the screen's edge */
+static inline void hv_mouse_motion(int *dx, int *dy)  { hv_sys->mouse_motion((int32_t *)dx, (int32_t *)dy); }
+
+/* ── drawing ── */
+static inline hv_theme hv_get_theme(void)   { hv_theme t; hv_sys->theme(&t); return t; }
+static inline void hv_fill(int x, int y, int w, int h, uint32_t c) { hv_sys->fill(x, y, w, h, c); }
+static inline void hv_clear(uint32_t c)     { hv_sys->fill(0, 0, 32767, 32767, c); }
+static inline void hv_round(int x, int y, int w, int h, int r, uint32_t c) { hv_sys->round(x, y, w, h, r, c); }
+/* fg on bg: say what colour is behind the text, so its edges are smooth */
+static inline void hv_text(int x, int y, const char *s, int size, int bold, uint32_t fg, uint32_t bg) { hv_sys->text(x, y, s, size, bold, fg, bg, 0); }
+/* cut off with ... when wider than maxw */
+static inline void hv_text_max(int x, int y, const char *s, int size, int bold, uint32_t fg, uint32_t bg, int maxw) { hv_sys->text(x, y, s, size, bold, fg, bg, maxw); }
+void hv_textf(int x, int y, int size, int bold, uint32_t fg, uint32_t bg, const char *fmt, ...) __attribute__((format(printf, 7, 8)));
+void hv_text_center(int x, int y, int w, const char *s, int size, int bold, uint32_t fg, uint32_t bg);
+static inline int  hv_text_w(const char *s, int size, int bold) { return hv_sys->text_w(s, size, bold); }
+static inline int  hv_text_h(int size)      { return hv_sys->text_h(size); }
+void hv_line(int x0, int y0, int x1, int y1, uint32_t c);
+void hv_circle(int cx, int cy, int r, uint32_t c);      /* filled, smooth edge */
+
+/* A picture: a PNG among the app's files, or pixels of your own
+   (0xAARRGGBB, w * h). hv_image_load gives 0 if it cannot. */
+typedef struct { int w, h; uint32_t *px; } hv_image;
+hv_image *hv_image_load(const char *file);
+void hv_image_free(hv_image *im);
+/* the same picture in another size, smooth; keep it, making one takes time */
+hv_image *hv_image_scaled(const hv_image *im, int w, int h);
+void hv_draw(const hv_image *im, int x, int y);
+void hv_draw_part(const hv_image *im, int sx, int sy, int sw, int sh, int x, int y);
+void hv_draw_scaled(const hv_image *im, int x, int y, int w, int h);
+
+/* ── controls: 1 when used this frame ── */
+static inline int  hv_button(int x, int y, int w, int h, const char *label, int primary) { return hv_sys->button(x, y, w, h, label, primary, 1); }
+static inline int  hv_button_off(int x, int y, int w, int h, const char *label) { return hv_sys->button(x, y, w, h, label, 0, 0); }
+static inline int  hv_toggle(int x, int y, int w, int h, const char *label, int *on) { return hv_sys->toggle(x, y, w, h, label, (int32_t *)on); }
+static inline int  hv_checkbox(int x, int y, int w, int h, const char *label, int *on) { return hv_sys->checkbox(x, y, w, h, label, (int32_t *)on); }
+static inline int  hv_textfield(int x, int y, int w, int h, char *buf, int cap, int *focus, const char *hint) { return hv_sys->textfield(x, y, w, h, buf, cap, (int32_t *)focus, hint); }
+static inline int  hv_list(int x, int y, int w, int h, const char *const *items, int n, int *sel, int *top) { return hv_sys->list(x, y, w, h, items, n, (int32_t *)sel, (int32_t *)top, 1); }
+static inline void hv_progress(int x, int y, int w, int h, int percent) { hv_sys->progress(x, y, w, h, percent); }
+/* These two wait for an answer: call them, then start a new frame. */
+static inline int  hv_menu(int x, int y, const char *const *items, int n) { return hv_sys->menu(x, y, items, n); }   /* the item, or -1 */
+static inline int  hv_dialog(const char *title, const char *msg, const char *const *buttons, int n) { return hv_sys->dialog(title, msg, buttons, n); }
+static inline void hv_message(const char *title, const char *msg) { hv_sys->dialog(title, msg, 0, 0); }
+static inline void hv_toast(const char *msg) { hv_sys->toast(msg, 0); }
+
+/* ── time and chance ── */
+static inline uint32_t hv_ms(void)          { return hv_sys->ms(); }
+static inline void hv_sleep(uint32_t ms)    { hv_sys->sleep(ms); }
+static inline hv_date hv_now(void)          { hv_date d; hv_sys->date(&d); return d; }
+static inline int  hv_random(int n)         { return n > 0 ? (int)(hv_sys->entropy() % (uint32_t)n) : 0; }   /* 0 .. n-1 */
+
+/* ── files: names like "save.dat", no folders. What the app was installed
+      with can be read; what it writes goes to its own DATA folder. ── */
+static inline int  hv_file_size(const char *name) { return hv_sys->file_size(name); }                         /* -1: no such file */
+static inline int  hv_read(const char *name, void *buf, uint32_t cap) { return hv_sys->file_read(name, buf, cap); }   /* bytes, or -1 */
+static inline int  hv_write(const char *name, const void *buf, uint32_t n) { return hv_sys->file_write(name, buf, n); }
+static inline int  hv_delete(const char *name) { return hv_sys->file_remove(name); }
+void *hv_load(const char *name, int *size);         /* the whole file, malloc()ed, with a 0 after it */
+/* the document the app was opened with ("opens" in app.json) */
+static inline int  hv_opened(char *name, int cap) { return hv_sys->opened_name(name, cap); }
+static inline int  hv_opened_size(void)     { return hv_sys->opened_read(0, 0); }
+static inline int  hv_opened_read(void *buf, uint32_t cap) { return hv_sys->opened_read(buf, cap); }
+
+/* ── the rest ── */
+static inline int  hv_copy(const char *s, int n)  { return hv_sys->copy(s, n); }
+static inline int  hv_paste(char *buf, int cap)   { return hv_sys->paste(buf, cap); }
+/* Sound: 16-bit stereo pairs. Write a little more than plays until the
+   next frame; hv_audio_queued says how many frames still wait. */
+static inline int  hv_audio_open(int rate)  { return hv_sys->audio_open(rate); }
+static inline int  hv_audio_write(const int16_t *lr, int frames) { return hv_sys->audio_write(lr, frames); }
+static inline int  hv_audio_queued(void)    { return hv_sys->audio_queued(); }
+static inline void hv_audio_close(void)     { hv_sys->audio_close(); }
+/* The body's length, or < 0. Needs "permissions": ["net"] in app.json. */
+static inline int  hv_http_get(const char *url, void *buf, uint32_t cap) { return hv_sys->http_get(url, buf, cap); }
+void hv_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));    /* to dmesg */
+
+#ifdef __cplusplus
+}
+#endif
+#endif

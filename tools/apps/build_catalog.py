@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """tools/apps/build_catalog.py -- the App Library's catalogue (v0.9.19).
 
-Reads every app in apps/<id>/ (app.json, its .py files, icon.png and any
+Reads every app in apps/<id>/ (app.json, its program, icon.png and any
 other files), checks it, and writes into OUT:
 
     catalog.txt          what the App Library lists (format below)
@@ -14,6 +14,12 @@ other files), checks it, and writes into OUT:
     python3 tools/apps/build_catalog.py OUT [--check]
 
 --check only validates (pull requests): nothing is signed.
+
+Three kinds of package ("kind" in app.json, v0.9.20):
+    python     the files as they are; "main" is a .py (the default)
+    native     src/ is built here with sdk/hvbuild.py, for 32 and 64-bit;
+               src/ itself is not in the package
+    firmware   .bin files for a driver, installed into /FIRMWARE
 
 The App Library (shell/applib.c) trusts only a catalogue signed by the key
 in include/update_key.h, and only packages and icons whose size and
@@ -33,6 +39,8 @@ catalog.txt, one "key value" a line:
     summary One line for the list
     desc A line of the description (repeated)
     perm net
+    kind native                       (none: python)
+    opens png bmp                     (file types; firmware: its .bin files)
     min 0.9.19
     main main.py
     size 1234
@@ -56,13 +64,15 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 APPS = os.path.join(ROOT, "apps")
+sys.path.insert(0, os.path.join(ROOT, "sdk"))
 
 ID_RE = re.compile(r"^[a-z][a-z0-9]{0,7}$")              # a folder name on FAT16 too
 FILE_RE = re.compile(r"^[a-z0-9_-]{1,8}(\.[a-z0-9]{1,3})?$")  # 8.3, lower case
 VER_RE = re.compile(r"^\d+(\.\d+){0,3}$")
-CATS = ("Apps", "Games", "Media", "System")
+CATS = ("Apps", "Games", "Media", "System", "Drivers")
+KINDS = ("python", "native", "firmware")
 PERMS = ("net",)
-MAX_APP = 4 * 1024 * 1024
+MAX_APP = 40 * 1024 * 1024
 
 
 class Bad(Exception):
@@ -126,18 +136,41 @@ def load_app(aid):
             raise Bad("permissions: only " + ", ".join(PERMS))
     a["perms"] = sorted(set(perms))
     a["min"] = one_line(meta.get("min_havendos", "0.9.19.1"), "min_havendos", 15)
-    a["main"] = meta.get("main", "main.py")
+    a["kind"] = meta.get("kind", "python")
+    if a["kind"] not in KINDS:
+        raise Bad("kind: one of " + ", ".join(KINDS))
+    if (a["kind"] == "firmware") != (a["category"] == "Drivers"):
+        raise Bad("category Drivers is for firmware packages, and only them")
+    if a["kind"] != "python" and vernum(a["min"]) < (0, 9, 20):
+        raise Bad("min_havendos: %s packages need 0.9.20" % a["kind"])
+    a["main"] = meta.get("main", "main.py") if a["kind"] == "python" else "app32.hx"
+    a["opens"] = meta.get("opens", [])
+    if any(not re.match(r"^[a-z0-9]{1,4}$", o) for o in a["opens"]) or len(" ".join(a["opens"])) > 31:
+        raise Bad("opens: file endings like [\"png\", \"bmp\"], 31 characters in all")
     files = {}
     for f in sorted(os.listdir(d)):
         p = os.path.join(d, f)
         if f == "app.json":
+            continue
+        if f in ("src", "build") and os.path.isdir(p) and a["kind"] == "native":
             continue
         if os.path.isdir(p):
             raise Bad("%s: no folders inside an app (yet)" % f)
         if not FILE_RE.match(f):
             raise Bad("%s: file names are 8.3, lower case (like main.py, game.py, tiles.png)" % f)
         files[f] = open(p, "rb").read()
-    if a["main"] not in files or not a["main"].endswith(".py"):
+    if a["kind"] == "native":
+        import hvbuild
+        try:
+            files.update(hvbuild.build(d, os.path.join(d, "build"), quiet=True))
+        except hvbuild.BuildError as e:
+            raise Bad(str(e))
+    elif a["kind"] == "firmware":
+        fw = sorted(f[:-4] for f in files if f.endswith(".bin"))
+        if not fw or len(" ".join(fw)) > 31:
+            raise Bad("a firmware package holds one to three .bin files")
+        a["opens"], a["main"] = fw, fw[0] + ".bin"
+    elif a["main"] not in files or not a["main"].endswith(".py"):
         raise Bad("main %s: no such .py file" % a["main"])
     if "icon.png" not in files:
         raise Bad("icon.png: every app needs one (256x256 PNG)")
@@ -151,9 +184,13 @@ def load_app(aid):
             except Exception as e:
                 raise Bad("%s: %s" % (f, e))
     if sum(len(b) for b in files.values()) > MAX_APP:
-        raise Bad("an app is 4 MB at most")
+        raise Bad("an app is 40 MB at most")
     a["files"] = files
     return a
+
+
+def vernum(v):
+    return tuple(int(x) for x in v.split("."))
 
 
 def hap(files):
@@ -200,6 +237,10 @@ def main():
                   "author " + a["author"], "category " + a["category"], "summary " + a["summary"]]
         lines += ["desc " + l for l in a["desc"]]
         lines += ["perm " + p for p in a["perms"]]
+        if a["kind"] != "python":
+            lines += ["kind " + a["kind"]]
+        if a["opens"]:
+            lines += ["opens " + " ".join(a["opens"])]
         lines += ["min " + a["min"], "main " + a["main"],
                   "size %d" % len(pkg), "sha512 " + hashlib.sha512(pkg).hexdigest(), "pkg " + pname,
                   "icon " + iname, "iconsize %d" % len(icon), "iconsha " + hashlib.sha512(icon).hexdigest(),

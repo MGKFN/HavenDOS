@@ -145,6 +145,8 @@ static int name_ok(const char *s, int slashes)
     return n < 40;
 }
 
+int haven_name_ok(const char *s, int slashes) { return name_ok(s, slashes); }   /* v0.9.20: shell/nativeapp.c */
+
 /* For imports and the main file (havendos_port.c). 0: not allowed. */
 int haven_resolve(char *full, const char *name)
 {
@@ -282,10 +284,8 @@ static void round_rect(prect_t q, int r, uint32_t c)
     if (r * 2 > q.h) r = q.h / 2;
     if (r < 0) r = 0;
     c &= 0xFFFFFFu;
-    for (int yy = q.y; yy < q.y + q.h; yy++) {
-        if (yy < 0 || yy >= ch) continue;
-        for (int xx = q.x; xx < q.x + q.w; xx++) {
-            if (xx < 0 || xx >= cw) continue;
+    for (int yy = q.y < 0 ? 0 : q.y; yy < q.y + q.h && yy < ch; yy++) {
+        for (int xx = q.x < 0 ? 0 : q.x; xx < q.x + q.w && xx < cw; xx++) {
             int cx, cy;
             if (xx < q.x + r) cx = q.x + r; else if (xx >= q.x + q.w - r) cx = q.x + q.w - r - 1; else cx = -1;
             if (yy < q.y + r) cy = q.y + r; else if (yy >= q.y + q.h - r) cy = q.y + q.h - r - 1; else cy = -1;
@@ -306,6 +306,8 @@ static void round_rect(prect_t q, int r, uint32_t c)
         }
     }
 }
+
+void haven_round(int x, int y, int w, int h, int r, uint32_t c) { prect_t q = { x, y, w, h }; round_rect(q, r, c); }   /* v0.9.20: shell/nativeapp.c */
 
 /* panel(x, y, w, h, color=None, radius=None): a rounded box, the theme's
    panel colour and corner by default */

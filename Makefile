@@ -899,6 +899,17 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tuh tests/test_usbhid.c && \
 	  python3 tools/run_suite.py --name test_usbhid --min 49 -- /tmp/hd_tuh
+	@echo "── test_apploader ─────────────────────────"
+	@echo "  native apps: the loader, and an app built with the SDK, 32 and 64-bit"
+	@python3 sdk/hvbuild.py tests/sdkapp > /tmp/hd_sdkapp.log || { cat /tmp/hd_sdkapp.log; exit 1; }
+	@for m in 32 64; do $(TESTCC) -m$$m -Iinclude -Isdk/include -o /tmp/hd_tapl$$m tests/test_apploader.c && \
+	  python3 tools/run_suite.py --name test_apploader$$m --min 8 -- /tmp/hd_tapl$$m || exit 1; done
+	@echo "── test_chess, test_pinball ───────────────"
+	@echo "  the rules of apps/chess, and apps/pinball's table played 60 times"
+	@$(TESTCC) -O2 -Wall -o /tmp/hd_tchess tests/test_chess.c apps/chess/src/engine.c && \
+	  python3 tools/run_suite.py --name test_chess --min 9 -- /tmp/hd_tchess
+	@$(TESTCC) -O2 -Wall -o /tmp/hd_tpin tests/test_pinball.c apps/pinball/src/table.c -lm && \
+	  python3 tools/run_suite.py --name test_pinball --min 60 -- /tmp/hd_tpin
 	@echo "── test_usbmux ────────────────────────────"
 	@echo "  the Apple Mobile Device channel, against a device that speaks it"
 	@$(TESTCC) -no-pie -Iinclude \

@@ -145,9 +145,39 @@ static int usage_to_key(uint8_t u, uint8_t mods)
    holding shift work rather than producing a stream of nothing. */
 #define MOD_GUI  0x88u      /* bit 3 left GUI, bit 7 right GUI */
 
+/* v0.9.20: a USB usage as the set 1 scan code of the same key (bit 7: an
+   E0 key), for kbd_raw_put(). 0: a key set 1 has no use for here. */
+extern void kbd_raw_put(int code, int down);
+static const uint8_t usage_sc[0x66] = {
+    0,0,0,0, 0x1E,0x30,0x2E,0x20,0x12,0x21,0x22,0x23,0x17,0x24,0x25,0x26,0x32,0x31,0x18,0x19,   /* a..p */
+    0x10,0x13,0x1F,0x14,0x16,0x2F,0x11,0x2D,0x15,0x2C,                                          /* q..z */
+    0x02,0x03,0x04,0x05,0x06,0x07,0x08,0x09,0x0A,0x0B,                                          /* 1..0 */
+    0x1C,0x01,0x0E,0x0F,0x39,0x0C,0x0D,0x1A,0x1B,0x2B,0x2B,0x27,0x28,0x29,0x33,0x34,0x35,0x3A,
+    0x3B,0x3C,0x3D,0x3E,0x3F,0x40,0x41,0x42,0x43,0x44,0x57,0x58,                                /* F1..F12 */
+    0xB7,0x46,0, 0xD2,0xC7,0xC9,0xD3,0xCF,0xD1, 0xCD,0xCB,0xD0,0xC8,                            /* PrtSc .. up */
+    0x45,0xB5,0x37,0x4A,0x4E,0x9C,0x4F,0x50,0x51,0x4B,0x4C,0x4D,0x47,0x48,0x49,0x52,0x53,       /* the number pad */
+    0x56,0xDD };
+static const uint8_t mod_sc[8] = { 0x1D, 0x2A, 0x38, 0xDB, 0x9D, 0x36, 0xB8, 0xDC };
+static void raw_report(const uint8_t *last, const uint8_t *r)
+{
+    for (int b = 0; b < 8; b++)
+        if ((last[0] ^ r[0]) & (1 << b)) kbd_raw_put(mod_sc[b], (r[0] >> b) & 1);
+    if (r[2] == 1) return;                         /* too many keys: this report says nothing */
+    for (int pass = 0; pass < 2; pass++) {         /* ups first */
+        const uint8_t *a = pass ? r : last, *o = pass ? last : r;
+        for (int i = 2; i < 8; i++) {
+            int there = 0;
+            if (a[i] < 4 || a[i] >= sizeof usage_sc || !usage_sc[a[i]]) continue;
+            for (int j = 2; j < 8; j++) if (o[j] == a[i]) there = 1;
+            if (!there) kbd_raw_put(usage_sc[a[i]], pass);
+        }
+    }
+}
+
 static void keyboard_report(hid_t *h, const uint8_t *r)
 {
     int i, j;
+    raw_report(h->last, r);
 
     /* ── the Windows key, which is a MODIFIER here ────────────────────
        On PS/2 it arrives as E0 5B and goes through the scancode table

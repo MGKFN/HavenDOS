@@ -73,6 +73,32 @@ static void push_key(int c){
    takes from the table below rather than inventing its own. */
 void keyboard_inject(int c){ push_key(c); }
 
+/* ── v0.9.20: THE KEYS THEMSELVES, DOWN AND UP ────────────────────────
+   Everything above this driver gets characters, and repeats while a key
+   is held. A game needs to know that a key is DOWN and when it comes UP,
+   several at once. While an app asks for it (shell/nativeapp.c), every
+   key also goes into this ring as a set 1 scan code (bit 7 set for the
+   E0 keys) and an up/down flag -- as well as, not instead of, the
+   character. usb/hid.c feeds the same ring from its reports. */
+#define RAW_N 64u
+static volatile uint16_t raw_q[RAW_N];
+static volatile uint32_t raw_w, raw_r;
+static int raw_users;
+int  kbd_raw_start(void){ if(!raw_users++) raw_r = raw_w; return raw_users; }
+void kbd_raw_stop(void){ if(raw_users > 0) raw_users--; }
+void kbd_raw_put(int code, int down){
+    if(!raw_users) return;
+    if(raw_w - raw_r >= RAW_N) raw_r++;            /* the oldest goes */
+    raw_q[raw_w % RAW_N] = (uint16_t)((code & 0xFF) | (down ? 0x100 : 0));
+    raw_w++;
+}
+int  kbd_raw_get(int *code, int *down){
+    if(raw_r == raw_w) return 0;
+    uint16_t v = raw_q[raw_r % RAW_N]; raw_r++;
+    *code = v & 0xFF; *down = v >> 8;
+    return 1;
+}
+
 static void process_sc(uint8_t sc){
     if(sc==0xE0){e0=1;return;}
     /* 0xFA=ACK, 0xFF=reset, 0x00=error - discard these.
@@ -81,6 +107,8 @@ static void process_sc(uint8_t sc){
     if(sc==0xFA||sc==0xFF||sc==0x00)return;
     int rel=(sc&0x80); sc&=0x7F;
     { extern void mouse_note_typing(void); if(!rel) mouse_note_typing(); }   /* v0.9.7.10 */
+    /* E0 2A / E0 36 are the fake shifts some keyboards wrap arrows in */
+    if(!(e0 && (sc==0x2A || sc==0x36))) kbd_raw_put(sc | (e0 ? 0x80 : 0), !rel);
     if(e0){
         e0=0;   /* always clear - even if we don't handle this e0 sequence */
         if(!rel){

@@ -111,7 +111,7 @@ static int COLX;                    /* where values start           */
 /* v0.9.19: in a pixel window the tabs below still "draw", but every
    line is kept in a list and painted by render_px() */
 enum { SX_HEAD, SX_KV, SX_TEXT, SX_BAR };
-typedef struct { uint8_t kind, col; int16_t x, y; char k[40]; char v[112]; uint32_t used, total; } sx_t;
+typedef struct { uint8_t kind, col; int16_t x, y; char k[96]; char v[112]; uint32_t used, total; } sx_t;
 #define SX_MAX 96
 static sx_t g_sx[SX_MAX]; static int g_nsx, g_px;
 static void sx_add(int kind, int x, int y, const char *k, const char *v, vga_color_t c){

@@ -156,7 +156,6 @@ static int cur_theme    = 0;
 #include "classic_ui.inc"
 /* v0.9.19.7: the table in use -- today's themes, or the Classic look's */
 static theme_t *tab(void){ return classic() ? classic_themes : themes; }
-static int g_extra_themes = 1;   /* v0.9.20: every theme is there (Kyan: "themes should be in the settings") */
 static int g_pattern_on   = 1;
 
 /* Old index (0.6 to 0.9.4) to the new theme most like it. */
@@ -194,7 +193,9 @@ theme_t    *ui_theme(void)          { return &tab()[cur_theme]; }
 int         ui_theme_base_count(void){ return classic() ? NCLASSIC_BASE : NTHEMES_BASE; }
 int         ui_theme_total(void)     { return classic() ? NCLASSIC_ALL : NTHEMES_ALL; }
 const theme_t *ui_theme_get(int n)  { return (n>=0&&n<ui_theme_total())?&tab()[n]:&tab()[0]; }
-static int nthemes_active(void){ return g_extra_themes ? ui_theme_total() : ui_theme_base_count(); }
+/* v0.9.20: every theme is there (Kyan: "themes should be in the settings");
+   the last eight, ten in the Classic look, waited for a package */
+static int nthemes_active(void){ return ui_theme_total(); }
 /* v0.9.7.8: the current theme's own colours, or the standard ones. */
 void ui_theme_apply_palette(void){
     const theme_t *t=ui_theme();
@@ -256,9 +257,6 @@ void ui_set_desk_pattern(int on){
     cfg_set_desk_pattern(g_pattern_on); cfg_save();
 }
 void ui_toggle_desk_pattern(void){ ui_set_desk_pattern(!g_pattern_on); }
-
-void ui_unlock_extra_themes(void)  { g_extra_themes=1; }
-int  ui_extra_themes_unlocked(void){ return g_extra_themes; }
 
 void ui_load_theme(void){
     extern int cfg_desk_pattern(void);

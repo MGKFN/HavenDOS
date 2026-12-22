@@ -459,6 +459,10 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tg2 tests/test_games2.c && \
 	  python3 tools/run_suite.py --name test_games2 --min 33 -- /tmp/hd_tg2
+	@echo "── test_convert ───────────────────────────"
+	@echo "  the Calculator's Convert: every pair of units, there and back"
+	@$(TESTCC) -Iinclude -w -o /tmp/hd_tcv tests/test_convert.c && \
+	  python3 tools/run_suite.py --name test_convert --min 40 -- /tmp/hd_tcv
 	@echo "── test_tiles ─────────────────────────────"
 	@$(TESTCC) -o /tmp/hd_tti tests/test_tiles.c && \
 	  python3 tools/run_suite.py --name test_tiles --min 64 -- /tmp/hd_tti

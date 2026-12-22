@@ -418,20 +418,23 @@ static void night_step(int d){
 }
 static int page_appearance(int k, int *sel){
     int nt=ui_theme_count();
-    int nrows=nt+5;                       /* themes, wallpaper, info strip, icon size, mode, night light */
+    /* themes, wallpaper, info strip, icon size, mode, night light. v0.9.20:
+       icon size and mode are the new desktop's: the Classic look has no rows
+       for them (it showed two that only said "-") */
+    int cl=boot_is_classic(), R_ICONS=cl?-1:nt+2, R_MODE=cl?-1:nt+3, R_NIGHT=cl?nt+2:nt+4;
+    int nrows=R_NIGHT+1;
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<nrows-1) (*sel)++;
     else if(*sel==nt && (k==KEY_LEFT||k==KEY_RIGHT)) wall_step(k==KEY_RIGHT?1:-1);
-    else if(*sel==nt+3 && (k==KEY_LEFT||k==KEY_RIGHT)) mode_toggle();
-    else if(*sel==nt+4 && (k==KEY_LEFT||k==KEY_RIGHT)) night_step(k==KEY_RIGHT?1:-1);
+    else if(*sel==R_MODE && (k==KEY_LEFT||k==KEY_RIGHT)) mode_toggle();
+    else if(*sel==R_NIGHT && (k==KEY_LEFT||k==KEY_RIGHT)) night_step(k==KEY_RIGHT?1:-1);
     else if(k=='\n'||k=='\r'||k==' '){
         if(*sel<nt){ ui_set_theme(*sel); settings_wall_follow(); say(VGA_LIGHT_GREEN,"Theme applied and saved."); }
         else if(*sel==nt) wall_step(1);
         else if(*sel==nt+1){ cfg_set_desk_info(!cfg_desk_info()); cfg_save(); say(VGA_LIGHT_GREEN,"Saved."); }
-        else if(*sel==nt+2 && boot_is_classic()) say(VGA_YELLOW,"Icon sizes are for the new desktop.");
-        else if(*sel==nt+2){ cfg_set_desk_small(!cfg_desk_small()); cfg_save();
+        else if(*sel==R_ICONS){ cfg_set_desk_small(!cfg_desk_small()); cfg_save();
                say(VGA_LIGHT_GREEN,cfg_desk_small()?"Small desktop icons: one row each.":"Large desktop icons."); }
-        else if(*sel==nt+3) mode_toggle();
+        else if(*sel==R_MODE) mode_toggle();
         else night_step(1);
     }
     else if(k) return 0;
@@ -458,9 +461,11 @@ static int page_appearance(int k, int *sel){
     g_row_next=nt;
     { char wv[40]; wall_label(wv); row(y++,*sel==nt, "Wallpaper", wv, VGA_WHITE); }
     row(y++,*sel==nt+1, "Desktop info strip", cfg_desk_info()?"on":"off",VGA_WHITE);
-    row(y++,*sel==nt+2, "Desktop icons",      boot_is_classic()?"-":cfg_desk_small()?"small":"large",VGA_WHITE);
-    row(y++,*sel==nt+3, "Mode",               boot_is_classic()?"-":mode_light()?"< Light >":"< Dark >",VGA_WHITE);
-    row(y++,*sel==nt+4, "Night light",        night_name(night_level()),VGA_WHITE);
+    if(!cl){
+        row(y++,*sel==R_ICONS, "Desktop icons", cfg_desk_small()?"small":"large",VGA_WHITE);
+        row(y++,*sel==R_MODE,  "Mode",          mode_light()?"< Light >":"< Dark >",VGA_WHITE);
+    }
+    row(y++,*sel==R_NIGHT, "Night light",        night_name(night_level()),VGA_WHITE);
     PW=savePW;
     if(PW>=60){
         int pv = (*sel<nt)?*sel:ui_current_theme();
@@ -469,8 +474,6 @@ static int page_appearance(int k, int *sel){
         if(*sel<nt && *sel!=ui_current_theme())
             put(px,3+ph,"preview -- Enter applies",VGA_DARK_GREY,VGA_BLACK);
     }
-    if(ui_theme_count()<ui_theme_total())
-        put(PX+1,g_px?y+1:H-2,ui_theme_total()-ui_theme_count()==8?"8 more themes: bpkg install themes-extra":"10 more themes: bpkg install themes-extra",VGA_DARK_GREY,VGA_BLACK);   /* v0.9.19: under the rows, not over them */
     return 1;
 }
 

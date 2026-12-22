@@ -89,6 +89,7 @@ static void app_tetris_wrap(void);
 static void app_screensaver(void);
 static void app_power(void);
 extern void app_crashtest(void);   /* shell/crashcmd.c, v0.9.19.3 */
+extern void app_events(void), app_diskutil(void);   /* v0.9.20 */
 static void notif_center(void);
 static void notif_open(void);
 static void app_boot_ide(void);
@@ -289,6 +290,8 @@ static appreg_t appreg[]={
     {"notif",     "Notifications",    "Nt", notif_center,       CAT_SYSTEM},
     {"users",     "User Manager",     "Um", app_usermanager,    CAT_SYSTEM},
     {"audit",     "Login Audit Log",  "Al", app_logviewer,      CAT_SYSTEM},
+    /* v0.9.20: Boot Log and Login Audit Log in one (shell/events.c) */
+    {"events",    "Event Log",        "El", app_events,         CAT_SYSTEM, 1},
     {"install",   "Install HavenDOS", "In", app_install,        CAT_SYSTEM, 0, TK_SOLO},
     {"selftest",  "Self Test",        "Se", appx_selftest,      CAT_SYSTEM},
     {"crashtest", "Crash Tester",     "Ct", app_crashtest,      CAT_SYSTEM, 1},   /* v0.9.19.3 */
@@ -365,12 +368,17 @@ static void reg_classic(void)
 /* v0.9.20: where an app went: another app (and what it opens there), or a
    page in Settings. `open <old name>`, old pins and the search still work. */
 typedef struct { const char *id, *app, *sect; } reg_moved_t;
+static void calc_next(void);
 static const reg_moved_t moved[] = {
     { "havencode", "code",   0 },            /* v0.9.19.5 */
+    { "convert",   "calc",   "convert" },
+    { "hex",       "code",   0 },
     { "neofetch",  "system", "overview" },
     { "net",       "system", "network" },
     { "pci",       "system", "devices" },
     { "usb",       "system", "devices" },
+    { "audit",     "events", 0 },
+    { "bootlog",   "events", 0 },
     { "updates",   0, "updates" },
     { "themes",    0, "appearance" },
     { "wallpapers",0, "appearance" },
@@ -389,22 +397,28 @@ static const reg_moved_t *reg_moved(const char *id)
 
 /* v0.9.19.5: Haven Code runs H programs now, so BOOT IDE is only there
    with the Classic look. Its row leaves the registry, once. */
+static void reg_drop(const char *id)
+{
+    for (int i = 0; i < g_nbuiltin; i++) if (!strcmp(appreg[i].id, id)) {
+        memmove(&appreg[i], &appreg[i + 1], (size_t)(NREG_BUILTIN + APPLIB_SLOTS - i - 1) * sizeof appreg[0]);
+        memset(&appreg[NREG_BUILTIN + APPLIB_SLOTS - 1], 0, sizeof appreg[0]);
+        g_nbuiltin--; g_nreg--;
+        return;
+    }
+}
 static void reg_trim(void)
 {
     static int done;
     if (done) return;
     done = 1;
-    if (boot_is_classic()) { reg_classic(); return; }
+    if (boot_is_classic()) { reg_drop("events"); reg_classic(); return; }
     /* v0.9.20: and the ones that became part of another app or a page in
        Settings (reg_moved below). Kyan, 22 Dec: "power and reboot still an
        app", "all the screensaver types are also apps why??", "network info
        is in settings, task manager". The Classic look keeps them all. */
-    for (int i = 0; i < g_nbuiltin; i++) if (reg_moved(appreg[i].id)) {
-        memmove(&appreg[i], &appreg[i + 1], (size_t)(NREG_BUILTIN + APPLIB_SLOTS - i - 1) * sizeof appreg[0]);
-        memset(&appreg[NREG_BUILTIN + APPLIB_SLOTS - 1], 0, sizeof appreg[0]);
-        g_nbuiltin--; g_nreg--; i--;
-    }
-    for (int i = 0; i < g_nbuiltin; i++) if (!strcmp(appreg[i].id, "disk")) appreg[i].cat = CAT_SYSTEM;
+    for (unsigned i = 0; i < sizeof moved / sizeof moved[0]; i++) reg_drop(moved[i].id);
+    for (int i = 0; i < g_nbuiltin; i++) if (!strcmp(appreg[i].id, "disk"))
+        appreg[i] = (appreg_t){ "disk", "Disk Utility", "Dk", app_diskutil, CAT_SYSTEM, 1, TK_PAUSE };
 }
 /* ids that became another app's, in pins and `open` */
 static const char *reg_alias(const char *id)
@@ -3135,9 +3149,18 @@ static int fm_menu(int idx)
 
 /* v0.9.7.3: Enter on a file opens it in the app for its type */
 static int g_open_as_app;   /* v0.9.19: from Start's search -- never inside the caller's window */
+/* v0.9.20: an app from the App Library that opens this kind of file */
+static int fm_open_lib(const char *path){
+    extern int applib_opener(const char *ext), applib_open_with(int slot, const char *p);
+    const char *e = 0;
+    for(const char *p = path; *p; p++){ if(*p == '/') e = 0; else if(*p == '.') e = p + 1; }
+    int k = e && *e ? applib_opener(e) : -1;
+    return k >= 0 && applib_open_with(k, path) >= 0;
+}
 static void fm_open_file(const char *path){
     const fm_type_t *t = fm_type(path);
     char how = t ? t->how : 0;
+    if(!how && fm_open_lib(path)) return;
     if(!how){
         /* no known extension: text if the start of it reads as text */
         char b[256]; int n = vfs_read(path, b, sizeof b), bin = 0;
@@ -3155,9 +3178,13 @@ static void fm_open_file(const char *path){
           if(!boot_is_classic() && (g_open_as_app || pxui_begin())){ if(!g_open_as_app) pxui_end(); hcode_set_open(path); desktop_open_app("edit"); return; } }
         app_texteditor_load(path); return;
     case 'r': { extern void retro_set_next(const char *); retro_set_next(path); desktop_open_app("retro"); return; }
-    case 'h': strncpy(g_hex_next, path, 63); g_hex_next[63] = 0; desktop_open_app("hex"); return;
+    case 'h':
+        /* v0.9.20: Haven Code shows bytes too; the Hex Viewer is the Classic look's */
+        if(!boot_is_classic()){ extern void hcode_open_hex(void); hcode_open_hex(); hcode_set_open(path); desktop_open_app("code"); return; }
+        strncpy(g_hex_next, path, 63); g_hex_next[63] = 0; desktop_open_app("hex"); return;
     case 'm': { extern void music_set_open(const char *); music_set_open(path); desktop_open_app("music"); return; }   /* v0.9.17 */
     default: {
+        if(fm_open_lib(path)) return;
         char m[72]; strcpy(m, "HavenDOS cannot open "); strcat(m, t->kind); strcat(m, " files yet");
         toast_info(m); return; }
     }
@@ -3470,9 +3497,28 @@ static uint32_t cx_shade(uint32_t c, int a){
     r = r < 0 ? 0 : r > 255 ? 255 : r; g = g < 0 ? 0 : g > 255 ? 255 : g; b = b < 0 ? 0 : b > 255 ? 255 : b;
     return (uint32_t)(r << 16 | g << 8 | b);
 }
+/* v0.9.20: the Calculator has two halves, Calculate and Convert
+   (shell/convert.c), which was an app of its own */
+static int g_calc_conv;
+static void calc_next(void){ g_calc_conv = 1; }
+extern void convert_frame(int x, int y, int w, int h, pxui_in_t *in, uint32_t bg, uint32_t card, uint32_t tx, uint32_t mu, uint32_t acc);
+static int calc_tabs(int x, int y, int fp, uint32_t bg, uint32_t track, uint32_t on, uint32_t tx, uint32_t mu, const pxui_in_t *in){
+    static const char *const nm[2] = { "Calculate", "Convert" };
+    int h = px_text_h(fp, 0) + 10, w = px_text_w(nm[0], fp, 1) + 24;
+    px_round(x, y, w * 2 + 6, h + 6, (h + 6) / 2, track, bg);
+    for(int i = 0; i < 2; i++){
+        prect_t r = { x + 3 + i * w, y + 3, w, h };
+        int cur = i == g_calc_conv;
+        if(cur) px_round(r.x, r.y, r.w, r.h, h / 2, on, track);
+        px_text(r.x + (w - px_text_w(nm[i], fp, cur)) / 2, r.y + 5, nm[i], fp, cur, cur ? tx : mu, cur ? on : track, w);
+        if(in->released && pxui_hit(r, in)) g_calc_conv = i;
+    }
+    return h + 6;
+}
 static int app_calc_px(void){
-    pxui_in_t in; memset(&in, 0, sizeof in);
-    if(!pxui_begin()) return 0;
+    pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
+    pxui_take_wheel(1);
+    if(!pxui_begin()){ pxui_take_wheel(0); return 0; }
     pxui_end();
     calc_load_history();
     char expr[64] = "";       /* what is typed */
@@ -3490,6 +3536,18 @@ static int app_calc_px(void){
         uint32_t k_num = dark ? 0x3a3a3c : 0xffffff, k_fn = dark ? 0x636366 : 0xd1d1d6, k_op = 0xff9f0a;
         uint32_t tx = dark ? 0xffffff : 0x1c1c1e, mu = dark ? 0x98989f : 0x6e6e73;
         px_fill(0, 0, W, H, bg);
+        if(g_calc_conv){
+            int was = g_calc_conv;
+            int th = calc_tabs(12, 10, fp, bg, k_num, dark ? 0x636366 : 0xffffff, tx, mu, &in);
+            if(was == g_calc_conv && in.key != 0x1B && in.key != KEY_RESIZE)
+                convert_frame(12, 10 + th + 12, W - 24, H - th - 32, &in, bg, dark ? 0x2c2c2e : 0xffffff, tx, mu, k_op);
+            pxui_present();
+            pxui_end();
+            if(in.key == 0x1B){ chrome_take_close(); break; }
+            if(in.key == KEY_RESIZE || was != g_calc_conv){ memset(&in, 0, sizeof in); in.key = -1; continue; }
+            pxui_wait(&in);
+            continue;
+        }
         /* history on the right when the window is wide */
         int hw = W > fp * 40 ? W / 3 : 0;
         int cw = W - hw;
@@ -3515,6 +3573,9 @@ static int app_calc_px(void){
         /* the display */
         int pad = 12, gap = cw / 40 + 6; if(gap > 14) gap = 14;
         int dh = H * 30 / 100; if(dh < fp * 5) dh = fp * 5;
+        { int need = 10 + px_text_h(fp, 0) + 16 + 32 + fp + 14; if(dh < need) dh = need; }
+        calc_tabs(12, 10, fp, bg, k_num, dark ? 0x636366 : 0xffffff, tx, mu, &in);
+        if(g_calc_conv){ pxui_present(); pxui_end(); memset(&in, 0, sizeof in); in.key = -1; continue; }
         int big = 48; while(big > 20 && (px_text_w(shown, big, 1) > cw - pad * 3 || px_text_h(big, 1) > dh - fp * 2 - 10)) big = big == 48 ? 32 : big - 4;
         {
             char ex[64]; strcpy(ex, fresh ? "" : expr);
@@ -3636,6 +3697,7 @@ static int app_calc_px(void){
         }
         pxui_wait(&in);
     }
+    pxui_take_wheel(0);
     return 1;
 }
 
@@ -4447,10 +4509,18 @@ static void app_snake(void){
     /* High score display */
     vga_puts_at("Best: 0    ",2,4,VGA_YELLOW,VGA_BLACK);
     static int best_score=0;
+    /* v0.9.20: it waits for the first arrow, like the new Snake. It set off by
+       itself and was in the right wall four seconds later. */
+    int first=0;
+    for(int i=0;i<sl;i++) vga_putchar_at(i?' ':':',22+sx[i],3+sy[i],VGA_BLACK,i?VGA_GREEN:VGA_CYAN);
+    vga_puts_at("Press an arrow to start",22+(GW-23)/2,3+GH/2+3,VGA_WHITE,VGA_BLACK);
+    while(first!=0x148&&first!=0x150&&first!=0x14B&&first!=0x14D&&first!='q'&&first!='Q'&&first!=27) first=keyboard_waitchar();
+    for(int i=0;i<23;i++) vga_putchar_at(' ',22+(GW-23)/2+i,3+GH/2+3,VGA_BLACK,VGA_BLACK);
     while(!dead){
         /* Each iteration = one frame = 120ms. Read keys then move. */
         sleep_ms(120);
-        int c=keyboard_getchar();
+        int c=first?first:keyboard_getchar();
+        first=0;
         if(c=='q'||c=='Q'||c==27)break;
         if(c==0x148&&dy==0){dx=0;dy=-1;}
         if(c==0x150&&dy==0){dx=0;dy=1;}
@@ -4604,7 +4674,7 @@ extern void classic_stage_end(void);
 /* no text version at all: v0.9.10, v0.9.11, and v0.9.19.1's App Library */
 static int app_only_px(void (*fn)(void)){
     return fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord ||
-           fn == app_applib || applib_is_fn(fn);
+           fn == app_applib || fn == app_events || fn == app_diskutil || applib_is_fn(fn);
 }
 static int app_made_over(void (*fn)(void)){
     return fn == app_settings_v2 || fn == app_filemanager || fn == app_texteditor || fn == app_calculator || fn == app_system ||
@@ -5277,7 +5347,11 @@ int desktop_open_app(const char *id)
     const reg_moved_t *mv = boot_is_classic() ? 0 : reg_moved(id);
     if(mv){
         extern void settings_next(const char *), system_next(const char *);
-        if(mv->app){ if(mv->sect) system_next(mv->sect); id = mv->app; }
+        if(mv->app){
+            if(!strcmp(mv->app,"calc")) calc_next();
+            else if(mv->sect) system_next(mv->sect);
+            id = mv->app;
+        }
         else if(mv->sect){ settings_next(mv->sect); id = "settings"; }
         else { if(!strcmp(id,"power")) desktop_run_app(app_power, "Power", 0); else notif_open(); return 1; }
     }
@@ -6195,8 +6269,6 @@ static void app_pong(void){
    NEW SYSTEM APP WRAPPERS
    ================================================================ */
 static void app_hexviewer(void){
-    { extern int app_hexviewer_px(const char *); char first[64]; strcpy(first, g_hex_next); 
-      if(app_hexviewer_px(first)){ g_hex_next[0]=0; return; } }   /* v0.9.19.3 */
     vga_clear(); ui_draw_taskbar("Hex Viewer");
     ui_draw_window(2,2,76,20,"Hex Viewer  -  Enter filename, ESC to cancel");
     vga_puts_at("File: ",5,4,VGA_LIGHT_GREY,VGA_BLACK);

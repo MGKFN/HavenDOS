@@ -1209,7 +1209,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
         int vd = virtio_drive_count();
         if(vd > 0) klog(KLOG_OK, "VirtIO blk: %u drive(s), drive0 %u MB",
                         (uint32_t)vd, (uint32_t)(virtio_drive_sectors(0)/2048));
-        else       klog(KLOG_WARN, "VirtIO blk: not present");
+        else       klog(KLOG_INFO, "VirtIO blk: not present");
     }
     /* AHCI before legacy ATA: on a machine where both answer, the legacy
        ports are a compatibility shim over the same controller and reach
@@ -1226,7 +1226,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
             klog(KLOG_OK, "ATA: present on the legacy ports, PIO %s",
                  ata_lba48() ? "LBA48" : "LBA28");
         else
-            klog(KLOG_WARN, "ATA: nothing on 0x1F0/0x170 (no legacy IDE here)");
+            klog(KLOG_INFO, "ATA: nothing on 0x1F0/0x170 (no legacy IDE here)");
     }
     /* A live session does not probe a disk at all.
        vfs_init() already refuses to ROUTE anywhere but the RAM filesystem,

@@ -186,6 +186,7 @@ typedef struct {
     undo_t *U; int nu, capu, upos, group;
     uint8_t *st; int stn;        /* per-line highlighter state at line start */
     int     st_ok;
+    uint8_t *hex; int hexn;      /* v0.9.20: shown as bytes, not text (read only) */
 } doc_t;
 
 static doc_t g_doc[HC_MAXDOC];
@@ -229,6 +230,7 @@ static void doc_free(doc_t *d)
     for (int i = 0; i < d->nu; i++) if (d->U[i].txt) kfree(d->U[i].txt);
     if (d->U) kfree(d->U);
     if (d->st) kfree(d->st);
+    if (d->hex) kfree(d->hex);
     memset(d, 0, sizeof *d);
 }
 
@@ -444,8 +446,20 @@ static void ed_undo(doc_t *d, int redo)
     d->group++;
 }
 
+/* v0.9.20: 1 opens the next file as bytes (the Hex Viewer's job until
+   then); a file with a zero byte near its start opens that way anyway --
+   as text it showed as rubbish, and saving it would have broken it. */
+static int g_open_hex;
+static int looks_binary(const char *b, int n)
+{
+    if (n > 1024) n = 1024;
+    for (int i = 0; i < n; i++) if (!b[i]) return 1;
+    return 0;
+}
+
 static int doc_load(doc_t *d, const char *path)
 {
+    int hex = g_open_hex; g_open_hex = 0;
     memset(d, 0, sizeof *d);
     strncpy(d->path, path, sizeof d->path - 1);
     const char *base = path;
@@ -464,6 +478,7 @@ static int doc_load(doc_t *d, const char *path)
             if (n < 0 || (uint32_t)n < cap || cap >= 4u * 1024 * 1024) break;
             kfree(buf); cap *= 4;
         }
+        if (n >= 0 && (hex || looks_binary(buf, n))) { d->hex = (uint8_t *)buf; d->hexn = n; d->lang = LANG_TEXT; return 1; }
         if (n > 0) { int er, ec; raw_insert(d, 0, 0, buf, n, &er, &ec); }
         kfree(buf);
     }
@@ -516,6 +531,7 @@ static int doc_name_it(doc_t *d)
 /* 1 saved, 0 it failed, -1 no name was given */
 static int doc_save(doc_t *d)
 {
+    if (d->hex) return 1;                    /* looked at, never changed */
     int n, fresh = !d->path[0];
     if (fresh && !doc_name_it(d)) return -1;
     char *t = raw_text(d, 0, 0, d->nl - 1, d->L[d->nl - 1].n, &n);
@@ -841,7 +857,7 @@ static const char *const CMDS[] = {
     "Theme: Dark", "Theme: Light", "Theme: High Contrast", "View: Zoom In", "View: Zoom Out",
     "Edit: Find", "Edit: Replace", "Edit: Select All", "Edit: Undo", "Edit: Redo",
     "Edit: Toggle Line Comment", "Folder: Home", "Folder: USB stick", "Folder: Root",
-    "File: Pin to Desktop", 0 };
+    "File: Pin to Desktop", "View: Hex or Text", 0 };
 
 static int fuzzy_ok(const char *hay, const char *q)
 {
@@ -993,6 +1009,7 @@ static void draw_tabs(void)
     fill(L_side, L_tabh - 1, g_W - L_side, 1, T->border);
 }
 
+static void draw_hex(doc_t *d);
 static void draw_editor(void)
 {
     static uint32_t col[4096];
@@ -1014,6 +1031,7 @@ static void draw_editor(void)
         return;
     }
     doc_t *d = &g_doc[g_cur];
+    if (d->hex) { draw_hex(d); return; }
     hl_states(d);
     int rv = rows_vis() + 1;
     int tx = L_ed_x + L_gut, x1 = L_ed_x + L_ed_w - L_mini;
@@ -1096,6 +1114,51 @@ static void draw_editor(void)
     }
 }
 
+/* v0.9.20: the bytes: where, sixteen of them (eight in a narrow window),
+   and the characters they are */
+static int hex_per(void) { return (L_ed_w - 20) / g_cw >= 78 ? 16 : 8; }
+static void draw_hex(doc_t *d)
+{
+    static const char hx[] = "0123456789ABCDEF";
+    int per = hex_per(), rows = rows_vis(), all = (d->hexn + per - 1) / per, x0 = L_ed_x + 14, end = L_ed_x + L_ed_w - 8;
+    if (d->top > all - rows) d->top = all - rows;
+    if (d->top < 0) d->top = 0;
+    if (!d->hexn) { text(x0, L_ed_y + 10, "This file is empty.", T->gutter_fg, T->bg, 300); return; }
+    for (int r = 0; r < rows && d->top + r < all; r++) {
+        int at = (d->top + r) * per, y = L_ed_y + r * g_ch, x = x0;
+        for (int s = 24; s >= 0; s -= 4, x += g_cw) glyph(x, y, (unsigned char)hx[(at >> s) & 15], T->gutter_fg, end);
+        x += 2 * g_cw;
+        for (int i = 0; i < per; i++, x += 3 * g_cw + (i == 8 ? g_cw : 0)) {
+            if (at + i >= d->hexn) continue;
+            uint8_t c = d->hex[at + i];
+            uint32_t fg = !c ? T->gutter_fg : c >= 32 && c < 127 ? T->t_text : T->t_num;
+            glyph(x, y, (unsigned char)hx[c >> 4], fg, end); glyph(x + g_cw, y, (unsigned char)hx[c & 15], fg, end);
+        }
+        x = x0 + (7 + 2 + per * 3 + (per > 8 ? 1 : 0) + 1) * g_cw;
+        for (int i = 0; i < per && at + i < d->hexn; i++) {
+            uint8_t c = d->hex[at + i]; int ok = c >= 32 && c < 127;
+            glyph(x + i * g_cw, y, (unsigned char)(ok ? c : '.'), ok ? T->t_str : T->gutter_fg, end);
+        }
+    }
+    if (all > rows) {
+        int bh = L_ed_h * rows / all; if (bh < 20) bh = 20;
+        fill(L_ed_x + L_ed_w - 5, L_ed_y + (L_ed_h - bh) * d->top / (all - rows), 4, bh, T->gutter_fg);
+    }
+}
+static void hex_key(doc_t *d, int key)
+{
+    int rows = rows_vis();
+    switch (key) {
+    case KEY_UP: d->top--; break;
+    case KEY_DOWN: d->top++; break;
+    case KEY_PGUP: d->top -= rows - 1; break;
+    case KEY_PGDN: d->top += rows - 1; break;
+    case KEY_HOME: d->top = 0; break;
+    case KEY_END: d->top = d->hexn / hex_per(); break;
+    }
+    if (d->top < 0) d->top = 0;              /* draw_hex keeps the other end */
+}
+
 static void draw_panel(void)
 {
     if (!g_panel) return;
@@ -1122,9 +1185,13 @@ static void draw_status(void)
     if (g_cur >= 0) {
         doc_t *d = &g_doc[g_cur];
         char n[12];
+        if (d->hex) {
+            strcat(s, "      "); utoa((uint32_t)d->hexn, n, 10); strcat(s, n); strcat(s, " bytes      Hex, read only");
+        } else {
         strcat(s, "      Ln "); utoa((uint32_t)d->cr + 1, n, 10); strcat(s, n);
         strcat(s, ", Col "); utoa((uint32_t)d->cc + 1, n, 10); strcat(s, n);
         strcat(s, "      Spaces: 4      UTF-8      "); strcat(s, LANG_NAME[d->lang]);
+        }
     }
     text(4, y + (L_stat - lh) / 2, s, T->status_fg, T->status, g_W - 200);
     const char *hint = g_notepad ? "Ctrl+S save   Ctrl+N new   Ctrl+F find" : "Ctrl+Shift+P  commands";
@@ -1190,7 +1257,7 @@ static void render(void)
     layout();
     if (g_cur >= 0) {
         doc_t *d = &g_doc[g_cur];
-        if (d->top > d->nl - 1) d->top = d->nl - 1;
+        if (!d->hex && d->top > d->nl - 1) d->top = d->nl - 1;
         if (d->top < 0) d->top = 0;
     }
     if (g_side) draw_tree();
@@ -1286,10 +1353,11 @@ static void run_current(void)
 {
     if (g_cur < 0) return;
     doc_t *d = &g_doc[g_cur];
+    if (d->hex) { say("a file shown as bytes does not run"); return; }
     if (is_dot_h(d->name)) { int l = h_or_c(d); if (l != d->lang) { d->lang = l; d->st_ok = 0; } }
     if (d->lang != LANG_PY && d->lang != LANG_H) {
         const char *a = "F5 runs Python (.py) and H (.boot, .h) programs.\n";
-        const char *b = "C and assembly arrive with the HavenDOS SDK in 0.9.20.\n";
+        const char *b = "Programs in C are built on a PC, with the HavenDOS SDK.\n";
         g_panel = 1; g_npl = 0;
         panel_put(a, (int)strlen(a), 2);
         panel_put(b, (int)strlen(b), 2);
@@ -1415,11 +1483,27 @@ static void home_dir(char *out)
     if (out[0] && !vfs_is_dir(out)) out[0] = 0;      /* no home folder: the top of the disk */
 }
 
+/* v0.9.20: the same file as bytes, and back */
+static void hex_toggle(doc_t *d)
+{
+    char p[160];
+    if (!d->path[0] || d->dirty) { say("save it first: the bytes are the file's"); return; }
+    strcpy(p, d->path);
+    int hex = !d->hex;
+    if (!hex && looks_binary((const char *)d->hex, d->hexn)) { say("this file is not text"); return; }
+    doc_free(d);
+    g_open_hex = hex;
+    if (!doc_load(d, p)) { doc_blank(d); say("could not open that file"); }
+}
+
 static void run_command(int i)
 {
     doc_t *d = g_cur >= 0 ? &g_doc[g_cur] : 0;
     g_mode = MODE_EDIT;
+    /* bytes have no lines to go to, find in or change */
+    if (d && d->hex && (i == 3 || (i >= 13 && i <= 18))) { say("this file is shown as bytes"); return; }
     switch (i) {
+    case 23: if (d) hex_toggle(d); break;
     case 0:
         if (g_notepad) { new_page(); break; }
         g_mode = MODE_NEWFILE; g_q[0] = 0; break;
@@ -1699,6 +1783,7 @@ static void editor_key(int key, int mods)
     if ((key == '=' || key == '+') && ctrl) { run_command(11); return; }
     if (key == '-' && ctrl) { run_command(12); return; }
     if (!d) return;
+    if (d->hex) { hex_key(d, key); return; }
     if (key == 6 && ctrl)  { run_command(13); return; }                /* Ctrl+F */
     if (key == 8 && ctrl)  { run_command(14); return; }                /* Ctrl+H */
     if (key == KEY_EXT(0x3D)) { find_next(d, d->cr, d->cc); scroll_to_caret(d); return; }   /* F3 */
@@ -1760,6 +1845,7 @@ static void mouse(const pxui_in_t *in, int mods)
     doc_t *d = g_cur >= 0 ? &g_doc[g_cur] : 0;
     if (in->wheel) {
         if (g_side && mx < L_side) g_tree_top -= in->wheel * 3;
+        else if (d && d->hex) { d->top -= in->wheel * 3; if (d->top < 0) d->top = 0; }
         else if (d) { d->top -= in->wheel * 3; if (d->top < 0) d->top = 0; if (d->top > d->nl - 1) d->top = d->nl - 1; }
     }
     if (!in->pressed && !(in->down && g_drag) && !in->released) return;
@@ -1783,7 +1869,7 @@ static void mouse(const pxui_in_t *in, int mods)
         }
         return;
     }
-    if (!d) return;
+    if (!d || d->hex) return;
     /* the minimap */
     if (L_mini && mx >= L_ed_x + L_ed_w - L_mini && my >= L_ed_y && my < L_ed_y + L_ed_h) {
         if (in->pressed) g_drag_mini = 1;
@@ -1822,6 +1908,7 @@ static void mouse(const pxui_in_t *in, int mods)
 /* ═══ the app ══════════════════════════════════════════════════════ */
 
 static char g_open_arg[160];
+void hcode_open_hex(void) { g_open_hex = 1; }        /* the next file, as bytes */
 void hcode_set_open(const char *path) { strncpy(g_open_arg, path ? path : "", sizeof g_open_arg - 1); }
 
 /* v0.9.19: the Text Editor is this editor, plainer: no folder tree, no

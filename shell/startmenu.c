@@ -197,7 +197,9 @@ static const struct { const char *words, *sect, *label; } g_setq[] = {
     { "screensaver matrix starfield stars pipes idle",             "saver",      "Screensaver" },
     { "startup boot autostart",                                    "startup",    "Startup" },
     { "about version system info havendos",                        "about",      "About this computer" },
-    /* '@': a tab of the System app */
+    /* '@': a tab of the System app; '!': a part of another app, by the name
+       it had when it was one (desktop.c's moved[]) */
+    { "converter convert units miles kilometres pounds celsius fahrenheit", "!convert", "Convert units" },
     { "devices hardware pci usb lspci",                            "@devices",   "Devices" },
     { "task manager processes end kill",                           "@tasks",     "Task Manager" },
     { "network info adapter mac traffic",                          "@network",   "Network adapters" },
@@ -211,7 +213,7 @@ static const struct { const char *id, *words; } g_appq[] = {
     { "edit",     "notepad text write txt document" },
     { "calc",     "maths math sum add calculate" },
     { "system",   "task manager processes monitor cpu memory performance storage" },
-    { "code",     "ide programming editor develop" },
+    { "code",     "ide programming editor develop hex viewer bytes binary" },
     { "music",    "radio mp3 songs audio player stations" },
     { "images",   "photos pictures viewer png" },
     { "trash",    "bin recycle deleted" },
@@ -219,6 +221,8 @@ static const struct { const char *id, *words; } g_appq[] = {
     { "todo",     "tasks todo list" },
     { "discord",  "chat messages friends" },
     { "settings", "preferences options control panel" },
+    { "events",   "boot log dmesg errors problems sign-ins login audit viewer" },
+    { "disk",     "disk info storage partitions drive usb stick ssd nvme" },
 };
 static char g_fres[8][64]; static int g_nf;
 static char g_fq[32]; static uint32_t g_fwant;   /* the query the files are for; when it was typed */
@@ -231,7 +235,7 @@ static const char *app_words(const char *id)
 static const char *it_id(int v)
 {
     if (v >= V_FILE) return "";
-    if (v >= V_SET) return g_setq[v - V_SET].sect[0] == '@' ? "system" : "settings";
+    if (v >= V_SET) { char c = g_setq[v - V_SET].sect[0]; return c == '@' ? "system" : c == '!' ? "calc" : "settings"; }
     return desktop_app_id(v);
 }
 static const char *it_name(int v)
@@ -260,7 +264,7 @@ static const char *it_where(int v, char *buf)
         if (!l) strcpy(buf, "This computer");
         return buf;
     }
-    if (v >= V_SET) return g_setq[v - V_SET].sect[0] == '@' ? "System" : "Settings";
+    if (v >= V_SET) { char c = g_setq[v - V_SET].sect[0]; return c == '@' ? "System" : c == '!' ? "Calculator" : "Settings"; }
     return "";
 }
 static void open_item(int v)
@@ -271,6 +275,7 @@ static void open_item(int v)
         extern void system_next(const char *tab);
         system_next(g_setq[v - V_SET].sect + 1); desktop_open_app("system"); return;
     }
+    if (v >= V_SET && g_setq[v - V_SET].sect[0] == '!') { desktop_open_app(g_setq[v - V_SET].sect + 1); return; }
     if (v >= V_SET) { settings_next(g_setq[v - V_SET].sect); desktop_open_app("settings"); return; }
     remember(desktop_app_id(v));
     desktop_open_app(desktop_app_id(v));

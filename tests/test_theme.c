@@ -47,7 +47,6 @@ static void ck(const char *what, int ok, long got){
 static char g_file[FAKEFS];
 static int  g_filelen = -1;        /* -1 = the file does not exist */
 static int  g_writes;              /* how many times it was written */
-static int  g_extra_installed;     /* what bpkg_is_installed reports */
 
 int vfs_write(const char *p, const char *d, uint32_t n)
 {
@@ -94,7 +93,6 @@ int  current_user_admin(void){ return 1; }
 int  notif_get_unread(void){ return 0; }
 int         desktop_tbpin_count(void){ return 0; }      /* v0.9.7: the taskbar's pins */
 const char *desktop_tbpin_icon(int i){ (void)i; return "??"; }
-int  bpkg_is_installed(const char *n){ (void)n; return g_extra_installed; }
 /* v0.9.5: the wallpaper switch lives in kernel/config.c. */
 static int g_cfg_pattern = 1, g_cfg_saves;
 int  cfg_desk_pattern(void){ return g_cfg_pattern; }
@@ -242,7 +240,7 @@ int main(void)
         ck("the file holds the theme's name",
            strncmp(g_file, ui_theme_name(4), strlen(ui_theme_name(4))) == 0, g_filelen);
         ck("and not a number", !(g_file[0] >= '0' && g_file[0] <= '9'), g_file[0]);
-        ck("the base table is fourteen themes (Studio 0.9.7.8, Studio Light 0.9.19)", n == 14, n);
+        ck("the table is twenty-two themes: the last eight needed a package until v0.9.20", n == 22, n);
     }
 
     head("a number from 0.9.4 or older is migrated once, by meaning");
@@ -255,8 +253,8 @@ int main(void)
             {"4\n", "Slate"},      /* Dark           */
             {"7\n", "Forest"},     /* Mint           */
             {"9\n", "Retro"},
-            {"5\n", "Haven"},      /* Arctic: an extra now, not unlocked */
-            {"6\n", "Midnight"},   /* Neon: likewise                     */
+            {"5\n", "Arctic"},     /* itself again: it needs no package (v0.9.20) */
+            {"6\n", "Neon"},
         };
         int ok = 1, bad = -1;
         for(int i = 0; i < (int)(sizeof mig / sizeof mig[0]); i++){
@@ -327,18 +325,16 @@ int main(void)
         ui_set_desk_pattern(was);
     }
 
-    head("extra themes are gated until the package is installed");
+    head("every theme is there without a package");
     {
-        /* g_extra_themes is sticky by design (a package does not
-           uninstall), so this is checked last: NTHEMES_BASE is only
-           observable before anything unlocks. */
         ck("the base count is less than the full table",
            NTHEMES_BASE < NTHEMES_ALL, NTHEMES_BASE);
-        int base = ui_theme_count();
-        ui_unlock_extra_themes();
-        ck("unlocking widens the list", ui_theme_count() > base,
+        ck("the list is the full table", ui_theme_count() == NTHEMES_ALL,
            ui_theme_count());
-        ck("and reports itself unlocked", ui_extra_themes_unlocked() == 1, 0);
+        fs_reset();
+        ui_set_theme(NTHEMES_BASE); ui_load_preview(0); ui_load_theme();
+        ck("the first of the package's themes is chosen, saved and found again",
+           ui_current_theme() == NTHEMES_BASE, ui_current_theme());
 
         int all = ui_theme_count();
         fs_reset();

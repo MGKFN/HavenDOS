@@ -646,7 +646,7 @@ int i2c_init(void)
     }
 
     if(g_nbus == 0)
-        klog(KLOG_WARN, "I2C: no Serial-IO controller on the bus");
+        klog(KLOG_INFO, "I2C: no Serial-IO controller on the bus");
     return g_nbus;
 }
 

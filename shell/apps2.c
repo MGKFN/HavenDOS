@@ -28,10 +28,9 @@ extern void     speaker_beep(uint32_t freq, uint32_t ms);
 extern void     speaker_tone(uint32_t freq);   /* v0.9.6 */
 extern void     speaker_off(void);
 extern void     kpoll_sleep_ms(uint32_t ms);
-int app_clock_px(int tab); int app_convert_px(void); int app_notes_px(void); int app_calendar_px(void);
+int app_clock_px(int tab); int app_notes_px(void); int app_calendar_px(void);
 #ifdef HD_NO_PX   /* tests/test_games2.c */
 #define app_clock_px(t) 0
-#define app_convert_px() 0
 #define app_notes_px() 0
 #endif
 extern int      vfs_read(const char*, char*, uint32_t);
@@ -265,8 +264,9 @@ static int64_t from_base(const cat_t *c, int u, int64_t v){
     return sdiv64(v*(int64_t)c->u[u].den, c->u[u].num);
 }
 
+/* v0.9.20: the Classic look only; the desktop has it in the Calculator
+   (shell/convert.c) */
 void app_convert(void){
-    if(app_convert_px()) return;   /* v0.9.19.2: in pixels when it has a window */
     int cat=0, from=0, field=0;            /* field: 0 category 1 from 2 value */
     char in[20]="1"; int inl=1;
     vga_color_t sf,sb; ui_sel_colors(&sf,&sb);
@@ -583,61 +583,6 @@ int app_clock_px(int tab){
         }
     }
     task_set_policy(running ? TP_RUN : TP_PAUSE);
-    return 1;
-}
-
-int app_convert_px(void){
-    gx_t g; pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
-    if(!pxui_begin()) return 0;
-    pxui_end();
-    static const char *names[NCATS];
-    for(int i = 0; i < NCATS; i++) names[i] = cats[i].name;
-    int cat = 0, from = 0, ftop = 0, focus = 1;
-    char val[20] = "1"; int fresh = 1;
-    for(;;){
-        /* the first number typed replaces the 1 that is there to start */
-        if(fresh && in.key >= 0){ if((in.key >= '0' && in.key <= '9') || in.key == '-' || in.key == '.') val[0] = 0; if(in.key != KEY_RESIZE) fresh = 0; }
-        if(!gx_begin(&g, "Converter", "Type a number   Up/Down picks the unit   Tab the next kind   Esc closes")) break;
-        int oc = cat;
-        gx_tabs(&g, 18, g.top - 4, names, NCATS, &cat, &in);
-        if(cat != oc){ from = 0; ftop = 0; }
-        const cat_t *c = &cats[cat];
-        int y = g.top + px_text_h(g.fp, 0) + 34;
-        int lw = (g.W - 54) * 4 / 10; if(lw > 300) lw = 300;
-        px_text(18, y, "From", g.fp, 1, g.mu, g.bg, lw);
-        int fh = px_text_h(g.fp, 0) + 16;
-        prect_t vf = { 18, y + px_text_h(g.fp, 1) + 8, lw, fh };
-        pxui_textfield(vf, val, sizeof val, &focus, "a number", &in);
-        const char *items[12]; for(int i = 0; i < c->n && i < 12; i++) items[i] = c->u[i].name;
-        prect_t lr = { 18, vf.y + fh + 12, lw, g.bot - (vf.y + fh + 12) };
-        int lf = 1;
-        pxui_list(lr, items, c->n, &from, &ftop, lf, &in);
-        /* the answers */
-        int rx = 18 + lw + 18, rw = g.W - rx - 18, ry = y;
-        px_text(rx, ry, "Is the same as", g.fp, 1, g.mu, g.bg, rw);
-        ry += px_text_h(g.fp, 1) + 8;
-        int64_t v;
-        if(!parse_micro(val, &v)) px_text(rx, ry, "Type a number, like 12 or 3.75 or -40.", g.fp, 0, 0xff9500, g.bg, rw);
-        else {
-            int64_t b = to_base(c, from, v);
-            int ch = px_text_h(g.fp + 2, 1) + px_text_h(g.fp - 1, 0) + 18;
-            for(int i = 0; i < c->n && ry + ch <= g.bot; i++){
-                if(i == from) continue;
-                char o[40]; fmt_micro(from_base(c, i, b), o);
-                px_round(rx, ry, rw, ch - 6, 10, g.card, g.bg);
-                px_text(rx + 14, ry + 6, o, g.fp + 2, 1, g.tx, g.card, rw - 28);
-                px_text(rx + 14, ry + 8 + px_text_h(g.fp + 2, 1), c->u[i].name, g.fp - 1, 0, g.mu, g.card, rw - 28);
-                ry += ch;
-            }
-        }
-        gx_end();
-        pxui_wait(&in);
-        int k = in.key;
-        if(k == KEY_RESIZE) continue;
-        if(gx_quit(k == 'q' ? -1 : k)) break;
-        if(k == '\t'){ cat = (cat + 1) % NCATS; from = 0; ftop = 0; in.key = -1; }
-        focus = 1;
-    }
     return 1;
 }
 

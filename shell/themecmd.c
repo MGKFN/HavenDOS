@@ -72,10 +72,7 @@ void cmd_theme(const char *arg){
         int n = (arg[0]>='0'&&arg[0]<='9') ? atoi(arg) : theme_by_name(arg);
         if(n<0 || n>=ui_theme_count()){
             vga_set_color(VGA_LIGHT_RED,VGA_BLACK);
-            if(n>=ui_theme_count() && n<ui_theme_total())
-                vga_puts("That theme comes with the themes-extra package: bpkg install themes-extra\n");
-            else
-                vga_printf("theme: no theme '%s' -- 'theme' lists them\n",arg);
+            vga_printf("theme: no theme '%s' -- 'theme' lists them\n",arg);
             vga_set_color(VGA_WHITE,VGA_BLACK);
             return;
         }
@@ -90,18 +87,16 @@ void cmd_theme(const char *arg){
     vga_set_color(VGA_LIGHT_CYAN,VGA_BLACK);
     vga_puts("  Themes   -- theme <number or name> switches, theme story tells one's history\n");
     for(int i=0;i<ui_theme_total();i++){
-        int locked = i>=ui_theme_count();
         if(i==ui_theme_base_count()){
             vga_set_color(VGA_DARK_GREY,VGA_BLACK);
-            vga_puts(locked ? "  With the themes-extra package (bpkg install themes-extra):\n"
-                            : "  More themes:\n");
+            vga_puts("  More themes:\n");
         }
         vga_set_color(i==cur?VGA_LIGHT_GREEN:VGA_DARK_GREY,VGA_BLACK);
         vga_puts(i==cur?"> ":"  ");
-        vga_set_color(locked?VGA_DARK_GREY:VGA_WHITE,VGA_BLACK);
+        vga_set_color(VGA_WHITE,VGA_BLACK);
         vga_printf("%2d  ",i);
         strip(i);
-        vga_set_color(locked?VGA_DARK_GREY:(i==cur?VGA_LIGHT_GREEN:VGA_LIGHT_GREY),VGA_BLACK);
+        vga_set_color(i==cur?VGA_LIGHT_GREEN:VGA_LIGHT_GREY,VGA_BLACK);
         vga_puts("  ");
         vga_puts(ui_theme_get(i)->name);
         if(i==cur){ vga_set_color(VGA_DARK_GREY,VGA_BLACK); vga_puts("   current"); }

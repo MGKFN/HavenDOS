@@ -1272,8 +1272,6 @@ int applib_shell_word(const char *w)
     vga_puts(w); vga_puts(" is in the App Library: app install "); vga_puts(id); vga_puts("\n");
     return 1;
 }
-/* What the package themes-extra unlocked is simply there now. */
-int bpkg_is_installed(const char *id) { (void)id; return 1; }
 
 /* app [list | search <word> | install <id> | remove <id> | update [<id>] |
    open <id>] -- the same catalogue, checks and folders as the window. */

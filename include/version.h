@@ -226,16 +226,17 @@
 /* v0.9.19.2: 0.9.19 complete -- the games and the small apps in pixels, night light, Windows+L, and the fixes from the QEMU captures. */
 /* v0.9.19.3: the rest made over -- Reminders, Minefield, Quiz, Paint, Hex Viewer and the info apps in pixels; a Crash Tester; Power and Notifications part of the desktop; Classic look and Shell only in every boot menu. */
 /* v0.9.19.6: File Manager's double-click and freeze, the doubled home folder, H expressions, Text Editor's own page; Shell only asks for a password. */
+/* v0.9.19.7: Classic look is the v0.9.4.1 desktop again; a write to address 0 is caught. */
 /* v0.9.19.5: the whole OS in the new style -- sign-in, lock, setup, the installer, Python, Package Manager, Manual, User Guide, screensavers, Retro PC and the rest on pixels; Haven Code runs H programs and replaces BOOT IDE. */
 /* v0.9.19.4: fixes from the HP -- the kernel panic screen shows over the desktop, the installer copes with another system's boot file, shows the real reason and is not drawn over, uninstall cleans up, the boot menu's automatic choice is Windows again; `bootmenu`. */
-#define HAVENDOS_VER_BUILD  6
+#define HAVENDOS_VER_BUILD  7
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.19.6"
+#define HAVENDOS_VER_NUM    "0.9.19.7"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

@@ -74,13 +74,10 @@ static void fault_divide(void)
     (void)n;
 }
 
-/* Address 0. v0.9.19.4, MEASURED: this does not fault. The low memory is
-   mapped (32-bit mostly runs with paging off, and the BIOS's data at
-   0x400 is read through the same page), so a write through a null
-   pointer succeeds and is not noticed. Every `crash null` "caught" before
-   this was gcc: it saw a constant null and compiled a ud2. So this one
-   says what happened instead of claiming a catch, and puts the word
-   back. Returns 1 if the write went through. */
+/* Address 0. The first page is read-only while an app runs, since
+   v0.9.19.7 (kernel/highfb.c, highfb_null_guard): this faults (#PF) and
+   the guard catches it. On a PC that runs without page tables the write
+   goes through; then this puts the word back and returns 1. */
 static int fault_null(void)
 {
     volatile uint32_t *volatile p = (volatile uint32_t *)0;
@@ -227,7 +224,7 @@ static void usage(void)
     up("  crash where     is a guard armed right now? faults nothing\n");
     up("  crash div       divide by zero          (#DE)\n");
     up("  crash gp        a segment that is not there (#GP)\n");
-    up("  crash null      write to address 0: NOT caught yet\n");
+    up("  crash null      write to address 0      (#PF)\n");
     up("  crash opcode    an invalid instruction  (#UD)\n");
     up("  crash wild      call a wild pointer     (#UD)\n");
     vga_set_color(VGA_LIGHT_RED, VGA_BLACK);
@@ -272,8 +269,8 @@ void cmd_crash(const char *arg1)
     if(!strcmp(arg1,"div")){
         up("Dividing by zero.\n\n"); explain_where(); fault_divide();
     } else if(!strcmp(arg1,"null")){
-        up("Writing to address 0.\n");
-        if(fault_null()) up("  It went through: this version does not guard address 0.\n  Nothing was damaged, the old value is back.\n");
+        up("Writing to address 0.\n\n"); explain_where();
+        if(fault_null()) up("  It went through: this PC runs without the page tables that guard address 0.\n  Nothing was damaged, the old value is back.\n");
         return;
     } else if(!strcmp(arg1,"gp")){
         up("Loading a segment that does not exist.\n\n"); explain_where(); fault_gp();
@@ -333,7 +330,7 @@ static const struct { const char *name, *what; int sys; } g_ct[] = {
     { "Bad memory access",  "The app loads a segment that isn't there (#GP). Caught.",               0 },
     { "Bad instruction",    "The app runs ud2 (#UD). Caught: back to the desktop.",                  0 },
     { "Wild pointer",       "The app calls an address that holds no code (#UD). Caught.",            0 },
-    { "Null pointer",       "The app writes to address 0. Not caught yet: says what happened.",      0 },
+    { "Null pointer",       "The app writes to address 0 (#PF). Caught: back to the desktop.",        0 },
     { "Out of memory",      "Takes memory 1 MB at a time until none is left, then gives it back.",   0 },
     { "Kernel panic",       "A fault with no guard: the KERNEL PANIC screen. Restart after.",        1 },
     { "Freeze",             "Interrupts off, halt: nothing answers. Hold the power button.",         1 },
@@ -373,7 +370,7 @@ static void ct_text(void){
         if(k == KEY_DOWN && sel < NCT - 1) sel++;
         int go = g_ct[sel].sys ? (k == 'y' || k == 'Y') : (k == '\n' || k == '\r');
         if(!go) continue;
-        if(sel == 4) strcpy(msg, fault_null() ? "The write to address 0 went through: not guarded yet." : "The write to address 0 had no effect.");
+        if(sel == 4) strcpy(msg, fault_null() ? "The write went through: this PC has no guard on address 0." : "The write to address 0 had no effect.");
         else if(sel == 5){
             char m[12]; gx_u2s(fault_oom(), m);
             strcpy(msg, "Got "); strcat(msg, m); strcat(msg, " MB before the heap said no, and gave it all back.");
@@ -415,7 +412,7 @@ void app_crashtest(void){
                 if(pxui_dialog(g_ct[run].name, "This ends the session: anything unsaved is lost. Go ahead?", b, 2) != 1) continue;
             }
             if(run == 4){
-                strcpy(msg, fault_null() ? "The write to address 0 went through: this version does not guard it. Nothing was damaged."
+                strcpy(msg, fault_null() ? "The write went through: this PC has no guard on address 0. Nothing was damaged."
                                          : "The write to address 0 had no effect.");
                 continue;
             }

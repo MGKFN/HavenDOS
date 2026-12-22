@@ -212,7 +212,8 @@ void powermgr_sleep(const char *why)
     g_last_btn = power_button_presses();
     klog(KLOG_INFO, "power: awake after %u s (woken by %s)", g_last_sleep_s, woke);
     g_in_sleep = 0;
-    if (vga_wm_on()) desktop_lock_screen();
+    { extern int boot_is_classic(void);
+      if (vga_wm_on() || boot_is_classic()) desktop_lock_screen(); }
 }
 
 void powermgr_request_sleep(const char *why) { g_want_sleep = 1; g_want_why = why; }

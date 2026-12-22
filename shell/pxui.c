@@ -109,11 +109,11 @@ void pxui_poll(pxui_in_t *in)
     in->key = keyboard_getchar();
     if (in->key == '\t') in->focus_next = kbd_shift() ? -1 : 1;
     mouse_get_px(&sx, &sy);
-    if (vga_stage_on()) { x = y = 0; }
+    if (vga_stage_on()) { x = 0; y = vga_stage_strip(); }
     else vga_wm_rect(task_current(), &x, &y, &w, &h);
     in->mx = sx - x; in->my = sy - y;
     vga_wm_hit(sx, sy, &s, &part);
-    in->in = (s == task_current() || vga_stage_on()) && part == WMP_CONTENT;
+    in->in = (s == task_current() || vga_stage_on()) && part == WMP_CONTENT && in->my >= 0;
     /* v0.9.15.4: a whole click between two polls. The button is read as
        it is NOW, so a click that went down and up while the app was busy
        (drawing, fetching a picture) was never seen -- Kyan's first click
@@ -150,6 +150,11 @@ void pxui_poll(pxui_in_t *in)
     }
     g_was_down = in->down;
 }
+/* v0.9.19.7: draw once more although nobody touched anything: something
+   else gave the app in task slot `s` new work (a file to open). */
+extern int task_current(void) __attribute__((weak));
+static int g_wake = -1;
+void pxui_wake(int s) { g_wake = s; }
 int pxui_wait(pxui_in_t *in)
 {
     /* v0.9.11: never wait with a canvas active. While this waits the
@@ -171,6 +176,7 @@ int pxui_wait(pxui_in_t *in)
     }
     for (;;) {
         pxui_poll(in);
+        if (g_wake >= 0 && task_current && g_wake == task_current()) { g_wake = -1; break; }
         if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_last_mx || in->my != g_last_my))) break;
         if (in->in && (in->mx != g_last_mx || in->my != g_last_my)) break;     /* hover */
         kpoll_sleep_ms(8);

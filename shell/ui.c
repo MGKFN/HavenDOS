@@ -153,6 +153,9 @@ static theme_t themes[]={
 #define NTHEMES_BASE  14   /* v0.9.7.8: Studio first; v0.9.19: Studio Light last */
 #define NTHEMES_ALL   ((int)(sizeof(themes)/sizeof(themes[0])))
 static int cur_theme    = 0;
+#include "classic_ui.inc"
+/* v0.9.19.7: the table in use -- today's themes, or the Classic look's */
+static theme_t *tab(void){ return classic() ? classic_themes : themes; }
 static int g_extra_themes = 0;   /* set to 1 when themes-extra is installed */
 static int g_pattern_on   = 1;
 
@@ -187,15 +190,14 @@ extern int vfs_read(const char*, char*, uint32_t);
 
 #define THEME_FILE ".theme"
 
-static int nthemes_active(void){ return g_extra_themes ? NTHEMES_ALL : NTHEMES_BASE; }
-
-theme_t    *ui_theme(void)          { return &themes[cur_theme]; }
-const theme_t *ui_theme_get(int n)  { return (n>=0&&n<NTHEMES_ALL)?&themes[n]:&themes[0]; }
-int         ui_theme_base_count(void){ return NTHEMES_BASE; }
-int         ui_theme_total(void)     { return NTHEMES_ALL; }
+theme_t    *ui_theme(void)          { return &tab()[cur_theme]; }
+int         ui_theme_base_count(void){ return classic() ? NCLASSIC_BASE : NTHEMES_BASE; }
+int         ui_theme_total(void)     { return classic() ? NCLASSIC_ALL : NTHEMES_ALL; }
+const theme_t *ui_theme_get(int n)  { return (n>=0&&n<ui_theme_total())?&tab()[n]:&tab()[0]; }
+static int nthemes_active(void){ return g_extra_themes ? ui_theme_total() : ui_theme_base_count(); }
 /* v0.9.7.8: the current theme's own colours, or the standard ones. */
 void ui_theme_apply_palette(void){
-    const theme_t *t=&themes[cur_theme];
+    const theme_t *t=ui_theme();
     vga_set_palette(t->pal, t->grad_top, t->grad_bot);
 }
 void        ui_set_theme(int n)     {
@@ -203,16 +205,16 @@ void        ui_set_theme(int n)     {
     if(n>=0&&n<max){
         cur_theme=n;
         ui_theme_apply_palette();
-        const char *nm=themes[n].name;
+        const char *nm=tab()[n].name;
         char buf[32]; int k=0;
         while(nm[k]&&k<30){ buf[k]=nm[k]; k++; }
         buf[k++]='\n';
-        vfs_write(THEME_FILE,buf,(uint32_t)k);
+        vfs_write(classic()?CLASSIC_THEME_FILE:THEME_FILE,buf,(uint32_t)k);
     }
 }
 int         ui_theme_count(void)    { return nthemes_active(); }
 int         ui_current_theme(void)  { return cur_theme; }
-const char *ui_theme_name(int n)    { int max=nthemes_active(); return (n>=0&&n<max)?themes[n].name:"?"; }
+const char *ui_theme_name(int n)    { int max=nthemes_active(); return (n>=0&&n<max)?tab()[n].name:"?"; }
 
 /* ── The wallpaper ─────────────────────────────────────────────── */
 static int pat_cell(const theme_t *t, int x, int y, char *c, vga_color_t *fg){
@@ -240,11 +242,12 @@ static int pat_cell(const theme_t *t, int x, int y, char *c, vga_color_t *fg){
     return 1;
 }
 int ui_pattern_at_theme(int n, int x, int y, char *c, vga_color_t *fg){
+    if(classic()) return classic_pat(n, x, y, c, fg);
     return pat_cell(ui_theme_get(n), x, y, c, fg);
 }
 int ui_pattern_at(int x, int y, char *c, vga_color_t *fg){
     if(!g_pattern_on) return 0;
-    return pat_cell(&themes[cur_theme], x, y, c, fg);
+    return ui_pattern_at_theme(cur_theme, x, y, c, fg);
 }
 int  ui_desk_pattern(void){ return g_pattern_on; }
 void ui_set_desk_pattern(int on){
@@ -265,15 +268,15 @@ void ui_load_theme(void){
     char buf[40];
     /* v0.9.7.10: the font choice is loaded with the theme */
     { char fb[16]; int fr=vfs_read(".font", fb, sizeof(fb)-1);
-      vga_set_font_smooth(!(fr>0 && fb[0]=='c')); }
-    int r=vfs_read(THEME_FILE, buf, sizeof(buf)-1);
-    if(r<=0){                       /* no choice made: the default, Studio */
+      vga_set_font_smooth(!classic() && !(fr>0 && fb[0]=='c')); }   /* the Classic look: the bitmap font */
+    int r=vfs_read(classic()?CLASSIC_THEME_FILE:THEME_FILE, buf, sizeof(buf)-1);
+    if(r<=0){                       /* no choice made: the default, the first */
         cur_theme=0; ui_theme_apply_palette(); return;
     }
     buf[r]=0;
     while(r>0&&(buf[r-1]=='\n'||buf[r-1]=='\r'||buf[r-1]==' ')) buf[--r]=0;
     int max=nthemes_active();
-    if(buf[0]>='0'&&buf[0]<='9'){
+    if(!classic()&&buf[0]>='0'&&buf[0]<='9'){
         /* A number: written by 0.9.4 or older, indexing the old table. */
         int n=buf[0]-'0';
         if(buf[1]>='0'&&buf[1]<='9') n=n*10+(buf[1]-'0');
@@ -283,7 +286,7 @@ void ui_load_theme(void){
         return;
     }
     for(int i=0;i<max;i++)
-        if(strcmp(themes[i].name,buf)==0){ cur_theme=i; break; }
+        if(strcmp(tab()[i].name,buf)==0){ cur_theme=i; break; }
     ui_theme_apply_palette();
 }
 
@@ -348,6 +351,7 @@ void ui_draw_taskbar(const char *title){
     theme_t *th=ui_theme();
     /* v0.9.9: the window's title bar says it (weak: suites without shell/chrome.c) */
     { extern void chrome_note_header(void) __attribute__((weak)); if(chrome_note_header) chrome_note_header(); }
+    if(classic()){ classic_taskbar(title); return; }
     const int W=vga_cols();
     for(int x=0;x<W;x++) vga_putchar_at(' ',x,0,th->bar_fg,th->bar_bg);
     if(title&&title[0]) put_clip(title,1,0,W-20,th->bar_fg,th->bar_bg);
@@ -380,6 +384,7 @@ void ui_kit_begin(const char *title, const char *keys){
    old dashed window, so callers' coordinates still land inside it. */
 void ui_kit_panel(int x,int y,int w,int h,const char *title){
     theme_t *th=ui_theme();
+    if(classic()){ classic_window(x,y,w,h,title); return; }
     vga_color_t sf, sb; ui_sel_colors(&sf,&sb);
     /* v0.9.15: in a window whose title bar already names the app, the
        panel's own bar saying the same thing again is left out */
@@ -451,7 +456,7 @@ static int tbpin_fits(int i){ return tbpin_x0() + (i + 1) * 4 < vga_cols() - 26;
 int ui_taskbar_pin_hit(int x, int y)
 {
     int i;
-    if(y != vga_rows() - 1) return -1;
+    if(y != vga_rows() - 1 || classic()) return -1;
     for(i = 0; i < desktop_tbpin_count() && tbpin_fits(i); i++)
         if(x >= tbpin_x0() + i * 4 && x < tbpin_x0() + i * 4 + 4) return i;
     return -1;
@@ -473,6 +478,10 @@ void ui_draw_tbpins(int bar_y)
 }
 
 void ui_draw_desktop_bars(void){
+    /* v0.9.19.7: weak, for tests/bars.inc again */
+    { extern int  boot_is_classic(void) __attribute__((weak));
+      extern void classic_desktop_bars(void) __attribute__((weak));
+      if(boot_is_classic && boot_is_classic()){ classic_desktop_bars(); return; } }
     theme_t *th=ui_theme();
     const int W=vga_cols();
     const int BAR_Y=vga_rows()-1;

@@ -87,6 +87,7 @@ HIGHFB_STATIC uint64_t pae_pd[4][512]    __attribute__((aligned(4096)));
 HIGHFB_STATIC uint64_t pae_pdpt[4]       __attribute__((aligned(32)));
 
 static int g_mech = 0;
+static int g_null_on;          /* highfb_null_guard() */
 int highfb_mechanism(void){ return g_mech; }
 
 /* The virtual window.  3.5 GB: on any machine with 4 GB or more of
@@ -375,7 +376,7 @@ HIGHFB_STATIC int map_pae(uint32_t hi, uint32_t lo, uint32_t bytes,
 #ifdef HIGHFB_TEST
 void highfb_test_reset(void){
     g_window_next = 0; g_pse_built = 0; g_pae_built = 0;
-    g_mech = 0; highfb_test_flushes = 0;
+    g_mech = 0; highfb_test_flushes = 0; g_null_on = 0;
     g_wc = -1; highfb_nowc = 0;
     highfb_test_pat = 0x0007040600070406ULL;
     highfb_test_have_pat = 1; highfb_test_pat_sticks = 1;
@@ -471,4 +472,48 @@ int highfb_map_io(uint32_t phys_hi, uint32_t phys_lo, uint32_t bytes,
                   uint32_t *virt_out)
 {
     return map_any(phys_hi, phys_lo, bytes, virt_out, PDE_PCD | PDE_PWT);
+}
+
+/* ── v0.9.19.7: A WRITE TO ADDRESS 0 IS CAUGHT ───────────────────────
+   Until now a write through a null pointer went into the first bytes of
+   RAM and nobody noticed. The first 4 KB are made read-only here, by
+   splitting the one large page that covers them into 4 KB pages, and
+   CR0.WP makes the CPU hold the kernel itself to that.
+
+   Read-only, not absent: the BIOS's data at 0x400 is still read through
+   this page, and so may other code that has always got away with it.
+   Only the write is the bug that does damage.
+
+   It needs the tables above, so a PC where they were never built (a
+   text-mode screen, `nohighfb`) is as before. kernel/appguard.c calls
+   this as an app starts; kernel/idt.c gets the fault. */
+HIGHFB_STATIC uint64_t null_pt[512] __attribute__((aligned(4096)));
+
+int highfb_null_guard(int on)
+{
+    if(!g_pse_built && !g_pae_built) return 0;
+    if(g_null_on == (on ? 1 : 0)) return on;
+    if(g_pae_built){
+        /* 512 entries of 8 bytes: 2 MB */
+        for(uint32_t i = 0; i < 512u; i++) null_pt[i] = (i << 12) | PDE_P | PDE_RW;
+        if(on) null_pt[0] = PDE_P;
+        pae_pd[0][0] = (uint64_t)(uint32_t)(uintptr_t)null_pt | PDE_P | PDE_RW;
+    } else {
+        /* the same 4 KB as 1024 entries of 4 bytes: 4 MB */
+        uint32_t *pt = (uint32_t *)(void *)null_pt;
+        for(uint32_t i = 0; i < 1024u; i++) pt[i] = (i << 12) | PDE_P | PDE_RW;
+        if(on) pt[0] = PDE_P;
+        pse_pd[0] = (uint32_t)(uintptr_t)null_pt | PDE_P | PDE_RW;
+    }
+    g_null_on = on ? 1 : 0;
+#ifndef HIGHFB_TEST
+    {
+        uintptr_t cr0;
+        __asm__ volatile("mov %%cr0, %0" : "=r"(cr0));
+        cr0 |= 0x10000u;                                  /* WP */
+        __asm__ volatile("mov %0, %%cr0" :: "r"(cr0) : "memory");
+    }
+#endif
+    tlb_flush();
+    return on;
 }

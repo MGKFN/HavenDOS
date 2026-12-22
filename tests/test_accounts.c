@@ -387,6 +387,13 @@ int main(void)
         if(!setjmp(t_asks)){ t_armed = 1; login_screen(); asked = 0; }
         t_armed = 0; t_auto = 0;
         ck("Lock after that asks who it is", asked, "it signed guest straight back in");
+        /* v0.9.19.7: the live ISO hides guest, and Lock offered only admin */
+        g_hidden[0] = g_hidden[1] = g_hidden[2] = 1;
+        if(!setjmp(t_asks)){ t_armed = 1; login_screen(); }
+        t_armed = 0;
+        ck("whoever locked it is offered first, hidden or not",
+           vis_users[0] == logged_in_idx && !strcmp(users[vis_users[0]].name, "guest"), "");
+        g_hidden[0] = g_hidden[1] = g_hidden[2] = 0;
     }
 
     head("v0.9.19.6: Shell only asks for the password");

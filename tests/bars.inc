@@ -3,6 +3,10 @@
    Functions: ui_draw_desktop_bars */
 
 void ui_draw_desktop_bars(void){
+    /* v0.9.19.7: weak, for tests/bars.inc again */
+    { extern int  boot_is_classic(void) __attribute__((weak));
+      extern void classic_desktop_bars(void) __attribute__((weak));
+      if(boot_is_classic && boot_is_classic()){ classic_desktop_bars(); return; } }
     theme_t *th=ui_theme();
     const int W=vga_cols();
     const int BAR_Y=vga_rows()-1;

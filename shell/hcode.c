@@ -1830,6 +1830,16 @@ void hcode_set_open(const char *path) { strncpy(g_open_arg, path ? path : "", si
    of characters. `edit <file>` in the Terminal still opens that one. */
 void app_hcode(void);
 static int g_hc_running;
+/* v0.9.19.7: Haven Code was opened with the Text Editor open. They share
+   the open files, so that window becomes Haven Code, files and all. */
+static struct { int side, mini, theme, panel, set, become; } g_te;
+void hcode_become_code(void) { if (g_notepad) g_te.become = 1; }
+static void te_restore(void)
+{
+    if (!g_te.set) return;
+    g_notepad = 0; g_side = g_te.side; g_mini = g_te.mini; g_theme = g_te.theme; g_panel = g_te.panel;
+    g_te.set = g_te.become = 0;
+}
 void app_textedit_px(void)
 {
     /* one editor's state at a time: with Haven Code open, the file goes there */
@@ -1838,7 +1848,9 @@ void app_textedit_px(void)
         if (desktop_open_app) desktop_open_app("code");
         return;
     }
-    int side = g_side, mini = g_mini, theme = g_theme;
+    g_te.side = g_side; g_te.mini = g_mini; g_te.theme = g_theme; g_te.panel = g_panel;
+    g_te.set = 1; g_te.become = 0;
+    g_panel = 0;               /* v0.9.19.7: Haven Code's last run showed under the text */
     /* v0.9.19.6: light or dark as the desktop is; it was always light */
     uint32_t bg = pxui_theme()->bg;
     int light = ((bg >> 16 & 255) * 3 + (bg >> 8 & 255) * 6 + (bg & 255)) / 10 >= 128;
@@ -1846,7 +1858,7 @@ void app_textedit_px(void)
     g_untitled = 0;
     if (!g_open_arg[0] && g_nd == 0) new_page();
     app_hcode();
-    g_notepad = 0; g_side = side; g_mini = mini; g_theme = theme;
+    te_restore();
 }
 void app_hcode(void)
 {
@@ -1863,6 +1875,13 @@ void app_hcode(void)
     if (!g_root[0]) { char h[96]; home_dir(h); tree_root(h); }
     if (g_open_arg[0]) { open_doc(g_open_arg); g_open_arg[0] = 0; }
     for (;;) {
+        if (g_te.become) {
+            extern void task_set_name(const char *name) __attribute__((weak));
+            te_restore();
+            extern void chrome_retitle(const char *name) __attribute__((weak));
+            if (task_set_name) task_set_name("Haven Code");
+            if (chrome_retitle) chrome_retitle("Haven Code");
+        }
         if (g_open_arg[0]) { open_doc(g_open_arg); g_open_arg[0] = 0; }   /* asked for while open */
         render();
         int key = pxui_wait(&in);

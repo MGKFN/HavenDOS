@@ -1318,6 +1318,19 @@ static void login_screen_inner(void){
 
     /* Build visible user list respecting hidden account settings */
     build_vis_list();
+    /* v0.9.19.7: whoever locked the screen comes first, also when hidden:
+       Lock on the live ISO showed only admin, and guest was locked out.
+       Here only: Shell only must never offer a hidden account. */
+    if(signed_once && logged_in_idx>=0 && logged_in_idx<user_count){
+        extern int cfg_acct_hidden(int);
+        int n=0;
+        for(int i=0;i<vis_count;i++) if(vis_users[i]!=logged_in_idx) vis_users[n++]=vis_users[i];
+        if(n>=(int)(sizeof vis_users/sizeof vis_users[0])) n--;
+        for(int i=n;i>0;i--) vis_users[i]=vis_users[i-1];
+        vis_users[0]=logged_in_idx; vis_count=n+1;
+        /* on a live ISO "admin" was only there because nobody else was */
+        if(vis_count==2 && vis_users[1]==0 && cfg_acct_hidden(0)) vis_count=1;
+    }
 
     if(login_px()) return;                            /* v0.9.19.5 */
 

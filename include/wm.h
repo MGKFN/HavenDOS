@@ -138,6 +138,11 @@ void vga_px_direct(int on);
 int  vga_stage_begin(void);
 void vga_stage_end(void);
 int  vga_stage_on(void);
+/* v0.9.19.7: rows at the top of the stage that are the Classic look's
+   title strip, not the app's (0: none) */
+int  vga_stage_strip(void);
+void vga_stage_set_strip(const char *text, int n, const uint8_t *accent, uint32_t fg, uint32_t acc, uint32_t bg);
+void vga_stage_hide(int on);
 const uint32_t *vga_wall_pixels(void);
 void px_glass(int x, int y, int w, int h, int r, uint32_t tint, int a);
 uint32_t vga_px_read(int x, int y);

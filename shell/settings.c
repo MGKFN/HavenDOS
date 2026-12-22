@@ -213,6 +213,7 @@ static void frame_px(void){
     g_nse = 0; g_row_next = 0;
     um_frame();
 }
+extern int boot_is_classic(void);
 static void frame(int sect, int focus_page, const char *keys){
     if(g_px){ (void)sect; (void)focus_page; (void)keys; frame_px(); return; }
     const theme_t *th=ui_theme();
@@ -234,9 +235,12 @@ static void frame(int sect, int focus_page, const char *keys){
     for(int y=0;y<H;y++)
         vga_fill_row(y,' ',VGA_LIGHT_GREY,VGA_BLACK);
     vga_fill_row(0,' ',th->bar_fg,th->bar_bg);
+    if(boot_is_classic()) ui_draw_taskbar("Settings");      /* v0.9.19.7 */
+    else {
     put(1,0,"Settings",th->bar_fg,th->bar_bg);
     chrome_note_header();                       /* v0.9.9: the window's title says it */
     if(W>=60) put(W-1-(int)strlen("HavenDOS " HAVENDOS_VER),0,"HavenDOS " HAVENDOS_VER,th->accent,th->bar_bg);
+    }
     vga_color_t sf, sb; sel_colors(&sf,&sb);
     for(int i=0;i<S_N && 2+i<H-2;i++){
         int on=(i==sect);
@@ -327,6 +331,7 @@ extern int  wallpaper_builtin_count(void);
 extern const char *wallpaper_builtin_name(int n);
 extern int  wallpaper_builtin_apply(int n);
 extern int  wallpaper_builtin_of(const char *p);
+extern int  boot_is_classic(void);
 extern const char *cfg_wall_img(void); extern void cfg_set_wall_img(const char *);
 extern int  vga_wm_set_wallpaper(const uint32_t *img, int w, int h);
 extern int  vga_wm_on(void);
@@ -339,6 +344,7 @@ static int wall_index(void){            /* 0 off, 1 pattern, 2+n built-in, -1 a 
     return ui_desk_pattern()?1:0;
 }
 static void wall_label(char *o){
+    if(boot_is_classic()){ strcpy(o,ui_desk_pattern()?"on":"off"); return; }
     int i=wall_index();
     const char *v = i==0?"off": i==1?"the theme's pattern": i>=2?wallpaper_builtin_name(i-2):0;
     if(!v){ const char *w=cfg_wall_img(); v=w; for(const char *c=w;*c;c++) if(*c=='/') v=c+1; }
@@ -347,6 +353,9 @@ static void wall_label(char *o){
     o[n++]=' '; o[n++]='>'; o[n]=0;
 }
 static void wall_step(int d){
+    /* v0.9.19.7: the Classic look's wallpaper is its theme's pattern; the
+       pictures are the other desktop's and stay as they are */
+    if(boot_is_classic()){ ui_toggle_desk_pattern(); say(VGA_LIGHT_GREEN,ui_desk_pattern()?"Wallpaper on.":"Wallpaper off."); return; }
     int n=2+wallpaper_builtin_count(), i=wall_index();
     if(i<0) i = d>0 ? n-1 : 0;          /* from a picture: wrap to the ends */
     i=(i+d+n)%n;
@@ -375,6 +384,7 @@ static int mode_light(void){ return !strcmp(ui_theme_name(ui_current_theme()),"S
    Mode row -- picking Studio from the list left Daylight behind, and the
    white icon labels were hard to read on it. */
 void settings_wall_follow(void){
+    if(boot_is_classic()) return;   /* v0.9.19.7: that is the desktop's, not the Classic look's */
     int light=mode_light();
     int w=wallpaper_builtin_of(cfg_wall_img());
     if(w==(light?6:9)){
@@ -384,6 +394,7 @@ void settings_wall_follow(void){
     }
 }
 static void mode_toggle(void){
+    if(boot_is_classic()){ say(VGA_YELLOW,"Light and dark mode are for the new desktop."); return; }
     int light=!mode_light();
     int t=theme_by_name(light?"Studio Light":"Studio");
     if(t<0) return;
@@ -417,6 +428,7 @@ static int page_appearance(int k, int *sel){
         if(*sel<nt){ ui_set_theme(*sel); settings_wall_follow(); say(VGA_LIGHT_GREEN,"Theme applied and saved."); }
         else if(*sel==nt) wall_step(1);
         else if(*sel==nt+1){ cfg_set_desk_info(!cfg_desk_info()); cfg_save(); say(VGA_LIGHT_GREEN,"Saved."); }
+        else if(*sel==nt+2 && boot_is_classic()) say(VGA_YELLOW,"Icon sizes are for the new desktop.");
         else if(*sel==nt+2){ cfg_set_desk_small(!cfg_desk_small()); cfg_save();
                say(VGA_LIGHT_GREEN,cfg_desk_small()?"Small desktop icons: one row each.":"Large desktop icons."); }
         else if(*sel==nt+3) mode_toggle();
@@ -446,8 +458,8 @@ static int page_appearance(int k, int *sel){
     g_row_next=nt;
     { char wv[40]; wall_label(wv); row(y++,*sel==nt, "Wallpaper", wv, VGA_WHITE); }
     row(y++,*sel==nt+1, "Desktop info strip", cfg_desk_info()?"on":"off",VGA_WHITE);
-    row(y++,*sel==nt+2, "Desktop icons",      cfg_desk_small()?"small":"large",VGA_WHITE);
-    row(y++,*sel==nt+3, "Mode",               mode_light()?"< Light >":"< Dark >",VGA_WHITE);
+    row(y++,*sel==nt+2, "Desktop icons",      boot_is_classic()?"-":cfg_desk_small()?"small":"large",VGA_WHITE);
+    row(y++,*sel==nt+3, "Mode",               boot_is_classic()?"-":mode_light()?"< Light >":"< Dark >",VGA_WHITE);
     row(y++,*sel==nt+4, "Night light",        night_name(night_level()),VGA_WHITE);
     PW=savePW;
     if(PW>=60){
@@ -458,7 +470,7 @@ static int page_appearance(int k, int *sel){
             put(px,3+ph,"preview -- Enter applies",VGA_DARK_GREY,VGA_BLACK);
     }
     if(ui_theme_count()<ui_theme_total())
-        put(PX+1,g_px?y+1:H-2,"8 more themes: bpkg install themes-extra",VGA_DARK_GREY,VGA_BLACK);   /* v0.9.19: under the rows, not over them */
+        put(PX+1,g_px?y+1:H-2,ui_theme_total()-ui_theme_count()==8?"8 more themes: bpkg install themes-extra":"10 more themes: bpkg install themes-extra",VGA_DARK_GREY,VGA_BLACK);   /* v0.9.19: under the rows, not over them */
     return 1;
 }
 

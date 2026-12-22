@@ -271,7 +271,7 @@ uint32_t taskbar_sig(void)
     sig = sig * 31u + (uint32_t)(power_battery_percent() + 2) * 4u + (uint32_t)power_charging() * 2u
                     + (uint32_t)(power_on_ac() == 1);
     for (int i = 1; i < TASK_MAX; i++)
-        sig = sig * 31u + (uint32_t)(vga_wm_is_open(i) * 2 + vga_wm_is_min(i));
+        sig = sig * 31u + (uint32_t)(vga_wm_is_open(i) * 2 + vga_wm_is_min(i) + vga_wm_icon_of(i) * 4);
     for (int i = 0; i < desktop_tbpin_count(); i++)
         sig = sig * 31u + (uint32_t)(desktop_tbpin_slot(i) + 1);
     return sig;

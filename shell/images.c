@@ -192,6 +192,7 @@ static void clear_wallpaper(void)
     toast_info("Wallpaper removed");
 }
 
+extern int boot_is_classic(void);
 void app_images(void)
 {
     pxui_in_t in; memset(&in, 0, sizeof in);
@@ -230,7 +231,8 @@ void app_images(void)
             const char *l = has && cfg_wall_img()[0] && g_cur >= 0 && !strcmp(cfg_wall_img(), g_path[g_cur]) ? "Remove wallpaper" : "Set as wallpaper";
             int w = pxui_text_w(l) + 28;
             prect_t b = { W - pad - w, pad, w, bh };
-            if (b.x > x && pxui_button(b, l, 1, g_img != 0, &in)) act = l[0] == 'R' ? 7 : 6;
+            /* v0.9.19.7: not in the Classic look, which has no picture wallpaper */
+            if (!boot_is_classic() && b.x > x && pxui_button(b, l, 1, g_img != 0, &in)) act = l[0] == 'R' ? 7 : 6;
         }
         /* the list */
         if (g_n) {
@@ -292,7 +294,7 @@ void app_images(void)
         else if (k == '-') { int z = g_zoom ? g_zoom : scale; z = z * 4 / 5; g_zoom = z < 5 ? 5 : z; }
         else if (k == '0') g_zoom = 0;
         else if (k == '1') g_zoom = 100;
-        else if (k == 'w' || k == 'W') set_wallpaper();
+        else if ((k == 'w' || k == 'W') && !boot_is_classic()) set_wallpaper();
         else if ((k == 'r' || k == 'R') && focus == 0) { scan(); sel = 0; top = 0; load(g_n ? 0 : -1); }
         else if (focus == 1) {
             int st = 64;

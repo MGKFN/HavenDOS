@@ -614,6 +614,17 @@ int chrome_is_pixel(void){ ch_task_t *t = me(); return t && t->on && (t->flags &
    doesn't need to be embedded") */
 const char *chrome_title(void){ ch_task_t *t = me(); return t && t->on && wm_managed() ? t->name : 0; }
 
+/* v0.9.19.7: this window goes on as another app; `name` must stay valid */
+void chrome_retitle(const char *name)
+{
+    ch_task_t *t = me();
+    if(!t || !t->on || !name) return;
+    t->name = name;
+    extern const char *desktop_app_icon_id(const char *name);
+    extern void vga_wm_retitle(int slot, const char *title, const char *icon) __attribute__((weak));
+    if(vga_wm_retitle) vga_wm_retitle(task_current(), name, desktop_app_icon_id(name));
+}
+
 void chrome_end(void)
 {
     ch_task_t *t = me();
@@ -680,6 +691,23 @@ int chrome_hook(int key)
     ch_task_t *t = me();
     ch_layout_t L;
     int x, y, clicks, chip, what;
+
+    /* v0.9.19.7: the Classic look. An app on the stage, and Windows+L,
+       which the window manager's hook handles otherwise. */
+    { extern int  classic_stage_on(void) __attribute__((weak));
+      extern int  classic_stage_poll(void) __attribute__((weak));
+      extern void desktop_lock_screen(void) __attribute__((weak));
+      if(key == KEY_LOCK && !(vga_wm_on() && !(classic_stage_on && classic_stage_on()))){
+          if(desktop_lock_screen) desktop_lock_screen();
+          return -1;
+      }
+      if(classic_stage_on && classic_stage_on()){
+          if(key == KEY_SUPER || key == KEY_FULLSCREEN) return -1;
+          if(key != -1){ g_close_req = 0; return key; }
+          key = classic_stage_poll();
+          if(key == 27) g_close_req = 1;
+          return key;
+      } }
 
     if(vga_wm_on() && !(t && t->on && task_current() == 0)) return wm_hook(t, key);   /* v0.9.8 */
 

@@ -364,6 +364,27 @@ int main(void){
     ck("...and the offset survives the smaller page",
        (vpio & 0x1FFFFFu)==(0x02120000u & 0x1FFFFFu), vpio);
 
+    head("v0.9.19.7: the first 4 KB read-only, and nothing else changed");
+    highfb_test_reset();
+    ck("no tables, no guard", highfb_null_guard(1)==0, 0);
+    for(int pae=0; pae<2; pae++){
+        highfb_test_reset();
+        uint32_t w=0; int n = pae?512:1024, wrong=0;
+        if(pae) map_pae(HI,0u,0x100000u,&w,0u); else map_pse36(HI,0u,0x100000u,&w,0u);
+        ck("the guard goes on", highfb_null_guard(1)==1, pae);
+        uint64_t pd = pae ? pae_pd[0][0] : pse_pd[0];
+        ck("the first large page is a table of small ones now",
+           (pd & ~0xFFFull)==(uint32_t)(uintptr_t)null_pt && !(pd & PDE_PS) && (pd & 3)==3, (long long)pd);
+        for(int i=0;i<n;i++){
+            uint64_t e = pae ? null_pt[i] : ((uint32_t *)null_pt)[i];
+            if(e != (((uint64_t)i<<12) | (i ? 3u : 1u))) wrong++;
+        }
+        ck("page 0 can be read, not written; the rest map to themselves", wrong==0, wrong);
+        ck("off again: page 0 can be written", highfb_null_guard(0)==0 && (null_pt[0] & 3)==3, 0);
+        ck("the next large page is untouched",
+           (pae ? walk_pae(0x00200000u) : walk_pse36(0x00400000u)) == (pae ? 0x00200000u : 0x00400000u), 0);
+    }
+
     printf("\n%d/%d passed\n", total-fails, total);
     return fails?1:0;
 }

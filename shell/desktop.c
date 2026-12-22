@@ -353,7 +353,26 @@ static appreg_t appreg[]={
 static int g_nbuiltin = NREG_BUILTIN;
 static int g_nreg = NREG_BUILTIN;
 #define NREG g_nreg
-extern int boot_is_classic(void);
+extern int  boot_is_classic(void);
+extern void app_classic_dashboard(void), app_classic_monitor(void);   /* shell/classicapps.c */
+
+/* v0.9.19.7: the Classic look has v0.9.4.1's apps by their names of then.
+   Haven Code and Wallpapers belong to the other desktop; their rows
+   become the Dashboard and the System Monitor. */
+static void reg_classic(void)
+{
+    for (int i = 0; i < g_nbuiltin; i++) {
+        appreg_t *a = &appreg[i];
+        if (a->fn == app_shell) a->name = "Shell";
+        else if (a->fn == app_boot_ide) { a->name = "HavenCode"; a->icon = "Hc"; }
+        else if (a->fn == app_music) a->name = "Music Player";
+        else if (a->fn == app_system) { a->name = "System Info"; a->icon = "Si"; }
+        else if (a->fn == app_hcode)
+            *a = (appreg_t){ "dashboard", "Dashboard", "Db", app_classic_dashboard, CAT_SYSTEM, 0, TK_PAUSE };
+        else if (a->fn == app_wallpapers)
+            *a = (appreg_t){ "sysmon", "System Monitor", "Mn", app_classic_monitor, CAT_SYSTEM, 0, TK_PAUSE };
+    }
+}
 
 /* v0.9.19.5: Haven Code runs H programs now, so BOOT IDE is only there
    with the Classic look. Its row leaves the registry, once. */
@@ -362,7 +381,7 @@ static void reg_trim(void)
     static int done;
     if (done) return;
     done = 1;
-    if (boot_is_classic()) return;
+    if (boot_is_classic()) { reg_classic(); return; }
     for (int i = 0; i < g_nbuiltin; i++) if (appreg[i].fn == app_boot_ide) {
         memmove(&appreg[i], &appreg[i + 1], (size_t)(NREG_BUILTIN + APPLIB_SLOTS - i - 1) * sizeof appreg[0]);
         g_nbuiltin--; g_nreg--;
@@ -472,7 +491,7 @@ static void pin_load(const char *path, char ids[][PIN_IDLEN], int *n,
         char saved=*e; *e=0;
         /* v0.9.5: the four system apps became one. */
         if(!strcmp(p,"sysinfo")||!strcmp(p,"sysinfop")||
-           !strcmp(p,"dashboard")||!strcmp(p,"sysmon")||reg_alias(p)!=p){
+           (!boot_is_classic()&&(!strcmp(p,"dashboard")||!strcmp(p,"sysmon")))||reg_alias(p)!=p){
             const char *nid=reg_alias(p)!=p?reg_alias(p):"system";
             if(pin_index(ids,*n,nid)<0 && *n<PIN_MAX){
                 strncpy(ids[*n],nid,PIN_IDLEN-1); ids[*n][PIN_IDLEN-1]=0; (*n)++;
@@ -532,8 +551,11 @@ static int pin_toggle(const char *path, char ids[][PIN_IDLEN], int *n,
    by the audit log, has the same latent problem on a FAT16 install;
    left alone here because changing it would orphan existing logs, but
    it is worth a separate look.) */
-#define PIN_FILE_FAV   "FAVORITE.CFG"
-#define PIN_FILE_DESK  "DESKTOP.CFG"
+/* v0.9.19.7: the Classic look keeps lists of its own */
+#define PIN_FILE_FAV   (boot_is_classic() ? "FAVCLASS.CFG" : "FAVORITE.CFG")
+#define PIN_FILE_DESK  (boot_is_classic() ? "DSKCLASS.CFG" : "DESKTOP.CFG")
+/* the twelve on Kyan's photo of v0.9.4.1 */
+#define DESK_CLASSIC   "shell,files,edit,calc,havencode,dashboard,sysmon,settings,snake,tetris,mines,music"
 #define PIN_FILE_TB    "TASKBAR.CFG"     /* v0.9.7 (E-4) */
 
 /* v0.9.13: the desktop a new install starts with -- the apps most people
@@ -562,8 +584,8 @@ static void pins_load(void){
     /* v0.9.19: installed apps first, or their pins read as unknown ids */
     { static int scanned; if(!scanned){ scanned=1; applib_boot(); } }
     pin_load(PIN_FILE_FAV, fav_ids, &fav_n, "shell");
-    pin_load(PIN_FILE_DESK,desk_ids,&desk_n,DESK_STARTER);
-    desk_seed_once();
+    pin_load(PIN_FILE_DESK,desk_ids,&desk_n,boot_is_classic()?DESK_CLASSIC:DESK_STARTER);
+    if(!boot_is_classic()) desk_seed_once();
     deskf_load();
     pin_load(PIN_FILE_TB,  tb_ids,  &tb_n,  "files");
     if(tb_n>TB_PIN_MAX) tb_n=TB_PIN_MAX;
@@ -660,8 +682,30 @@ const char *desktop_app_icon_id(const char *name){
     return "_app";
 }
 void desktop_lock_screen(void){
+    /* v0.9.19.7: the Classic look's lock screen is text, over whatever is
+       in front: its cells are kept and put back, the desktop draws again */
+    if(boot_is_classic()){
+        static uint16_t keep[VGA_CELLS_MAX]; static int locked;
+        if(locked) return;
+        locked = 1;
+        int W = vga_phys_cols(), H = vga_phys_rows(), vx, vy, vw, vh, vp = vga_viewport_active();
+        vga_viewport_get(&vx, &vy, &vw, &vh);
+        vga_stage_hide(1);
+        int was = chrome_pause();
+        for(int y = 0; y < H; y++) for(int x = 0; x < W; x++) keep[y * W + x] = vga_phys_read(x, y);
+        login_screen();
+        vga_viewport_clear();
+        for(int y = 0; y < H; y++) for(int x = 0; x < W; x++) vga_phys_write(x, y, keep[y * W + x]);
+        if(vp) vga_viewport_set(vx, vy, vw, vh);
+        chrome_resume(was);
+        vga_flush();
+        vga_stage_hide(0);
+        g_icons_changed = 1;
+        locked = 0;
+        return;
+    }
     /* v0.9.19.5: the stage from the start, so the cells never flash */
-    int st = !boot_is_classic() && vga_stage_begin();
+    int st = vga_stage_begin();
     if(!st) vga_wm_solo(1);
     login_screen();
     if(st) vga_stage_end(); else vga_wm_solo(0);
@@ -888,16 +932,17 @@ extern int cfg_desk_small(void);
 /* v0.9.8.2: with the window manager on, a tile is the icon with its name
    UNDER it, as on Windows, macOS and Linux (Kyan, 25 Nov) -- about 104x92
    pixels, whatever the cell. Its size in cells comes from the cell. */
-static int desk_tall(void){ return vga_wm_on() && !cfg_desk_small(); }
+static int desk_small(void){ return cfg_desk_small() && !boot_is_classic(); }
+static int desk_tall(void){ return vga_wm_on() && !desk_small(); }
 static int icon_tile_w(void){
     if(!desk_tall()) return 15;
     int cw = vga_cell_w(), w = (104 + cw - 1) / cw; return w < 6 ? 6 : w;
 }
 static int icon_tile_h(void){
-    if(!desk_tall()) return cfg_desk_small() ? 1 : 2;
+    if(!desk_tall()) return desk_small() ? 1 : 2;
     int ch = vga_cell_h(), h = (92 + ch - 1) / ch; return h < 3 ? 3 : h;
 }
-#define ICON_TILE_STEP  (desk_tall() ? icon_tile_h() : cfg_desk_small() ? 1 : 4)   /* screen rows per app row */
+#define ICON_TILE_STEP  (desk_tall() ? icon_tile_h() : desk_small() ? 1 : 4)   /* screen rows per app row */
 #define ICON_PITCH      (desk_tall() ? icon_tile_w() : 17)   /* screen columns per app column */
 
 
@@ -1060,7 +1105,7 @@ static void draw_icons(int sel, int menu_open){
         char nm[15]; int nl=(int)strlen(a->name);
         for(int j=0;j<14;j++) nm[j]=(j<nl)?a->name[j]:' ';
         nm[14]=0;
-        if(cfg_desk_small()){
+        if(desk_small()){
             /* v0.9.7: the name beside the mark, eleven cells of it */
             for(int j=0;j<11;j++){
                 char ch = j<nl ? a->name[j] : ' ';
@@ -1386,7 +1431,7 @@ static void ctx_build(int app){
         int k=app-DESKF_BASE;
         ctx_labels[ctx_nitems]="Open";
         ctx_action[ctx_nitems++]=CTXA_OPEN;
-        if(k<deskf_n && !vfs_is_dir(deskf[k]) && !ext_is(deskf_base(k),EXT_IMAGE)){
+        if(k<deskf_n && !vfs_is_dir(deskf[k]) && !ext_is(deskf_base(k),EXT_IMAGE) && !boot_is_classic()){
             ctx_labels[ctx_nitems]="Open in Haven Code";
             ctx_action[ctx_nitems++]=CTXA_F_CODE;
         }
@@ -1416,6 +1461,10 @@ static void ctx_build(int app){
         ctx_action[ctx_nitems++]=CTXA_DESKTOP;
         ctx_labels[ctx_nitems]= is_fav  ? "Unfavorite"      : "Add to favorites";
         ctx_action[ctx_nitems++]=CTXA_FAVORITE;
+    }
+    /* the Classic look's bar has no pins, and its icons one size */
+    if(boot_is_classic()) ;
+    else if(app >= 0 && app < NREG){
         ctx_labels[ctx_nitems]= pin_index(tb_ids,tb_n,appreg[app].id) >= 0
                                 ? "Unpin from taskbar" : "Pin to taskbar";
         ctx_action[ctx_nitems++]=CTXA_TASKBAR;
@@ -1610,6 +1659,8 @@ static int task_chip_hit(int mx, int my)
     return -1;
 }
 
+#include "classic_desk.inc"
+
 static void full_draw(int icon_sel, int m_state, int t_sel, int s_sel){
     (void)t_sel; (void)s_sel;
     vga_begin_frame();          /* v0.7.6: compose the whole frame off-screen */
@@ -1617,11 +1668,12 @@ static void full_draw(int icon_sel, int m_state, int t_sel, int s_sel){
     ui_draw_desktop();
     ui_draw_desktop_bars();
     draw_task_chips();
-    draw_icons(icon_sel, m_state!=0);
-    draw_infopanel();
-    if(m_state==1||m_state==2) draw_topmenu();
-    if(m_state==2) draw_submenu();
-    if(m_state==3) draw_contextmenu();
+    int old = boot_is_classic();        /* v0.9.19.7 */
+    (old ? classic_icons : draw_icons)(icon_sel, m_state!=0);
+    (old ? classic_infopanel : draw_infopanel)();
+    if(m_state==1||m_state==2) (old ? classic_topmenu : draw_topmenu)();
+    if(m_state==2) (old ? classic_submenu : draw_submenu)();
+    if(m_state==3) (old ? classic_contextmenu : draw_contextmenu)();
     if(mouse_is_ready()) ui_draw_cursor();
     vga_end_frame();            /* commit in a single pass */
 }
@@ -1757,7 +1809,6 @@ static void app_calculator(void){
 
         /* History panel */
         vga_puts_at("History",17,4,VGA_LIGHT_CYAN,VGA_BLACK);
-        for(int x=17;x<64;x++) vga_putchar_at(' ',x,5,VGA_DARK_GREY,VGA_BLACK);
         int show=calc_hist_count>10?10:calc_hist_count;
         for(int i=0;i<show;i++){
             int idx=calc_hist_count-show+i;
@@ -1774,9 +1825,6 @@ static void app_calculator(void){
         if(!calc_hist_count)
             vga_puts_at("(no history yet)",17,8,VGA_DARK_GREY,VGA_BLACK);
 
-        /* Divider */
-        for(int x=17;x<64;x++) vga_putchar_at(' ',x,17,VGA_DARK_GREY,VGA_BLACK);
-
         /* Input line */
         vga_puts_at("Expression:",17,18,VGA_WHITE,VGA_BLACK);
         char disp[48]; strncpy(disp,buf,46); disp[46]=0;
@@ -1792,7 +1840,7 @@ static void app_calculator(void){
             vga_puts_at(result_str,19,20,VGA_LIGHT_GREEN,VGA_BLACK);
         }
 
-        vga_puts_at("Up-Dn=history  Enter=calc  Ctrl+C=clear  ESC=close",17,22,VGA_DARK_GREY,VGA_BLACK);
+        vga_puts_at(" Up-Dn=history  Enter=calc  Ctrl+C=clear ",19,22,VGA_DARK_GREY,VGA_BLACK);
 
         int c=keyboard_waitchar();
         if(c==27){ return; }
@@ -2884,7 +2932,7 @@ static void fm_draw(int sel, int scroll){
     for(int i=0;i<VISIBLE;i++){
         int idx=scroll+i;
         int vy=6+row_offset+i;
-        vga_puts_at("                                                                          ",4,vy,VGA_BLACK,VGA_BLACK);
+        for(int x=4;x<77;x++) vga_putchar_at(' ',x,vy,VGA_BLACK,VGA_BLACK);
         if(idx>=fm_count) continue;
         int s=(idx==sel);
         vga_color_t bg=s?th->accent:VGA_BLACK;
@@ -3079,13 +3127,13 @@ static void fm_open_file(const char *path){
     }
     /* v0.9.13: code opens in Haven Code, pictures in Images */
     { const char *b=path; for(const char *p=path;*p;p++) if(*p=='/') b=p+1;
-      if(ext_is(b,EXT_CODE) || !strcmp(b,"Makefile")){ hcode_set_open(path); desktop_open_app("code"); return; }
+      if((ext_is(b,EXT_CODE) || !strcmp(b,"Makefile")) && !boot_is_classic()){ hcode_set_open(path); desktop_open_app("code"); return; }
       if(ext_is(b,EXT_IMAGE)){ images_set_open(path); desktop_open_app("images"); return; } }
     switch(how){
     case 'e':
         /* v0.9.19: from a pixel window, the Text Editor app opens it */
         { extern int pxui_begin(void); extern void pxui_end(void);
-          if(g_open_as_app || pxui_begin()){ if(!g_open_as_app) pxui_end(); hcode_set_open(path); desktop_open_app("edit"); return; } }
+          if(!boot_is_classic() && (g_open_as_app || pxui_begin())){ if(!g_open_as_app) pxui_end(); hcode_set_open(path); desktop_open_app("edit"); return; } }
         app_texteditor_load(path); return;
     case 'r': { extern void retro_set_next(const char *); retro_set_next(path); desktop_open_app("retro"); return; }
     case 'h': strncpy(g_hex_next, path, 63); g_hex_next[63] = 0; desktop_open_app("hex"); return;
@@ -4229,8 +4277,7 @@ static void app_todo(void){
         ui_draw_window(10,2,60,20,"Reminders  -  A=Add  D=Delete  Space=Done  ESC=Close");
 
         /* Column headers */
-        vga_puts_at("  Done  Task                              Due            ",11,4,VGA_LIGHT_CYAN,VGA_BLACK);
-        for(int x=11;x<71;x++) vga_putchar_at(' ',x,5,VGA_DARK_GREY,VGA_BLACK);
+        vga_puts_at("  Done  Task                              Due          ",11,4,VGA_LIGHT_CYAN,VGA_BLACK);
 
         for(int i=0;i<rem_count&&i<13;i++){
             reminder_t *r=&reminders[i];
@@ -4533,7 +4580,13 @@ void notif_seed(void){
 /* v0.9.19.3: the apps the 0.9.19 makeover draws in pixels. With the
    Classic look (boot menu, style=classic) none of them gets a pixel
    window, and each runs the text version it always had. */
-extern int boot_is_classic(void);
+extern int  classic_stage_begin(const char *name);   /* shell/classicapps.c */
+extern void classic_stage_end(void);
+/* no text version at all: v0.9.10, v0.9.11, and v0.9.19.1's App Library */
+static int app_only_px(void (*fn)(void)){
+    return fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord ||
+           fn == app_applib || applib_is_fn(fn);
+}
 static int app_made_over(void (*fn)(void)){
     return fn == app_settings_v2 || fn == app_filemanager || fn == app_texteditor || fn == app_calculator || fn == app_system ||
            fn == app_snake || fn == app_pong || fn == app_tetris_wrap || fn == app_2048 || fn == app_breakout || fn == app_tictactoe || fn == app_memory ||
@@ -4568,13 +4621,14 @@ static void notif_center(void){
             vga_putchar_at(' ',x,y,th->win_fg,th->win_bg);
     for(int x=NC_X;x<NC_X+NC_W;x++) vga_putchar_at(' ',x,NC_TOP,sf,sb);
     vga_puts_at("Notifications",NC_X+1,NC_TOP,sf,sb);
+    if(boot_is_classic()) ui_draw_window(NC_X,NC_TOP,NC_W,NC_BOT-NC_TOP+1,"Notifications");   /* v0.9.19.7 */
 
     int row=NC_TOP+2;
     if(notif_count==0){
         vga_puts_at(" Nothing new",NC_X,row,VGA_DARK_GREY,th->win_bg);
     } else {
         for(int i=notif_count-1; i>=0&&row<NC_BOT-1; i--,row++){
-            vga_putchar_at(' ',NC_X+1,row,sf,sb);
+            vga_putchar_at(boot_is_classic()?'.':' ',NC_X+1,row,boot_is_classic()?th->accent:sf,boot_is_classic()?th->win_bg:sb);
             char line[NC_W]; int j=0;
             while(notif_msgs[i][j]&&j<NC_W-4){line[j]=notif_msgs[i][j];j++;}
             while(j<NC_W-4) line[j++]=' ';
@@ -4582,7 +4636,7 @@ static void notif_center(void){
             vga_puts_at(line,NC_X+3,row,th->win_fg,th->win_bg);
         }
     }
-    vga_puts_at(" any key closes",NC_X,NC_BOT,VGA_DARK_GREY,th->win_bg);
+    vga_puts_at(" any key closes ",NC_X+(boot_is_classic()?4:0),NC_BOT,VGA_DARK_GREY,th->win_bg);
 
     notif_unread=0;
 
@@ -5132,7 +5186,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
        (shell/chrome.c). The box above is still how an 80x25 app is
        placed -- chrome_begin() places it below its title bar and above
        the taskbar. Without tasks (safe mode, `notasks`), as before. */
-    int win = 0;
+    int win = 0, stage = 0;
     int um_was = um_mode();
     /* v0.9.8.1: run in the desktop's own console, an app has the whole
        screen over the pixel desktop -- not under its icons and taskbar */
@@ -5146,14 +5200,15 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         int cf = 0;
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
         if(!boot_is_classic() && app_made_over(fn)) cf |= CHF_PIXEL;   /* v0.9.19+: the makeover, not with the Classic look */
-        if(fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord) cf |= CHF_PIXEL;  /* v0.9.10, v0.9.11 */
-        if(fn == app_applib || applib_is_fn(fn)) cf |= CHF_PIXEL;              /* v0.9.19.1: App Library */
-        if(chrome_begin_ex(name ? name : "App", want_box, cf)){
+        if(app_only_px(fn)) cf |= CHF_PIXEL;
+        /* v0.9.19.7: the Classic look has no windows: the whole screen */
+        if(boot_is_classic() && app_only_px(fn)) stage = classic_stage_begin(name);
+        if(!stage && chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
             boxed = vga_viewport_active() && want_box;
         }
     }
-    if(!win && !fits &&
+    if(!win && !stage && !fits &&
        (vga_phys_cols() > APP_VIEW_COLS || vga_phys_rows() > APP_VIEW_ROWS)){
         int vx, vy, vw, vh;
         if(vga_viewport_centre(APP_VIEW_COLS, APP_VIEW_ROWS)){
@@ -5194,6 +5249,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
             notif_push(m);
             task_set_policy(TP_PAUSE);
         }
+        if(stage) classic_stage_end();
         desktop_app_crashed();
         if(win) chrome_end();
         else if(boxed){ vga_viewport_clear(); mouse_clamp_to_grid(); }
@@ -5205,6 +5261,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
     fn();
     appguard_leave();
     if(solo) task_unlock();
+    if(stage) classic_stage_end();
 
     /* ── AND SAY SO, IN THE LOG ───────────────────────────────────────
        Reported rather than drawn on screen: the app has just closed
@@ -5278,7 +5335,13 @@ static int app_open_slot(void (*fn)(void))
     if(fn == app_shell) return -1;
     for(int s = 1; s < TASK_MAX; s++){
         int st = task_state(s);
-        if((st == TS_READY || st == TS_WAIT) && slot_fn[s] == fn &&
+        /* v0.9.19.7: Text Editor and Haven Code are one editor with one set
+           of open files, so whichever is open takes the other's place. It
+           left an empty Text Editor window behind Haven Code. */
+        int same = slot_fn[s] == fn || (!boot_is_classic() &&
+                   (fn == app_texteditor || fn == app_hcode) &&
+                   (slot_fn[s] == app_texteditor || slot_fn[s] == app_hcode));
+        if((st == TS_READY || st == TS_WAIT) && same &&
            slot_id[s] == task_id(s))
             return s;
     }
@@ -5296,6 +5359,11 @@ static void desktop_run_app(void (*fn)(void), const char *name, int fits)
     if(task_ready() && !task_locked()){
         int open = app_open_slot(fn);
         if(open >= 0){
+            if(fn == app_hcode && slot_fn[open] == app_texteditor){      /* v0.9.19.7 */
+                extern void hcode_become_code(void);
+                hcode_become_code(); slot_fn[open] = app_hcode;
+            }
+            { extern void pxui_wake(int s); pxui_wake(open); }
             if(open != task_current()){
                 task_set_front(open);
                 task_wait_front();
@@ -5696,7 +5764,7 @@ void desktop_run(void){
     music_startup();
     /* v0.9.8: the desktop is a desktop of windows, in pixels */
     { extern void taskbar_paint(int,int,int,int);
-      if(task_ready() && vga_fb_active()){ vga_wm_enable(1); vga_wm_set_bar(taskbar_paint);
+      if(!boot_is_classic() && task_ready() && vga_fb_active()){ vga_wm_enable(1); vga_wm_set_bar(taskbar_paint);
           extern void images_desktop_start(void); images_desktop_start(); } }   /* v0.9.10 */
     uint8_t last_rtc_s=0xFF;  /* track RTC seconds for clock update */
     /* Welcome toast + notification */
@@ -5910,10 +5978,12 @@ void desktop_run(void){
                         desktop_lock_screen();
                     }
                     /* Click outside → close */
+                    /* v0.9.19.7: everywhere outside the two panels, not
+                       only the taskbar and the rows above the menu */
                     else if(my==TASKBAR_Y||
-                            (my<MENU_TOP&&!(menu_state==2&&
-                                            mx>=SUB_X&&mx<SUB_X+SUB_W&&
-                                            my>=SUB_TOP))){ menu_state=0; }
+                            !((mx<MENU_W&&my>=MENU_TOP)||
+                              (menu_state==2&&mx>=SUB_X&&mx<SUB_X+SUB_W&&
+                               my>=SUB_TOP))){ menu_state=0; }
                 } else if(menu_state==3){
                     if(mx>=ctx_x&&mx<ctx_x+CTXM_W&&my>=ctx_y+1&&my<ctx_y+1+ctx_nitems){
                         ctx_sel=my-(ctx_y+1);

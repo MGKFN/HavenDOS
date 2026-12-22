@@ -42,6 +42,11 @@ int highfb_map_io(uint32_t phys_hi, uint32_t phys_lo, uint32_t bytes,
 /* Which mechanism ended up being used: 0 none, 1 PSE-36, 2 PAE. */
 int highfb_mechanism(void);
 
+/* v0.9.19.7: the first 4 KB read-only (1), so a write through a null
+ * pointer faults, or writable again (0). Returns whether it is on: 0 when
+ * this PC runs without page tables. */
+int highfb_null_guard(int on);
+
 /* v0.8.9.6. Whether the framebuffer is write-combining (1) -- the
    difference between a usable desktop on real hardware and one that
    repaints a cell at a time. highfb_wc_low() does for a framebuffer

@@ -2,6 +2,8 @@
 #include "../include/io.h"
 #include "../include/vga.h"
 #include "../include/appguard.h"
+#include "../include/highfb.h"
+#include "../include/klog.h"
 
 #ifdef __x86_64__
 /* The 64-bit beta: a long-mode gate is 16 bytes, with the upper half of
@@ -368,6 +370,19 @@ void isr_handler(regs_t *r) {
        not deliver an earlier exception, usually because the stack is
        gone, and a recovery that needs a working stack cannot be the
        answer to not having one. That one still panics. */
+    /* v0.9.19.7: page 0 is read-only while apps run (highfb_null_guard).
+       A write there by an app ends the app, below. By the system itself,
+       outside any app, it is logged and goes through, as it always did:
+       a panic would be worse than the bug. */
+    if(r->int_no == 14 && (r->err_code & 3) == 3 && !appguard_armed()){
+        uintptr_t at; __asm__ volatile("mov %%cr2, %0" : "=r"(at));
+        if(at < 4096u){
+            highfb_null_guard(0);
+            klog(KLOG_WARN, "null pointer: the system wrote to address 0x%x, from 0x%x",
+                 (uint32_t)at, (uint32_t)REG_IP(r));
+            return;
+        }
+    }
     if(r->int_no != 8 && appguard_armed())
         appguard_fault((uint32_t)r->int_no, (uint32_t)REG_IP(r));   /* does not return */
 

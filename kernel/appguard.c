@@ -162,6 +162,8 @@ int appguard_arm(const char *name)
     }
     g_name  = name ? name : "(unnamed)";
     g_armed = 1;
+    { extern int highfb_null_guard(int on) __attribute__((weak));   /* v0.9.19.7 */
+      if(highfb_null_guard) highfb_null_guard(1); }
     return 1;
 }
 

@@ -224,6 +224,7 @@ static void win_title(const wm_win_t *w, int *x0, int *y0, int *x1, int *y1)
 static uint32_t *wm_stage, wm_stage_pg;
 static uint16_t *wm_stage_cells;
 static int       wm_stage_depth, wm_stage_was_on;
+static int       wm_strip;     /* v0.9.19.7: rows at the top that are not the app's */
 
 static int front_full(void)
 {
@@ -235,6 +236,9 @@ static void wm_rebuild(void)
     wm_nL = 0;
     if (wm_solo_depth || wm_stage_depth) {
         wm_L[wm_nL++] = (wm_layer_t){ LT_SOLO, -1, 0, 0, (int)fbc_w, (int)fbc_h, 0, 0 };
+        /* v0.9.19.7: an app on the stage has its right-click menu */
+        if (wm_strip && wm_menu_fn)
+            wm_L[wm_nL++] = (wm_layer_t){ LT_MENU, -1, wm_menu_x, wm_menu_y, wm_menu_x + wm_menu_w, wm_menu_y + wm_menu_h, 0, 0 };
         return;
     }
     if (front_full()) {           /* a window with the whole screen, in front */
@@ -1802,6 +1806,19 @@ void vga_wm_open(int slot, const char *title, const char *icon)
     wm_z[k++] = slot; wm_nz = k;
 }
 
+/* v0.9.19.7: the window becomes another app (Text Editor -> Haven Code) */
+void vga_wm_retitle(int slot, const char *title, const char *icon)
+{
+    if (slot <= 0 || slot >= WM_SLOTS || !wm_w[slot].on || !title) return;
+    wm_win_t *w = &wm_w[slot];
+    int ic = icon ? wm_icon_find(icon) : -1, n = 0, x0, y0, x1, y1;
+    if (ic >= 0) w->icon = ic;
+    for (; title[n] && n < (int)sizeof w->title - 1; n++) w->title[n] = title[n];
+    w->title[n] = 0;
+    win_frame(w, &x0, &y0, &x1, &y1);
+    if (!w->min) vga_wm_repaint_rect(x0, y0, x1, y0 + vga_wm_title_h() + 4);
+}
+
 void vga_wm_close(int slot)
 {
     if (slot <= 0 || slot >= WM_SLOTS || !wm_w[slot].on) return;
@@ -2000,6 +2017,7 @@ void vga_stage_end(void)
 {
     if (!wm_stage_depth || wm_stage_cells != shadow) return;
     if (--wm_stage_depth) return;
+    wm_strip = 0;
     pmm_free_big(wm_stage, wm_stage_pg);
     wm_stage = 0; wm_stage_cells = 0;
     wm_invalidate_all();
@@ -2008,6 +2026,40 @@ void vga_stage_end(void)
     vga_wm_repaint_all();
 }
 int vga_stage_on(void){ return wm_stage_depth > 0 && wm_stage_cells == shadow; }
+/* v0.9.19.7, the Classic look (shell/classicapps.c): an app that only
+   draws in pixels gets the stage below a strip of `h` rows, which shows
+   `cells` characters of the console's own font in the colours fg/bg. */
+int vga_stage_strip(void){ return vga_stage_on() ? wm_strip : 0; }
+void vga_stage_set_strip(const char *text, int n, const uint8_t *accent, uint32_t fg, uint32_t acc, uint32_t bg)
+{
+    if (!vga_stage_on()) return;
+    int cw = (int)fbc_cwp, ch = (int)fbc_chp;
+    wm_strip = ch;
+    for (int y = 0; y < ch; y++) {
+        uint32_t *row = wm_stage + (uint32_t)y * fbc_w;
+        for (int x = 0; x < (int)fbc_w; x++) {
+            int c = (x - (int)fbc_ox) / cw, on = 0;
+            if (x >= (int)fbc_ox && c < n)
+                on = font8x16[(uint32_t)(uint8_t)text[c] * FBC_CH + (uint32_t)(y * FBC_CH / ch)]
+                     >> (7 - ((x - (int)fbc_ox) % cw) * 8 / cw) & 1;
+            row[x] = on ? (accent[c] ? acc : fg) : bg;
+        }
+    }
+    vga_wm_repaint_rect(0, 0, (int)fbc_w, ch);
+}
+/* The stage steps aside for the lock screen, and comes back as it was. */
+void vga_stage_hide(int on)
+{
+    static int depth;
+    if (on) {
+        if (!vga_stage_on()) return;
+        depth = wm_stage_depth; wm_stage_depth = 0;
+        vga_wm_enable(0);
+    } else if (depth) {
+        wm_stage_depth = depth; depth = 0;
+        vga_wm_enable(1);
+    }
+}
 /* the wallpaper picture, the size of the screen, or 0 */
 const uint32_t *vga_wall_pixels(void)
 {
@@ -2172,6 +2224,7 @@ int vga_wm_cur_map(int x, int y, int *cx, int *cy)
 int vga_wm_click_is_app(int x, int y)
 {
     int s, p;
+    if (wm_is_on && wm_strip && wm_menu_fn) return 0;      /* v0.9.19.7: a menu on the stage */
     if (!wm_is_on || (wm_nL && wm_L[0].type == LT_SOLO)) return 1;
     /* v0.9.18.8: while a menu or a panel is up (Start, a flyout, a
        right-click menu), every press is its: it is running its own loop,
@@ -2266,8 +2319,8 @@ uint32_t *vga_wm_canvas(int *w, int *h)
 {
     if (wm_stage_depth && wm_stage_cells == shadow) {
         if (w) *w = (int)fbc_w;
-        if (h) *h = (int)fbc_h;
-        return wm_stage;
+        if (h) *h = (int)fbc_h - wm_strip;
+        return wm_stage + (uint32_t)wm_strip * fbc_w;
     }
     for (int k = 1; k < WM_SLOTS; k++) {
         wm_win_t *v = &wm_w[k];
@@ -2288,7 +2341,7 @@ uint32_t *vga_wm_canvas(int *w, int *h)
 void vga_wm_present(int x, int y, int w, int h)
 {
     if (wm_stage_depth && wm_stage_cells == shadow) {
-        vga_wm_repaint_rect(x, y, x + w, y + h);
+        vga_wm_repaint_rect(x, y + wm_strip, x + w, y + wm_strip + h);
         return;
     }
     for (int k = 1; k < WM_SLOTS; k++) {

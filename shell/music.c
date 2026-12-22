@@ -280,7 +280,12 @@ static void music_text(void)
     extern int  chrome_take_close(void);
     int sel = 0, top = 0;
     uint32_t drawn = 0, ch = 0; int again = 1;
-    if (!g_scanned) scan();
+    if (!g_scanned) {                       /* v0.9.19.7: it reads the disks first; say so */
+        ui_kit_begin("Music", "");
+        vga_puts_at("Looking for music...", 3, 3, VGA_LIGHT_GREY, VGA_BLACK);
+        vga_flush();
+        scan();
+    }
     if (g_open[0]) {
         int k = lib_find(g_open);
         if (k < 0) { scan(); k = lib_find(g_open); }

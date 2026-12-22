@@ -1,11 +1,30 @@
 # HavenDOS — handoff, 22 December 2026
 
-Current release: **v0.9.19.6** (Stable, GitHub's Latest) (codename "Aphrodite"),
+Current release: **v0.9.19.7** (Stable, GitHub's Latest) (codename "Aphrodite"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-beta x64-0.9.19.6 by beta-x64.yml. Paste this file into a new chat, with the
+beta x64-0.9.19.7 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
 
+
+## v0.9.19.7 (22 Dec 2026): the real Classic look
+
+See changelogs/CHANGELOG-v0.9.19.7.md. Where things are:
+- Classic look (style=classic, boot_is_classic()) is the v0.9.4.1 text
+  desktop: shell/classic_ui.inc (themes, taskbar, frames; in ui.c),
+  shell/classic_desk.inc (icons, Start, menus; in desktop.c),
+  shell/classicapps.c (Dashboard, System Monitor, the title strip).
+  reg_classic() renames and swaps app rows; DESK_CLASSIC is its icon list;
+  pins live in FAVCLASS.CFG and DSKCLASS.CFG, the theme in CLASSIC.CFG.
+- Apps with only a pixel version run on the stage under a title strip
+  (classic_stage_begin, vga_stage_strip in drivers/wm_core.inc).
+  app_only_px() in desktop.c decides which.
+- highfb_null_guard() (kernel/highfb.c): page 0 is read-only with CR0.WP while
+  an app is guarded. A write from the system outside an app is logged
+  ("null pointer: the system wrote to") and let through, not a panic.
+- Text Editor and Haven Code share one set of open files (shell/hcode.c), so
+  only one task runs either: app_open_slot(), hcode_become_code().
+- pxui_wake(slot) makes an app draw again without input.
 
 ## v0.9.19.6 (22 Dec 2026): fixes from the 0.9.19.5 screenshots
 

@@ -36,8 +36,8 @@ extern int         current_user_admin(void);
    otherwise, and the firmware's text mode is not ours to reprogram on
    every machine; the framebuffer console does not care either way.
 
-   The first twelve are on every install; the last eight come with the
-   themes-extra package. The theme is saved by NAME now (".theme"), so
+   v0.9.20: all of them are on every install; the last eight used to be
+   a package. The theme is saved by NAME now (".theme"), so
    reordering this table can never silently swap someone's theme again;
    a file from an older release holds a number and goes through
    legacy_map[] once.
@@ -131,7 +131,7 @@ static theme_t themes[]={
  {C(BLUE), C(WHITE),       C(BLACK),  C(BLACK),C(WHITE),      C(RED),    C(WHITE),       C(LIGHT_RED),    C(RED),          C(WHITE),
    "Studio Light",   C(WHITE),      UI_PAT_NONE,   ' ', C(DARK_GREY),
    studio_light_pal, 0xf7f7f9, 0xe4e6eb, 0},
- /* ── themes-extra ── */
+ /* ── the last eight: a package (themes-extra) until v0.9.20 ── */
  {C(BLACK),C(LIGHT_MAGENTA),C(BLACK), C(BLACK),C(LIGHT_CYAN), C(BLACK),  C(LIGHT_MAGENTA),C(LIGHT_CYAN),  C(MAGENTA),      C(LIGHT_CYAN),
    "Neon",           C(LIGHT_CYAN), UI_PAT_COLUMNS,'|', C(MAGENTA)},
  {C(BLUE), C(WHITE),       C(BLUE),   C(BLACK),C(WHITE),      C(BLUE),   C(WHITE),       C(WHITE),        C(LIGHT_CYAN),   C(WHITE),
@@ -156,7 +156,7 @@ static int cur_theme    = 0;
 #include "classic_ui.inc"
 /* v0.9.19.7: the table in use -- today's themes, or the Classic look's */
 static theme_t *tab(void){ return classic() ? classic_themes : themes; }
-static int g_extra_themes = 0;   /* set to 1 when themes-extra is installed */
+static int g_extra_themes = 1;   /* v0.9.20: every theme is there (Kyan: "themes should be in the settings") */
 static int g_pattern_on   = 1;
 
 /* Old index (0.6 to 0.9.4) to the new theme most like it. */
@@ -261,9 +261,7 @@ void ui_unlock_extra_themes(void)  { g_extra_themes=1; }
 int  ui_extra_themes_unlocked(void){ return g_extra_themes; }
 
 void ui_load_theme(void){
-    extern int bpkg_is_installed(const char*);
     extern int cfg_desk_pattern(void);
-    if(bpkg_is_installed("themes-extra")) g_extra_themes=1;
     g_pattern_on = cfg_desk_pattern();
     char buf[40];
     /* v0.9.7.10: the font choice is loaded with the theme */
@@ -281,7 +279,7 @@ void ui_load_theme(void){
         int n=buf[0]-'0';
         if(buf[1]>='0'&&buf[1]<='9') n=n*10+(buf[1]-'0');
         int m=(n>=0&&n<20)?legacy_map[n]:0;
-        if(m>=max) m=(n==5)?1:2;   /* an extra the package no longer unlocks: Haven, Midnight */
+        if(m>=max) m=(n==5)?1:2;   /* not in this table: Haven, Midnight */
         ui_set_theme(m);           /* rewrite it by name, once */
         return;
     }

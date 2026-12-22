@@ -35,3 +35,17 @@ typedef struct {
     int      signed_;          /* the manifest's have_sig: 1, 0, -1 */
 } upd_check_t;
 int upd_check(upd_check_t *out);
+
+/* v0.9.20: Settings > Updates (shell/settings.c draws it, shell/updates.c
+   does it) */
+typedef struct {
+    int checked, busy, done;              /* done: installed, a restart runs it */
+    int pct;                              /* -1: nothing to show */
+    int can_install, can_back;
+    const char *status, *detail, *version;
+    int nlog;
+} updpage_t;
+void updpage_get(updpage_t *p);
+const char *updpage_log(int i, uint8_t *vga_col);
+void updpage_check(void (*draw)(void));
+void updpage_run(int rollback, void (*draw)(void));

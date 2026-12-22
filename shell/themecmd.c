@@ -94,7 +94,7 @@ void cmd_theme(const char *arg){
         if(i==ui_theme_base_count()){
             vga_set_color(VGA_DARK_GREY,VGA_BLACK);
             vga_puts(locked ? "  With the themes-extra package (bpkg install themes-extra):\n"
-                            : "  From themes-extra:\n");
+                            : "  More themes:\n");
         }
         vga_set_color(i==cur?VGA_LIGHT_GREEN:VGA_DARK_GREY,VGA_BLACK);
         vga_puts(i==cur?"> ":"  ");

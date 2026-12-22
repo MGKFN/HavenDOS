@@ -570,7 +570,7 @@ static void tile(int x, int y, int w, int h, const char *title, const char *big,
     px_text(x + 16, y + 12, title, fp - 1, 1, t->muted, card, w - 32);
     int bp = h > fp * 7 ? 32 : 24;
     px_text(x + 16, y + 14 + fp + 6, big, bp, 1, t->text, card, w - 32);
-    if(sub) px_text(x + 16, y + 14 + fp + 10 + px_text_h(bp, 1), sub, fp - 1, 0, t->muted, card, w - 32);
+    if(sub) px_text(x + 16, y + 14 + fp + 10 + px_text_h(bp, 1), sub, fp - 1, 0, t->muted, card, graph ? w / 2 - 20 : w - 32);
     if(graph && g_cpu_n > 1){
         int gx = x + w / 2, gw = w / 2 - 16, gy = y + 16, gh = h - 32;
         if(gw > 40){
@@ -619,6 +619,22 @@ static int render_px(int tab, pxui_in_t *in, int *click_tab, int *act){
     px_text(x0, y, tab == T_TASKS ? "Task Manager" : tab_names[tab], fp + 10, 1, t->text, t->bg, cw);
     y += px_text_h(fp + 10, 1) + 14;
     sb_t s;
+    if(tab == T_OVERVIEW){
+        /* v0.9.20: what Neofetch showed -- the mark, who and which version */
+        extern const char *ver_display(void);
+        int hh = fp * 6, ms = hh - 24;
+        px_round(x0, y, cw, hh, 14, card, t->bg);
+        px_round(x0 + 14, y + 12, ms, ms, ms / 5, 0xE2683Cu, card);
+        { int u = ms / 7, mx = x0 + 14 + (ms - u * 5) / 2, my = y + 12 + u;      /* the H, as on the start screen */
+          px_fill(mx, my, u * 2 - u / 2, u * 5, 0xffffff); px_fill(mx + u * 3 + u / 2, my, u * 2 - u / 2, u * 5, 0xffffff);
+          px_fill(mx + u, my + u * 2, u * 3, u, 0xffffff); }
+        int tx = x0 + ms + 34, tw2 = cw - ms - 50;
+        sb_init(&s); sb_s(&s, current_username()); sb_s(&s, "@"); sb_s(&s, cfg_hostname());
+        px_text(tx, y + 12, s.b, fp + 5, 1, t->text, card, tw2);
+        px_text(tx, y + 12 + fp + 14, ver_display(), fp, 0, t->text, card, tw2);
+        px_text(tx, y + 12 + fp * 2 + 22, HAVENDOS_ARCH_BITS == 64 ? "x86-64 kernel  -  " HAVENDOS_VENDOR : "x86 32-bit kernel  -  " HAVENDOS_VENDOR, fp - 1, 0, t->muted, card, tw2);
+        y += hh + 12;
+    }
     if(tab == T_OVERVIEW || tab == T_TASKS){
         /* the tiles */
         int n = cw > fp * 50 ? 4 : 2, g = 12, tw = (cw - g * (n - 1)) / n, th = fp * 7;
@@ -716,6 +732,9 @@ static int render_px(int tab, pxui_in_t *in, int *click_tab, int *act){
     }
     return y + g_scroll;
 }
+/* v0.9.20: `open pci` and friends: System, on the tab that has it now */
+static char g_next[16];
+void system_next(const char *tab){ int i=0; while(tab[i] && i<15){ g_next[i]=tab[i]; i++; } g_next[i]=0; }
 static int app_system_px(int tab){
     pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
     if(!pxui_begin()) return 0;
@@ -725,6 +744,7 @@ static int app_system_px(int tab){
     uint32_t last = 0; int lmx = -1, lmy = -1, total = 0;
     cpu_busy_pct();
     for(;;){
+        if(g_next[0]){ int nt=tab_from_word(g_next); g_next[0]=0; if(nt>=0){ tab=nt; g_scroll=0; } }
         if(get_ticks() - last >= 100u || !last){
             int b = cpu_busy_pct();
             if(b >= 0 && last){ if(g_cpu_n == 60){ memmove(g_cpu_hist, g_cpu_hist + 1, 59); g_cpu_n = 59; } g_cpu_hist[g_cpu_n++] = (uint8_t)b; }
@@ -817,4 +837,4 @@ void app_system_open(const char *which){
     vga_clear();
 }
 
-void app_system(void){ app_system_open(""); }
+void app_system(void){ char s[16]; memcpy(s,g_next,16); g_next[0]=0; app_system_open(s); }

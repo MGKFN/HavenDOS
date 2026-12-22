@@ -518,6 +518,14 @@ static int fw_download(const uint8_t *fw, uint32_t len, bt_line_fn line)
 
 int bt_present(void) { return find_card(); }
 int bt_up(void) { return g_up && dev() != 0; }
+/* v0.9.20: is the card on the bus? For the taskbar, many times a second:
+   looks only, claims nothing. */
+int bt_seen(void)
+{
+    if (dev()) return 1;
+    for (int i = 0; i < usb_device_count(); i++) if (is_bt(usb_device(i))) return 1;
+    return 0;
+}
 
 /* Firmware in hand (from /FIRMWARE): bring the controller up. */
 int bt_start_with(const uint8_t *fw, uint32_t len, bt_line_fn line)
@@ -704,6 +712,29 @@ static int bt_fetch(bt_line_fn line)
 }
 
 static void out(const char *s) { vga_puts(s); vga_puts("\n"); }
+
+/* v0.9.20: the taskbar's Bluetooth panel. Fetches the firmware the first
+   time; 0 when the radio is on. */
+int bt_turn_on(bt_line_fn line)
+{
+    uint8_t *b = 0;
+    if (bt_up()) return 0;
+    int n = fw_load(&b, line);
+    if (n == 0) { if (bt_fetch(line) != 0) return -1; n = fw_load(&b, line); }
+    if (n <= 0) return -1;
+    int r = bt_start_with(b, (uint32_t)n, line);
+    kfree(b);
+    return r < 0 ? r : bt_up() ? 0 : -1;
+}
+/* one device of the last scan: its name (or address) and what it is */
+int bt_found_text(int i, char *name, int cap, const char **kind, int *rssi)
+{
+    const bt_found_t *f = bt_found_at(i);
+    if (!f) return 0;
+    strncpy(name, f->name[0] ? f->name : bt_addr_str(f->addr), (size_t)cap - 1); name[cap - 1] = 0;
+    *kind = bt_kind(f->cod, f->appearance); *rssi = f->rssi;
+    return 1;
+}
 
 void bt_cmd(const char *a1, const char *a2)
 {

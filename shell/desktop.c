@@ -362,6 +362,31 @@ static void reg_classic(void)
     }
 }
 
+/* v0.9.20: where an app went: another app (and what it opens there), or a
+   page in Settings. `open <old name>`, old pins and the search still work. */
+typedef struct { const char *id, *app, *sect; } reg_moved_t;
+static const reg_moved_t moved[] = {
+    { "havencode", "code",   0 },            /* v0.9.19.5 */
+    { "neofetch",  "system", "overview" },
+    { "net",       "system", "network" },
+    { "pci",       "system", "devices" },
+    { "usb",       "system", "devices" },
+    { "updates",   0, "updates" },
+    { "themes",    0, "appearance" },
+    { "wallpapers",0, "appearance" },
+    { "screensvr", 0, "saver" },
+    { "matrix",    0, "saver" },
+    { "stars",     0, "saver" },
+    { "pipes",     0, "saver" },
+    { "notif",     0, 0 },                   /* the clock on the taskbar */
+    { "power",     0, 0 },                   /* the power button in Start */
+};
+static const reg_moved_t *reg_moved(const char *id)
+{
+    for (unsigned i = 0; id && i < sizeof moved / sizeof moved[0]; i++) if (!strcmp(moved[i].id, id)) return &moved[i];
+    return 0;
+}
+
 /* v0.9.19.5: Haven Code runs H programs now, so BOOT IDE is only there
    with the Classic look. Its row leaves the registry, once. */
 static void reg_trim(void)
@@ -370,17 +395,23 @@ static void reg_trim(void)
     if (done) return;
     done = 1;
     if (boot_is_classic()) { reg_classic(); return; }
-    for (int i = 0; i < g_nbuiltin; i++) if (appreg[i].fn == app_boot_ide) {
+    /* v0.9.20: and the ones that became part of another app or a page in
+       Settings (reg_moved below). Kyan, 22 Dec: "power and reboot still an
+       app", "all the screensaver types are also apps why??", "network info
+       is in settings, task manager". The Classic look keeps them all. */
+    for (int i = 0; i < g_nbuiltin; i++) if (reg_moved(appreg[i].id)) {
         memmove(&appreg[i], &appreg[i + 1], (size_t)(NREG_BUILTIN + APPLIB_SLOTS - i - 1) * sizeof appreg[0]);
-        g_nbuiltin--; g_nreg--;
-        return;
+        memset(&appreg[NREG_BUILTIN + APPLIB_SLOTS - 1], 0, sizeof appreg[0]);
+        g_nbuiltin--; g_nreg--; i--;
     }
+    for (int i = 0; i < g_nbuiltin; i++) if (!strcmp(appreg[i].id, "disk")) appreg[i].cat = CAT_SYSTEM;
 }
 /* ids that became another app's, in pins and `open` */
 static const char *reg_alias(const char *id)
 {
-    if (!strcmp(id, "havencode") && !boot_is_classic()) return "code";
-    return id;
+    if (boot_is_classic()) return id;
+    const reg_moved_t *m = reg_moved(id);
+    return m && m->app ? m->app : id;
 }
 
 /* v0.9.19: shell/applib.c calls this after installing or removing an app
@@ -551,7 +582,7 @@ static int pin_toggle(const char *path, char ids[][PIN_IDLEN], int *n,
    that's necessary, on the Home Screen"). An install that already has a
    DESKTOP.CFG gets the ones it lacks ONCE (DESK0913.CFG marks that it
    happened), so anything removed afterwards stays removed. */
-#define DESK_STARTER "files,shell,code,images,settings,updates,trash"
+#define DESK_STARTER "files,shell,code,images,settings,trash"
 #define DESK_SEEDED  "DESK0913.CFG"
 static void desk_seed_once(void){
     if(vfs_exists(DESK_SEEDED)) return;
@@ -4591,8 +4622,8 @@ static int app_made_over(void (*fn)(void)){
 
 /* v0.9.8.2: with the window manager on, the bell's flyout */
 static void notif_open(void){
-    extern void notif_flyout_run(void);
-    if(vga_wm_on()) notif_flyout_run(); else notif_center();
+    extern void clock_flyout_run(void);
+    if(vga_wm_on()) clock_flyout_run(); else notif_center();
 }
 
 static void notif_center(void){
@@ -5193,7 +5224,7 @@ static void desktop_run_app(void (*fn)(void), const char *name, int fits)
     /* v0.9.19.3: Kyan -- "why is notifications an app in text mode?",
        "Power is still an app why?". On the desktop they are part of it:
        the bell's flyout, and the power menu, with no window of their own. */
-    if(vga_wm_on() && fn == notif_center){ extern void notif_flyout_run(void); notif_flyout_run(); return; }
+    if(vga_wm_on() && fn == notif_center){ extern void clock_flyout_run(void); clock_flyout_run(); return; }
     if(vga_wm_on() && fn == app_power){ extern void startmenu_power_menu(void); startmenu_power_menu(); return; }
     if(task_ready() && !task_locked()){
         int open = app_open_slot(fn);
@@ -5242,7 +5273,14 @@ int desktop_switch_to(int slot)
    the crash guard and the layout check all apply. */
 int desktop_open_app(const char *id)
 {
-    id = reg_alias(id);
+    reg_trim();
+    const reg_moved_t *mv = boot_is_classic() ? 0 : reg_moved(id);
+    if(mv){
+        extern void settings_next(const char *), system_next(const char *);
+        if(mv->app){ if(mv->sect) system_next(mv->sect); id = mv->app; }
+        else if(mv->sect){ settings_next(mv->sect); id = "settings"; }
+        else { if(!strcmp(id,"power")) desktop_run_app(app_power, "Power", 0); else notif_open(); return 1; }
+    }
     for(int i=0;i<NREG;i++){
         if(appreg[i].id && !strcmp(appreg[i].id,id)){
             desktop_run_app(appreg[i].fn, appreg[i].name, appreg[i].fits);

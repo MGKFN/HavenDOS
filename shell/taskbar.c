@@ -1,7 +1,13 @@
-/* shell/taskbar.c -- the taskbar, in pixels (v0.9.8; reworked v0.9.15)
+/* shell/taskbar.c -- the taskbar, in pixels (v0.9.8; reworked v0.9.15, v0.9.20)
  *
- *   [TH] [pins ...] [other open windows ...]      [quick] [bell] [12:34]
- *                                                                [07-12-2026]
+ *   [TH] [Search   ] [pins ...] [open windows ...]  [bt] [wifi] [sound] [80] [12:34]
+ *                                                                      [07-12-2026]
+ *
+ * v0.9.20, Kyan's list of 22 Dec: a search box beside Start; the clock
+ * opens the notifications (over the calendar) and wears their count, so the
+ * bell is gone; quick settings made way for Bluetooth, Wi-Fi and sound, each
+ * with its own panel (shell/traypanels.inc); and a better battery. The tray's
+ * pictures are drawn here, one colour, like the clock: glyph().
  *
  * v0.9.15, Kyan's list of 7 Dec:
  *   - "the name doesn't need to be embedded": an open window is its icon,
@@ -34,11 +40,16 @@ extern void        rtc_get_time(uint8_t *h, uint8_t *m, uint8_t *s);
 extern void        rtc_get_date(uint8_t *d, uint8_t *mo, uint16_t *yr);
 
 #define TB_MAXI 32
-enum { TI_NONE, TI_START, TI_PIN, TI_WIN, TI_NOTIF, TI_CLOCK, TI_QUICK, TI_BATT };
+enum { TI_NONE, TI_START, TI_PIN, TI_WIN, TI_CLOCK, TI_BATT, TI_SEARCH, TI_BT, TI_NET, TI_SND };
 /* v0.9.18: the battery (kernel/power.c), drawn rather than an icon */
 extern int power_battery_percent(void);
 extern int power_charging(void);
 extern int power_on_ac(void);
+extern int  wlan_present(void), wlan_connected(void), wlan_signal(void);
+extern int  wifimgr_is_off(void);
+extern int  netdev_active(void), netdev_link_up(int i), wlan_netdev(void);
+extern int  snd_ready(void), snd_volume(void), snd_muted(void);
+extern int  bt_seen(void), bt_up(void);
 typedef struct { int kind, idx, x0, x1; } tb_item_t;
 static tb_item_t g_it[TB_MAXI];
 static int       g_nit;
@@ -77,7 +88,94 @@ static int pin_of_slot(int s)
    the icon, not the bar (0.9.15's cell was 9/8 of the bar round an icon
    snapped down to 32 px: wide gaps on the HP, Kyan's photo of 7 Dec) */
 static int tb_isz(void){ return px_icon_size(vga_wm_bar_h() * 3 / 4); }
+static int isz_tray(void){ int s = vga_wm_bar_h() * 9 / 20; return s < 14 ? 14 : s; }
 static int tb_cell(void){ int s = tb_isz(); return s + s / 2; }
+
+/* ── the tray's pictures ──────────────────────────────────────────────
+   Shapes on a 24 x 24 grid in 1/16 steps, tried at 4 x 4 points in every
+   pixel, so they are smooth at any size. A shape answers 0 (nothing),
+   1 (drawn) or 2 (drawn faintly: a Wi-Fi arc that is not reached). */
+enum { G_WIFI, G_WIFI_OFF, G_CABLE, G_SOUND, G_MUTE, G_BT, G_SEARCH, G_BOLT };
+#define U 16
+static int seg(int x, int y, int x0, int y0, int x1, int y1, int hw)   /* within hw of a line */
+{
+    int dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy, t = (x - x0) * dx + (y - y0) * dy;
+    if (t < 0) t = 0;
+    if (t > l2) t = l2;
+    int ex = (x - x0) - (l2 ? dx * t / l2 : 0), ey = (y - y0) - (l2 ? dy * t / l2 : 0);
+    return ex * ex + ey * ey <= hw * hw;
+}
+static int ring(int dx, int dy, int r0, int r1){ int d = dx * dx + dy * dy; return d >= r0 * r0 && d <= r1 * r1; }
+static int shape(int g, int x, int y, int lv)
+{
+    switch (g) {
+    case G_WIFI: case G_WIFI_OFF: {
+        int dx = x - 12 * U, dy = y - 19 * U, r = 0;
+        if (g == G_WIFI_OFF) {
+            if (seg(x, y, 4 * U, 3 * U, 20 * U, 21 * U, 15)) return 1;
+            if (seg(x, y, 4 * U, 3 * U, 20 * U, 21 * U, 40)) return 0;
+        }
+        if (ring(dx, dy, 0, 2 * U)) r = 1;
+        else if (dy < 0 && (dx < 0 ? -dx : dx) <= -dy + U) {
+            if (ring(dx, dy, 5 * U, 7 * U + 4)) r = lv >= 2 ? 1 : 2;
+            else if (ring(dx, dy, 9 * U + 8, 11 * U + 12)) r = lv >= 3 ? 1 : 2;
+            else if (ring(dx, dy, 14 * U, 16 * U + 4)) r = lv >= 4 ? 1 : 2;
+        }
+        return r && g == G_WIFI_OFF ? 2 : r; }
+    case G_CABLE:                       /* a screen on a stand, and its cable */
+        if (x >= 3 * U && x <= 21 * U && y >= 4 * U && y <= 16 * U)
+            return !(x >= 5 * U && x <= 19 * U && y >= 6 * U && y <= 14 * U);
+        if (y > 16 * U && y < 19 * U) return x >= 11 * U && x <= 13 * U;
+        return y >= 19 * U && y <= 21 * U && x >= 7 * U && x <= 17 * U;
+    case G_SOUND: case G_MUTE: {
+        if (x >= 2 * U && x <= 6 * U && y >= 9 * U && y <= 15 * U) return 1;
+        if (x > 6 * U && x <= 11 * U) { int k = (x - 6 * U); return y >= 9 * U - k && y <= 15 * U + k; }
+        if (g == G_MUTE) return seg(x, y, 15 * U, 9 * U, 21 * U, 15 * U, 15) || seg(x, y, 21 * U, 9 * U, 15 * U, 15 * U, 15);
+        int dx = x - 11 * U, dy = y - 12 * U;
+        if (dx > U && (dy < 0 ? -dy : dy) <= dx + U) {
+            if (ring(dx, dy, 3 * U + 8, 5 * U + 6)) return lv >= 1 ? 1 : 2;
+            if (ring(dx, dy, 8 * U, 9 * U + 14)) return lv >= 2 ? 1 : 2;
+        }
+        return 0; }
+    case G_BT:
+        return seg(x, y, 12 * U, 3 * U, 12 * U, 21 * U, 15) ||
+               seg(x, y, 12 * U, 3 * U, 17 * U, 7 * U + 8, 15) || seg(x, y, 17 * U, 7 * U + 8, 7 * U, 16 * U + 8, 15) ||
+               seg(x, y, 12 * U, 21 * U, 17 * U, 16 * U + 8, 15) || seg(x, y, 17 * U, 16 * U + 8, 7 * U, 7 * U + 8, 15);
+    case G_SEARCH:
+        return ring(x - 10 * U, y - 10 * U, 5 * U, 7 * U) || seg(x, y, 15 * U + 4, 15 * U + 4, 20 * U, 20 * U, 17);
+    case G_BOLT:
+        /* two triangles that share the middle */
+        if (y >= 3 * U && y <= 13 * U) return x >= 15 * U - (y - 3 * U) * 9 / 10 - U && x <= 15 * U - (y - 3 * U) / 5 && x >= 6 * U;
+        if (y > 13 * U && y <= 21 * U) return x <= 18 * U - (y - 11 * U) * 9 / 10 + U / 2 && x >= 12 * U - (y - 11 * U) / 4;
+        return 0;
+    }
+    return 0;
+}
+void tray_glyph(int g, int px, int py, int s, int lv, uint32_t c, uint32_t bg)
+{
+    if (s < 8) return;
+    for (int j = 0; j < s; j++) for (int i = 0; i < s; i++) {
+        int on = 0;
+        for (int b = 0; b < 4; b++) for (int a = 0; a < 4; a++) {
+            int r = shape(g, (8 * i + 2 * a + 1) * 24 * U / (8 * s), (8 * j + 2 * b + 1) * 24 * U / (8 * s), lv);
+            on += r == 1 ? 3 : r == 2 ? 1 : 0;
+        }
+        if (on) px_fill(px + i, py + j, 1, 1, mixc(c, bg, on * 255 / 48));
+    }
+}
+/* what the network icon shows: which picture, and how many arcs */
+static int net_glyph(int *lv)
+{
+    int a = netdev_active();
+    *lv = 0;
+    if (wlan_connected()) {
+        int r = wlan_signal();
+        *lv = r >= -55 ? 4 : r >= -67 ? 3 : r >= -78 ? 2 : 1;
+        return G_WIFI;
+    }
+    if (a >= 0 && a != wlan_netdev() && netdev_link_up(a)) return G_CABLE;
+    return wlan_present() && !wifimgr_is_off() ? G_WIFI : G_WIFI_OFF;
+}
 
 static void layout(void)
 {
@@ -87,8 +185,13 @@ static void layout(void)
     char t[8], d[12];
     g_nit = 0;
     g_it[g_nit++] = (tb_item_t){ TI_START, 0, x, x + cell };
-    x += cell + tb_isz() / 4;
-    for (i = 0; i < desktop_tbpin_count() && g_nit < TB_MAXI - 6; i++) {
+    x += cell;
+    {   /* the search box, or only its glass when the screen is narrow */
+        int sw = W - rx0 >= bh * 20 ? fp * 13 : cell;
+        g_it[g_nit++] = (tb_item_t){ TI_SEARCH, 0, x, x + sw };
+        x += sw + tb_isz() / 4;
+    }
+    for (i = 0; i < desktop_tbpin_count() && g_nit < TB_MAXI - 8; i++) {
         g_it[g_nit++] = (tb_item_t){ TI_PIN, i, x, x + cell };
         x += cell;
     }
@@ -97,21 +200,21 @@ static void layout(void)
     int sf = fp * 4 / 5;
     int cw = px_text_w(d, sf, 0); if (px_text_w(t, fp, 0) > cw) cw = px_text_w(t, fp, 0);
     cw += bh / 2;
-    int kx1 = W - bh / 6, kx0 = kx1 - cw;
-    int nx1 = kx0, nx0 = nx1 - cell;
-    int bx1 = nx0, bx0 = bx1;
+    if (notif_get_unread() > 0) cw += fp * 2;
+    int kx1 = W - bh / 6, kx0 = kx1 - cw, tc = isz_tray() + bh / 3;
     int bpct = power_battery_percent();
-    if (bpct >= 0) bx0 = bx1 - (px_text_w("100%", fp * 4 / 5, 0) + tb_isz());
-    int qx1 = bx0, qx0 = qx1 - cell;
-    for (i = 1; i < TASK_MAX && g_nit < TB_MAXI - 3; i++) {
+    int bx1 = kx0, bx0 = bx1 - (bpct >= 0 ? isz_tray() * 7 / 4 + bh / 3 : 0);
+    int sx0 = bx0 - tc, wx0 = sx0 - tc, qx0 = wx0 - (bt_seen() ? tc : 0);
+    for (i = 1; i < TASK_MAX && g_nit < TB_MAXI - 5; i++) {
         if (!vga_wm_is_open(i) || pin_of_slot(i) >= 0) continue;
         if (x + cell > qx0 - bh / 3) break;
         g_it[g_nit++] = (tb_item_t){ TI_WIN, i, x, x + cell };
         x += cell;
     }
-    g_it[g_nit++] = (tb_item_t){ TI_QUICK, 0, qx0, qx1 };
+    if (qx0 < wx0) g_it[g_nit++] = (tb_item_t){ TI_BT, 0, qx0, wx0 };
+    g_it[g_nit++] = (tb_item_t){ TI_NET, 0, wx0, sx0 };
+    g_it[g_nit++] = (tb_item_t){ TI_SND, 0, sx0, bx0 };
     if (bpct >= 0) g_it[g_nit++] = (tb_item_t){ TI_BATT, 0, bx0, bx1 };
-    g_it[g_nit++] = (tb_item_t){ TI_NOTIF, 0, nx0, nx1 };
     g_it[g_nit++] = (tb_item_t){ TI_CLOCK, 0, kx0, kx1 };
 }
 
@@ -136,6 +239,30 @@ static void open_mark(int x0, int x1, int y, int bh, int slot, uint32_t ib)
         px_round(x0 + w / 2 - 3, y + bh - 5, 6, 3, 1, wm_rgb(WMC_TEXT_OFF), ib);
 }
 
+static void tray_battery(int x, int y, int bh, int gs, int pct, int chg, uint32_t fg, uint32_t bg)
+{
+    int h = gs * 13 / 16, w = gs * 3 / 2, r = h * 3 / 10, by = y + (bh - h) / 2, fp = h * 4 / 5;
+    uint32_t track = mixc(fg, bg, 105);
+    uint32_t fill = chg ? 0x34c759u : pct <= 10 ? 0xff453au : pct <= 20 ? 0xff9f0au : fg;
+    int fw = w * pct / 100;
+    px_round(x, by, w, h, r, track, bg);
+    px_round(x + w + 1, by + h / 3, gs / 9 < 2 ? 2 : gs / 9, h - 2 * (h / 3), 1, pct >= 100 ? fill : track, bg);
+    if (fw >= 2 * r) {
+        px_round(x, by, fw, h, r, fill, track);
+        if (fw < w - r) px_fill(x + fw - r, by, r, h, fill);      /* a straight edge inside */
+        /* the corners again, against the bar and not the track */
+        if (fw >= w - r) px_round(x, by, w, h, r, fill, bg);
+    } else if (fw > 0) px_fill(x + 1, by + r, fw, h - 2 * r, fill);
+    char t[5]; int k = 0;
+    if (pct >= 100) t[k++] = '1';
+    if (pct >= 10) t[k++] = (char)('0' + pct / 10 % 10);
+    t[k++] = (char)('0' + pct % 10); t[k] = 0;
+    int tw = px_text_w(t, fp, 1), bw = chg ? h * 3 / 5 : 0, tx = x + (w - tw - bw) / 2;
+    uint32_t ink = chg || pct <= 20 ? 0xffffffu : bg, on = tx + tw / 2 < x + fw ? fill : track;
+    px_text(tx, by + (h - px_text_h(fp, 1)) / 2, t, fp, 1, ink, on, 0);
+    if (chg) tray_glyph(G_BOLT, tx + tw - 1, by + h / 8, h * 3 / 4, 0, ink, on);
+}
+
 void taskbar_paint(int x0, int y0, int x1, int y1)
 {
     int bh = vga_wm_bar_h(), fp = vga_wm_font_px(), H = vga_screen_h(), y = H - bh;
@@ -151,7 +278,7 @@ void taskbar_paint(int x0, int y0, int x1, int y1)
         int slot = it->kind == TI_WIN ? it->idx : it->kind == TI_PIN ? desktop_tbpin_slot(it->idx) : -1;
         int front = slot > 0 && slot == task_front() && !vga_wm_is_min(slot);
         uint32_t ib = bg;
-        if (it->kind == TI_START) ib = bg;
+        if (it->kind == TI_START || (it->kind == TI_SEARCH && w > tb_cell())) ib = bg;
         else if (front) ib = mixc(0xffffffu, bg, 30);
         else if (hov)   ib = mixc(0xffffffu, bg, 20);
         if (ib != bg) px_round(it->x0 + 2, y + 4, w - 4, bh - 8, r, ib, bg);
@@ -170,44 +297,35 @@ void taskbar_paint(int x0, int y0, int x1, int y1)
             px_icon(it->x0 + (w - isz) / 2, y + (bh - isz) / 2 - 1, vga_wm_icon_of(it->idx), isz, ib);
             open_mark(it->x0, it->x1, y, bh, slot, ib);
             break;
-        case TI_QUICK:
-            px_icon(it->x0 + (w - isz) / 2, y + (bh - isz) / 2, wm_icon_find("_quick"), isz, ib);
-            break;
-        case TI_NOTIF: {
-            int n = notif_get_unread();
-            px_icon(it->x0 + (w - isz) / 2, y + (bh - isz) / 2, wm_icon_find("_bell"), isz, ib);
-            if (n > 0) {
-                char b[4]; int bs = fp * 9 / 10;
-                if (n > 9) { b[0] = '9'; b[1] = '+'; b[2] = 0; }
-                else { b[0] = (char)('0' + n); b[1] = 0; }
-                int bx = it->x0 + w / 2 + isz / 6, by = y + bh / 8;
-                int bw = px_text_w(b, bs * 3 / 4, 1) + bs / 2;
-                if (bw < bs) bw = bs;
-                px_round(bx, by, bw, bs, bs / 2, wm_rgb(WMC_ACCENT), ib);
-                px_text(bx + (bw - px_text_w(b, bs * 3 / 4, 1)) / 2, by + (bs - px_text_h(bs * 3 / 4, 1)) / 2,
-                        b, bs * 3 / 4, 1, 0xffffffu, wm_rgb(WMC_ACCENT), 0);
-            }
+        case TI_SEARCH: {
+            int gs = isz_tray() * 4 / 5, m = bh / 6;
+            if (w <= tb_cell()) { tray_glyph(G_SEARCH, it->x0 + (w - gs) / 2, y + (bh - gs) / 2, gs, 0, fg, ib); break; }
+            uint32_t edge = mixc(0xffffffu, bg, 45), in = mixc(0xffffffu, bg, hov ? 30 : 16);
+            px_round(it->x0, y + m, w, bh - 2 * m, (bh - 2 * m) / 2, edge, bg);
+            px_round(it->x0 + 1, y + m + 1, w - 2, bh - 2 * m - 2, (bh - 2 * m) / 2 - 1, in, edge);
+            tray_glyph(G_SEARCH, it->x0 + bh / 4, y + (bh - gs) / 2, gs, 0, dim, in);
+            px_text(it->x0 + bh / 4 + gs + bh / 6, y + (bh - px_text_h(fp, 0)) / 2, "Search", fp, 0, dim, in, 0);
+            break; }
+        case TI_BT: {
+            int gs = isz_tray(), up = bt_up();
+            tray_glyph(G_BT, it->x0 + (w - gs) / 2, y + (bh - gs) / 2, gs, 0, up ? fg : mixc(fg, ib, 110), ib);
+            break; }
+        case TI_NET: {
+            int gs = isz_tray(), lv, g = net_glyph(&lv);
+            tray_glyph(g, it->x0 + (w - gs) / 2, y + (bh - gs) / 2, gs, lv, fg, ib);
+            break; }
+        case TI_SND: {
+            int gs = isz_tray(), ok = snd_ready(), v = snd_volume();
+            if (!ok || snd_muted() || !v) tray_glyph(G_MUTE, it->x0 + (w - gs) / 2, y + (bh - gs) / 2, gs, 0, ok ? fg : mixc(fg, ib, 110), ib);
+            else tray_glyph(G_SOUND, it->x0 + (w - gs) / 2, y + (bh - gs) / 2, gs, v > 50 ? 2 : 1, fg, ib);
             break; }
         case TI_BATT: {
-            /* a battery outline filled to its level, a dot when charging,
-               and the percentage beside it */
-            int pct = power_battery_percent();
+            /* v0.9.20: a rounded battery filled to its level, the number in
+               it; green while charging, orange under 20 %, red under 10 % */
+            int pct = power_battery_percent(), chg = power_charging() || power_on_ac() == 1;
             if (pct < 0) break;
-            int bw = isz * 7 / 10, bhh = isz * 2 / 5, sf = fp * 4 / 5;
-            int bx = it->x0 + bh / 8, by = y + (bh - bhh) / 2;
-            uint32_t low = pct <= 10 && !power_charging() ? 0xd04030u : fg;
-            px_fill(bx, by, bw, 1, fg); px_fill(bx, by + bhh - 1, bw, 1, fg);
-            px_fill(bx, by, 1, bhh, fg); px_fill(bx + bw - 1, by, 1, bhh, fg);
-            px_fill(bx + bw, by + bhh / 3, 2, bhh - 2 * (bhh / 3), fg);
-            int inner = (bw - 4) * pct / 100;
-            if (inner > 0) px_fill(bx + 2, by + 2, inner, bhh - 4, low);
-            if (power_charging() || power_on_ac() == 1)
-                px_fill(bx + bw / 2 - 1, by - 3, 3, 2, wm_rgb(WMC_ACCENT));
-            char pb[6]; int k = 0;
-            if (pct >= 100) pb[k++] = '1';
-            if (pct >= 10) pb[k++] = (char)('0' + (pct / 10) % 10);
-            pb[k++] = (char)('0' + pct % 10); pb[k++] = '%'; pb[k] = 0;
-            px_text(bx + bw + 5, y + (bh - px_text_h(sf, 0)) / 2, pb, sf, 0, low, ib, 0);
+            if (pct > 100) pct = 100;
+            tray_battery(it->x0 + bh / 6, y, bh, isz_tray(), pct, chg, fg, ib);
             break; }
         case TI_CLOCK: {
             char t[8], d[12]; clock_text(t, d);
@@ -215,13 +333,23 @@ void taskbar_paint(int x0, int y0, int x1, int y1)
             int ty = y + (bh - th - dh - 2) / 2;
             px_text(it->x1 - bh / 4 - px_text_w(t, fp, 0), ty, t, fp, 0, fg, ib, 0);
             px_text(it->x1 - bh / 4 - px_text_w(d, sf, 0), ty + th + 2, d, sf, 0, dim, ib, 0);
+            int n = notif_get_unread();
+            if (n > 0) {                    /* v0.9.20: the bell's count, here */
+                char b[4]; int bs = fp * 5 / 4, bp = fp * 3 / 4;
+                if (n > 9) { b[0] = '9'; b[1] = '+'; b[2] = 0; }
+                else { b[0] = (char)('0' + n); b[1] = 0; }
+                int bw = px_text_w(b, bp, 1) + bs / 2; if (bw < bs) bw = bs;
+                int bx = it->x0 + bh / 8, by = y + (bh - bs) / 2;
+                px_round(bx, by, bw, bs, bs / 2, wm_rgb(WMC_ACCENT), ib);
+                px_text(bx + (bw - px_text_w(b, bp, 1)) / 2, by + (bs - px_text_h(bp, 1)) / 2, b, bp, 1, 0xffffffu, wm_rgb(WMC_ACCENT), 0);
+            }
             break; }
         }
     }
 }
 
-/* 1 Start, 2 a pin (*idx which), 3 a window (*idx its slot), 4 the bell,
-   5 the clock, 6 the quick panel (v0.9.15), 0 nothing */
+/* 1 Start, 2 a pin (*idx which), 3 a window (*idx its slot), 5 the clock,
+   6 the battery, 7 search, 8 Bluetooth, 9 the network, 10 sound, 0 nothing */
 int taskbar_hit(int x, int y, int *idx)
 {
     if (y < vga_screen_h() - vga_wm_bar_h()) return 0;
@@ -233,10 +361,12 @@ int taskbar_hit(int x, int y, int *idx)
             case TI_START: return 1;
             case TI_PIN:   return 2;
             case TI_WIN:   return 3;
-            case TI_NOTIF: return 4;
             case TI_CLOCK: return 5;
-            case TI_QUICK: return 6;
-            case TI_BATT:  return 6;        /* the quick panel says more */
+            case TI_BATT:  return 6;
+            case TI_SEARCH:return 7;
+            case TI_BT:    return 8;
+            case TI_NET:   return 9;
+            case TI_SND:   return 10;
             }
         }
     return 0;
@@ -272,6 +402,10 @@ uint32_t taskbar_sig(void)
                     + (uint32_t)(power_on_ac() == 1);
     for (int i = 1; i < TASK_MAX; i++)
         sig = sig * 31u + (uint32_t)(vga_wm_is_open(i) * 2 + vga_wm_is_min(i) + vga_wm_icon_of(i) * 4);
+    int lv = 0, g = net_glyph(&lv), v = snd_volume();
+    sig = sig * 31u + (uint32_t)(g * 8 + lv);
+    sig = sig * 31u + (uint32_t)(snd_ready() * 8 + snd_muted() * 4 + (v > 50 ? 2 : v > 0));
+    sig = sig * 31u + (uint32_t)(bt_seen() * 2 + bt_up());
     for (int i = 0; i < desktop_tbpin_count(); i++)
         sig = sig * 31u + (uint32_t)(desktop_tbpin_slot(i) + 1);
     return sig;

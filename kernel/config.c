@@ -54,6 +54,7 @@ static int  g_monitor_fit          = 1;
    boot, install, or generate a key. `screensaver <secs>` turns it on
    and the setting now works. */
 static int  g_screensaver_timeout  = 0;
+static int  g_screensaver_kind     = 0;    /* v0.9.20: 0 they take turns, 1 Matrix, 2 Starfield, 3 Pipes */
 static int  g_autologin_timeout    = 5;   /* seconds before auto-login fires; 0=instant */
 static char g_hostname[24]         = "HAVENDOS";
 
@@ -142,6 +143,8 @@ void cfg_load(void){
         }
         else if(cfg_startswith(line,"screensaver_timeout="))
             g_screensaver_timeout=cfg_val_int(line,"screensaver_timeout");
+        else if(cfg_startswith(line,"screensaver_kind="))
+            g_screensaver_kind=cfg_val_int(line,"screensaver_kind") & 3;
         else if(cfg_startswith(line,"autologin_timeout="))
             g_autologin_timeout=cfg_val_int(line,"autologin_timeout");
         else if(cfg_startswith(line,"console_cols="))
@@ -216,6 +219,7 @@ void cfg_save(void){
     EMIT_KV("monitor_auto",         g_monitor_auto);
     EMIT_KV("monitor_fit",          g_monitor_fit);
     EMIT_KV("screensaver_timeout",  g_screensaver_timeout);
+    EMIT_KV("screensaver_kind",     g_screensaver_kind);
     EMIT_KV("autologin_timeout",    g_autologin_timeout);
     EMIT_KV("console_cols",         g_console_cols);
     EMIT_KV("console_rows",         g_console_rows);
@@ -264,6 +268,8 @@ int         cfg_monitor_fit(void)             { return g_monitor_fit; }
 void        cfg_set_monitor_fit(int v)        { if(v>=0&&v<=2) g_monitor_fit=v; }
 int         cfg_screensaver_timeout(void)     { return g_screensaver_timeout; }
 void        cfg_set_screensaver_timeout(int v){ g_screensaver_timeout=v; }
+int         cfg_screensaver_kind(void)        { return g_screensaver_kind; }
+void        cfg_set_screensaver_kind(int v)   { g_screensaver_kind=v & 3; }
 int         cfg_autologin_timeout(void)       { return g_autologin_timeout; }
 void        cfg_set_autologin_timeout(int v)  { g_autologin_timeout=(v<0)?0:v; }
 int         cfg_console_cols(void)             { return g_console_cols; }

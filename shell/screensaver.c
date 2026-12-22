@@ -176,6 +176,7 @@ extern int cfg_screensaver_timeout(void);
 static void screensaver_pipes(void); /* forward decl */
 void screensaver_reset(void){ last_activity=get_ticks(); }
 
+extern int saver_stage(int kind) __attribute__((weak));
 void screensaver_check(void){
     int secs = cfg_screensaver_timeout();
 
@@ -189,8 +190,8 @@ void screensaver_check(void){
 
     rng_state = get_ticks() ^ 0xABCD1234;
     /* v0.9.19.5: in pixels (shell/pxsaver.c) where the screen has them */
-    { extern int saver_stage(int kind) __attribute__((weak));
-      if(saver_stage && saver_stage(ss_type)){ ss_type=(ss_type+1)%3; last_activity=get_ticks(); return; } }
+    { extern int cfg_screensaver_kind(void); int k=cfg_screensaver_kind(); if(k) ss_type=k-1; }   /* v0.9.20: chosen in Settings */
+    if(saver_stage && saver_stage(ss_type)){ ss_type=(ss_type+1)%3; last_activity=get_ticks(); return; }
     { extern void vga_wm_solo(int on); vga_wm_solo(1); }     /* v0.9.8: over every window */
     if(ss_type==0)      screensaver_matrix();
     else if(ss_type==1) screensaver_stars();
@@ -200,8 +201,10 @@ void screensaver_check(void){
     last_activity = get_ticks();
 }
 
-void screensaver_run_matrix(void){ rng_state=get_ticks(); screensaver_matrix(); }
-void screensaver_run_stars(void) { rng_state=get_ticks(); screensaver_stars();  }
+/* v0.9.20: `matrix`, `stars` and `pipes` fill the screen, like the
+   screensaver itself (Kyan: "screensaver should again be full screen") */
+void screensaver_run_matrix(void){ if(saver_stage && saver_stage(0)) return; rng_state=get_ticks(); screensaver_matrix(); }
+void screensaver_run_stars(void) { if(saver_stage && saver_stage(1)) return; rng_state=get_ticks(); screensaver_stars();  }
 
 /* ================================================================
    PIPES SCREENSAVER
@@ -300,4 +303,4 @@ static void screensaver_pipes(void){
     }
 }
 
-void screensaver_run_pipes(void){ rng_state=get_ticks(); screensaver_pipes(); }
+void screensaver_run_pipes(void){ if(saver_stage && saver_stage(2)) return; rng_state=get_ticks(); screensaver_pipes(); }

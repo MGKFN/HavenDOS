@@ -151,7 +151,26 @@ static int find_id(const char *id)
 
 /* v0.9.15.1: in Settings > Appearance now, not in the menu (`open
    wallpapers` still opens the picker) */
-static int menu_hidden(int i){ return !strcmp(desktop_app_id(i), "wallpapers"); }
+static int menu_hidden(int i){ (void)i; return 0; }
+
+/* v0.9.20: a category with nothing in it is not listed (Hardware emptied
+   when its apps went into System). The r-th row's category, or -1. */
+static int cat_shown(int c)
+{
+    if (c <= C_REC) return 1;
+    for (int i = 0; i < desktop_app_count(); i++) if (!menu_hidden(i) && desktop_app_cat(i) == c - 3) return 1;
+    return 0;
+}
+static int cat_at(int r)
+{
+    for (int c = 0; c < NCATS; c++) if (cat_shown(c) && r-- == 0) return c;
+    return -1;
+}
+static int cat_step(int c, int d)
+{
+    for (int n = c + d; n >= 0 && n < NCATS; n += d) if (cat_shown(n)) return n;
+    return c;
+}
 
 /* ── v0.9.19: search everywhere ───────────────────────────────────────
    Kyan's roadmap item "search everywhere": typing in Start found an app
@@ -174,8 +193,15 @@ static const struct { const char *words, *sect, *label; } g_setq[] = {
     { "sound volume audio speaker headphones mute",                "sound",      "Sound" },
     { "accounts user password login sign",                         "accounts",   "Accounts" },
     { "network ethernet ip dhcp tethering cable",                  "network",    "Network" },
+    { "updates update upgrade new version rollback",               "updates",    "Updates" },
+    { "screensaver matrix starfield stars pipes idle",             "saver",      "Screensaver" },
     { "startup boot autostart",                                    "startup",    "Startup" },
     { "about version system info havendos",                        "about",      "About this computer" },
+    /* '@': a tab of the System app */
+    { "devices hardware pci usb lspci",                            "@devices",   "Devices" },
+    { "task manager processes end kill",                           "@tasks",     "Task Manager" },
+    { "network info adapter mac traffic",                          "@network",   "Network adapters" },
+    { "neofetch computer specs cpu",                               "@overview",  "This computer" },
     { "terminal shell prompt console",                             "shell",      "Terminal" },
 };
 #define NSETQ ((int)(sizeof g_setq / sizeof g_setq[0]))
@@ -184,11 +210,10 @@ static const struct { const char *id, *words; } g_appq[] = {
     { "shell",    "terminal console command cmd prompt bash" },
     { "edit",     "notepad text write txt document" },
     { "calc",     "maths math sum add calculate" },
-    { "system",   "task manager processes monitor cpu memory performance" },
+    { "system",   "task manager processes monitor cpu memory performance storage" },
     { "code",     "ide programming editor develop" },
     { "music",    "radio mp3 songs audio player stations" },
     { "images",   "photos pictures viewer png" },
-    { "updates",  "update upgrade new version" },
     { "trash",    "bin recycle deleted" },
     { "clock",    "time alarm timer" },
     { "todo",     "tasks todo list" },
@@ -206,7 +231,7 @@ static const char *app_words(const char *id)
 static const char *it_id(int v)
 {
     if (v >= V_FILE) return "";
-    if (v >= V_SET) return "settings";
+    if (v >= V_SET) return g_setq[v - V_SET].sect[0] == '@' ? "system" : "settings";
     return desktop_app_id(v);
 }
 static const char *it_name(int v)
@@ -235,13 +260,17 @@ static const char *it_where(int v, char *buf)
         if (!l) strcpy(buf, "This computer");
         return buf;
     }
-    if (v >= V_SET) return "Settings";
+    if (v >= V_SET) return g_setq[v - V_SET].sect[0] == '@' ? "System" : "Settings";
     return "";
 }
 static void open_item(int v)
 {
     chrome_leave_front();
     if (v >= V_FILE) { desktop_open_path(g_fres[v - V_FILE]); return; }
+    if (v >= V_SET && g_setq[v - V_SET].sect[0] == '@') {
+        extern void system_next(const char *tab);
+        system_next(g_setq[v - V_SET].sect + 1); desktop_open_app("system"); return;
+    }
     if (v >= V_SET) { settings_next(g_setq[v - V_SET].sect); desktop_open_app("settings"); return; }
     remember(desktop_app_id(v));
     desktop_open_app(desktop_app_id(v));
@@ -339,8 +368,8 @@ static void sm_paint(int x0, int y0, int x1, int y1)
     /* the categories */
     int cy = P_y + pad + sb_h + pad;
     int cisz = px_icon_size(rh * 3 / 5);
-    for (int c = 0; c < NCATS; c++) {
-        int ry = cy + c * rh;
+    for (int r = 0, c; (c = cat_at(r)) >= 0; r++) {
+        int ry = cy + r * rh;
         if (ry + rh > P_y + P_h - foot_h) break;
         int on = !g_qn && c == g_cat, hov = c == g_hcat;
         uint32_t b = bg, t = on ? fg : dim;
@@ -531,7 +560,8 @@ static int sm_hit(int x, int y, int *i)
     }
     if (x < list_x - pad / 4 && y >= cy) {
         int c = (y - cy) / rh;
-        if (c >= 0 && c < NCATS) { *i = c; return 2; }
+        c = c >= 0 ? cat_at(c) : -1;
+        if (c >= 0) { *i = c; return 2; }
         return 5;
     }
     if (x >= list_x && y >= list_y && y < list_y + list_rows * rh) {
@@ -541,6 +571,16 @@ static int sm_hit(int x, int y, int *i)
     return 5;
 }
 
+
+/* v0.9.20: where the click landed that closed a flyout, for shell/chrome.c:
+   on another taskbar button it opens that one at once. */
+static int g_out_x = -1, g_out_y;
+int flyout_outside(int *x, int *y)
+{
+    if (g_out_x < 0) return 0;
+    *x = g_out_x; *y = g_out_y; g_out_x = -1;
+    return 1;
+}
 
 void startmenu_run(void)
 {
@@ -583,7 +623,7 @@ void startmenu_run(void)
             if (g_pwr && what != 6 && what != 4) { g_pwr = 0; dirty = 1; if (what) what = -1; }
             if (what == -1) ;                                     /* it closed the flyout */
             else if (what == 6) { pwr = i; done = 1; }
-            else if (what == 0) done = 1;                              /* outside: close */
+            else if (what == 0) { g_out_x = cx; g_out_y = cy; done = 1; }   /* outside: close */
             else if (what == 1) { launch = g_list[i]; done = 1; }
             else if (what == 2) { g_cat = i; g_qn = 0; g_q[0] = 0; g_sel = 0; g_top = 0; build(); dirty = 1; }
             else if (what == 3) { lock = 1; done = 1; }
@@ -638,8 +678,8 @@ void startmenu_run(void)
             if (k == 27) { if (g_qn) { g_qn = 0; g_q[0] = 0; g_sel = 0; g_top = 0; build(); } else done = 1; }
             else if (k == KEY_SUPER) done = 1;
             else if (k == '\n' || k == '\r') { if (g_focus) { g_focus = 0; } else if (g_nlist) { launch = g_list[g_sel]; done = 1; } }
-            else if (k == 0x148) { if (g_focus) { if (g_cat > 0) { g_cat--; g_sel = 0; g_top = 0; build(); } } else if (g_sel > 0) g_sel--; }
-            else if (k == 0x150) { if (g_focus) { if (g_cat < NCATS - 1) { g_cat++; g_sel = 0; g_top = 0; build(); } } else if (g_sel < g_nlist - 1) g_sel++; }
+            else if (k == 0x148) { if (g_focus) { int nc = cat_step(g_cat, -1); if (nc != g_cat) { g_cat = nc; g_sel = 0; g_top = 0; build(); } } else if (g_sel > 0) g_sel--; }
+            else if (k == 0x150) { if (g_focus) { int nc = cat_step(g_cat, 1); if (nc != g_cat) { g_cat = nc; g_sel = 0; g_top = 0; build(); } } else if (g_sel < g_nlist - 1) g_sel++; }
             else if (k == 0x14B) { if (!g_qn) g_focus = 1; }
             else if (k == 0x14D || k == '\t') { g_focus = !g_focus && k == '\t' && !g_qn ? 1 : 0; }
             else if (k == 0x149) { g_sel -= list_rows; if (g_sel < 0) g_sel = 0; }
@@ -691,91 +731,6 @@ extern void        notif_read_all(void);
 extern void        notif_clear_all(void);
 extern void        notif_seed(void);
 
-static int N_x, N_y, N_w, N_h, N_hd, N_clr_x, N_clr_w, g_nhov;
-
-static void nf_geometry(void)
-{
-    int rx0, rx1, H = vga_screen_h(), bh = vga_wm_bar_h();
-    vga_wm_reach(&rx0, &rx1);
-    fp = vga_wm_font_px(); pad = fp; rh = fp * 2 + fp / 2;
-    int n = notif_get_count(); if (n < 1) n = 1;
-    N_w = fp * 26; if (N_w > rx1 - rx0 - 2 * pad) N_w = rx1 - rx0 - 2 * pad;
-    N_hd = fp * 3;
-    N_h = N_hd + n * rh + pad;
-    if (N_h > H - bh - 2 * pad) N_h = H - bh - 2 * pad;
-    N_x = rx1 - pad / 2 - N_w; N_y = H - bh - pad / 2 - N_h;
-    N_clr_w = px_text_w("Clear all", fp, 0) + fp;
-    N_clr_x = N_x + N_w - pad - N_clr_w;
-}
-
-static void nf_paint(int x0, int y0, int x1, int y1)
-{
-    uint32_t bg = panel_bg(), fg = wm_rgb(WMC_TEXT), dim = wm_rgb(WMC_TEXT_OFF);
-    uint32_t edge = mixc(0xffffffu, bg, 40), card = mixc(0xffffffu, bg, 10);
-    (void)x0; (void)y0; (void)x1; (void)y1;
-    px_round(N_x, N_y, N_w, N_h, fp / 2 + 2, edge, wm_rgb(WMC_PANEL));
-    px_round(N_x + 1, N_y + 1, N_w - 2, N_h - 2, fp / 2 + 1, bg, edge);
-    px_text(N_x + pad, N_y + (N_hd - px_text_h(fp, 1)) / 2, "Notifications", fp, 1, fg, bg, N_w / 2);
-    int n = notif_get_count();
-    if (n) {
-        uint32_t b = g_nhov ? mixc(0xffffffu, bg, 22) : bg;
-        if (b != bg) px_round(N_clr_x, N_y + fp / 2, N_clr_w, N_hd - fp, fp / 3, b, bg);
-        px_text(N_clr_x + fp / 2, N_y + (N_hd - px_text_h(fp, 0)) / 2, "Clear all", fp, 0, dim, b, 0);
-    }
-    px_fill(N_x + pad / 2, N_y + N_hd - 1, N_w - pad, 1, edge);
-    int isz = px_icon_size(rh * 5 / 8), y = N_y + N_hd + pad / 4;
-    if (!n) {
-        px_text(N_x + pad, y + (rh - px_text_h(fp, 0)) / 2, "Nothing new", fp, 0, dim, bg, 0);
-        return;
-    }
-    for (int i = n - 1; i >= 0 && y + rh <= N_y + N_h - pad / 4; i--, y += rh) {
-        px_round(N_x + pad / 2, y + 2, N_w - pad, rh - 4, fp / 3, card, bg);
-        px_icon(N_x + pad, y + (rh - isz) / 2, wm_icon_find("_bell"), isz, card);
-        px_text(N_x + pad + isz + fp * 3 / 4, y + (rh - px_text_h(fp, 0)) / 2, notif_msg(i), fp, 0, fg, card,
-                N_w - pad * 2 - isz - fp);
-    }
-}
-
-void notif_flyout_run(void)
-{
-    int done = 0, mx, my, lx = -2, ly = -2;
-    if (!vga_wm_on()) return;
-    wm_busy(1);
-    notif_seed();
-    nf_geometry();
-    g_nhov = 0;
-    mouse_take_wm_clicks(0, 0);
-    vga_wm_set_popup(N_x, N_y, N_w, N_h, nf_paint);
-    notif_read_all();
-    vga_wm_repaint_bar();                           /* the count on the bell goes */
-    while (!done) {
-        int k = keyboard_getchar(), cx, cy, c;
-        wm_pointer_update();
-        mouse_get_px(&mx, &my);
-        if (mx != lx || my != ly) {
-            lx = mx; ly = my;
-            int h = notif_get_count() && mx >= N_clr_x && mx < N_clr_x + N_clr_w && my >= N_y && my < N_y + N_hd;
-            if (h != g_nhov) { g_nhov = h; vga_wm_repaint_popup(N_clr_x, N_y, N_clr_x + N_clr_w, N_y + N_hd); }
-        }
-        c = mouse_take_wm_clicks(&cx, &cy);
-        if (c) {
-            int in = cx >= N_x && cx < N_x + N_w && cy >= N_y && cy < N_y + N_h;
-            if (!in) done = 1;
-            else if ((c & 1) && notif_get_count() && cx >= N_clr_x && cx < N_clr_x + N_clr_w && cy < N_y + N_hd) {
-                notif_clear_all();
-                vga_wm_set_popup(0, 0, 0, 0, 0);
-                nf_geometry();
-                vga_wm_set_popup(N_x, N_y, N_w, N_h, nf_paint);
-            }
-        }
-        if (k == 27 || k == KEY_SUPER || k == '\n') done = 1;
-        if (k == -1 && !c) kpoll_sleep_ms(10);
-    }
-    vga_wm_set_popup(0, 0, 0, 0, 0);
-    wm_busy(0);
-    vga_wm_repaint_bar();
-}
-
 /* ═══ v0.9.15: THE CLOCK'S CALENDAR AND THE QUICK PANEL ═══════════════════
    Kyan, 7 Dec: the clock is "time and date ... a flyout when pressed", and
    "RAM free / up" left the desktop for something you tap. Both are panels
@@ -817,6 +772,40 @@ static void num(char *b, uint32_t v)
 }
 static void two2(char *b, int v){ b[0] = (char)('0' + v / 10 % 10); b[1] = (char)('0' + v % 10); b[2] = 0; }
 
+/* ── the notifications, over the calendar ─────────────────────────────
+   v0.9.20, Kyan: "notifications should open when u click time and date".
+   Newest first, as many as the screen has room for. */
+static int N_h, N_hd, N_rows, N_clr_x, N_clr_w, g_nhov;
+static void nf_measure(void)
+{
+    int n = notif_get_count(), room = vga_screen_h() - vga_wm_bar_h() - 2 * pad - fp * 24;
+    rh = fp * 2 + fp / 2; N_hd = fp * 3;
+    N_rows = n < 1 ? 1 : n > 5 ? 5 : n;
+    while (N_rows > 1 && N_hd + N_rows * rh + pad / 2 > room) N_rows--;
+    N_h = N_hd + N_rows * rh + pad / 2;
+}
+static void nf_section(uint32_t bg)
+{
+    uint32_t fg = wm_rgb(WMC_TEXT), dim = wm_rgb(WMC_TEXT_OFF);
+    uint32_t edge = mixc(0xffffffu, bg, 40), card = mixc(0xffffffu, bg, 10);
+    int n = notif_get_count(), y = F_y + N_hd;
+    px_text(F_x + pad, F_y + (N_hd - px_text_h(fp, 1)) / 2, "Notifications", fp, 1, fg, bg, F_w / 2);
+    N_clr_w = px_text_w("Clear all", fp, 0) + fp; N_clr_x = F_x + F_w - pad / 2 - N_clr_w;
+    if (n) {
+        uint32_t b = g_nhov ? mixc(0xffffffu, bg, 22) : bg;
+        if (b != bg) px_round(N_clr_x, F_y + fp / 2, N_clr_w, N_hd - fp, fp / 3, b, bg);
+        px_text(N_clr_x + fp / 2, F_y + (N_hd - px_text_h(fp, 0)) / 2, "Clear all", fp, 0, dim, b, 0);
+    } else px_text(F_x + pad, y + (rh - px_text_h(fp, 0)) / 2, "Nothing new", fp, 0, dim, bg, 0);
+    int isz = px_icon_size(rh * 5 / 8), left = N_rows;
+    for (int i = n - 1; i >= 0 && left > 0; i--, left--, y += rh) {
+        px_round(F_x + pad / 2, y + 2, F_w - pad, rh - 4, fp / 3, card, bg);
+        px_icon(F_x + pad, y + (rh - isz) / 2, wm_icon_find("_bell"), isz, card);
+        px_text(F_x + pad + isz + fp * 3 / 4, y + (rh - px_text_h(fp, 0)) / 2, notif_msg(i), fp, 0, fg, card,
+                F_w - pad * 2 - isz - fp);
+    }
+    px_fill(F_x + pad / 2, F_y + N_h - 1, F_w - pad, 1, edge);
+}
+
 /* ── the calendar ──────────────────────────────────────────────────── */
 static int C_mo, C_yr, C_cell, C_gx, C_gy, C_prev_x, C_next_x, C_nav_y, C_nav_s;
 static const char *const MON[12] = { "January","February","March","April","May","June",
@@ -842,11 +831,12 @@ static void cal_paint(int x0, int y0, int x1, int y1)
     uint32_t bg, fg = wm_rgb(WMC_TEXT), dim = wm_rgb(WMC_TEXT_OFF), acc = wm_rgb(WMC_ACCENT);
     (void)x0; (void)y0; (void)x1; (void)y1;
     fly_frame(&bg);
+    nf_section(bg);
     uint8_t h, m, s, d, mo; uint16_t yr;
     rtc_get_time(&h, &m, &s); rtc_get_date(&d, &mo, &yr);
     char t[12], b[4];
     two2(t, h); t[2] = ':'; two2(b, m); t[3] = b[0]; t[4] = b[1]; t[5] = ':'; two2(b, s); t[6] = b[0]; t[7] = b[1]; t[8] = 0;
-    int big = fp * 2, y = F_y + pad;
+    int big = fp * 2, y = F_y + N_h + pad;
     px_text(F_x + pad, y, t, big, 1, fg, bg, 0);
     y += px_text_h(big, 1) + fp / 3;
     char line[64]; line[0] = 0;
@@ -894,18 +884,35 @@ void clock_flyout_run(void)
     rtc_get_date(&d, &mo, &yr);
     C_mo = mo >= 1 && mo <= 12 ? mo : 1; C_yr = yr;
     fp = vga_wm_font_px();
-    fly_place(fp * 19, fp * 24);
+    pad = fp;
+    notif_seed();
+    nf_measure(); g_nhov = 0;
+    fly_place(fp * 22, N_h + fp * 24);
     mouse_take_wm_clicks(0, 0);
     vga_wm_set_popup(F_x, F_y, F_w, F_h, cal_paint);
+    notif_read_all();
+    vga_wm_repaint_bar();                           /* the count beside the clock goes */
     while (!done) {
         int k = keyboard_getchar(), cx, cy, c;
         wm_pointer_update();
         uint8_t h, m, s; rtc_get_time(&h, &m, &s);
-        if (s != last_s) { last_s = s; vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + fp * 5); }
+        if (s != last_s) { last_s = s; vga_wm_repaint_popup(F_x, F_y + N_h, F_x + F_w, F_y + N_h + fp * 4); }
+        {
+            int mx, my; mouse_get_px(&mx, &my);
+            int hv = notif_get_count() && mx >= N_clr_x && mx < N_clr_x + N_clr_w && my >= F_y && my < F_y + N_hd;
+            if (hv != g_nhov) { g_nhov = hv; vga_wm_repaint_popup(N_clr_x, F_y, N_clr_x + N_clr_w, F_y + N_hd); }
+        }
         c = mouse_take_wm_clicks(&cx, &cy);
         if (c) {
             int in = cx >= F_x && cx < F_x + F_w && cy >= F_y && cy < F_y + F_h;
-            if (!in) done = 1;
+            if (!in) { g_out_x = cx; g_out_y = cy; done = 1; }
+            else if ((c & 1) && notif_get_count() && cx >= N_clr_x && cx < N_clr_x + N_clr_w && cy < F_y + N_hd) {
+                notif_clear_all();
+                vga_wm_set_popup(0, 0, 0, 0, 0);
+                nf_measure();
+                fly_place(fp * 22, N_h + fp * 24);
+                vga_wm_set_popup(F_x, F_y, F_w, F_h, cal_paint);
+            }
             else if (cy >= C_nav_y && cy < C_nav_y + C_nav_s) {
                 int step = 0;
                 if (cx >= C_prev_x && cx < C_prev_x + C_nav_s) step = -1;
@@ -932,10 +939,6 @@ void clock_flyout_run(void)
     vga_wm_repaint_bar();
 }
 
-/* ── the quick panel: brightness, memory, processor, storage, uptime ── */
-static int Q_bar_x, Q_bar_w, Q_bri_y, Q_bri_h, Q_btn_x, Q_btn_y, Q_btn_w, Q_btn_h, Q_cpu, Q_wifi_y, Q_wifi_h;
-static int Q_vol_y, Q_vol_h, Q_vol_bar, Q_out_y, Q_out_h;   /* v0.9.17 */
-
 static void q_meter(int x, int y, int w, int h, int pct, uint32_t bg)
 {
     uint32_t track = mixc(0xffffffu, bg, 30);
@@ -945,203 +948,4 @@ static void q_meter(int x, int y, int w, int h, int pct, uint32_t bg)
     if (pct) px_round(x, y, w * pct / 100 < h ? h : w * pct / 100, h, h / 2, wm_rgb(WMC_ACCENT), bg);
 }
 
-static void q_row(int *y, const char *icon, const char *label, const char *val, int pct, uint32_t bg)
-{
-    uint32_t fg = wm_rgb(WMC_TEXT), dim = wm_rgb(WMC_TEXT_OFF);
-    int isz = px_icon_size(fp * 3 / 2);
-    px_icon(F_x + pad, *y, wm_icon_find(icon), isz, bg);
-    int tx = F_x + pad + isz + fp * 2 / 3;
-    px_text(tx, *y, label, fp, 1, fg, bg, F_w / 2);
-    if (val) px_text(F_x + F_w - pad - px_text_w(val, fp, 0), *y, val, fp, 0, dim, bg, F_w / 2);
-    *y += px_text_h(fp, 1) + fp / 3;
-    if (pct >= -1) {
-        Q_bar_x = tx; Q_bar_w = F_x + F_w - pad - tx;
-        q_meter(tx, *y, Q_bar_w, fp / 2, pct, bg);
-        *y += fp / 2;
-    }
-    *y += fp;
-}
-
-static void quick_paint(int x0, int y0, int x1, int y1)
-{
-    uint32_t bg, fg = wm_rgb(WMC_TEXT), dim = wm_rgb(WMC_TEXT_OFF);
-    (void)x0; (void)y0; (void)x1; (void)y1;
-    fly_frame(&bg);
-    int y = F_y + pad;
-    char v[48], n[12];
-    /* v0.9.16: Wi-Fi -- the row opens Settings' Wi-Fi page */
-    {
-        extern int wlan_connected(void); extern const char *wlan_ssid(void);
-        extern int wifimgr_is_off(void); extern int wifimgr_count(void);
-        const char *w;
-        if (wlan_connected()) { strcpy(v, wlan_ssid()); w = v; }
-        else w = wifimgr_is_off() ? "Off" : wifimgr_count() ? "Not connected" : "Set up in Settings";
-        Q_wifi_y = y;
-        q_row(&y, "net", "Wi-Fi", w, -3, bg);
-        Q_wifi_h = y - Q_wifi_y;
-    }
-    /* v0.9.17: the volume -- the bar sets it, the row's name mutes, and
-       with more than one output (a USB headset) the line under it
-       switches between them */
-    {
-        extern int snd_ready(void); extern int snd_volume(void); extern int snd_muted(void);
-        extern int snd_output_count(void); extern int snd_output_current(void);
-        extern const char *snd_output_name(int i);
-        int ok = snd_ready(), vol = snd_volume();
-        if (!ok) strcpy(v, "no sound card");
-        else if (snd_muted()) strcpy(v, "Muted");
-        else { num(v, (uint32_t)vol); strcat(v, "%"); }
-        Q_vol_y = y;
-        q_row(&y, "music", "Volume", v, ok ? (snd_muted() ? 0 : vol) : -2, bg);
-        Q_vol_bar = Q_bar_x;
-        Q_vol_h = y - Q_vol_y;
-        Q_out_y = Q_out_h = 0;
-        if (ok) {
-            char o[64]; strcpy(o, "Output: "); strncat(o, snd_output_name(snd_output_current()), 40);
-            if (snd_output_count() > 1) strcat(o, "   (click to switch)");
-            y -= fp * 2 / 3;
-            Q_out_y = y;
-            px_text(F_x + pad, y, o, fp * 4 / 5, 0, dim, bg, F_w - 2 * pad);
-            y += px_text_h(fp, 0) + fp * 2 / 3;
-            Q_out_h = y - Q_out_y;
-        }
-    }
-    /* brightness */
-    {
-        int b = backlight_get();
-        if (b >= 0) { num(v, (uint32_t)b); strcat(v, "%"); }
-        Q_bri_y = y;
-        q_row(&y, "_bright", "Brightness", b >= 0 ? v : "not available", b >= 0 ? b : -2, bg);
-        Q_bri_h = y - Q_bri_y;
-        if (b < 0) {
-            y -= fp;
-            px_text(F_x + pad, y, backlight_why(), fp * 4 / 5, 0, dim, bg, F_w - 2 * pad);
-            y += px_text_h(fp, 0) + fp;
-        }
-    }
-    /* memory */
-    {
-        uint32_t t = pmm_total_blocks() * 4u / 1024u, f = pmm_free_blocks() * 4u / 1024u, u = t > f ? t - f : 0;
-        num(v, u); strcat(v, " of "); num(n, t); strcat(v, n); strcat(v, " MB");
-        q_row(&y, "_mem", "Memory", v, t ? (int)(u * 100u / t) : 0, bg);
-    }
-    /* processor */
-    {
-        num(v, (uint32_t)(Q_cpu < 0 ? 0 : Q_cpu)); strcat(v, "% busy");
-        q_row(&y, "_cpu", "Processor", v, Q_cpu < 0 ? 0 : Q_cpu, bg);
-    }
-    /* storage */
-    {
-        uint32_t tk = 0, fk = 0;
-        const char *fs = sys_volume_space(&tk, &fk);
-        if (!fs) q_row(&y, "disk", "Storage", "live session: none", -3, bg);
-        else if (fk == 0xFFFFFFFFu) { num(v, tk / 1024u); strcat(v, " MB"); q_row(&y, "disk", "Storage", v, -3, bg); }
-        else {
-            uint32_t used = tk - fk, a = used, tt = tk;
-            while (tt > 0x003FFFFFu) { a >>= 1; tt >>= 1; }
-            num(v, used / 1024u); strcat(v, " of "); num(n, tk / 1024u); strcat(v, n); strcat(v, " MB");
-            q_row(&y, "disk", "Storage", v, tt ? (int)(a * 100u / tt) : 0, bg);
-        }
-    }
-    /* uptime */
-    {
-        uint32_t up = get_ticks() / 100u;
-        char b[4];
-        strcpy(v, "Up ");
-        num(n, up / 3600u); strcat(v, n); strcat(v, ":");
-        two2(b, (int)(up % 3600u / 60u)); strcat(v, b); strcat(v, ":");
-        two2(b, (int)(up % 60u)); strcat(v, b);
-        px_text(F_x + pad, y, v, fp, 0, dim, bg, F_w / 2);
-    }
-    /* the full monitor */
-    {
-        const char *l = "System monitor";
-        Q_btn_w = px_text_w(l, fp, 0) + fp * 2; Q_btn_h = fp * 2;
-        Q_btn_x = F_x + F_w - pad - Q_btn_w; Q_btn_y = y - fp / 2;
-        px_round(Q_btn_x, Q_btn_y, Q_btn_w, Q_btn_h, fp / 3, mixc(0xffffffu, bg, 22), bg);
-        px_text(Q_btn_x + fp, Q_btn_y + (Q_btn_h - px_text_h(fp, 0)) / 2, l, fp, 0, fg,
-                mixc(0xffffffu, bg, 22), 0);
-    }
-}
-
-void quick_flyout_run(void)
-{
-    int done = 0, open_mon = 0, open_wifi = 0, vol_dirty = 0;
-    uint32_t next = 0;
-    if (!vga_wm_on()) return;
-    wm_busy(1);
-    fp = vga_wm_font_px();
-    fly_place(fp * 22, fp * 25);
-    cpu_busy_pct(); Q_cpu = 0;
-    mouse_take_wm_clicks(0, 0);
-    vga_wm_set_popup(F_x, F_y, F_w, F_h, quick_paint);
-    while (!done) {
-        int k = keyboard_getchar(), cx, cy, c, mx, my;
-        wm_pointer_update();
-        if ((int32_t)(get_ticks() - next) >= 0) {        /* live, twice a second */
-            next = get_ticks() + 50;
-            int b = cpu_busy_pct(); if (b >= 0) Q_cpu = b;
-            vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h);
-        }
-        c = mouse_take_wm_clicks(&cx, &cy);
-        mouse_get_px(&mx, &my);
-        /* the brightness bar: click or drag along it */
-        if (backlight_get() >= 0 && (mouse_buttons_raw() & 1) &&
-            my >= Q_bri_y && my < Q_bri_y + Q_bri_h && mx >= Q_bar_x - fp && mx < Q_bar_x + Q_bar_w + fp) {
-            int p = (mx - Q_bar_x) * 100 / (Q_bar_w ? Q_bar_w : 1);
-            backlight_set(p);
-            vga_wm_repaint_popup(F_x, Q_bri_y, F_x + F_w, Q_bri_y + Q_bri_h);
-            c = 0;
-        }
-        /* v0.9.17: the volume bar, the same way */
-        {
-            extern int snd_ready(void); extern void snd_set_volume(int v);
-            extern int snd_muted(void); extern void snd_set_muted(int m);
-            int bar_top = Q_vol_y + px_text_h(fp, 1) + fp / 3 - fp / 2;
-            if (snd_ready() && (mouse_buttons_raw() & 1) && my >= bar_top && my < Q_vol_y + Q_vol_h &&
-                mx >= Q_vol_bar - fp && mx < Q_vol_bar + Q_bar_w + fp) {
-                int p = (mx - Q_vol_bar) * 100 / (Q_bar_w ? Q_bar_w : 1);
-                snd_set_volume(p);
-                if (snd_muted()) snd_set_muted(0);
-                vol_dirty = 1;
-                vga_wm_repaint_popup(F_x, Q_vol_y, F_x + F_w, Q_vol_y + Q_vol_h);
-                c = 0;
-            }
-        }
-        if (c) {
-            int in = cx >= F_x && cx < F_x + F_w && cy >= F_y && cy < F_y + F_h;
-            extern int snd_ready(void);
-            if (!in) done = 1;
-            else if (snd_ready() && cy >= Q_vol_y && cy < Q_vol_y + px_text_h(fp, 1) + fp / 3) {
-                extern int snd_muted(void); extern void snd_set_muted(int m);
-                snd_set_muted(!snd_muted()); vol_dirty = 1;
-                vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h);
-            }
-            else if (Q_out_h && cy >= Q_out_y && cy < Q_out_y + Q_out_h) {
-                extern int snd_output_count(void); extern int snd_output_current(void);
-                extern int snd_output_select(int i);
-                if (snd_output_count() > 1) snd_output_select((snd_output_current() + 1) % snd_output_count());
-                vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h);
-            }
-            else if (cx >= Q_btn_x && cx < Q_btn_x + Q_btn_w && cy >= Q_btn_y && cy < Q_btn_y + Q_btn_h) { done = 1; open_mon = 1; }
-            else if (cy >= Q_wifi_y && cy < Q_wifi_y + Q_wifi_h) { done = 1; open_wifi = 1; }
-        }
-        if (k == KEY_UP || k == KEY_DOWN) {           /* v0.9.17: the volume */
-            extern int snd_volume(void); extern void snd_set_volume(int v);
-            snd_set_volume(snd_volume() + (k == KEY_UP ? 5 : -5)); vol_dirty = 1;
-            vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h);
-        }
-        if (k == KEY_LEFT || k == KEY_RIGHT) {
-            int b = backlight_get();
-            if (b >= 0) { backlight_set(b + (k == KEY_RIGHT ? 10 : -10)); vga_wm_repaint_popup(F_x, F_y, F_x + F_w, F_y + F_h); }
-        }
-        if (k == 27 || k == KEY_SUPER || k == '\n') done = 1;
-        if (k == -1 && !c) kpoll_sleep_ms(20);
-    }
-    vga_wm_set_popup(0, 0, 0, 0, 0);
-    wm_busy(0);
-    vga_wm_repaint_bar();
-    if (vol_dirty) { extern void cfg_save(void); cfg_save(); }
-    if (open_mon) { chrome_leave_front(); desktop_open_app("system"); }
-    if (open_wifi) { extern void settings_next(const char *section); settings_next("wifi"); chrome_leave_front(); desktop_open_app("settings"); }
-}
+#include "traypanels.inc"

@@ -926,6 +926,8 @@ static void wm_resize(ch_task_t *t, int s, int part, int px0, int py0)
 static void wm_taskbar_click(int x, int y)
 {
     int idx = -1, what = taskbar_hit(x, y, &idx);
+    { extern int flyout_outside(int *x, int *y) __attribute__((weak)); int a, b; if(flyout_outside) flyout_outside(&a, &b); }   /* an old one */
+    if(taskbar_hover(x, y)) vga_wm_repaint_bar();     /* its button stays lit while its panel is open */
     switch(what){
     case 1:                                   /* Start */
         startmenu_run();
@@ -958,21 +960,26 @@ static void wm_taskbar_click(int x, int y)
             wm_bring(idx);
         }
         break;
-    case 4: {                                 /* v0.9.8.2: a flyout, not an app */
-        extern void notif_flyout_run(void);
-        notif_flyout_run();
-        break; }
-    case 5: {                                 /* v0.9.15: the clock's calendar */
-        extern void clock_flyout_run(void) __attribute__((weak));
-        if(clock_flyout_run) clock_flyout_run();
-        break; }
-    case 6: {                                 /* v0.9.15: the quick panel */
-        extern void quick_flyout_run(void) __attribute__((weak));
-        if(quick_flyout_run) quick_flyout_run();
-        break; }
+    /* v0.9.20: the clock opens the notifications and the calendar, and
+       the tray icons have a panel each (shell/traypanels.inc) */
+    case 5: { extern void clock_flyout_run(void) __attribute__((weak)); if(clock_flyout_run) clock_flyout_run(); break; }
+    case 6: { extern void tray_battery_run(void) __attribute__((weak)); if(tray_battery_run) tray_battery_run(); break; }
+    case 7: startmenu_run(); break;           /* the search box: Start searches as you type */
+    case 8: { extern void tray_bt_run(void) __attribute__((weak)); if(tray_bt_run) tray_bt_run(); break; }
+    case 9: { extern void tray_net_run(void) __attribute__((weak)); if(tray_net_run) tray_net_run(); break; }
+    case 10: { extern void tray_sound_run(void) __attribute__((weak)); if(tray_sound_run) tray_sound_run(); break; }
     default: break;
     }
     vga_wm_repaint_bar();
+    /* the click that closed a panel, on another button: that one opens */
+    if(what == 1 || (what >= 5 && what <= 10)){
+        extern int flyout_outside(int *x, int *y) __attribute__((weak));
+        int nx, ny;
+        if(flyout_outside && flyout_outside(&nx, &ny)){
+            int i2 = -1, w2 = taskbar_hit(nx, ny, &i2);
+            if(w2 && w2 != what && !(what == 1 && w2 == 7) && !(what == 7 && w2 == 1)) wm_taskbar_click(nx, ny);
+        }
+    }
 }
 
 static int g_close_slot;               /* v0.9.18.8: see WMP_CLOSE below */

@@ -98,12 +98,12 @@ static int PX, PW;          /* the page: first column and width       */
 #define SIDE_W 16
 
 enum { S_APPEAR, S_DISPLAY, S_DESKTOP, S_SHELL, S_ACCOUNTS, S_WIFI, S_NETWORK,
-       S_SOUND, S_STARTUP, S_ABOUT, S_N };
+       S_SOUND, S_SAVER, S_UPDATES, S_STARTUP, S_ABOUT, S_N };
 static const char *sect_names[S_N] = {
-    "Appearance","Display","Desktop","Terminal","Accounts","Wi-Fi","Network","Sound","Startup","About"
+    "Appearance","Display","Desktop","Terminal","Accounts","Wi-Fi","Network","Sound","Screensaver","Updates","Startup","About"
 };
 static const char *sect_keys[S_N] = {
-    "appearance","display","desktop","shell","accounts","wifi","network","sound","startup","about"
+    "appearance","display","desktop","shell","accounts","wifi","network","sound","saver","updates","startup","about"
 };
 
 /* ── v0.9.19: SETTINGS IN PIXELS ──────────────────────────────────────
@@ -1068,47 +1068,152 @@ static int page_network(int k, int *sel){
 }
 
 /* ── Startup ──────────────────────────────────────────────────────── */
-static const int ss_steps[] = { 0, 60, 300, 600, 1800 };
+static const int ss_steps[] = { 0, 60, 120, 300, 600, 1800 };
+#define NSS ((int)(sizeof ss_steps/sizeof ss_steps[0]))
 static const int al_steps[] = { 0, 3, 5, 10 };
 
 static int page_startup(int k, int *sel){
     int admin=current_user_admin();
     if(k==KEY_UP && *sel>0) (*sel)--;
-    else if(k==KEY_DOWN && *sel<4) (*sel)++;
+    else if(k==KEY_DOWN && *sel<3) (*sel)++;
     else if(k=='\n'||k=='\r'||k==KEY_RIGHT||k==KEY_LEFT||k==' '){
-        if(!admin && *sel!=2){ say(VGA_YELLOW,"Startup settings are for administrators."); }
+        if(!admin){ say(VGA_YELLOW,"Startup settings are for administrators."); }
         else switch(*sel){
         case 0: cfg_set_verbose_boot(!cfg_verbose_boot()); cfg_save(); say(VGA_LIGHT_GREEN,"Saved: next boot."); break;
         case 1: cfg_set_post_screen(!cfg_post_screen());   cfg_save(); say(VGA_LIGHT_GREEN,"Saved: next boot."); break;
         case 2: {
-            int cur=cfg_screensaver_timeout(), at=0;
-            for(int i=0;i<5;i++) if(ss_steps[i]==cur) at=i;
-            at = (k==KEY_LEFT) ? (at+4)%5 : (at+1)%5;
-            cfg_set_screensaver_timeout(ss_steps[at]); cfg_save(); say(VGA_LIGHT_GREEN,"Saved.");
-            break; }
-        case 3: {
             int cur=cfg_autologin_timeout(), at=0;
             for(int i=0;i<4;i++) if(al_steps[i]==cur) at=i;
             at = (k==KEY_LEFT) ? (at+3)%4 : (at+1)%4;
             cfg_set_autologin_timeout(al_steps[at]); cfg_save(); say(VGA_LIGHT_GREEN,"Saved.");
             break; }
-        case 4: {
+        case 3: {
             char h[24];
             if(ask("Hostname:",h,24,0) && h[0]){ cfg_set_hostname(h); cfg_save(); say(VGA_LIGHT_GREEN,"Hostname saved."); }
             break; }
         }
     }
     else if(k) return 0;
-    char ss[24]; int t=cfg_screensaver_timeout();
-    if(!t){ ss[0]='o'; ss[1]='f'; ss[2]='f'; ss[3]=0; }
-    else { utoa_s((uint32_t)(t>=60?t/60:t),ss); int p=(int)strlen(ss); const char *u=t>=60?" min":" s"; while(*u) ss[p++]=*u++; ss[p]=0; }
     char al[24]; utoa_s((uint32_t)cfg_autologin_timeout(),al); { int p=(int)strlen(al); const char *u=" s"; while(*u) al[p++]=*u++; al[p]=0; }
     row(3,*sel==0,"Boot log",cfg_verbose_boot()?"scrolling log":"loading screen",VGA_WHITE);
     row(4,*sel==1,"Hardware summary at boot",cfg_post_screen()?"shown":"skipped",VGA_WHITE);
-    row(5,*sel==2,"Screensaver after",ss,VGA_WHITE);
-    row(6,*sel==3,"Auto-login countdown",al,VGA_WHITE);
-    row(7,*sel==4,"Hostname",cfg_hostname(),VGA_WHITE);
-    put(PX+1,9, cfg_autologin()?"Auto-login is on (Accounts, L to change).":"Auto-login is off (Accounts, L on an account).",VGA_DARK_GREY,VGA_BLACK);
+    row(5,*sel==2,"Auto-login countdown",al,VGA_WHITE);
+    row(6,*sel==3,"Hostname",cfg_hostname(),VGA_WHITE);
+    put(PX+1,8, cfg_autologin()?"Auto-login is on (Accounts, L to change).":"Auto-login is off (Accounts, L on an account).",VGA_DARK_GREY,VGA_BLACK);
+    return 1;
+}
+
+/* ── Screensaver ──────────────────────────────────────────────────────
+   v0.9.20: which one, after how long, and a look at it. They were four
+   apps in Start (Kyan: "all the screensaver types are also apps why??"). */
+extern int  cfg_screensaver_kind(void);  extern void cfg_set_screensaver_kind(int);
+extern void screensaver_run_matrix(void), screensaver_run_stars(void), screensaver_run_pipes(void);
+static const char *const saver_name[4] = { "They take turns", "Matrix", "Starfield", "Pipes" };
+static const char *const saver_what[4] = { "", "falling green characters", "flying through the stars", "coloured pipes that fill the screen" };
+static void saver_show(int kind){
+    if(kind==2) screensaver_run_stars(); else if(kind==3) screensaver_run_pipes(); else screensaver_run_matrix();
+}
+static int page_saver(int k, int *sel){
+    int cur=cfg_screensaver_timeout(), kind=cfg_screensaver_kind();
+    if(k==KEY_UP && *sel>0) (*sel)--;
+    else if(k==KEY_DOWN && *sel<5) (*sel)++;
+    else if(*sel==4 && (k==KEY_RIGHT||k==KEY_LEFT||k=='\n'||k=='\r'||k==' ')){
+        int at=0;
+        for(int i=0;i<NSS;i++) if(ss_steps[i]<=cur) at=i;
+        at = (k==KEY_LEFT) ? (at+NSS-1)%NSS : (at+1)%NSS;
+        cfg_set_screensaver_timeout(cur=ss_steps[at]); cfg_save();
+        say(VGA_LIGHT_GREEN,cur?"Saved.":"The screensaver stays off.");
+    }
+    else if(k=='\n'||k=='\r'||k==' '){
+        if(*sel<4){
+            cfg_set_screensaver_kind(kind=*sel);
+            if(!cur) cfg_set_screensaver_timeout(cur=300);        /* choosing one turns it on */
+            cfg_save(); say(VGA_LIGHT_GREEN,"Saved.");
+        } else saver_show(kind);
+    }
+    else if(k) return 0;
+    put(PX+1,2,"Which one",VGA_DARK_GREY,VGA_BLACK);
+    for(int i=0;i<4;i++){
+        char lab[40]; int p=0; lab[p++]=i==kind?'*':' '; lab[p++]=' ';
+        for(const char *c=saver_name[i];*c;c++) lab[p++]=*c;
+        lab[p]=0;
+        row(3+i,*sel==i,lab,saver_what[i][0]?saver_what[i]:0,VGA_DARK_GREY);
+    }
+    char ss[24];
+    if(!cur) strcpy(ss,"< Never >");
+    else { strcpy(ss,"< "); utoa_s((uint32_t)(cur>=60?cur/60:cur),ss+2); strcat(ss,cur>=60?" min >":" s >"); }
+    row(8,*sel==4,"Start it after",ss,VGA_WHITE);
+    row(9,*sel==5,"Show it now",0,VGA_WHITE);
+    put(PX+1,11,"It fills the whole screen. A key, a click or a move of the mouse stops it.",VGA_DARK_GREY,VGA_BLACK);
+    return 1;
+}
+
+/* ── Updates ──────────────────────────────────────────────────────────
+   v0.9.20: the Updates app, as a page (shell/updates.c does the work). */
+#include "../include/upd_ui.h"
+#include "../include/verinfo.h"
+extern int  ver_set_subscription(int ch);
+extern void machine_reset(void);
+static void redraw_page(int sect, int *sel);
+static int  *g_upd_sel;
+static void upd_draw(void){ redraw_page(S_UPDATES,g_upd_sel); }
+static int g_page_live;                 /* the page has the focus: not a look at it from the list */
+static int page_updates(int k, int *sel){
+    static int looked;
+    updpage_t u; updpage_get(&u);
+    enum { U_CHECK, U_INSTALL, U_BACK, U_CHAN, U_N };
+    g_upd_sel=sel;
+    int go=-1;
+    if(k==KEY_UP && *sel>0) (*sel)--;
+    else if(k==KEY_DOWN && *sel<U_N-1) (*sel)++;
+    else if(*sel==U_CHAN && (k==KEY_RIGHT||k==KEY_LEFT||k=='\n'||k=='\r'||k==' ')){
+        int now=ver_subscription(), to=ver_channel_parse(now>=50?"beta":"stable");
+        if(!current_user_admin()) say(VGA_YELLOW,"Only an administrator can change this.");
+        else if(ver_set_subscription(to)){ say(VGA_LIGHT_GREEN,"Saved. Check for updates looks there."); }
+        else say(VGA_LIGHT_RED,"Could not save that.");
+    }
+    else if(k=='\n'||k=='\r'||k==' ') go=*sel;
+    else if(k) return 0;
+    if(!looked && k==0 && go<0 && !u.busy && g_page_live){ looked=1; go=U_CHECK; }   /* the first time the page opens */
+    if(go==U_CHECK && !u.busy){ looked=1; g_msg[0]=0; updpage_check(upd_draw); }
+    if(go==U_INSTALL && u.done){ machine_reset(); }
+    else if(go==U_INSTALL){
+        if(!current_user_admin()) say(VGA_YELLOW,"Only an administrator can install updates.");
+        else if(u.can_install) updpage_run(0,upd_draw);
+        else say(VGA_YELLOW,u.checked?"There is nothing to install.":"Check for updates first.");
+    }
+    if(go==U_BACK){
+        if(!current_user_admin()) say(VGA_YELLOW,"Only an administrator can do that.");
+        else if(u.can_back) updpage_run(1,upd_draw);
+        else say(VGA_YELLOW,"There is no previous version kept.");
+    }
+    if(go==U_CHECK||go==U_INSTALL||go==U_BACK) frame(S_UPDATES,1,"Up/Down choose  Enter do it  ESC back");   /* upd_draw drew in between */
+    updpage_get(&u);
+    { extern const char *ver_display(void); info(3,"This computer has",ver_display(),VGA_WHITE); }
+    put(PX+1,4,u.busy && u.pct<0 && !u.nlog?"Looking for updates...":u.checked?u.status:"Not checked yet.",u.can_install||u.done?VGA_LIGHT_GREEN:VGA_WHITE,VGA_BLACK);
+    if(u.checked && !u.busy) put(PX+1,5,u.detail,VGA_DARK_GREY,VGA_BLACK);
+    if(u.pct>=0){
+        char b[40]; int p=0; b[p++]='<'; b[p++]=' ';
+        for(int i=0;i<20;i++) b[p++]=i*5<u.pct?'#':'.';
+        b[p++]=' '; utoa_s((uint32_t)u.pct,b+p); strcat(b,"% >");
+        info(5,"Progress",b,VGA_WHITE);
+    }
+    row(7,*sel==U_CHECK,"Check for updates",0,VGA_WHITE);
+    { char v[40]; v[0]=0;
+      if(u.can_install){ strcpy(v,"HavenDOS "); strncat(v,u.version,24); }
+      row(8,*sel==U_INSTALL,u.done?"Restart now":"Install the update",u.done?"ready":u.can_install?v:"nothing new",u.done||u.can_install?VGA_LIGHT_GREEN:VGA_DARK_GREY); }
+    row(9,*sel==U_BACK,"Go back to the previous version",u.can_back?"kept":"none kept",VGA_DARK_GREY);
+    { char v[40]; strcpy(v,"< "); strcat(v,ver_channel_name(ver_subscription())); strcat(v," >");
+      row(10,*sel==U_CHAN,"Which versions",v,VGA_WHITE); }
+    if(u.nlog){
+        int room=H-3-13; if(room<1) room=1;
+        int first=u.nlog-room; if(first<0) first=0;
+        put(PX+1,12,"What the updater did",VGA_LIGHT_GREY,VGA_BLACK);
+        for(int i=first,y=13;i<u.nlog && y<H-3;i++,y++){
+            uint8_t c; const char *l=updpage_log(i,&c); while(*l==' ') l++;
+            if(*l) put(PX+1,y,l,(vga_color_t)c,VGA_BLACK);
+        }
+    }
     return 1;
 }
 
@@ -1122,12 +1227,12 @@ static int page_about(int k, int *sel){
     { extern const char *ver_display(void); put(PX+1,3,ver_display(),th->accent,VGA_BLACK); }
     put(PX+1,4,"Written from scratch in C and x86 assembly.",VGA_LIGHT_GREY,VGA_BLACK);
     info(6,"Made by",HAVENDOS_VENDOR,VGA_WHITE);
-    info(7,"Kernel","x86 32-bit, Multiboot, GRUB 2",VGA_WHITE);
+    info(7,"Kernel",HAVENDOS_ARCH_BITS==64?"x86 64-bit, Multiboot, GRUB 2":"x86 32-bit, Multiboot, GRUB 2",VGA_WHITE);
     info(8,"Memory",mem,VGA_WHITE);
     info(9,"Hostname",cfg_hostname(),VGA_WHITE);
     info(10,"Signed in as",current_username(),VGA_WHITE);
     info(12,"Source and releases","github.com/MGKFN/HavenDOS",VGA_WHITE);
-    info(13,"Updates","`update` installs a new kernel",VGA_WHITE);
+    info(13,"Updates","the Updates page, or `update` in the Terminal",VGA_WHITE);
     info(14,"Everything else","`system`, `help`, `guide`",VGA_WHITE);
     put(PX+1,16,HAVENDOS_EA_LINE1,VGA_YELLOW,VGA_BLACK);
     return 1;
@@ -1139,12 +1244,13 @@ static int  g_nshown, g_sect_px, g_focus_px, g_hover = -1;
 static char g_status[96];
 
 static const char *const sect_icon[S_N] = {
-    "themes", "_desktop", "wallpapers", "shell", "users", "net", "pci", "music", "power", "neofetch"
+    "themes", "_desktop", "wallpapers", "shell", "users", "net", "pci", "music", "screensvr", "updates", "power", "neofetch"
 };
 static const char *const sect_sub[S_N] = {
     "Dark or light, theme, wallpaper", "Size, screen, performance", "Icons and favourites",
     "Prompt and colours", "People who use this computer", "Networks and passwords",
-    "Address, DHCP, DNS", "Volume, output, sounds", "Boot, screensaver, name", "This HavenDOS"
+    "Address, DHCP, DNS", "Volume, output, sounds", "When nobody touches the computer",
+    "New versions of HavenDOS", "Boot, sign-in, name", "This HavenDOS"
 };
 
 static uint32_t vga_std_rgb(int i){
@@ -1257,6 +1363,8 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
     int sy = 16, ih = g_fp * 2 + 10, isz = px_icon_size(g_fp + 10);
     px_text(16, sy, "Settings", g_fp + 6, 1, t->text, side, g_sb - 24);
     sy += g_fp * 2 + 16;
+    { int room = (g_ph - sy - 8) / S_N - 2; if(room < ih) ih = room < g_fp + 8 ? g_fp + 8 : room; }   /* v0.9.20: twelve pages */
+    if(isz > ih - 2) isz = px_icon_size(ih - 2);
     for(int i = 0; i < S_N && sy + ih < g_ph; i++, sy += ih + 2){
         prect_t r = { 8, sy, g_sb - 16, ih };
         uint32_t b = side, fg = t->text;
@@ -1471,6 +1579,8 @@ static const char *page_keys(int s){
     case S_WIFI:     return "Up/Down choose  Enter join/switch  D forget  Left back";
     case S_SOUND:    return "Up/Down choose  Left/Right volume  Enter change  ESC back";
     case S_STARTUP:  return "Up/Down choose  Enter/Left/Right change  ESC back";
+    case S_SAVER:    return "Up/Down choose  Enter choose  Left/Right time  ESC back";
+    case S_UPDATES:  return "Up/Down choose  Enter do it  ESC back";
     }
     return "Left or ESC back";
 }
@@ -1486,9 +1596,22 @@ static int run_page(int s, int k, int *sel){
     case S_WIFI:     return page_wifi(k,sel);
     case S_SOUND:    return page_sound(k,sel);
     case S_STARTUP:  return page_startup(k,sel);
+    case S_SAVER:    return page_saver(k,sel);
+    case S_UPDATES:  return page_updates(k,sel);
     case S_ABOUT:    return page_about(k,sel);
     }
     return 0;
+}
+
+static char g_next_sect[16];
+/* v0.9.20: a page drawing itself while it works (Updates) */
+static void redraw_page(int sect, int *sel){
+    if(g_px){
+        frame(sect,1,0); run_page(sect,0,sel);
+        keep_shown(sect,1); render_px(g_shown,g_nshown,sect,1,0);
+        return;
+    }
+    vga_begin_frame(); frame(sect,1,page_keys(sect)); run_page(sect,0,sel); vga_end_frame(); vga_flush();
 }
 
 void settings_open(const char *section){
@@ -1513,6 +1636,12 @@ void settings_open(const char *section){
     int q[64], nq=0;
     pxui_in_t in; memset(&in,0,sizeof in);
     for(;;){
+        /* v0.9.20: asked for a page while it was already open */
+        if(g_px && g_next_sect[0]){
+            for(int i=0;i<S_N;i++) if(!strcmp(sect_keys[i],g_next_sect)){ sect=i; focus=1; key=0; nq=0; g_msg[0]=0; }
+            g_next_sect[0]=0;
+        }
+        g_page_live=focus;
         if(g_px){
             frame(sect,focus,0);
             /* v0.9.19.5: draw again whether the page took the key or not. A
@@ -1587,7 +1716,7 @@ void settings_open(const char *section){
             else if(key=='\n'||key=='\r'||key==KEY_RIGHT){ focus=1; key=0; }
             else key=0;
         } else {
-            if(key==27 || (key==KEY_LEFT && sect!=S_SHELL && sect!=S_STARTUP)){
+            if(key==27 || (key==KEY_LEFT && sect!=S_SHELL && sect!=S_STARTUP && sect!=S_SAVER && sect!=S_UPDATES)){
                 focus=0; key=0; g_msg[0]=0;
             }
         }
@@ -1598,7 +1727,6 @@ void settings_open(const char *section){
 }
 
 /* v0.9.16: the quick panel's Wi-Fi row opens Settings on its page */
-static char g_next_sect[16];
 void settings_next(const char *section){
     int i=0; while(section && section[i] && i<15){ g_next_sect[i]=section[i]; i++; } g_next_sect[i]=0;
 }

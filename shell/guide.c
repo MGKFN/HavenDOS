@@ -192,7 +192,7 @@ static const char *const pages[] = {
 "\n"
 "# Themes\n"
 "Twelve themes come with every install, each with its own desktop colour "
-"and wallpaper; the themes-extra package adds eight more.\n"
+"and wallpaper.\n"
 "> theme\tevery theme, with a strip showing it\n"
 "> theme ocean\tswitch by name, or by number\n",
 

@@ -1,5 +1,9 @@
 /* shell/updates.c -- v0.9.11: the Updates app.
 
+   v0.9.20: Settings > Updates (Kyan: "we moving it to settings"). The page
+   is drawn by shell/settings.c from updpage_get(); the Classic look, whose
+   Settings is the old grid, keeps the window below.
+
    The `update` command's steps (fs/update.c), in a pixel window: what is
    installed, whether an update is waiting on a USB stick, the EFI System
    Partition or a CD, whether it is signed, and Update now / Roll back /
@@ -128,7 +132,10 @@ static prect_t b_check, b_update, b_back, b_restart;
 static pxui_in_t g_in;              /* the loop's input, for the buttons' hover and clicks */
 static int g_act;
 
+static void (*g_page)(void);          /* v0.9.20: the Settings page draws itself */
+
 static void render(void) {
+    if (g_page) { g_page(); return; }
     if (!pxui_begin()) return;
     const pxui_theme_t *t = pxui_theme();
     int W = pxui_w(), H = pxui_h(), lh = pxui_line_h(), pad = 16, bh = lh + 16;
@@ -219,6 +226,37 @@ static void do_run(int rollback) {
     } else {
         do_check();
     }
+}
+
+/* ── v0.9.20: for Settings > Updates ─────────────────────────────────
+   draw is called while a check or an update runs, for its progress; the
+   questions come up in the window that is open, as in every app. */
+void updpage_get(updpage_t *p)
+{
+    p->checked = g_checked; p->busy = g_busy; p->pct = g_pct; p->done = g_done_ok;
+    p->status = g_status; p->detail = g_detail;
+    p->can_install = !g_busy && !g_done_ok && g_checked && g_chk.state == UPDC_NEWER && g_chk.signed_ >= 0;
+    p->can_back = !g_busy && upd_have_backup();
+    p->version = g_chk.version;
+    p->nlog = g_nlog;
+}
+const char *updpage_log(int i, uint8_t *col)
+{
+    if (i < 0 || i >= g_nlog) { *col = VGA_WHITE; return ""; }
+    *col = g_logc[i];
+    return g_log[i];
+}
+void updpage_check(void (*draw)(void))
+{
+    g_page = draw; g_nlog = 0; g_pct = -1; g_done_ok = 0;
+    do_check();
+    g_page = 0;
+}
+void updpage_run(int rollback, void (*draw)(void))
+{
+    g_page = draw;
+    do_run(rollback);
+    g_page = 0;
 }
 
 void app_updates(void)

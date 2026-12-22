@@ -1164,7 +1164,7 @@ static int g_page_live;                 /* the page has the focus: not a look at
 static int page_updates(int k, int *sel){
     static int looked;
     updpage_t u; updpage_get(&u);
-    enum { U_CHECK, U_INSTALL, U_BACK, U_CHAN, U_N };
+    enum { U_CHECK, U_INSTALL, U_BACK, U_CHAN, U_ARCH, U_N };
     g_upd_sel=sel;
     int go=-1;
     if(k==KEY_UP && *sel>0) (*sel)--;
@@ -1174,6 +1174,15 @@ static int page_updates(int k, int *sel){
         if(!current_user_admin()) say(VGA_YELLOW,"Only an administrator can change this.");
         else if(ver_set_subscription(to)){ say(VGA_LIGHT_GREEN,"Saved. Check for updates looks there."); }
         else say(VGA_LIGHT_RED,"Could not save that.");
+    }
+    else if(*sel==U_ARCH && (k=='\n'||k=='\r'||k==' ')){
+        /* 0.9.20, Kyan (card, 22 Dec): 64-bit is offered, never forced */
+        if(!updpage_can_offer_64()) say(VGA_DARK_GREY,HAVENDOS_ARCH_BITS==64?"This is the 64-bit kernel.":
+                                       ver_cpu_has_lm()?"Install the update to switch; going back returns to 32-bit.":
+                                       "This processor runs only the 32-bit kernel.");
+        else if(!current_user_admin()) say(VGA_YELLOW,"Only an administrator can change this.");
+        else if(!updpage_switch_64(upd_draw)) say(VGA_LIGHT_RED,"Could not save that (/boot/arch.inf).");
+        else { g_msg[0]=0; frame(S_UPDATES,1,"Up/Down choose  Enter do it  ESC back"); }
     }
     else if(k=='\n'||k=='\r'||k==' ') go=*sel;
     else if(k) return 0;
@@ -1208,11 +1217,15 @@ static int page_updates(int k, int *sel){
     row(9,*sel==U_BACK,"Go back to the previous version",u.can_back?"kept":"none kept",VGA_DARK_GREY);
     { char v[40]; strcpy(v,"< "); strcat(v,ver_channel_name(ver_subscription())); strcat(v," >");
       row(10,*sel==U_CHAN,"Which versions",v,VGA_WHITE); }
+    row(11,*sel==U_ARCH,updpage_can_offer_64()?"Switch to 64-bit":"Kernel",
+        HAVENDOS_ARCH_BITS==64?"64-bit":updpage_can_offer_64()?"32-bit now, 64-bit offered":
+        ver_wants_x64()?"64-bit at the next update":"32-bit",
+        updpage_can_offer_64()?VGA_LIGHT_CYAN:VGA_DARK_GREY);
     if(u.nlog){
-        int room=H-3-13; if(room<1) room=1;
+        int room=H-3-14; if(room<1) room=1;
         int first=u.nlog-room; if(first<0) first=0;
-        put(PX+1,12,"What the updater did",VGA_LIGHT_GREY,VGA_BLACK);
-        for(int i=first,y=13;i<u.nlog && y<H-3;i++,y++){
+        put(PX+1,13,"What the updater did",VGA_LIGHT_GREY,VGA_BLACK);
+        for(int i=first,y=14;i<u.nlog && y<H-3;i++,y++){
             uint8_t c; const char *l=updpage_log(i,&c); while(*l==' ') l++;
             if(*l) put(PX+1,y,l,(vga_color_t)c,VGA_BLACK);
         }

@@ -265,6 +265,18 @@ const char *updpage_log(int i, uint8_t *col)
     *col = g_logc[i];
     return g_log[i];
 }
+/* 0.9.20: the "Switch to 64-bit" row of Settings > Updates */
+int updpage_can_offer_64(void) { return can_offer_64(); }
+int updpage_switch_64(void (*draw)(void))
+{
+    if (!ver_set_arch_pref(64)) return 0;
+    g_page = draw; g_nlog = 0; g_pct = -1; g_done_ok = 0;
+    do_check();
+    if (g_chk.state == UPDC_NEWER)
+        strcpy(g_detail, "Install the update to switch to 64-bit. Files and apps stay.");
+    g_page = 0;
+    return 1;
+}
 void updpage_check(void (*draw)(void))
 {
     g_page = draw; g_nlog = 0; g_pct = -1; g_done_ok = 0;

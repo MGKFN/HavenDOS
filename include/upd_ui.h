@@ -50,3 +50,7 @@ void updpage_get(updpage_t *p);
 const char *updpage_log(int i, uint8_t *vga_col);
 void updpage_check(void (*draw)(void));
 void updpage_run(int rollback, void (*draw)(void));
+/* 0.9.20: a 32-bit system on a 64-bit processor is offered the 64-bit
+   kernel (never forced): saves /boot/arch.inf and checks again */
+int  updpage_can_offer_64(void);
+int  updpage_switch_64(void (*draw)(void));

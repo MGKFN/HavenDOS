@@ -17,7 +17,7 @@ KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT = 0x148, 0x150, 0x14B, 0x14D
 KEY_HOME, KEY_END, KEY_DELETE = 0x147, 0x14F, 0x153
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_FONTS = os.path.join(_HERE, "..", "..", "assets")
+_FONTS = os.path.join(_HERE, "..", "..", "tools", "assets")
 _THEME = {"bg": 0x1F232A, "panel": 0x2A2D34, "raised": 0x363940, "field": 0x1B1E25,
           "text": 0xE8E4DC, "muted": 0x9A9CA1, "border": 0x4A4D54, "accent": 0x2B3A52,
           "on_accent": 0xFFFFFF, "sel": 0x2B3A52, "sel_text": 0xFFFFFF, "danger": 0xD0453A,

@@ -32,6 +32,18 @@ Tested in QEMU, **not tested on a real machine**.
 - The App Library no longer says "signature is wrong" in the minutes after
   new apps are published. The list and its signature are one file now.
 
+## 64-bit is Stable
+
+- The release ISO holds both kernels and starts the 64-bit one on a PC that
+  can run it, so a new install there is 64-bit. 64-bit systems stay 64-bit.
+- A 32-bit system stays 32-bit unless you ask: Settings > Updates > Switch to
+  64-bit, or `update arch 64` and then `update`. Your files, settings and
+  installed apps stay. `rollback` or `update arch 32` goes back.
+- 64-bit systems find their update even when GitHub's list of releases is
+  full of 32-bit ones. Before, they could say "GitHub could not be reached:
+  HTTP 200". The updater now says so when there is nothing for your system.
+- 64-bit releases are full releases now. Their notes are in changelogs/X64.md.
+
 ## Make your own: the HavenDOS SDK
 
 Write a program in C on Windows, Linux or macOS and run it on 32-bit and

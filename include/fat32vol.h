@@ -53,6 +53,9 @@ int fat32_scan_volumes(fat32_vol_t *out, int max);
  * `want` is FATTYPE_16 or FATTYPE_32; FATTYPE_NONE means every type.
  * v0.8.6.1, for the `fat16` command. */
 int fat_scan_volumes(int want, fat32_vol_t *out, int max);
+/* The same, on removable disks only and without setting up the disk
+   controllers again (v0.9.19.6): cheap enough to ask often. */
+int fat_scan_removable(int want, fat32_vol_t *out, int max);
 
 /* Every exFAT volume, from that same single walk. The same shape as
  * fat32_scan_volumes() so fs/update_src.c can try one and then the

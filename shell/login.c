@@ -1165,6 +1165,88 @@ void login_screen(void){
     }
 }
 
+/* ── v0.9.19.6: SIGNING IN TO SHELL ONLY ────────────────────────────
+   Kyan's choice (22 Dec): "Shell only" in the boot menu of an installed
+   system asks for a password. It opened as administrator for anybody.
+   Typed at a prompt, because that entry is the way in when the pixels do
+   not work. The sign-in screen's rules hold here too: a hidden account
+   cannot sign in, one without a password is not asked for one, and three
+   wrong passwords restart the machine. Automatic sign-in does not count.
+
+   Returns 1 when somebody signed in, and 0 when nobody has made an
+   account yet, so there is no password to ask for. */
+static void shell_field(char *buf, int max, int hidden){
+    int n = 0; buf[0] = 0;
+    for(;;){
+        int c = keyboard_waitchar();
+        if(c == '\n' || c == '\r') break;
+        if(c == '\b' || c == 127){
+            if(n > 0){ buf[--n] = 0; vga_putchar('\b'); }
+        } else if(c >= 32 && c < 127 && n < max - 1){
+            buf[n++] = (char)c; buf[n] = 0;
+            vga_putchar(hidden ? '*' : (char)c);
+        }
+    }
+    vga_putchar('\n');
+}
+
+int login_shell(void){
+    extern const char *cfg_autologin_user(void);
+    login_init();
+    if(!has_own_account()) return 0;
+    build_vis_list();
+
+    /* Enter alone takes the person this PC is most likely to belong to */
+    int def = -1;
+    for(int i = 0; i < vis_count; i++){
+        int u = vis_users[i];
+        if(def < 0 && u > 2) def = u;
+        if(!strcmp(users[u].name, cfg_autologin_user())){ def = u; break; }
+    }
+    if(def < 0) def = vis_users[0];
+
+    for(int tries = 0; ; ){
+        char name[16], pass[16];
+        vga_set_color(VGA_LIGHT_GREY, VGA_BLACK);
+        vga_puts("User name ["); vga_puts(users[def].name); vga_puts("]: ");
+        vga_set_color(VGA_WHITE, VGA_BLACK);
+        shell_field(name, sizeof name, 0);
+        if(!name[0]) strcpy(name, users[def].name);
+
+        int who = -1;
+        for(int i = 0; i < vis_count; i++)
+            if(!strcmp(users[vis_users[i]].name, name)) who = vis_users[i];
+        int ok = who >= 0 && users[who].pw_hash == pw_hash("");
+        if(!ok){
+            /* asked for a name that is not there too: saying so would
+               tell a stranger which names are */
+            vga_set_color(VGA_LIGHT_GREY, VGA_BLACK);
+            vga_puts("Password: ");
+            vga_set_color(VGA_WHITE, VGA_BLACK);
+            shell_field(pass, sizeof pass, 1);
+            ok = who >= 0 && try_login(name, pass) == who;
+            memset(pass, 0, sizeof pass);
+        }
+        if(ok){
+            logged_in_idx = who;
+            vfs_set_user(users[who].name, users[who].admin);
+            audit(users[who].name, "login OK (shell only)");
+            setup_user_home(users[who].name);
+            shell_set_home(users[who].name);
+            signed_once = 1;
+            return 1;
+        }
+        audit(who >= 0 ? users[who].name : "unknown", "login FAILED");
+        vga_set_color(VGA_LIGHT_RED, VGA_BLACK);
+        if(++tries >= 3){
+            vga_puts("Too many wrong passwords. Restarting...\n");
+            sleep_ms(3000);
+            machine_reset();
+        }
+        vga_puts("That name or password isn't right. Try again.\n\n");
+    }
+}
+
 static void login_screen_inner(void){
     login_init();
 

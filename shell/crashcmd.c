@@ -200,8 +200,13 @@ static void explain_where(void)
         up(appguard_name());
         up("\".\n");
         vga_set_color(VGA_WHITE, VGA_BLACK);
-        up("  This should close this app and return to the desktop,\n");
-        up("  which will say the program stopped. The machine keeps\n");
+        if(!strcmp(appguard_name(), "a command")){       /* v0.9.19.6: Shell Mode's guard (shell_run) */
+            up("  This should stop this command and bring the prompt back,\n");
+            up("  with a line that says it crashed. The machine keeps\n");
+        } else {
+            up("  This should close this app and return to the desktop,\n");
+            up("  which will say the program stopped. The machine keeps\n");
+        }
         up("  running and 'dmesg' afterwards has the exception in it.\n");
     } else {
         vga_set_color(VGA_YELLOW, VGA_BLACK);

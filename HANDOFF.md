@@ -1,11 +1,26 @@
 # HavenDOS — handoff, 22 December 2026
 
-Current release: **v0.9.19.5** (Stable, GitHub's Latest) (codename "Aphrodite"),
+Current release: **v0.9.19.6** (Stable, GitHub's Latest) (codename "Aphrodite"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-beta x64-0.9.19.5 by beta-x64.yml. Paste this file into a new chat, with the
+beta x64-0.9.19.6 by beta-x64.yml. Paste this file into a new chat, with the
 bundle zip, to pick up where this left off.
 
 
+
+## v0.9.19.6 (22 Dec 2026): fixes from the 0.9.19.5 screenshots
+
+See changelogs/CHANGELOG-v0.9.19.6.md. Where things are:
+- fat_scan_removable() (shell/fat32cmd.c) is what fs/usbvol.c uses for /USB:
+  the block table as it stands, removable disks only. fat32_scan_volumes()
+  calls blk_scan(), which sets up AHCI and ATA again; never call it from a
+  draw loop. File Manager asks for /usb and /cd every two seconds.
+- drivers/mouse.c mouse_take_left() counts presses and double clicks in the
+  driver; pxui_poll() reads them.
+- shell/boot_lang.c has one expression evaluator (parse_expr);
+  tests/test_hlang.c runs real programs.
+- login_shell() (shell/login.c): the password for mode=shell on an installed
+  system. `repair` on the kernel line skips it; only the ISO's "Update
+  installed system" entry has it.
 
 ## v0.9.19.5 (22 Dec 2026): the whole OS in the new style
 

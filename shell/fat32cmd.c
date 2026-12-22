@@ -38,6 +38,8 @@
 #include "../include/fat32.h"
 #include "../include/fat32vol.h"
 #include "../include/gpt.h"
+#include "../include/blkdev.h"
+#include "../include/msc.h"
 
 /* The unified disk layer from shell/iso_installer.c.  Every disk the
    installer can see arrives through these, which is the same set this
@@ -189,11 +191,11 @@ static uint32_t rd32(const uint8_t *p){
 }
 
 /* Walk every disk's partition table and collect the FAT32 volumes. */
-static int scan_into_g(void){
+static int scan_disks(int nd, int removable_only){
     g_nvols = 0;
     g_nskip = 0;
-    int nd = inst_disk_scan();
     for(int d = 0; d < nd && g_nvols < MAX_VOLS; d++){
+        if(removable_only && !blk_removable(d)) continue;
         if(inst_disk_has_gpt(d)){
             gpt_part_t p[GPT_MAX_PARTS];
             int n = inst_disk_gpt_parts(d, p, GPT_MAX_PARTS);
@@ -219,6 +221,26 @@ static int scan_into_g(void){
         }
     }
     return g_nvols;
+}
+
+static int scan_into_g(void){ return scan_disks(inst_disk_scan(), 0); }
+
+/* v0.9.19.6: the volumes on removable disks only, for /USB. The disks are
+   the ones already in the block table, which usb/hotplug.c rebuilds when a
+   stick comes or goes. A full scan sets up every disk controller again:
+   2.6 seconds in QEMU, and File Manager asked for it with each frame. */
+int fat_scan_removable(int want, fat32_vol_t *out, int max){
+    int n, usb = 0;
+    if(blk_count() == 0) blk_scan();
+    blk_bus_counts(0, 0, 0, 0, &usb);
+    if(usb != msc_count() && blk_count() < BLK_MAX_DEV) blk_scan();
+    g_want = want;
+    n = scan_disks(blk_count(), 1);
+    g_want = FATTYPE_32;
+    if(!out || max <= 0) return n;
+    if(n > max) n = max;
+    for(int i = 0; i < n; i++) out[i] = g_vols[i];
+    return n;
 }
 
 /* ── the public half, for Phase B (include/fat32vol.h) ──────────── */

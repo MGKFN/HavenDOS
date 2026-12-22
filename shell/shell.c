@@ -78,7 +78,8 @@ static char shell_home[64] = "HOME";
 
 /* Called from login.c after login to set this user's home dir */
 void shell_set_home(const char *username) {
-    strncpy(shell_home, "HOME/", 5);
+    strcpy(shell_home, "HOME/");       /* v0.9.19.6: strncpy of 5 left no end, so the second
+                                          sign-in (Lock) made HOME/kyankyan of it */
     strncat(shell_home, username, sizeof(shell_home)-6);
     shell_home[sizeof(shell_home)-1] = 0;
     /* Start shell in user's home directory */

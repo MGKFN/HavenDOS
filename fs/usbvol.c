@@ -65,10 +65,10 @@ static int better(const fat32_vol_t *a, int ta, const fat32_vol_t *b, int tb){
 static int find(void){
     fat32_vol_t v[FAT32_MAX_VOLS], best;
     int n, have = 0;
-    n = fat32_scan_volumes(v, FAT32_MAX_VOLS);
+    n = fat_scan_removable(FATTYPE_32, v, FAT32_MAX_VOLS);
     for(int i = 0; i < n; i++)
         if(blk_removable(v[i].disk) && better(&v[i], 1, have ? &best : 0, have)){ best = v[i]; have = 1; }
-    n = exfat_scan_volumes(v, FAT32_MAX_VOLS);
+    n = fat_scan_removable(FATTYPE_EXFAT, v, FAT32_MAX_VOLS);
     for(int i = 0; i < n; i++)
         if(blk_removable(v[i].disk) && better(&v[i], 2, have ? &best : 0, have)){ best = v[i]; have = 2; }
     g_have = have;

@@ -98,7 +98,7 @@ void pxui_present_rect(prect_t r){ int a = px_canvas_active(); px_canvas_end(); 
 
 /* ── input ── */
 static int g_was_down, g_last_mx, g_last_my;
-static uint32_t g_last_press_t; static int g_last_px, g_last_py;
+extern void mouse_take_left(int *down, int *edge, uint32_t *seq, uint32_t *dbl);
 static int g_take_wheel, g_was_right;
 void pxui_take_wheel(int on){ g_take_wheel = on; }
 void pxui_poll(pxui_in_t *in)
@@ -114,35 +114,39 @@ void pxui_poll(pxui_in_t *in)
     in->mx = sx - x; in->my = sy - y;
     vga_wm_hit(sx, sy, &s, &part);
     in->in = (s == task_current() || vga_stage_on()) && part == WMP_CONTENT;
-    in->down = (mouse_buttons_raw() & 1) != 0;
-    in->pressed = in->down && !g_was_down && in->in;
-    in->released = !in->down && g_was_down;
     /* v0.9.15.4: a whole click between two polls. The button is read as
        it is NOW, so a click that went down and up while the app was busy
        (drawing, fetching a picture) was never seen -- Kyan's first click
        on Discord's profile panel did nothing. The driver latches every
-       press (mouse_btn_edge); take it here. An edge older than 5 s is
-       one nobody was polling for -- left from before this app -- and is
-       dropped rather than turned into a click wherever the pointer is. */
+       press; take it here. One older than 5 s is one nobody was polling
+       for -- left from before this app -- and is dropped rather than
+       turned into a click wherever the pointer is.
+       v0.9.19.6: the driver counts the presses and says which made a
+       double click. Two presses between two polls come out as two: the
+       second waits in `again` for the next poll. */
     {
-        extern int mouse_take_clicks(void);
-        static uint32_t last_poll;
-        uint32_t now = get_ticks();
-        int e = mouse_take_clicks() & 1;
-        if (now - last_poll > 500u) e = 0;
+        static uint32_t last_poll, seen; static int again;
+        uint32_t now = get_ticks(), seq, dbl;
+        int down, edge;
+        mouse_take_left(&down, &edge, &seq, &dbl);
+        if (now - last_poll > 500u) { edge = 0; again = 0; if (!down) seen = seq; }
         last_poll = now;
-        if (e && !in->down && !g_was_down && in->in) { in->pressed = 1; in->released = 1; }
+        in->down = down;
+        in->released = !down && g_was_down;
+        if (in->in && seq != seen && (edge || (down && !g_was_down))) {
+            in->pressed = 1;
+            if (dbl == seq) { if (seq - seen >= 2u) again = 1; else in->dbl = 1; }
+            seen = seq;
+            if (!down) in->released = 1;
+        } else if (again) {
+            again = 0;
+            if (in->in) { in->pressed = in->dbl = 1; if (!down) in->released = 1; }
+        }
     }
     {
         int r = (mouse_buttons_raw() & 2) != 0;
         in->right = r && !g_was_right && in->in;
         g_was_right = r;
-    }
-    if (in->pressed) {
-        uint32_t now = get_ticks();
-        int dx = in->mx - g_last_px, dy = in->my - g_last_py;
-        in->dbl = now - g_last_press_t < 40u && dx * dx + dy * dy < 64;
-        g_last_press_t = in->dbl ? 0 : now; g_last_px = in->mx; g_last_py = in->my;
     }
     g_was_down = in->down;
 }

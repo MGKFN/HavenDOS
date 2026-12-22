@@ -47,6 +47,7 @@ typedef enum {
     TK_PLUS, TK_MINUS, TK_STAR, TK_SLASH, TK_PERCENT,
     TK_EQ, TK_NEQ, TK_LT, TK_GT, TK_LE, TK_GE,
     TK_ASSIGN,
+    TK_LP, TK_RP,           /* v0.9.19.6: brackets; they were skipped */
     /* keywords */
     TK_VAR, TK_PRINT, TK_PRINTLN, TK_INPUT,
     TK_IF, TK_THEN, TK_ELSE, TK_END,
@@ -135,12 +136,12 @@ restart:
     }
 
     /* number */
-    if(is_digit(c)||(c=='-'&&is_digit(g_pos+1<g_src_len?g_src[g_pos+1]:0))){
-        int neg=0;
-        if(c=='-'){ neg=1; adv(); }
+    /* v0.9.19.6: digits only. "-1" was one number here, so n-1 read as n
+       and then a stray -1; the minus is parse_primary()'s */
+    if(is_digit(c)){
         int v=0;
-        while(is_digit(lc())){ v=v*10+(lc()-'0'); adv(); }
-        g_tok_int = neg?-v:v;
+        while(is_digit(lc())){ v=(int)((uint32_t)v*10u+(uint32_t)(lc()-'0')); adv(); }
+        g_tok_int=v;
         g_tok=TK_NUM; return;
     }
 
@@ -150,6 +151,8 @@ restart:
     if(c=='*'){ adv(); g_tok=TK_STAR;  return; }
     if(c=='/'){ adv(); g_tok=TK_SLASH; return; }
     if(c=='%'){ adv(); g_tok=TK_PERCENT; return; }
+    if(c=='('){ adv(); g_tok=TK_LP; return; }
+    if(c==')'){ adv(); g_tok=TK_RP; return; }
     if(c=='='){ adv();
         if(lc()=='='){ adv(); g_tok=TK_EQ; }
         else g_tok=TK_ASSIGN;
@@ -231,8 +234,6 @@ static boot_var_t *var_get_or_create(const char *name){
 
 /* forward decls */
 static void parse_stmts(int stop_on_else);
-static int  parse_expr_int(void);
-static void parse_expr_str(char *out, int maxlen);
 static int  parse_cond(void);
 
 /* skip newlines between tokens */
@@ -240,127 +241,156 @@ static void skip_nl(void){
     while(g_tok==TK_NEWLINE && !g_error) next_token();
 }
 
-/* ── Expression: int value ─────────────────────────────────────── */
+/* ── Expressions ───────────────────────────────────────────────────
+   v0.9.19.6: ONE evaluator, for print, assignments, conditions and files.
+   There were three: numbers, text, and print's own, and each knew only
+   part of the language. `println "Line " + str(n)` always said 0, because
+   str() was only read at the start of a value; brackets were skipped by
+   the lexer, so (a+b)*2 was a+b*2; and `var s = "a" + b` kept only "a".
 
-static int parse_primary_int(void){
-    if(g_tok==TK_NUM){ int v=g_tok_int; next_token(); return v; }
-    if(g_tok==TK_MINUS){ next_token(); return -parse_primary_int(); }
-    if(g_tok==TK_ABS){
-        next_token();
-        int v=parse_primary_int();
-        return v<0?-v:v;
-    }
-    if(g_tok==TK_LEN){
-        next_token();
-        /* len needs a string var */
-        if(g_tok==TK_IDENT){
-            boot_var_t *v=var_find(g_tok_str);
-            next_token();
-            if(v&&v->is_str) return (int)strlen(v->sval);
-            return 0;
-        }
-        return 0;
-    }
-    if(g_tok==TK_IDENT){
+   A value is a number or text. + adds two numbers and joins as soon as
+   either side is text; the rest is arithmetic, where text counts as its
+   length, as it always did. */
+typedef struct { int is_str, ival; char sval[BOOT_STRVAL]; } hval_t;
+static int g_depth;                       /* brackets in brackets */
+
+static void parse_expr(hval_t *o);
+
+static int hv_int(const hval_t *v){ return v->is_str ? (int)strlen(v->sval) : v->ival; }
+static void hv_to_str(hval_t *v){
+    if(v->is_str) return;
+    itoa(v->ival,v->sval,10); v->is_str=1;
+}
+static void hv_text(hval_t *v, const char *s){
+    v->is_str=1; strncpy(v->sval,s,BOOT_STRVAL-1); v->sval[BOOT_STRVAL-1]=0;
+}
+
+static void parse_primary(hval_t *o){
+    o->is_str=0; o->ival=0; o->sval[0]=0;
+    if(g_error) return;
+    if(g_depth>=24){ boot_err("too many brackets"); return; }
+    g_depth++;
+    switch(g_tok){
+    case TK_NUM:   o->ival=g_tok_int; next_token(); break;
+    case TK_STR:   hv_text(o,g_tok_str); next_token(); break;
+    case TK_MINUS: next_token(); parse_primary(o); o->ival=-hv_int(o); o->is_str=0; break;
+    case TK_LP:
+        next_token(); parse_expr(o);
+        if(g_tok==TK_RP) next_token();
+        else if(!g_error) boot_err("expected )");
+        break;
+    case TK_ABS:   next_token(); parse_primary(o); o->ival=hv_int(o); o->is_str=0; if(o->ival<0) o->ival=-o->ival; break;
+    case TK_LEN:   next_token(); parse_primary(o); hv_to_str(o); o->ival=(int)strlen(o->sval); o->is_str=0; break;
+    case TK_STR_KW: next_token(); parse_primary(o); hv_to_str(o); break;
+    case TK_IDENT: {
         boot_var_t *v=var_find(g_tok_str);
         next_token();
-        if(v&&!v->is_str) return v->ival;
-        /* string var used in int context: return length */
-        if(v&&v->is_str) return (int)strlen(v->sval);
-        return 0;
+        if(v&&v->is_str) hv_text(o,v->sval);
+        else if(v) o->ival=v->ival;
+        break; }
+    default: break;                       /* nothing there: 0, and whoever called reads on */
     }
-    next_token(); return 0;
+    g_depth--;
 }
 
-static int parse_term_int(void){
-    int v=parse_primary_int();
-    while(!g_error){
-        if(g_tok==TK_STAR){ next_token(); int r=parse_primary_int(); v*=r; }
-        else if(g_tok==TK_SLASH){ next_token(); int r=parse_primary_int(); v=r?v/r:0; }
-        else if(g_tok==TK_PERCENT){ next_token(); int r=parse_primary_int(); v=r?v%r:0; }
-        else break;
+static void parse_term(hval_t *o){
+    parse_primary(o);
+    while(!g_error && (g_tok==TK_STAR||g_tok==TK_SLASH||g_tok==TK_PERCENT)){
+        tok_t op=g_tok; hval_t r;
+        next_token(); parse_primary(&r);
+        int a=hv_int(o), b=hv_int(&r);
+        o->is_str=0;
+        /* b==-1: the CPU faults on INT_MIN / -1 */
+        if(op==TK_STAR) o->ival=(int)((uint32_t)a*(uint32_t)b);
+        else if(op==TK_SLASH) o->ival=b==0?0:b==-1?(int)(0u-(uint32_t)a):a/b;
+        else o->ival=(b==0||b==-1)?0:a%b;
     }
-    return v;
 }
 
-static int parse_expr_int(void){
-    int v=parse_term_int();
-    while(!g_error){
-        if(g_tok==TK_PLUS){ next_token(); v+=parse_term_int(); }
-        else if(g_tok==TK_MINUS){ next_token(); v-=parse_term_int(); }
-        else break;
+/* + or - and the next term, onto o */
+static void add_term(hval_t *o){
+    int minus=(g_tok==TK_MINUS); hval_t r;
+    next_token(); parse_term(&r);
+    if(g_error) return;
+    if(minus){ o->ival=hv_int(o)-hv_int(&r); o->is_str=0; return; }
+    if(!o->is_str && !r.is_str){ o->ival=(int)((uint32_t)o->ival+(uint32_t)r.ival); return; }
+    hv_to_str(o); hv_to_str(&r);
+    int l=(int)strlen(o->sval);
+    strncpy(o->sval+l,r.sval,(size_t)(BOOT_STRVAL-1-l)); o->sval[BOOT_STRVAL-1]=0;
+}
+static void parse_expr(hval_t *o){
+    parse_term(o);
+    while(!g_error && (g_tok==TK_PLUS||g_tok==TK_MINUS)) add_term(o);
+}
+static int parse_expr_int(void){ hval_t v; parse_expr(&v); return hv_int(&v); }
+
+static void h_puts(const char *s);
+/* print: as parse_expr(), but what is joined goes out piece by piece, so a
+   line may be longer than a variable can hold */
+static void print_expr(void){
+    hval_t v;
+    if(g_tok==TK_NEWLINE||g_tok==TK_EOF||g_tok==TK_END||g_tok==TK_ELSE) return;   /* println alone: an empty line */
+    parse_term(&v);
+    while(!g_error && (g_tok==TK_PLUS||g_tok==TK_MINUS)){
+        if(g_tok==TK_PLUS && v.is_str){ h_puts(v.sval); v.sval[0]=0; }
+        add_term(&v);
     }
-    return v;
+    if(g_error) return;
+    hv_to_str(&v); h_puts(v.sval);
 }
 
-/* ── Expression: string value ──────────────────────────────────── */
+/* a file's name: one value, or a sum in brackets; readfile("A", v) too */
+static void parse_path(hval_t *o){
+    int br=(g_tok==TK_LP);
+    if(br){ next_token(); parse_expr(o); if(g_tok==TK_RP) next_token(); }
+    else parse_primary(o);
+    hv_to_str(o);
+}
 
-static void parse_expr_str(char *out, int maxlen){
-    out[0]=0;
-    if(g_tok==TK_STR){
-        strncpy(out,g_tok_str,maxlen-1); out[maxlen-1]=0;
-        next_token(); return;
-    }
-    if(g_tok==TK_IDENT){
-        boot_var_t *v=var_find(g_tok_str);
-        next_token();
-        if(v&&v->is_str){ strncpy(out,v->sval,maxlen-1); out[maxlen-1]=0; return; }
-        if(v&&!v->is_str){ itoa(v->ival,out,10); return; }
-        return;
-    }
-    if(g_tok==TK_STR_KW){
-        /* str(expr) - int to string */
-        next_token();
-        int v=parse_expr_int();
-        itoa(v,out,10); return;
-    }
-    /* fallback: evaluate as int and convert */
-    int v=parse_expr_int();
-    itoa(v,out,10);
+static void var_put(boot_var_t *v, const hval_t *x){
+    v->is_str=x->is_str; v->ival=x->ival; memcpy(v->sval,x->sval,BOOT_STRVAL);
 }
 
 /* ── Condition (returns 1=true, 0=false) ───────────────────────── */
 
-static int parse_cond(void){
-    /* Check for NOT */
-    if(g_tok==TK_NOT){ next_token(); return !parse_cond(); }
+static int is_cmp(tok_t t){ return t==TK_EQ||t==TK_NEQ||t==TK_LT||t==TK_GT||t==TK_LE||t==TK_GE; }
 
-    /* Determine if lhs is string or int by peeking */
-    int lhs_int=0; char lhs_str[BOOT_STRVAL]="";
-    int is_str_cmp=0;
-
-    /* Check if it starts with a string var or literal */
-    if(g_tok==TK_STR){ parse_expr_str(lhs_str,BOOT_STRVAL); is_str_cmp=1; }
-    else if(g_tok==TK_IDENT){
-        boot_var_t *v=var_find(g_tok_str);
-        if(v&&v->is_str){ parse_expr_str(lhs_str,BOOT_STRVAL); is_str_cmp=1; }
-        else lhs_int=parse_expr_int();
-    } else lhs_int=parse_expr_int();
-
-    tok_t op=g_tok; next_token();
-
-    int result=0;
-    if(is_str_cmp){
-        char rhs[BOOT_STRVAL]=""; parse_expr_str(rhs,BOOT_STRVAL);
-        int cmp=strcmp(lhs_str,rhs);
-        if(op==TK_EQ)  result=(cmp==0);
-        else if(op==TK_NEQ) result=(cmp!=0);
-        else if(op==TK_LT)  result=(cmp<0);
-        else if(op==TK_GT)  result=(cmp>0);
-        else if(op==TK_LE)  result=(cmp<=0);
-        else if(op==TK_GE)  result=(cmp>=0);
-        else result=(lhs_str[0]!=0); /* no op - truthy if non-empty */
-    } else {
-        int rhs=parse_expr_int();
-        if(op==TK_EQ)  result=(lhs_int==rhs);
-        else if(op==TK_NEQ) result=(lhs_int!=rhs);
-        else if(op==TK_LT)  result=(lhs_int<rhs);
-        else if(op==TK_GT)  result=(lhs_int>rhs);
-        else if(op==TK_LE)  result=(lhs_int<=rhs);
-        else if(op==TK_GE)  result=(lhs_int>=rhs);
-        else result=(lhs_int!=0); /* no op - truthy if non-zero */
+static int parse_cond_one(void){
+    /* a bracket opens either a whole condition, (a > 1 and b < 2), or only a
+       number, (a + 1) * 2 > 5: try the first, go back if it was the second */
+    if(g_tok==TK_LP && !g_error && g_depth<24){
+        int pos=g_pos, line=g_line;
+        g_depth++;
+        next_token();
+        int r=parse_cond();
+        g_depth--;
+        if(!g_error && g_tok==TK_RP){
+            next_token();
+            if(!is_cmp(g_tok)&&g_tok!=TK_PLUS&&g_tok!=TK_MINUS&&g_tok!=TK_STAR&&g_tok!=TK_SLASH&&g_tok!=TK_PERCENT) return r;
+        }
+        g_error=0; g_errmsg[0]=0;
+        g_pos=pos; g_line=line; g_tok=TK_LP;
     }
-
+    hval_t a, b;
+    parse_expr(&a);
+    if(!is_cmp(g_tok)) return a.is_str ? a.sval[0]!=0 : a.ival!=0;   /* truthy */
+    tok_t op=g_tok; next_token();
+    parse_expr(&b);
+    int d;
+    if(a.is_str||b.is_str){ hv_to_str(&a); hv_to_str(&b); d=strcmp(a.sval,b.sval); }
+    else d=a.ival<b.ival?-1:a.ival>b.ival;
+    switch(op){
+    case TK_EQ:  return d==0;
+    case TK_NEQ: return d!=0;
+    case TK_LT:  return d<0;
+    case TK_GT:  return d>0;
+    case TK_LE:  return d<=0;
+    default:     return d>=0;
+    }
+}
+static int parse_cond(void){
+    if(g_tok==TK_NOT){ next_token(); return !parse_cond(); }
+    int result=parse_cond_one();
     /* optional AND / OR chaining */
     while(!g_error){
         if(g_tok==TK_AND){ next_token(); int r2=parse_cond(); result=result&&r2; }
@@ -447,24 +477,18 @@ static void parse_stmts(int stop_on_else){
         if(g_tok==TK_VAR){
             next_token();
             if(g_tok!=TK_IDENT){ boot_err("expected var name"); return; }
-            char name[24]; strncpy(name,g_tok_str,23); next_token();
+            char name[24]; strncpy(name,g_tok_str,23); name[23]=0; next_token();
             if(g_tok!=TK_ASSIGN){ boot_err("expected ="); return; }
             next_token();
             boot_var_t *v=var_get_or_create(name);
             if(!v) return;
-            if(g_tok==TK_STR){ v->is_str=1; strncpy(v->sval,g_tok_str,BOOT_STRVAL-1); next_token(); }
-            else if(g_tok==TK_IDENT){
-                boot_var_t *src=var_find(g_tok_str);
-                if(src&&src->is_str){ v->is_str=1; strncpy(v->sval,src->sval,BOOT_STRVAL-1); next_token(); }
-                else { v->is_str=0; v->ival=parse_expr_int(); }
-            }
-            else { v->is_str=0; v->ival=parse_expr_int(); }
+            { hval_t x; parse_expr(&x); if(!g_error) var_put(v,&x); }
             continue;
         }
 
         /* name = expr  (assignment without var) */
         if(g_tok==TK_IDENT){
-            char name[24]; strncpy(name,g_tok_str,23);
+            char name[24]; strncpy(name,g_tok_str,23); name[23]=0;
             int saved_pos=g_pos; tok_t saved_tok=g_tok;
             (void)saved_pos; (void)saved_tok;
             next_token();
@@ -472,13 +496,7 @@ static void parse_stmts(int stop_on_else){
                 next_token();
                 boot_var_t *v=var_get_or_create(name);
                 if(!v) return;
-                if(g_tok==TK_STR){ v->is_str=1; strncpy(v->sval,g_tok_str,BOOT_STRVAL-1); next_token(); }
-                else if(g_tok==TK_IDENT){
-                    boot_var_t *src=var_find(g_tok_str);
-                    if(src&&src->is_str){ v->is_str=1; strncpy(v->sval,src->sval,BOOT_STRVAL-1); next_token(); }
-                    else { v->is_str=0; v->ival=parse_expr_int(); }
-                }
-                else { v->is_str=0; v->ival=parse_expr_int(); }
+                { hval_t x; parse_expr(&x); if(!g_error) var_put(v,&x); }
                 continue;
             }
             /* Not an assignment - treat as standalone expression (ignore result) */
@@ -488,40 +506,16 @@ static void parse_stmts(int stop_on_else){
         /* print expr */
         if(g_tok==TK_PRINT||g_tok==TK_PRINTLN){
             int nl=(g_tok==TK_PRINTLN); next_token();
-            if(g_tok==TK_STR){
-                h_puts(g_tok_str); next_token();
-            } else if(g_tok==TK_IDENT){
-                boot_var_t *v=var_find(g_tok_str);
-                next_token();
-                if(v&&v->is_str) h_puts(v->sval);
-                else if(v){ char tmp[20]; itoa(v->ival,tmp,10); h_puts(tmp); }
-            } else {
-                int val=parse_expr_int();
-                char tmp[20]; itoa(val,tmp,10); h_puts(tmp);
-            }
-            /* concatenation with + */
-            while(g_tok==TK_PLUS&&!g_error){
-                next_token();
-                if(g_tok==TK_STR){ h_puts(g_tok_str); next_token(); }
-                else if(g_tok==TK_IDENT){
-                    boot_var_t *v=var_find(g_tok_str);
-                    next_token();
-                    if(v&&v->is_str) h_puts(v->sval);
-                    else if(v){ char tmp[20]; itoa(v->ival,tmp,10); h_puts(tmp); }
-                } else {
-                    int val=parse_expr_int();
-                    char tmp[20]; itoa(val,tmp,10); h_puts(tmp);
-                }
-            }
-            if(nl) h_puts("\n");
+            print_expr();
+            if(nl && !g_error) h_puts("\n");
             continue;
         }
 
         /* input varname */
         if(g_tok==TK_INPUT){
-            next_token();
+            next_token(); if(g_tok==TK_LP) next_token();
             if(g_tok!=TK_IDENT){ boot_err("expected var name after input"); return; }
-            char name[24]; strncpy(name,g_tok_str,23); next_token();
+            char name[24]; strncpy(name,g_tok_str,23); name[23]=0; next_token();
             boot_var_t *v=var_get_or_create(name);
             if(!v) return;
             char ibuf[64]; boot_input_line(ibuf,64);
@@ -593,16 +587,7 @@ static void parse_stmts(int stop_on_else){
            Sets content="" if the file cannot be read. */
         if(g_tok==TK_READFILE){
             next_token();
-            char path[64]; path[0]=0;
-            /* path can be a string literal or variable */
-            if(g_tok==TK_STR){
-                strncpy(path, g_tok_str, 63); path[63]=0;
-                next_token();
-            } else if(g_tok==TK_IDENT){
-                boot_var_t *pv=var_find(g_tok_str);
-                if(pv&&pv->is_str) strncpy(path,pv->sval,63);
-                next_token();
-            }
+            char path[64]; { hval_t x; parse_path(&x); strncpy(path,x.sval,63); path[63]=0; }
             /* next token must be variable name to store result */
             if(g_tok!=TK_IDENT){ boot_err("readfile: expected variable name"); continue; }
             boot_var_t *v=var_get_or_create(g_tok_str);
@@ -623,26 +608,9 @@ static void parse_stmts(int stop_on_else){
            it silently writes and continues. */
         if(g_tok==TK_WRITEFILE){
             next_token();
-            char path[64]; path[0]=0;
-            if(g_tok==TK_STR){
-                strncpy(path, g_tok_str, 63); path[63]=0;
-                next_token();
-            } else if(g_tok==TK_IDENT){
-                boot_var_t *pv=var_find(g_tok_str);
-                if(pv&&pv->is_str) strncpy(path,pv->sval,63);
-                next_token();
-            }
+            char path[64]; { hval_t x; parse_path(&x); strncpy(path,x.sval,63); path[63]=0; }
             /* parse the value expression */
-            boot_var_t result;
-            result.is_str=0; result.ival=0; result.sval[0]=0;
-            if(g_tok==TK_STR){
-                result.is_str=1; strncpy(result.sval,g_tok_str,BOOT_STRVAL-1);
-                next_token();
-            } else {
-                result.ival=parse_expr_int();
-                char tmp[16]; itoa(result.ival,tmp,10);
-                result.is_str=1; strncpy(result.sval,tmp,BOOT_STRVAL-1);
-            }
+            hval_t result; parse_expr(&result); hv_to_str(&result);
             if(path[0]){
                 const char *wdata = result.sval;
                 vfs_write(path, wdata, (uint32_t)strlen(wdata));
@@ -656,15 +624,7 @@ static void parse_stmts(int stop_on_else){
                      if found == 1 then ... end */
         if(g_tok==TK_EXISTS){
             next_token();
-            char path[64]; path[0]=0;
-            if(g_tok==TK_STR){
-                strncpy(path, g_tok_str, 63); path[63]=0;
-                next_token();
-            } else if(g_tok==TK_IDENT){
-                boot_var_t *pv=var_find(g_tok_str);
-                if(pv&&pv->is_str) strncpy(path,pv->sval,63);
-                next_token();
-            }
+            char path[64]; { hval_t x; parse_path(&x); strncpy(path,x.sval,63); path[63]=0; }
             if(g_tok!=TK_IDENT){ boot_err("exists: expected variable name"); continue; }
             boot_var_t *v=var_get_or_create(g_tok_str);
             next_token();
@@ -705,7 +665,7 @@ int boot_run_source(const char *src){
 }
 static int run_source(const char *src){
     /* init state */
-    g_error=0; g_errmsg[0]=0; g_stopped=0;
+    g_error=0; g_errmsg[0]=0; g_stopped=0; g_depth=0;
     g_var_count=0;
     g_line=1;
 

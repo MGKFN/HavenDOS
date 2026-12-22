@@ -3584,8 +3584,10 @@ static int app_files_px(void){
            if(vfs_is_dir(h)){ strncpy(fm_cwd, h, 63); fm_cwd[63] = 0; } }
     char back[8][64]; int nback = 0;
     int sel = 0, top = 0, reload = 1;
+    int has_usb = 0, has_cd = 0, reload_pl = 1; uint32_t pl_t = 0;
     for(;;){
         if(reload){
+            reload_pl = 1;
             fm_count = 0;
             vfs_list_dir(fm_cwd, fm_collect_cb);
             fx_sort();
@@ -3607,8 +3609,15 @@ static int app_files_px(void){
         { const char *u = current_username(); pl[npl].label = "Home"; pl[npl].icon = "_user";
           strcpy(pl[npl].path, "HOME/"); strncat(pl[npl].path, u, 40); npl++; }
         pl[npl].label = "This computer"; pl[npl].icon = "_hdd"; pl[npl].path[0] = 0; npl++;
-        if(vfs_is_dir("/usb")){ pl[npl].label = "Memory stick"; pl[npl].icon = "_usbdrive"; strcpy(pl[npl].path, "/usb"); npl++; }
-        if(vfs_is_dir("/cd")){ pl[npl].label = "CD"; pl[npl].icon = "_hdd"; strcpy(pl[npl].path, "/cd"); npl++; }
+        /* v0.9.19.6: looked for every two seconds, not on every frame: each
+           look reads the partition tables of every disk, so moving the
+           pointer over this window was slow and clicks came late */
+        if(reload_pl || get_ticks() - pl_t > 200u){
+            has_usb = vfs_is_dir("/usb"); has_cd = vfs_is_dir("/cd");
+            pl_t = get_ticks(); reload_pl = 0;
+        }
+        if(has_usb){ pl[npl].label = "Memory stick"; pl[npl].icon = "_usbdrive"; strcpy(pl[npl].path, "/usb"); npl++; }
+        if(has_cd){ pl[npl].label = "CD"; pl[npl].icon = "_hdd"; strcpy(pl[npl].path, "/cd"); npl++; }
         pl[npl].label = "Trash"; pl[npl].icon = "trash"; strcpy(pl[npl].path, "\x01"); npl++;
         int py = 14, isz = px_icon_size(fp + 8);
         px_text(14, py, "Places", fp - 1, 1, t->muted, side, sb - 20); py += fp + 12;

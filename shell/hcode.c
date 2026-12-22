@@ -472,14 +472,57 @@ static int doc_load(doc_t *d, const char *path)
     return 1;
 }
 
+/* v0.9.19.6: the Text Editor starts on an empty page and asks for a name
+   when it is saved. `path` is empty until then. */
+static int g_untitled;
+static int doc_blank(doc_t *d)
+{
+    memset(d, 0, sizeof *d);
+    strcpy(d->name, "Untitled");
+    if (++g_untitled > 1) { char n[12]; utoa((uint32_t)g_untitled, n, 10); strcat(d->name, " "); strcat(d->name, n); }
+    if (!lines_reserve(d, 64)) return 0;
+    d->nl = 1; line_reserve(&d->L[0], 0); d->L[0].s[0] = 0;
+    return 1;
+}
+static void home_dir(char *out);
+static void toast_msg(const char *s);
+/* 1 it has a path now, 0 cancelled or refused */
+static int doc_name_it(doc_t *d)
+{
+    char nm[48] = "", p[160];
+    for (;;) {
+        if (!pxui_prompt("Save", "A name for this page, in your home folder", nm, sizeof nm, 0)) return 0;
+        if (!nm[0]) return 0;
+        if (nm[0] == '/') { strncpy(p, nm, sizeof p - 1); p[sizeof p - 1] = 0; }
+        else { home_dir(p); if (p[0]) strcat(p, "/"); strncat(p, nm, sizeof p - strlen(p) - 1); }
+        const char *base = p; for (const char *c = p; *c; c++) if (*c == '/') base = c + 1;
+        if (!base[0]) continue;
+        if (!strchr(base, '.') && strlen(p) < sizeof p - 5) strcat(p, ".TXT");
+        if (vfs_is_dir(p)) { toast_msg("Text Editor: that is a folder"); continue; }
+        if (vfs_exists(p)) {
+            static const char *const b[] = { "Replace", "Another name", "Cancel" };
+            int r = pxui_dialog("Text Editor", "There is a file with that name. Replace it?", b, 3);
+            if (r == 1) continue;
+            if (r != 0) return 0;
+        }
+        strcpy(d->path, p);
+        base = d->path; for (const char *c = d->path; *c; c++) if (*c == '/') base = c + 1;
+        strncpy(d->name, base, sizeof d->name - 1); d->name[sizeof d->name - 1] = 0;
+        d->lang = lang_of(d->path); d->st_ok = 0;
+        return 1;
+    }
+}
+
+/* 1 saved, 0 it failed, -1 no name was given */
 static int doc_save(doc_t *d)
 {
-    int n;
+    int n, fresh = !d->path[0];
+    if (fresh && !doc_name_it(d)) return -1;
     char *t = raw_text(d, 0, 0, d->nl - 1, d->L[d->nl - 1].n, &n);
     if (!t) return 0;
     int r = vfs_write(d->path, t, (uint32_t)n);
     kfree(t);
-    if (r < 0) return 0;
+    if (r < 0) { if (fresh) d->path[0] = 0; return 0; }
     d->dirty = 0;
     return 1;
 }
@@ -673,6 +716,12 @@ static int    g_nn, g_tree_top;
 static char   g_root[96];
 static int    g_side = 1, g_mini = 1;
 static int    g_notepad;           /* v0.9.19: running as the Text Editor */
+static const char *app_name(void) { return g_notepad ? "Text Editor" : "Haven Code"; }
+static void say(const char *what)
+{
+    char m[80]; strcpy(m, app_name()); strcat(m, ": "); strncat(m, what, 50);
+    toast_msg(m);
+}
 
 static node_t g_kids[200]; static int g_nk; static const char *g_kdir; static int g_kdepth;
 static void kid_cb(const char *name, int isdir, uint32_t sz)
@@ -951,7 +1000,13 @@ static void draw_editor(void)
     if (g_cur < 0) {
         int lh = pxui_line_h();
         int cx = L_ed_x + L_ed_w / 2 - 170, cy = L_ed_y + L_ed_h / 2 - 3 * lh;
-        pxui_text_px(cx, cy, "Haven Code", 24, 1, T->t_text, T->bg, 400);
+        pxui_text_px(cx, cy, app_name(), 24, 1, T->t_text, T->bg, 400);
+        if (g_notepad) {                    /* v0.9.19.6: its own page, not Haven Code's */
+            text(cx, cy + 40, "Ctrl+N   a new page", T->gutter_fg, T->bg, 400);
+            text(cx, cy + 40 + lh + 4, "Ctrl+P   open a file by name", T->gutter_fg, T->bg, 400);
+            text(cx, cy + 40 + 2 * (lh + 4), "Files opens a text here too: double-click it", T->gutter_fg, T->bg, 400);
+            return;
+        }
         text(cx, cy + 40, "Ctrl+P         open a file by name", T->gutter_fg, T->bg, 400);
         text(cx, cy + 40 + lh + 4, "Ctrl+Shift+P   every command", T->gutter_fg, T->bg, 400);
         text(cx, cy + 40 + 2 * (lh + 4), "Ctrl+N         a new file", T->gutter_fg, T->bg, 400);
@@ -1063,7 +1118,7 @@ static void draw_status(void)
     int lh = pxui_line_h(), y = g_H - L_stat;
     fill(0, y, g_W, L_stat, T->status);
     char s[160];
-    strcpy(s, g_notepad ? "  Text Editor" : "  Haven Code");
+    strcpy(s, "  "); strcat(s, app_name());
     if (g_cur >= 0) {
         doc_t *d = &g_doc[g_cur];
         char n[12];
@@ -1073,7 +1128,7 @@ static void draw_status(void)
     }
     text(4, y + (L_stat - lh) / 2, s, T->status_fg, T->status, g_W - 200);
     const char *hint = g_notepad ? "Ctrl+S save   Ctrl+N new   Ctrl+F find" : "Ctrl+Shift+P  commands";
-    text(g_W - pxui_text_w(hint) - 12, y + (L_stat - lh) / 2, hint, T->status_fg, T->status, 260);
+    text(g_W - pxui_text_w(hint) - 12, y + (L_stat - lh) / 2, hint, T->status_fg, T->status, pxui_text_w(hint) + 8);
 }
 
 static void draw_overlay(void)
@@ -1155,18 +1210,26 @@ static void toast_msg(const char *s) { toast_info(s); }
 static int open_doc(const char *path)
 {
     for (int i = 0; i < g_nd; i++) if (!strcmp(g_doc[i].path, path)) { g_cur = i; return 1; }
-    if (g_nd == HC_MAXDOC) { toast_msg("Haven Code: close a tab first (8 at most)"); return 0; }
-    if (!doc_load(&g_doc[g_nd], path)) { toast_msg("Haven Code: could not open that file"); return 0; }
+    /* an untouched empty page makes room for the file */
+    if (g_nd == 1 && !g_doc[0].path[0] && !g_doc[0].dirty) { doc_free(&g_doc[0]); g_nd = 0; g_cur = -1; }
+    if (g_nd == HC_MAXDOC) { say("close a tab first (8 at most)"); return 0; }
+    if (!doc_load(&g_doc[g_nd], path)) { say("could not open that file"); return 0; }
     g_cur = g_nd++;
     return 1;
+}
+
+static void new_page(void)
+{
+    if (g_nd == HC_MAXDOC) { say("close a tab first (8 at most)"); return; }
+    if (doc_blank(&g_doc[g_nd])) g_cur = g_nd++;
 }
 
 static int ask_save(doc_t *d)
 {
     static const char *const b[] = { "Save", "Don't save", "Cancel" };
     char q[96]; strcpy(q, "Save the changes to "); strncat(q, d->name, 40); strcat(q, "?");
-    int r = pxui_dialog("Haven Code", q, b, 3);
-    if (r == 0) return doc_save(d) ? 1 : 0;
+    int r = pxui_dialog(app_name(), q, b, 3);
+    if (r == 0) return doc_save(d) == 1;
     return r == 1;      /* 1 go on, 0 cancel */
 }
 
@@ -1309,7 +1372,7 @@ static void find_next(doc_t *d, int from_r, int from_c)
                     return;
                 }
         }
-    toast_msg("Haven Code: not found");
+    say("not found");
 }
 
 static void replace_one(doc_t *d)
@@ -1357,8 +1420,10 @@ static void run_command(int i)
     doc_t *d = g_cur >= 0 ? &g_doc[g_cur] : 0;
     g_mode = MODE_EDIT;
     switch (i) {
-    case 0: g_mode = MODE_NEWFILE; g_q[0] = 0; break;
-    case 1: if (d) { if (doc_save(d)) toast_msg("Saved"); else toast_msg("Haven Code: could not save"); } break;
+    case 0:
+        if (g_notepad) { new_page(); break; }
+        g_mode = MODE_NEWFILE; g_q[0] = 0; break;
+    case 1: if (d) { int r = doc_save(d); if (r == 1) toast_msg("Saved"); else if (!r) say("could not save"); } break;
     case 2: close_doc(g_cur); break;
     case 3: if (d) { g_mode = MODE_GOTO; g_q[0] = 0; } break;
     case 4: run_current(); break;
@@ -1380,7 +1445,7 @@ static void run_command(int i)
     case 22:
         if (d) {
             extern int desktop_pin_file(const char *path) __attribute__((weak));
-            int r = desktop_pin_file ? desktop_pin_file(d->path) : -1;
+            int r = desktop_pin_file && d->path[0] ? desktop_pin_file(d->path) : -1;
             toast_msg(r > 0 ? "On the desktop now" : r == 0 ? "It is already on the desktop" : "The desktop is full");
         }
         break;
@@ -1774,8 +1839,12 @@ void app_textedit_px(void)
         return;
     }
     int side = g_side, mini = g_mini, theme = g_theme;
-    g_notepad = 1; g_side = 0; g_mini = 0; g_theme = 1;
-    if (!g_open_arg[0] && g_nd == 0) { g_mode = MODE_NEWFILE; g_q[0] = 0; }
+    /* v0.9.19.6: light or dark as the desktop is; it was always light */
+    uint32_t bg = pxui_theme()->bg;
+    int light = ((bg >> 16 & 255) * 3 + (bg >> 8 & 255) * 6 + (bg & 255)) / 10 >= 128;
+    g_notepad = 1; g_side = 0; g_mini = 0; g_theme = pxui_theme()->hc ? 2 : light ? 1 : 0;
+    g_untitled = 0;
+    if (!g_open_arg[0] && g_nd == 0) new_page();
     app_hcode();
     g_notepad = 0; g_side = side; g_mini = mini; g_theme = theme;
 }

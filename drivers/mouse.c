@@ -75,6 +75,13 @@ void mouse_get_frac(int *fx, int *fy);
 void mouse_sync(void);
 static void px_now(int *x, int *y);
 static int mouse_btn_edge=0;
+/* v0.9.19.6: left presses, counted, and the count of the last one that
+   made a double click. Timed HERE, when the mouse says so: the apps timed
+   it when they next looked, and a busy one saw the second press too late,
+   or both as one -- a folder double-clicked in Files only got selected. */
+#define DBL_TICKS 50u           /* 500 ms, as on Windows */
+static uint32_t g_press_seq, g_dbl_seq, g_press_t;
+static int g_press_x, g_press_y, g_press_armed;
 
 /* ── Accumulator for sub-cell motion ─────────────────────────── */
 #define MOUSE_DIVISOR 4   /* base divisor for slow/precise movement */
@@ -255,6 +262,16 @@ static void mouse_apply(int raw_dx, int raw_dy, int new_btn)
             extern int vga_wm_click_is_app(int x, int y);
             int px, py;
             px_now(&px, &py);
+            if(press & 1){
+                extern uint32_t get_ticks(void);
+                uint32_t now = get_ticks();
+                int dx = px - g_press_x, dy = py - g_press_y;
+                g_press_seq++;
+                if(g_press_armed && now - g_press_t < DBL_TICKS && dx*dx + dy*dy < 64){
+                    g_dbl_seq = g_press_seq; g_press_armed = 0;
+                } else g_press_armed = 1;
+                g_press_t = now; g_press_x = px; g_press_y = py;
+            }
             if(vga_wm_on() && !vga_wm_click_is_app(px, py)){
                 g_wm_edge |= press; g_wm_x = px; g_wm_y = py; g_wm_seq++;
                 press = 0;
@@ -645,6 +662,17 @@ int  mouse_get_clicks(void)            { mouse_sync();
 int  mouse_take_clicks(void)           { mouse_sync();
                                          if(!mouse_mine()) return 0;
                                          { int e=mouse_btn_edge; mouse_btn_edge=0; return e; } }
+
+/* v0.9.19.6: the left button for shell/pxui.c, all of it from one moment:
+   is it down, is there a press for this app (taken), which press is the
+   last one and which one made a double click. */
+void mouse_take_left(int *down, int *edge, uint32_t *seq, uint32_t *dbl)
+{
+    mouse_sync();
+    *down = mouse_btn & 1; *seq = g_press_seq; *dbl = g_dbl_seq;
+    *edge = 0;
+    if(mouse_mine()){ *edge = mouse_btn_edge & 1; mouse_btn_edge = 0; }
+}
 
 /* ── v0.9.15.21: THE VMWARE ABSOLUTE POINTER ─────────────────────────────
  * For the browser demo on techhavenstudios.com: v86 (and QEMU with

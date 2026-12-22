@@ -76,8 +76,11 @@ static int atapi_wait_not_busy(uint16_t base, uint16_t ctrl) {
 static int atapi_wait_drq(uint16_t base, uint16_t ctrl) {
     for (int i = 0; i < 2000000; i++) {
         uint8_t st = inb(base + ATA_STATUS);
-        if (st & ATA_SR_ERR) return 0;
-        if (st & ATA_SR_DRQ) return 1;
+        /* v0.9.19.6: while it is busy the other bits mean nothing */
+        if (!(st & ATA_SR_BSY)) {
+            if (st & ATA_SR_ERR) return 0;
+            if (st & ATA_SR_DRQ) return 1;
+        }
         inb(ctrl); inb(ctrl);
     }
     return 0;
@@ -182,9 +185,11 @@ int atapi_detected(void) { return g_atapi_found; }
 int atapi_read_sector(uint32_t lba, uint8_t *buf) {
     if (!g_atapi_found) return 0;
 
-    /* Select drive */
+    /* Select drive. v0.9.19.6: the 400 ns the drive may take, then its own
+       busy bit; this was a fixed 50000 pauses before every sector, which
+       in a virtual machine is most of a second */
     outb(g_base + ATA_DRVSEL, g_slave ? 0xB0 : 0xA0);
-    atapi_spin(50000);
+    atapi_400ns();
 
     if (!atapi_wait_not_busy(g_base, g_ctrl)) return 0;
 
@@ -193,6 +198,7 @@ int atapi_read_sector(uint32_t lba, uint8_t *buf) {
     outb(g_base + ATA_LBA1, 0x00);       /* byte count low  = 0x00 */
     outb(g_base + ATA_LBA2, 0x08);       /* byte count high = 0x08 → 0x0800 = 2048 */
     outb(g_base + ATA_STATUS, ATAPI_CMD_PACKET);
+    atapi_400ns();
 
     /* Wait for DRQ — drive wants 12-byte command packet */
     if (!atapi_wait_drq(g_base, g_ctrl)) return 0;
@@ -241,13 +247,14 @@ int atapi_packet_in(const uint8_t *pkt, uint8_t *buf, uint32_t max)
 {
     if (!g_atapi_found) return -1;
     outb(g_base + ATA_DRVSEL, g_slave ? 0xB0 : 0xA0);
-    atapi_spin(50000);
+    atapi_400ns();
     if (!atapi_wait_not_busy(g_base, g_ctrl)) return -1;
     uint32_t bc = max > 0xFFFE ? 0xFFFE : max;
     outb(g_base + ATA_ERR,  0x00);
     outb(g_base + ATA_LBA1, (uint8_t)(bc & 0xFF));
     outb(g_base + ATA_LBA2, (uint8_t)(bc >> 8));
     outb(g_base + ATA_STATUS, ATAPI_CMD_PACKET);
+    atapi_400ns();
     if (!atapi_wait_drq(g_base, g_ctrl)) return -1;
     for (int i = 0; i < 6; i++)
         outw(g_base + ATA_DATA, (uint16_t)(pkt[i*2] | (pkt[i*2+1] << 8)));

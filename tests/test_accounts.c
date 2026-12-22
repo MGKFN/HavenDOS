@@ -55,7 +55,14 @@ int  chrome_pause(void){ return 0; }
 void chrome_resume(int was){ (void)was; }
 
 int  keyboard_getchar(void){ return -1; }
-int  keyboard_waitchar(void){ return 27; }
+extern void exit(int);
+static const char *t_keys;       /* v0.9.19.6: typed at the Shell only prompt */
+int  keyboard_waitchar(void){ 
+    static int idle;                            /* a prompt with nothing left to type fails, not hangs */
+    if(t_keys && *t_keys) return *t_keys++;
+    if(t_keys && ++idle > 1000){ printf("  FAIL  a prompt waits for keys the test does not type\n"); exit(1); }
+    return 27;
+}
 int  keyboard_haschar(void){ return 0; }
 void sleep_ms(uint32_t m){ (void)m; }
 
@@ -66,7 +73,9 @@ void sleep_ms(uint32_t m){ (void)m; }
    than linked, because kernel/machine.c would drag in the whole VGA
    layer and because what this suite tests is the account logic. The
    reset sequence has its own suite: tests/test_machine.c. */
-void machine_reset(void){ }
+#include <setjmp.h>
+static jmp_buf t_reset; static int t_reset_armed;
+void machine_reset(void){ if(t_reset_armed) longjmp(t_reset, 1); }
 void mouse_get(int *x,int *y,int *b){ (void)x;(void)y;(void)b; }
 int  mouse_is_ready(void){ return 0; }
 
@@ -122,6 +131,8 @@ int  vfs_using_disk(void){ return 1; }
 int  netdev_count(void){ return 0; }
 void vga_set_color(vga_color_t f, vga_color_t b){ (void)f; (void)b; }
 void vga_clear(void){}
+void vga_puts(const char *t){ (void)t; }
+void vga_putchar(char c){ (void)c; }
 void vga_flush(void){}
 void ui_sel_colors(vga_color_t *f, vga_color_t *b){ *f=VGA_BLACK; *b=VGA_BLACK; }
 
@@ -154,7 +165,6 @@ void klog(int l, const char *f, ...){ (void)l; (void)f; }
 /* v0.9.19.5: the pixel screens (shell/pxstage.c) are not linked here. No
    stage, so login.c takes its text path, as in the Classic look; the rest
    can never be reached and only has to link. */
-#include <setjmp.h>
 static jmp_buf t_asks; static int t_armed;
 int  stage_open(void){ if(t_armed) longjmp(t_asks, 1); return 0; }
 void stage_close(void){}
@@ -369,14 +379,46 @@ int main(void)
 
     head("v0.9.19.5: Lock stays locked with automatic sign-in");
     {
-        t_auto = 1; logged_in_idx = -1;
+        t_auto = 1; logged_in_idx = 0;
         login_screen();
         ck("the first sign-in after power-on is automatic",
-           logged_in_idx >= 0 && !strcmp(users[logged_in_idx].name, "guest"), "");
+           !strcmp(users[logged_in_idx].name, "guest"), "");
         int asked = 1;
         if(!setjmp(t_asks)){ t_armed = 1; login_screen(); asked = 0; }
         t_armed = 0; t_auto = 0;
         ck("Lock after that asks who it is", asked, "it signed guest straight back in");
+    }
+
+    head("v0.9.19.6: Shell only asks for the password");
+    {
+        /* one own account: kyan, password NewPass9 */
+        user_count = 0; memset(users, 0, sizeof(users));
+        accounts_load();
+        int kyan = -1;
+        for(int i = 0; i < user_count; i++) if(!strcmp(users[i].name, "kyan")) kyan = i;
+        ck("the test account is there", kyan > 2, "");
+        if(kyan > 2){ users[3] = users[kyan]; kyan = 3; user_count = 4; }   /* and nobody else's */
+        t_auto = 0; g_hidden[0] = g_hidden[1] = g_hidden[2] = 1;
+
+        logged_in_idx = 0; t_keys = "\nNewPass9\n";
+        ck("Enter and the right password sign in", login_shell() == 1 && logged_in_idx == kyan, "");
+        logged_in_idx = 0; t_keys = "\nwrong\nkyan\nNewPasx\b9\n\nNewPass9\n";
+        ck("a wrong password asks again", login_shell() == 1 && logged_in_idx == kyan && !*t_keys, "");
+
+        int reset = 0; logged_in_idx = 0; t_reset_armed = 1;
+        t_keys = "\nx\n\n\nadmin\nAdmin@123\n";
+        if(!setjmp(t_reset)) login_shell(); else reset = 1;
+        ck("three wrong ones restart, and a hidden admin is a wrong one", reset && logged_in_idx == 0, "");
+
+        t_auto = 1; reset = 0; t_keys = "kyan\na\nkyan\nb\nkyan\nc\n";
+        if(!setjmp(t_reset)) login_shell(); else reset = 1;
+        ck("automatic sign-in does not skip the question", reset && logged_in_idx == 0, "");
+        t_reset_armed = 0; t_auto = 0; t_keys = 0;
+
+        int n = user_count; user_count = 3;
+        strcpy(users[0].name, "admin"); strcpy(users[1].name, "bootos"); strcpy(users[2].name, "guest");
+        ck("nobody has an account yet: nothing to ask", login_shell() == 0, "");
+        user_count = n; g_hidden[0] = g_hidden[1] = g_hidden[2] = 0;
     }
 
     printf("\n%d/%d passed\n", total - fails, total);

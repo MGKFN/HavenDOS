@@ -149,7 +149,7 @@ menuentry "HavenDOS v0.0.0 -- Install to Disk" {
 # repartitioned, the GPT is not touched, and the firmware boot entry that
 # is already there keeps working.
 menuentry "HavenDOS v0.0.0 -- Update installed system from the ESP" {
-    multiboot /boot/havendos.elf mode=shell gfx=text
+    multiboot /boot/havendos.elf mode=shell gfx=text repair
     boot
 }
 """

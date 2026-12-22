@@ -53,20 +53,25 @@ gfx_mode_t current_gfx = GFX_TEXT;
    the first time that user logs in.  Subsequent logins are no-ops. */
 void setup_user_home(const char *username)
 {
-    extern int  ramfs_write(const char*,const char*,uint32_t);
-    extern int  ramfs_mkdir(const char*);
+    extern int  vfs_write(const char*,const char*,uint32_t);
+    extern int  vfs_mkdir(const char*);
+    extern int  vfs_is_dir(const char*);
     extern int  vfs_exists(const char*);
 
     /* Build HOME/<username> path */
     char homedir[48];
-    strncpy(homedir, "HOME/", 5);
+    strcpy(homedir, "HOME/");          /* v0.9.19.6: ended; see shell_set_home() */
     strncat(homedir, username, sizeof(homedir)-6);
     homedir[sizeof(homedir)-1] = 0;
 
     /* Already exists — user has logged in before, leave files alone */
-    if(vfs_exists(homedir)) return;
+    if(vfs_is_dir(homedir) || vfs_exists(homedir)) return;
 
-    ramfs_mkdir(homedir);
+    /* v0.9.19.6: on the disk of an installed system, too. This wrote to
+       the RAM disk whatever was mounted, so there the home folder did not
+       exist until something was saved in it, and Home was empty. */
+    vfs_mkdir("HOME");
+    vfs_mkdir(homedir);
 
     /* NOTES.TXT — editable notes file */
     char notes_path[64];
@@ -77,7 +82,7 @@ void setup_user_home(const char *username)
     strncpy(notes, "HavenDOS Notes - ", sizeof(notes)-1);
     strncat(notes, username, sizeof(notes)-strlen(notes)-1);
     strncat(notes, "\r\n--------------\r\nEdit this file with: edit ~/NOTES.TXT\r\n", sizeof(notes)-strlen(notes)-1);
-    ramfs_write(notes_path, notes, (uint32_t)strlen(notes));
+    if(!vfs_exists(notes_path)) vfs_write(notes_path, notes, (uint32_t)strlen(notes));
 
     /* HELLO.BOOT — starter BOOT language script */
     char boot_path[64];
@@ -88,7 +93,7 @@ void setup_user_home(const char *username)
     strncpy(boot_src, "rem Hello from BOOT Language\r\nvar name = \"", sizeof(boot_src)-1);
     strncat(boot_src, username, sizeof(boot_src)-strlen(boot_src)-1);
     strncat(boot_src, "\"\r\nprintln \"Hello, \" + name + \"!\"\r\nwait 1000\r\n", sizeof(boot_src)-strlen(boot_src)-1);
-    ramfs_write(boot_path, boot_src, (uint32_t)strlen(boot_src));
+    if(!vfs_exists(boot_path)) vfs_write(boot_path, boot_src, (uint32_t)strlen(boot_src));
 }
 
 /* The Multiboot 1 information structure, at the spec's offsets.
@@ -277,6 +282,7 @@ static int g_fb_mapped = 0;        /* 0 none, 1 PSE-36, 2 PAE             */
    writes does not, so an installed system still owns its disk.
    ------------------------------------------------------------------ */
 static int g_live = 0;
+static int g_repair = 0;
 int boot_is_live(void){ return g_live; }
 /* v0.9.15.21: `demo` -- the browser demo on techhavenstudios.com (v86).
    No setup wizard, signed in as guest straight away. Implies live. */
@@ -320,6 +326,10 @@ static void apply_cmdline(const char *s){
 
         if     (tok_eq(p,"mode=shell"))   boot_mode=MODE_SHELL;
         else if(tok_eq(p,"mode=safe"))    boot_mode=MODE_SAFE;
+        /* v0.9.19.6: only on the ISO's "Update installed system" entry.
+           That shell asks for no password: it is the way back in for
+           somebody who forgot theirs, and needs the ISO in hand. */
+        else if(tok_eq(p,"repair"))       g_repair=1;
         else if(tok_eq(p,"mode=lowres"))  boot_mode=MODE_LOWRES;
         else if(tok_eq(p,"mode=desktop")) boot_mode=MODE_DESKTOP;
         else if(tok_eq(p,"mouse=on"))     mouse_enabled=1;
@@ -1916,8 +1926,11 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
             vga_set_color(VGA_LIGHT_GREEN,VGA_BLACK);
             vga_puts("HavenDOS " HAVENDOS_VER " Shell\nType 'exit' for desktop.\n\n");
             vga_set_color(VGA_WHITE,VGA_BLACK);
-            shell_run();
-            login_screen();
+            /* v0.9.19.6: an installed system asks who it is first */
+            { extern int login_shell(void);
+              int in = installed && !g_live && !g_repair && login_shell();
+              shell_run();
+              if(!in) login_screen(); }        /* `exit` goes straight on to the desktop */
             RUN_DESKTOP();
             break;
         case MODE_SAFE:

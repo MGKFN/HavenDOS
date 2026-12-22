@@ -347,7 +347,7 @@ def main():
     ok = write_esp_cfg("set timeout=0\nset default=0\n"
                        "menuentry \"HavenDOS FAT16 (harness, shell)\" {\n"
                        "    search --no-floppy --set=root --label HAVENDOS\n"
-                       "    multiboot /boot/havendos.elf mode=shell gfx=text\n"
+                       "    multiboot /boot/havendos.elf mode=shell gfx=text repair\n"
                        "    boot\n}\n")
     ck("the harness's shell entry is on the ESP", ok)
 
@@ -477,7 +477,7 @@ def main():
     print("\n  [6] the new system, shell mode, by its serial: `migrate finish`")
     saved = cfg
     shell_entry = re.search(r'menuentry "HavenDOS[^"]*" \{.*?\n\}\n', cfg, re.S).group(0)
-    shell_entry = shell_entry.replace("mode=desktop", "mode=shell").replace(
+    shell_entry = shell_entry.replace("mode=desktop", "mode=shell repair").replace(
         'menuentry "HavenDOS', 'menuentry "harness: new HavenDOS shell', 1)
     write_esp_cfg("set timeout=0\nset default=0\n" + shell_entry)
     q, hit, s = shell_boot(name="30_new_shell")

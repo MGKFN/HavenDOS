@@ -173,8 +173,7 @@ static const char *const pages[] = {
 "> notify success Done\ta notification when something finishes\n"
 "\n"
 "# The H language\n"
-"H is HavenDOS's own programming language. Install it with bpkg install "
-"h-lang; then h opens its prompt and h <file.h> runs a program. Haven Code on "
+"H is HavenDOS's own programming language: h opens its prompt and h <file.h> runs a program. Haven Code on "
 "the desktop is its editor, and F5 runs the program there.\n",
 
 /* 6 */

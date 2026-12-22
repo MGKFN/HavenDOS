@@ -20,7 +20,7 @@ if "--port" not in " ".join(sys.argv):
     sys.argv.append("--port=18120")
 import apps_0920 as P  # noqa: E402
 A = P.A
-A.ONLY = ("hello", "dice")
+A.ONLY = ("hello", "dice", "mtwifi")
 
 
 def main():
@@ -71,12 +71,17 @@ def main():
         # the same app, one version on, in a newer catalogue
         p = os.path.join(ROOT, "apps", "hello", "app.json")
         old = open(p).read()
+        # and Wi-Fi firmware the driver has no built-in hash for: a newer one
+        fw = os.path.join(ROOT, "apps", "mtwifi", "mt7902pa.bin")
+        oldfw = open(fw, "rb").read()
         try:
+            open(fw, "wb").write(oldfw + b"new")
             n = json.loads(old); n["version"] = "7.7.7"
             open(p, "w").write(json.dumps(n)); time.sleep(1)
             A.build(www, A.TEST_SEED, extra_app=False)
         finally:
             open(p, "w").write(old)
+            open(fw, "wb").write(oldfw)
         open(os.path.join(www, "mine.hap"), "wb").write(hap)
         q.line("app list"); time.sleep(3)
         q.line("app update")
@@ -86,15 +91,24 @@ def main():
         A.check("remove", until("removed hello"), P.klog(q)[-400:])
         q.line("app remove hello"); time.sleep(0.6)
         keep("list")
+        q.line("cls"); q.line("app install mtwifi")
+        A.check("firmware", until("installed mtwifi", 25), P.klog(q)[-400:])
+        q.line("wifi firmware"); time.sleep(3)         # the driver: "already here, checked"
+        keep("fw")
+        q.line("app remove mtwifi"); time.sleep(1.5)
+        keep("fw2")
         q.line("cls"); q.line("wget http://10.0.2.2:%d/mine.hap /MINE.HAP" % A.PORT); time.sleep(4)
-        q.line("app add /MINE.HAP"); time.sleep(1.5)
+        q.line("app add /MINE.HAP"); time.sleep(2.5)
         q.key("n"); time.sleep(1)
         A.check("add asks first", "installed mine" not in P.klog(q))
         q.line("app add /MINE.HAP"); time.sleep(1.5)
         q.key("y")
         A.check("add", until("installed mine"), P.klog(q)[-400:])
         keep("add")
-        q.line("app open mine"); time.sleep(4)
+        q.line("paint"); time.sleep(0.6)               # a word that is an app: where to get it
+        q.line("nosuchthing"); time.sleep(0.6)
+        keep("words")
+        q.line("mine"); time.sleep(4)                  # and one that is installed: it opens
         keep("mine")
         log = P.klog(q)
         A.check("it runs", "run mine" in log and "app mine: app32.hx loaded" in log.replace("app64", "app32") and "faulted" not in log, log[-600:])

@@ -85,6 +85,26 @@ def pinball(p):
     p.dot(156, 124, 25, "#aab4c6"); p.dot(153, 120, 19, "#d3dae6", shadow=False); p.dot(146, 112, 7, "#ffffff", shadow=False)
 
 
+def chip(p, colour):
+    for i in range(4):
+        for x, y, w, h in ((76 + i * 30, 48, 12, 160), (48, 76 + i * 30, 160, 12)):
+            p.rr(x, y, w, h, 5, "#dfe6f2", shadow=False)
+    p.rr(64, 64, 128, 128, 18, "#ffffff")
+    p.rr(76, 76, 104, 104, 10, colour, shadow=False)
+
+
+def mtwifi(p):
+    chip(p, "#1c7a8c")
+    for r, w in ((46, 11), (28, 11)):
+        p.layer(lambda d, k: d.arc([(128 - r) * k, (152 - r) * k, (128 + r) * k, (152 + r) * k], 222, 318, fill=255, width=int(w * k)), "#ffffff", shadow=False)
+    p.dot(128, 150, 8, "#ffffff", shadow=False)
+
+
+def mtbt(p):
+    chip(p, "#2456c4")
+    p.line([(110, 110), (146, 146), (128, 164), (128, 92), (146, 110), (110, 146)], 8, "#ffffff", shadow=False)
+
+
 def doom(p):
     """a gate full of fire, and a skull in it"""
     p.poly([(52, 208), (52, 104), (88, 58), (168, 58), (204, 104), (204, 208)], "#2a0d0a")
@@ -196,6 +216,8 @@ KNIGHT = [(33, 80), (34, 68), (42, 57), (47, 48), (40, 51), (32, 55), (25, 56), 
 ICONS = {
     "chess": ("#b98257", "#7a4a2c", chess),
     "pinball": ("#2b5aa8", "#10214f", pinball),
+    "mtwifi": ("#3fb6c9", "#17667a", mtwifi),
+    "mtbt": ("#5b8dff", "#1f45a8", mtbt),
     "doom": ("#c2261b", "#5a0c0a", doom),
     "solitair": ("#2fae74", "#12704a", solitair),
     "sudoku": ("#6ea8ff", "#2f62c9", sudoku),

@@ -592,6 +592,9 @@ static const char *const FW_SHA[2]  = {
     "d73ba9e982f781221a2b9f10c42031f20a9dce046929fc0d55c791a417efe30a",
     "b5958ac72c71fb8405e080f52d378d02b484812b9f1010c8843727056bbfc998" };
 static const uint32_t FW_SIZE[2] = { 119328, 716944 };
+/* v0.9.20: a newer pair can come from the App Library (its package is
+   signed, applib_firmware_ok() knows it), so a file may be another size */
+static const uint32_t FW_MAX[2]  = { 512 * 1024, 2048 * 1024 };
 
 int  mt7902_fw_hash_ok(int which, const uint8_t *data, uint32_t len);   /* below, or the test's */
 static uint8_t g_mac[6], g_nss = 1;
@@ -612,10 +615,10 @@ int mt7902_start(line_fn line)
 
     uint8_t *fw[2] = { 0, 0 }; int n[2] = { 0, 0 }, rc = -1;
     for (int i = 0; i < 2; i++) {
-        fw[i] = (uint8_t *)kmalloc(FW_SIZE[i] + 16);
+        fw[i] = (uint8_t *)kmalloc(FW_MAX[i]);
         if (!fw[i]) { line("Not enough memory for the firmware."); goto out; }
-        n[i] = mt7902_fw_read(FW_PATH[i], fw[i], FW_SIZE[i] + 16);
-        if (n[i] != (int)FW_SIZE[i] || !mt7902_fw_hash_ok(i, fw[i], (uint32_t)n[i])) {
+        n[i] = mt7902_fw_read(FW_PATH[i], fw[i], FW_MAX[i]);
+        if (n[i] <= 0 || n[i] >= (int)FW_MAX[i] || !mt7902_fw_hash_ok(i, fw[i], (uint32_t)n[i])) {
             SAY("%s is missing or not the right file. Run `wifi firmware` first.", FW_PATH[i]);
             goto out;
         }
@@ -2416,7 +2419,8 @@ int mt7902_fw_hash_ok(int which, const uint8_t *data, uint32_t len)
     br_sha256_context c; br_sha256_init(&c); br_sha256_update(&c, data, len); br_sha256_out(&c, h);
     for (int i = 0; i < 32; i++) { hex[2 * i] = "0123456789abcdef"[h[i] >> 4]; hex[2 * i + 1] = "0123456789abcdef"[h[i] & 15]; }
     hex[64] = 0;
-    return !strcmp(hex, FW_SHA[which]);
+    extern int applib_firmware_ok(const char *path, const uint8_t *data, uint32_t n);      /* shell/applib.c */
+    return !strcmp(hex, FW_SHA[which]) || applib_firmware_ok(FW_PATH[which], data, len);
 }
 
 /* `wifi firmware`: from this release on GitHub, like an online update */
@@ -2425,10 +2429,10 @@ int mt7902_fetch(line_fn line)
     vfs_mkdir(FW_DIR);
     int rc = 0;
     for (int i = 0; i < 2; i++) {
-        uint8_t *b = (uint8_t *)kmalloc(FW_SIZE[i] + 4096);
+        uint8_t *b = (uint8_t *)kmalloc(FW_MAX[i]);
         if (!b) { line("Not enough memory."); return -1; }
-        int have = mt7902_fw_read(FW_PATH[i], b, FW_SIZE[i] + 16);
-        if (have == (int)FW_SIZE[i] && mt7902_fw_hash_ok(i, b, (uint32_t)have)) {
+        int have = mt7902_fw_read(FW_PATH[i], b, FW_MAX[i]);
+        if (have > 0 && have < (int)FW_MAX[i] && mt7902_fw_hash_ok(i, b, (uint32_t)have)) {
             SAY("%s: already here, checked.", FW_PATH[i]);
             kfree(b); continue;
         }
@@ -2436,7 +2440,7 @@ int mt7902_fetch(line_fn line)
         klog_snprintf(url, sizeof url, "https://github.com/MGKFN/HavenDOS/releases/download/v%s/%s", HAVENDOS_VER_NUM, FW_NAME[i]);
         SAY("Downloading %s ...", FW_NAME[i]);
         http_resp_t r; memset(&r, 0, sizeof r);
-        r.body = b; r.body_max = FW_SIZE[i] + 4096; r.follow_redirect = 1;
+        r.body = b; r.body_max = FW_MAX[i]; r.follow_redirect = 1;
         int st = http_get(url, &r);
         if (st < 0 || r.status != 200) {
             SAY("Download failed: %s (HTTP %d). Is the network up (ifconfig)?", st < 0 ? http_strerror(st) : "server said no", r.status);

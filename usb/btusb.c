@@ -651,24 +651,26 @@ extern int vfs_mkdir(const char *name);
 
 #define BT_FW_PATH "/FIRMWARE/MT7902BT.BIN"
 #define BT_FW_NAME "BT_RAM_CODE_MT7902_1_1_hdr.bin"
-#define BT_FW_SIZE 509320u
+#define BT_FW_MAX  (1024u * 1024u)            /* MediaTek's file is 509320 bytes */
 static const char BT_FW_SHA[] = "4f53b5e02fbd933172e18caf952bda410a877eaad00561781528cb4aff58dc38";
 
 static int fw_ok(const uint8_t *b, uint32_t n)
 {
     uint8_t h[32]; char hex[65];
-    if (n != BT_FW_SIZE) return 0;
+    if (!n || n >= BT_FW_MAX) return 0;
     br_sha256_context c; br_sha256_init(&c); br_sha256_update(&c, b, n); br_sha256_out(&c, h);
     for (int i = 0; i < 32; i++) { hex[2 * i] = "0123456789abcdef"[h[i] >> 4]; hex[2 * i + 1] = "0123456789abcdef"[h[i] & 15]; }
     hex[64] = 0;
-    return !strcmp(hex, BT_FW_SHA);
+    /* or a newer one, from a signed package of the App Library (v0.9.20) */
+    extern int applib_firmware_ok(const char *path, const uint8_t *data, uint32_t n);
+    return !strcmp(hex, BT_FW_SHA) || applib_firmware_ok(BT_FW_PATH, b, n);
 }
 
 static int fw_load(uint8_t **out, bt_line_fn line)
 {
-    uint8_t *b = (uint8_t *)kmalloc(BT_FW_SIZE + 4096);
+    uint8_t *b = (uint8_t *)kmalloc(BT_FW_MAX);
     if (!b) { line("Not enough memory for the firmware."); return -1; }
-    int n = vfs_read(BT_FW_PATH, (char *)b, BT_FW_SIZE + 16);
+    int n = vfs_read(BT_FW_PATH, (char *)b, BT_FW_MAX);
     if (n < 0 || !fw_ok(b, (uint32_t)n)) { kfree(b); return 0; }
     *out = b;
     return n;
@@ -680,14 +682,14 @@ static int bt_fetch(bt_line_fn line)
     int have = fw_load(&b, line);
     if (have < 0) return -1;
     if (have > 0) { line(BT_FW_PATH ": already here, checked."); kfree(b); return 0; }
-    b = (uint8_t *)kmalloc(BT_FW_SIZE + 4096);
+    b = (uint8_t *)kmalloc(BT_FW_MAX);
     if (!b) { line("Not enough memory."); return -1; }
     vfs_mkdir("/FIRMWARE");
     static char url[200];
     klog_snprintf(url, sizeof url, "https://github.com/MGKFN/HavenDOS/releases/download/v%s/%s", HAVENDOS_VER_NUM, BT_FW_NAME);
     SAY("Downloading %s ...", BT_FW_NAME);
     http_resp_t r; memset(&r, 0, sizeof r);
-    r.body = b; r.body_max = BT_FW_SIZE + 4096; r.follow_redirect = 1;
+    r.body = b; r.body_max = BT_FW_MAX; r.follow_redirect = 1;
     int st = http_get(url, &r);
     int rc = -1;
     if (st < 0 || r.status != 200)

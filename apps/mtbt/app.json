@@ -1,0 +1,10 @@
+{
+  "name": "MT7902 Bluetooth",
+  "version": "2025.8.26",
+  "author": "MediaTek",
+  "category": "Drivers",
+  "summary": "The file this Bluetooth chip needs to start",
+  "description": "For laptops with a MediaTek MT7902. The driver itself is part of HavenDOS; this is the chip's own software, which HavenDOS sends to it every time it starts.\nAfter installing: bt start in the Terminal, then bt scan. HavenDOS can find Bluetooth devices, but not use them yet.",
+  "kind": "firmware",
+  "min_havendos": "0.9.20"
+}

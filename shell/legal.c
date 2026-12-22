@@ -105,7 +105,7 @@ static const char *privacy_lines[]={
     "2. WHEN HAVENDOS USES THE NETWORK",
     "   Network activity occurs only in response to an action you",
     "   take. Specifically:",
-    "     - ping, curl, wget, and the bpkg package manager",
+    "     - ping, curl, wget, and the App Library",
     "     - DNS lookups needed to resolve names you supply",
     "     - DHCP, to obtain an address on your local network",
     "     - checking for updates, when you run that command",

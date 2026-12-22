@@ -1,0 +1,146 @@
+# The HavenDOS SDK
+
+Everything needed to write a program for HavenDOS in C, on Windows, Linux or
+macOS. The program gets its own window, sound, keyboard, files and Start
+entry, and one build runs on 32-bit and 64-bit HavenDOS (0.9.20 and later).
+
+DOOM, Chess and Pinball in [`apps/`](../apps) are made with it.
+
+If C is not needed, write the app in Python instead: it is shorter, it runs in
+a sandbox, and it needs no SDK. See [`apps/README.md`](../apps/README.md).
+
+## Your first app
+
+1. **Python 3 and a compiler.** The easiest compiler, the same on all three
+   systems:
+
+   ```
+   pip install ziglang
+   ```
+
+   `clang` with `ld.lld` works too, and on Linux so does `gcc` with 32-bit
+   support (`gcc-multilib`). `python3 sdk/hvbuild.py --check` says which one
+   it found.
+
+2. **Start from the template.** The folder's name is the app's id: 1 to 8
+   lower-case letters or digits, starting with a letter.
+
+   ```
+   python3 sdk/hvbuild.py new myapp
+   ```
+
+3. **Build it.**
+
+   ```
+   python3 sdk/hvbuild.py myapp
+   ```
+
+   This makes `myapp/build/myapp.hap`, the whole app in one file.
+
+4. **Try it.** Copy `myapp.hap` to a USB stick, and in HavenDOS's Terminal:
+
+   ```
+   app add /USB/MYAPP.HAP
+   ```
+
+   HavenDOS says that nobody checked this package and asks first. After that
+   the app is in Start. Do the same again after every change; `app remove
+   myapp` takes it off.
+
+## A program
+
+```c
+#include <haven.h>
+
+int main(void)
+{
+    hv_input in;
+    int n = 0;
+    while (hv_frame(&in)) {                 /* 0 once the window is closed */
+        hv_theme t = hv_get_theme();
+        hv_clear(t.bg);
+        hv_text(20, 20, "Hello", 28, 1, t.text, t.bg);
+        if (hv_button(20, 70, 140, 36, "Click me", 1)) n++;
+        hv_textf(20, 120, 0, 0, t.muted, t.bg, "%d clicks", n);
+    }
+    return 0;
+}
+```
+
+Every frame draws the whole window again. A control draws itself and says at
+once whether it was used. [`include/haven.h`](include/haven.h) is the
+reference: every function is there, with a line about what it does.
+
+| You want | Look at |
+|---|---|
+| an app that changes only when it is used | `hv_frame()`: waits for a key or the mouse |
+| a game | `hv_tick()`: 60 frames a second |
+| your own pixels | `hv_canvas()`: 0x00RRGGBB, `w * h` |
+| pictures | `hv_image_load("pic.png")`, `hv_draw()`, `hv_image_scaled()` |
+| keys held down, and let go | `hv_key_event()` with `HV_SC_...` codes |
+| sound | `hv_audio_open()`, `hv_audio_write()`: 16-bit stereo |
+| to keep something | `fopen("score.txt", "w")`, or `hv_write()` |
+| the internet | `hv_http_get()`, and `"permissions": ["net"]` in app.json |
+| the clipboard | `hv_copy()`, `hv_paste()` |
+
+`string.h`, `stdlib.h`, `stdio.h`, `math.h`, `ctype.h`, `time.h` and
+`setjmp.h` are there, as far as a game or a tool needs them. There are no
+threads, no sockets and no folders: a file name is just `"save.dat"`. What
+the app writes goes to its own `DATA` folder; removing the app removes it.
+
+Things to know:
+
+- **Tasks take turns.** `hv_frame()`, `hv_tick()` and `hv_sleep()` let the
+  rest of HavenDOS run. A program that calculates for long should call one of
+  them now and then (Chess does, while it thinks).
+- **The stack is 256 KB.** For more: `HV_STACK(1024 * 1024);` in one file.
+- **There is no wall around it.** A native app runs in the same memory as
+  HavenDOS. A mistake in it is caught when it can be, and then the app stops
+  and HavenDOS says where; but it can also take the system down. HavenDOS
+  tells people so before they install one.
+
+## app.json
+
+```json
+{
+  "name": "My App",
+  "version": "1.0.0",
+  "author": "You",
+  "category": "Games",
+  "summary": "One line for the list, 60 characters at most",
+  "description": "More about it.\nA second line.",
+  "kind": "native",
+  "permissions": [],
+  "opens": ["sav"],
+  "min_havendos": "0.9.20",
+  "build": { "cflags": ["-DSOMETHING=1"], "sources": ["src/a.c", "src/b.c"] }
+}
+```
+
+`opens` (file types the app can open) and `build` can be left out: without
+`sources` every `.c` file in `src/` is built. A file somebody opened the app
+with comes from `hv_opened()` and `hv_opened_read()`.
+
+Files beside `app.json` (pictures, levels) go into the package; names are 8.3
+and lower case. `src/` and `build/` do not. `icon.png` is square, 256x256,
+like the ones in `apps/`.
+
+## Put it in the App Library
+
+Copy the folder to `apps/<id>/` without `build/` and open a pull request. The
+check builds it from `src/`, for both processors; the catalogue holds what
+that build made, never a program somebody sent in. The rest is in
+[`apps/README.md`](../apps/README.md).
+
+## How it fits together
+
+- An app is a position-independent ELF file with a 16-byte note in front
+  (`.hx`), which says for which table it was built and how much stack it
+  wants. `kernel/apploader.c` checks it, puts it in memory and moves its
+  addresses; `tests/test_apploader.c` tests that with damaged files.
+- The app is entered with one pointer, to a table of functions
+  ([`include/haven_abi.h`](include/haven_abi.h)). That table only grows, so an
+  app built today keeps working on later versions. `shell/nativeapp.c` is
+  HavenDOS's side of it.
+- `lib/` is what is linked into the app: the start-up code, the small C
+  library, lines, circles and PNG pictures.

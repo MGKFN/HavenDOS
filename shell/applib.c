@@ -1244,6 +1244,28 @@ static void cmd_add(const char *path)
     if (b) pmm_free_contig(b, pages);
 }
 
+/* v0.9.20: a word the shell does not know. An installed app opens by its
+   id (or by the command it had when it was inside HavenDOS); one that can
+   be had says how. 0: not an app. */
+int applib_shell_word(const char *w)
+{
+    static const char *const was[] = { "paint", "quiz", "hacker", "fortune", "asciiart" };      /* bpkg's */
+    const char *id = strcmp(w, "ascii-art") ? w : "asciiart";
+    applib_scan();
+    int k = inst_find(id);
+    if (k >= 0 && k < g_nrun) {
+        if (desktop_open_app(g_in[k].regid) < 0) vga_puts("Apps open on the desktop.\n");
+        return 1;
+    }
+    int is = cat_find(id) != 0;
+    for (unsigned i = 0; i < sizeof was / sizeof was[0]; i++) is |= !strcmp(id, was[i]);
+    if (!is) return 0;
+    vga_puts(w); vga_puts(" is in the App Library: app install "); vga_puts(id); vga_puts("\n");
+    return 1;
+}
+/* What the package themes-extra unlocked is simply there now. */
+int bpkg_is_installed(const char *id) { (void)id; return 1; }
+
 /* app [list | search <word> | install <id> | remove <id> | update [<id>] |
    open <id>] -- the same catalogue, checks and folders as the window. */
 void app_shell_cmd(const char *verb, const char *arg)

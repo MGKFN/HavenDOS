@@ -93,7 +93,6 @@ static void notif_center(void);
 static void notif_open(void);
 static void app_boot_ide(void);
 static void app_install(void);
-static void app_bpkg(void);
 
 /* ================================================================
    APPS & SUBMENU SYSTEM
@@ -136,9 +135,6 @@ static void app_matrix(void);
 
 /* Wrappers for things that were shell-only.  See shell/apps_extra.c
    for why each one does or does not pause on exit. */
-extern void appx_paint(void);
-extern void appx_quiz(void);
-extern void appx_hacker(void);
 extern void appx_music(void);
 extern void app_music(void);         /* v0.9.17 */
 extern void appx_calendar(void);
@@ -159,8 +155,6 @@ extern void app_memory(void);
 extern void app_stopwatch(void);
 extern void app_convert(void);
 extern void app_notes(void);
-extern void appx_fortune(void);
-extern void appx_ascii_art(void);
 extern void appx_pci(void);
 extern void appx_usb(void);
 extern void appx_bootlog(void);
@@ -260,11 +254,9 @@ static appreg_t appreg[]={
        Its id stays, so pins keep working. */
     {"havencode", "BOOT IDE",         "Bi", app_boot_ide,       CAT_APPS},
     {"hex",       "Hex Viewer",       "Hx", app_hexviewer,      CAT_APPS},
-    {"paint",     "Paint",            "Pt", appx_paint,         CAT_APPS},
     {"calendar",  "Calendar",         "Ca", appx_calendar,      CAT_APPS},
     /* v0.9.6.1: BOOT Chat is out of the menus -- its server is shut down
        until further notice. `chat` in the shell says so. */
-    {"asciiart",  "ASCII Art",        "Aa", appx_ascii_art,     CAT_APPS},
     {"notes",     "Notes",            "No", app_notes,          CAT_APPS},
     {"stopwatch", "Stopwatch",        "Sw", app_stopwatch,      CAT_APPS, 0, TK_RUN},
     {"convert",   "Converter",        "Cv", app_convert,        CAT_APPS},
@@ -297,7 +289,6 @@ static appreg_t appreg[]={
     {"notif",     "Notifications",    "Nt", notif_center,       CAT_SYSTEM},
     {"users",     "User Manager",     "Um", app_usermanager,    CAT_SYSTEM},
     {"audit",     "Login Audit Log",  "Al", app_logviewer,      CAT_SYSTEM},
-    {"bpkg",      "Package Manager",  "Pk", app_bpkg,           CAT_SYSTEM},
     {"install",   "Install HavenDOS", "In", app_install,        CAT_SYSTEM, 0, TK_SOLO},
     {"selftest",  "Self Test",        "Se", appx_selftest,      CAT_SYSTEM},
     {"crashtest", "Crash Tester",     "Ct", app_crashtest,      CAT_SYSTEM, 1},   /* v0.9.19.3 */
@@ -317,7 +308,6 @@ static appreg_t appreg[]={
     {"snake",     "Snake",            "Sn", app_snake,          CAT_GAMES},
     {"tetris",    "Tetris",           "Te", app_tetris_wrap,    CAT_GAMES},
     {"pong",      "Pong",             "||", app_pong,           CAT_GAMES},
-    {"quiz",      "Quiz",             "Qz", appx_quiz,          CAT_GAMES},
     /* fits=1: shell/mines.c sizes its board from vga_cols()/vga_rows(),
        so a bigger console is a bigger minefield and it must NOT be
        boxed into 80x25. The only app besides the shell that does. */
@@ -335,8 +325,6 @@ static appreg_t appreg[]={
     {"stars",     "Starfield",        "**", appx_stars,         CAT_MEDIA},
     {"pipes",     "Pipes",            "Pi", app_pipes,          CAT_MEDIA},
     {"screensvr", "Screensaver",      "~~", app_screensaver,    CAT_MEDIA},
-    {"hacker",    "Hacker Mode",      "Hk", appx_hacker,        CAT_MEDIA},
-    {"fortune",   "Fortune",          "Fo", appx_fortune,       CAT_MEDIA},
 
     /* ---- Settings --------------------------------------------- */
     {"settings",  "Settings",         "St", app_settings_v2,    CAT_SETTINGS, 1},
@@ -4592,12 +4580,12 @@ static int app_made_over(void (*fn)(void)){
            fn == app_snake || fn == app_pong || fn == app_tetris_wrap || fn == app_2048 || fn == app_breakout || fn == app_tictactoe || fn == app_memory ||
            fn == app_clock || fn == app_stopwatch || fn == app_convert || fn == app_notes || fn == appx_calendar ||
            /* v0.9.19.3: the rest */
-           fn == appx_pci || fn == appx_usb || fn == appx_bootlog || fn == appx_selftest || fn == appx_fortune || fn == appx_neofetch ||
+           fn == appx_pci || fn == appx_usb || fn == appx_bootlog || fn == appx_selftest || fn == appx_neofetch ||
            fn == app_logviewer || fn == app_diskinfo || fn == app_netinfo || fn == app_usermanager || fn == appx_themes ||
-           fn == app_todo || fn == app_mines || fn == appx_quiz || fn == appx_paint || fn == app_hexviewer ||
+           fn == app_todo || fn == app_mines || fn == app_hexviewer ||
            /* v0.9.19.5: and the last ones */
-           fn == appx_guide || fn == appx_manual || fn == appx_legal || fn == app_install || fn == app_bpkg || fn == appx_ascii_art ||
-           fn == app_screensaver || fn == app_matrix || fn == app_pipes || fn == appx_stars || fn == appx_hacker || fn == app_retro || fn == app_python ||
+           fn == appx_guide || fn == appx_manual || fn == appx_legal || fn == app_install ||
+           fn == app_screensaver || fn == app_matrix || fn == app_pipes || fn == appx_stars || fn == app_retro || fn == app_python ||
            fn == app_music || fn == app_crashtest;       /* text versions for the Classic look, since v0.9.19.5 */
 }
 
@@ -4651,7 +4639,6 @@ static void notif_center(void){
 static void app_boot_ide(void){
     extern void boot_repl(void);
     extern int  boot_run_file(const char*);
-    extern int  bpkg_is_installed(const char*);
 
     vga_clear();
     ui_draw_taskbar("HavenCode");
@@ -4659,35 +4646,21 @@ static void app_boot_ide(void){
     theme_t *th = ui_theme();
     /* v0.7.19: was a fixed 80x23 window at (0,1), which in a 90x60 mode was a
        small box in the corner. */
-    /* v0.2.0 is the H language's own version, the same one bpkg.c reports for
-       the h-lang package -- NOT the OS version.   version-literal-ok */
+    /* v0.2.0 is the H language's own version, NOT the OS version.
+       version-literal-ok */
     ui_draw_window(0,1,vga_cols(),vga_rows()-2,
                    "HavenCode  v0.2.0  -  TechHaven Studios");
-
-    /* Always show option screen — check boot-lang at run-time only */
-    int boot_installed = bpkg_is_installed("h-lang") || bpkg_is_installed("boot-lang");
 
     vga_puts_at("Welcome to HavenCode",28,5,th->accent,VGA_BLACK);
     vga_puts_at("H is TechHaven's scripting language (H, H++, H#)",14,7,VGA_LIGHT_GREY,VGA_BLACK);
 
-    if(!boot_installed){
-        vga_puts_at("h-lang not installed  (bpkg install h-lang)",18,9,VGA_YELLOW,VGA_BLACK);
-    }
-
-    vga_puts_at("1  Interactive REPL  (H interactive mode)",13,11,boot_installed?VGA_WHITE:VGA_DARK_GREY,VGA_BLACK);
-    vga_puts_at("2  Run a .h / .boot file  (enter filename)",13,13,boot_installed?VGA_WHITE:VGA_DARK_GREY,VGA_BLACK);
+    vga_puts_at("1  Interactive REPL  (H interactive mode)",13,11,VGA_WHITE,VGA_BLACK);
+    vga_puts_at("2  Run a .h / .boot file  (enter filename)",13,13,VGA_WHITE,VGA_BLACK);
     vga_puts_at("3  Language reference and examples",13,15,VGA_WHITE,VGA_BLACK);
     vga_puts_at("ESC  Close",13,17,VGA_DARK_GREY,VGA_BLACK);
 
     int c=keyboard_waitchar();
     if(c==27) return;
-
-    /* Options 1 and 2 need boot-lang installed */
-    if((c=='1'||c=='2')&&!boot_installed){
-        vga_puts_at("Install boot-lang via bpkg first.  Press any key.",14,20,VGA_LIGHT_RED,VGA_BLACK);
-        keyboard_waitchar();
-        return;
-    }
 
     if(c=='1'){
         vga_clear();
@@ -4773,140 +4746,6 @@ static void app_boot_ide(void){
         vga_puts("  (Press any key to return)");
         keyboard_waitchar();
         return;
-    }
-}
-
-/* ── bpkg GUI App ────────────────────────────────────────────────── */
-static void app_bpkg(void){
-    extern int         bpkg_registry_count(void);
-    extern const char *bpkg_pkg_id(int);
-    extern const char *bpkg_pkg_name(int);
-    extern const char *bpkg_pkg_version(int);
-    extern const char *bpkg_pkg_desc(int);
-    extern int         bpkg_pkg_size(int);
-    extern int         bpkg_is_installed(const char*);
-    extern int         bpkg_install(const char*);
-    extern int         bpkg_remove(const char*);
-
-    { extern int bpkg_px(void); if(bpkg_px()) return; }      /* v0.9.19.5 */
-    int sel=0, tab=0; /* tab 0=available, tab 1=installed */
-    int total=bpkg_registry_count();
-
-    while(1){
-        vga_clear(); ui_draw_taskbar("bpkg Package Manager");
-        ui_draw_window(4,2,72,21,"bpkg  -  HavenDOS Package Manager  " HAVENDOS_VER);
-
-        /* Tab bar */
-        vga_puts_at(tab==0?" Available ":"  Available",6,4,
-                    tab==0?VGA_BLACK:VGA_LIGHT_GREY,tab==0?VGA_CYAN:VGA_BLACK);
-        vga_puts_at(tab==1?" Installed ":"  Installed",18,4,
-                    tab==1?VGA_BLACK:VGA_LIGHT_GREY,tab==1?VGA_CYAN:VGA_BLACK);
-        for(int x=6;x<75;x++) vga_putchar_at(' ',x,5,VGA_DARK_GREY,VGA_BLACK);
-
-        if(tab==0){
-            /* Available packages */
-            vga_puts_at("ID              Version  Size    Description",7,6,VGA_LIGHT_CYAN,VGA_BLACK);
-            for(int x=7;x<74;x++) vga_putchar_at(' ',x,7,VGA_DARK_GREY,VGA_BLACK);
-
-            for(int i=0;i<total&&i<12;i++){
-                int s=(i==sel);
-                int inst=bpkg_is_installed(bpkg_pkg_id(i));
-                vga_color_t fg=s?VGA_BLACK:VGA_LIGHT_GREY;
-                vga_color_t bg=s?VGA_LIGHT_GREY:VGA_BLACK;
-
-                /* Build padded id */
-                char idrow[17]; int j=0;
-                const char *id=bpkg_pkg_id(i);
-                while(*id&&j<16)idrow[j++]=*id++;
-                while(j<16)idrow[j++]=' ';
-                idrow[16]=0;
-
-                vga_putchar_at(s?'>':' ',6,8+i,fg,bg);
-                vga_puts_at(idrow,7,8+i,fg,bg);
-                vga_puts_at(bpkg_pkg_version(i),24,8+i,s?VGA_BLACK:VGA_DARK_GREY,bg);
-
-                /* Size */
-                char sz[8]; utoa((uint32_t)bpkg_pkg_size(i),sz,10);
-                vga_puts_at(sz,33,8+i,fg,bg);
-                vga_puts_at("KB",33+(int)strlen(sz),8+i,fg,bg);
-
-                /* Description (truncated) */
-                char desc[28]; int di=0;
-                const char *d=bpkg_pkg_desc(i);
-                while(*d&&di<26)desc[di++]=*d++;
-                while(di<26)desc[di++]=' ';
-                desc[26]=0;
-                vga_puts_at(desc,40,8+i,fg,bg);
-
-                /* Status badge */
-                if(inst) vga_puts_at("[OK]",68,8+i,VGA_LIGHT_GREEN,bg);
-            }
-
-            /* Detail panel for selected */
-            for(int x=6;x<75;x++) vga_putchar_at(' ',x,21,VGA_DARK_GREY,VGA_BLACK);
-            vga_puts_at(bpkg_pkg_name(sel),7,22,VGA_WHITE,VGA_BLACK);
-            vga_puts_at(bpkg_is_installed(bpkg_pkg_id(sel))
-                        ?"  [installed]  I=Remove":"  [not installed]  I=Install",
-                        7+(int)strlen(bpkg_pkg_name(sel)),22,
-                        bpkg_is_installed(bpkg_pkg_id(sel))?VGA_LIGHT_GREEN:VGA_YELLOW,VGA_BLACK);
-
-            vga_puts_at("Up-Down=Select  Tab=Installed  I=Install-Remove  ESC=Close",6,23,VGA_DARK_GREY,VGA_BLACK);
-
-            int c=keyboard_waitchar();
-            if(c==27) return;
-            if(c=='\t'){tab=1;sel=0;continue;}
-            if(c==0x148&&sel>0) sel--;
-            if(c==0x150&&sel<total-1) sel++;
-            if(c=='i'||c=='I'){
-                const char *pid=bpkg_pkg_id(sel);
-                if(bpkg_is_installed(pid)){
-                    bpkg_remove(pid);
-                    notif_push("bpkg: package removed");
-                } else {
-                    int r=bpkg_install(pid);
-                    if(r==0){
-                        extern const char *bpkg_install_msg(const char*);
-                        notif_push(bpkg_install_msg(pid));
-                    } else if(r==-3){
-                        vga_puts_at("Package DB full",30,23,VGA_LIGHT_RED,VGA_BLACK);
-                        sleep_ms(1200);
-                    }
-                }
-            }
-        } else {
-            /* Installed packages */
-            extern int bpkg_installed_count(void);
-            extern const char *bpkg_installed_id(int);
-            int ic=bpkg_installed_count();
-            vga_puts_at("Installed packages:",7,6,VGA_WHITE,VGA_BLACK);
-            for(int x=7;x<74;x++) vga_putchar_at(' ',x,7,VGA_DARK_GREY,VGA_BLACK);
-
-            if(!ic){
-                vga_puts_at("No packages installed.",7,10,VGA_DARK_GREY,VGA_BLACK);
-                vga_puts_at("Press Tab to browse available packages.",7,11,VGA_DARK_GREY,VGA_BLACK);
-            } else {
-                for(int i=0;i<ic&&i<12;i++){
-                    int s=(i==sel);
-                    vga_color_t fg=s?VGA_BLACK:VGA_LIGHT_GREEN;
-                    vga_color_t bg=s?VGA_LIGHT_GREY:VGA_BLACK;
-                    vga_putchar_at(s?'>':' ',6,8+i,fg,bg);
-                    vga_puts_at(bpkg_installed_id(i),7,8+i,fg,bg);
-                }
-            }
-
-            vga_puts_at("Tab=Available  R=Remove selected  ESC=Close",6,23,VGA_DARK_GREY,VGA_BLACK);
-
-            int c=keyboard_waitchar();
-            if(c==27) return;
-            if(c=='\t'){tab=0;sel=0;continue;}
-            if(c==0x148&&sel>0)sel--;
-            if(c==0x150&&sel<ic-1)sel++;
-            if((c=='r'||c=='R')&&ic>0&&sel<ic){
-                bpkg_remove(bpkg_installed_id(sel));
-                notif_push("bpkg: package removed");
-                if(sel>=ic-1&&sel>0)sel--;
-            }
-        }
     }
 }
 

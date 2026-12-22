@@ -399,20 +399,21 @@ static void tab_collect(const char *name, int is_dir, uint32_t size){
    tools/check_help.py now fails the build if this and the dispatcher disagree.
    `.` (the pipe operator) and `?` (the help alias) are deliberately absent:
    neither is something anyone tab-completes. */
+extern int applib_shell_word(const char *w);     /* shell/applib.c */
 static const char *shell_cmds[]={
     "2048","breakout","convert","memory","notes","stopwatch","tictactoe","ttt",
-    "adduser","alias","app","ascii-art","banner","base64","beep","boot","bpkg",
+    "adduser","alias","app","banner","base64","beep","boot","bpkg",
     "calc","calendar","cat","cd","chat","chmod","chown","clear",
     "bootmenu","cls","color","copy","cowsay","cp","crash","curl","dashboard","date",
     "del","deluser","df","diff","dir","disk","dmesg","dns",
-    "echo","edit","env","exfat","exit","export","fat16","fat32","fg","find","fortune","gfx","grep",
-    "guide","h","hacker","hash","head","help","hex","history",
+    "echo","edit","env","exfat","exit","export","fat16","fat32","fg","find","gfx","grep",
+    "guide","h","hash","head","help","hex","history",
     "kill","kpoll","save",
     "host","hplusplus","htop","i2c","i2chid","ifconfig","install","jobs","lock","log","ls",
     "uninstall",
     "layout","lspci","man","matrix","mem","migrate","mkdir","motd","mouse","music","mv",
-    "neofetch","netstat","notepad","notify","nslookup","open","paint","pair","passwd","ping",
-    "pipes","play","radio","poweroff","ps","ps1","pwd","quit","quiz",
+    "neofetch","netstat","notepad","notify","nslookup","open","pair","passwd","ping",
+    "pipes","play","radio","poweroff","ps","ps1","pwd","quit",
     "reboot","rename","repeat","res","resolution","retro","rm","rollback","rsa","run",
     "screensaver","screenshot","script","selftest","perf","py","python","seq","set","settings","shutdown","snake","sort",
     "source","stars","stat","sysinfo","sysinfo-plus","sysmon","system","tail","tcpsend","tcptest",
@@ -1387,16 +1388,6 @@ static const char *fortunes[]={
     "\"Keep it simple, keep it fast, keep it yours.\" - TechHaven Studios",
     NULL
 };
-
-static void cmd_fortune(void) {
-    int count=0;
-    while(fortunes[count]) count++;
-    int idx=(int)(get_ticks()%count);
-    vga_set_color(VGA_YELLOW,VGA_BLACK);
-    vga_puts(fortunes[idx]);
-    vga_putchar('\n');
-    vga_set_color(VGA_WHITE,VGA_BLACK);
-}
 
 /* ================================================================
    NET COMMANDS
@@ -2604,11 +2595,6 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         }
     }
 
-    /* ---- FORTUNE ---- */
-    else if(!strcmp(cmd,"fortune")){
-        cmd_fortune();
-    }
-
     /* ---- BANNER ---- */
     else if(!strcmp(cmd,"banner")){
         /* Combine arg1 + arg2 for multi-word banner */
@@ -3326,14 +3312,9 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     }
 
     else if(!strcmp(cmd,"boot")||!strcmp(cmd,"h")||!strcmp(cmd,"hplusplus")){
-        extern int bpkg_is_installed(const char*);
         extern int boot_run_file(const char*);
         extern void boot_repl(void);
-        int hlang = bpkg_is_installed("h-lang") || bpkg_is_installed("boot-lang");
-        if(!hlang){
-            vga_puts("h: H language not installed.\n");
-            vga_puts("Run: bpkg install h-lang\n");
-        } else if(arg1[0]){
+        if(arg1[0]){
             boot_run_file(arg1);
         } else {
             boot_repl();
@@ -3606,14 +3587,9 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     else if(!strcmp(cmd,"pipes")){screensaver_run_pipes();vga_clear(); toast_clear();}
     else if(!strcmp(cmd,"snake")){run_snake();vga_clear(); toast_clear();}
 
-    /* ── Package apps (bpkg packages with built-in content) ────── */
-    else if(!strcmp(cmd,"fortune"))     { extern void run_package_app(const char*,const char*); run_package_app("fortune",""); }
-    else if(!strcmp(cmd,"ascii-art"))   { extern void run_package_app(const char*,const char*); run_package_app("ascii-art",arg1[0]?arg1:arg2); }
-    else if(!strcmp(cmd,"paint"))       { extern void run_package_app(const char*,const char*); run_package_app("paint",""); }
-    else if(!strcmp(cmd,"music"))       { extern void run_package_app(const char*,const char*); run_package_app("music",""); }
-    else if(!strcmp(cmd,"calendar"))    { extern void run_package_app(const char*,const char*); run_package_app("calendar",""); }
-    else if(!strcmp(cmd,"quiz"))        { extern void run_package_app(const char*,const char*); run_package_app("quiz",""); }
-    else if(!strcmp(cmd,"hacker"))      { extern void run_package_app(const char*,const char*); run_package_app("hacker",""); }
+    /* ── shell/packages.c ── */
+    else if(!strcmp(cmd,"music")) { extern void pkg_music(void); pkg_music(); }
+    else if(!strcmp(cmd,"calendar")) { extern void pkg_calendar(void); pkg_calendar(); }
     else if(!strcmp(cmd,"ifconfig")) cmd_ifconfig(arg1,arg2);
     else if(!strcmp(cmd,"ping"))     cmd_ping(arg1);
     else if(!strcmp(cmd,"dns"))      cmd_dns(arg1);
@@ -3788,6 +3764,8 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     else if(!strcmp(cmd,"which")) cmd_which(arg1[0]?arg1:arg2);
     else if(!strcmp(cmd,"guide")){ extern void cmd_guide_page(const char*); cmd_guide_page(arg1); }
 
+    /* v0.9.20: the name of an app, installed or to be had */
+    else if(applib_shell_word(cmd)) { }
     else
         {
             vga_set_color(VGA_LIGHT_RED,VGA_BLACK);

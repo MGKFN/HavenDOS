@@ -65,7 +65,7 @@ extern void     fat32_sys_end(void);
 extern uint32_t fat16_total_clusters(void);
 extern uint32_t fat16_cluster_bytes(void);
 extern uint32_t fat16_free_clusters(void);
-extern int      bpkg_installed_count(void);
+extern int      applib_count(void);
 extern const char *current_username(void);
 extern int      current_user_admin(void);
 extern const char *cfg_hostname(void);
@@ -297,8 +297,8 @@ static void tab_overview(void){
     sb_s(&s," on "); sb_s(&s,cfg_hostname());
     row_kv("User",s.b,VGA_WHITE);
     row_kv("Theme",ui_theme_name(ui_current_theme()),VGA_WHITE);
-    sb_init(&s); sb_u(&s,(uint32_t)bpkg_installed_count()); sb_s(&s," installed");
-    row_kv("Packages",s.b,VGA_WHITE);
+    sb_init(&s); sb_u(&s,(uint32_t)applib_count()); sb_s(&s," installed");
+    row_kv("Apps",s.b,VGA_WHITE);
     sb_init(&s);
     if(boot_is_live()) sb_s(&s,"live session from the ISO -- nothing here is kept");
     else{

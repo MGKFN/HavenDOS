@@ -4,8 +4,19 @@ The App Library (Start > System > App Library, from HavenDOS 0.9.19.1) lists
 community-made apps, installs them over the internet, keeps them up to date
 and removes them. Every app in it is a folder here, `apps/<id>/`.
 
-An app is **MicroPython** with an icon. It runs in its own window and draws
-with the `haven` module. It cannot reach memory, the system's files or other
+There are two kinds of app, and one kind of driver file:
+
+- **Python** (below): MicroPython with an icon, in a sandbox. The way to
+  start, and enough for most games and tools.
+- **Native** (from HavenDOS 0.9.20): written in C with the
+  [SDK](../sdk/README.md), for what needs the speed. No sandbox, and the App
+  Library says so before it installs one. `"kind": "native"`, the program in
+  `src/`; it is built here, never sent in as a binary.
+- **Firmware** (from 0.9.20): the `.bin` files a Wi-Fi or Bluetooth chip
+  needs. `"kind": "firmware"`, category `Drivers`.
+
+A Python app runs in its own window and draws with the `haven` module. It
+cannot reach memory, the system's files or other
 apps' files: its imports come from its own folder, `haven.read()` and
 `haven.write()` work in its own `DATA` folder, and `haven.get()` only works
 if its `app.json` asks for the network. That holds on 32-bit and 64-bit
@@ -35,8 +46,9 @@ then show **Update**.
 | anything else | more `.py` modules (`import mymod`), pictures, data |
 
 File names are 8.3 and lower case (`main.py`, `tiles.png`, `levels.txt`),
-because HavenDOS may be installed on FAT16. No sub-folders yet. An app is
-4 MB at most.
+because HavenDOS may be installed on FAT16. No sub-folders yet (`src/` of a
+native app is the exception, and is not in the package). A Python app is 4 MB
+at most, a native one 40 MB.
 
 ```json
 {
@@ -53,7 +65,8 @@ because HavenDOS may be installed on FAT16. No sub-folders yet. An app is
 ```
 
 `category` is one of `Apps`, `Games`, `Media`, `System` (where Start lists
-it). `permissions` is `[]` or `["net"]`; HavenDOS asks the user before
+it). `"opens": ["txt", "csv"]` names file types the app opens (from 0.9.20).
+`permissions` is `[]` or `["net"]`; HavenDOS asks the user before
 installing an app that uses the internet.
 
 ## The haven module
@@ -114,7 +127,8 @@ Python in HavenDOS does not have, like f-strings. Without a screen:
 ## Trying an app on HavenDOS before sending it
 
 Put the folder on a USB stick, then in the Terminal:
-`cd /USB/myapp` and `python main.py`. Started that way it has no sandbox
+`cd /USB/myapp` and `python main.py`. (A native app: `app add
+/USB/MYAPP.HAP`, see the SDK.) Started that way it has no sandbox
 (files are the current folder's), so check it once more from the App Library
 after it is merged.
 

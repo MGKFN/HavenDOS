@@ -79,7 +79,7 @@ EXEMPT = {
     "drivers/keyboard.c",     # "USB HID input disabled by nousbkbd"
     "fs/esp.c", "fs/blkdev.c",
     "shell/shell.c", "shell/help.c", "shell/man.c", "shell/legal.c",
-    "shell/chat.c", "shell/packages.c", "shell/bpkg.c",
+    "shell/chat.c", "shell/packages.c",
     # v0.9.18: `irq` and its help entry talk about the USB controller's
     # interrupt, not about a disk.
     "shell/powermgr.c", "shell/cmddb.c",

@@ -185,6 +185,8 @@ def load_app(aid):
                 raise Bad("%s: %s" % (f, e))
     if sum(len(b) for b in files.values()) > MAX_APP:
         raise Bad("an app is 40 MB at most")
+    if a.get("kind", "python") == "python" and sum(len(b) for b in files.values()) > 4 * 1024 * 1024:
+        raise Bad("a Python app is 4 MB at most")
     a["files"] = files
     return a
 

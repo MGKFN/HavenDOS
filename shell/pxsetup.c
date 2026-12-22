@@ -23,11 +23,6 @@ extern const char *get_username(int i);
 extern int         ui_theme_count(void);
 extern const char *ui_theme_name(int);
 extern void        ui_set_theme(int);
-extern int         bpkg_install_builtin(const char *id);
-extern int         bpkg_registry_count(void);
-extern const char *bpkg_pkg_id(int i);
-extern const char *bpkg_pkg_name(int i);
-extern const char *bpkg_pkg_desc(int i);
 extern int         wallpaper_builtin_apply(int n);
 extern void        cfg_set_wall_img(const char *p);
 extern void        cfg_set_wall_set(int v);
@@ -37,6 +32,7 @@ extern int         legal_show_tos(void);
 extern int         legal_show_privacy(void);
 extern void        kpoll_sleep_ms(uint32_t ms);
 
+extern uint32_t    boot_ms(void);
 #define NSTEP 7
 static void fresh(pxui_in_t *in){ memset(in, 0, sizeof *in); in->key = -1; }
 
@@ -171,9 +167,9 @@ static int page_welcome(void)
         const pxui_theme_t *t = pxui_theme();
         int fp = s.fp, y = b.y + fp;
         y += stage_wrap(b.x, y, b.w, "A few questions and your PC is ready. This is only asked once, and you can change every answer later in Settings.", fp + 2, t->text, t->bg, 1) + fp * 2;
-        static const char *const ic[3] = { "_user", "themes", "bpkg" };
-        static const char *const nm[3] = { "Your account", "The look", "Extra packages" };
-        static const char *const ds[3] = { "A name and a password", "Dark, light or a colour of your own", "Small programs that come with HavenDOS" };
+        static const char *const ic[3] = { "_user", "themes", "applib" };
+        static const char *const nm[3] = { "Your account", "The look", "More apps" };
+        static const char *const ds[3] = { "A name and a password", "Dark, light or a colour of your own", "How to get them from the App Library" };
         int is = px_icon_size(fp * 3);
         for (int i = 0; i < 3; i++) {
             px_icon(b.x, y, wm_icon_find(ic[i]), is, t->bg);
@@ -256,89 +252,76 @@ static int page_look(void)
     }
 }
 
-#define PK_MAX 10
-static int pk_sel[PK_MAX], pk_set;
-static int page_packages(void)
+/* v0.9.20: HavenDOS brings no optional packages of its own any more, so
+   there is nothing to tick here. This shows how the App Library works, on
+   an app that does not exist: nothing is downloaded, nothing installed. */
+static int page_apps(void)
 {
-    int n = bpkg_registry_count(), cur = 0;
-    if (n > PK_MAX) n = PK_MAX;
-    if (!pk_set) { pk_set = 1; for (int i = 0; i < n; i++) pk_sel[i] = i < 4; }
+    int st = 0;                                  /* 0 not there, 1 on its way, 2 installed */
+    uint32_t t0 = 0;
     pxui_in_t in; fresh(&in);
     for (;;) {
         stage_t s; prect_t b;
         if (!stage_frame(&s)) return 1;
-        int cnt = 0; for (int i = 0; i < n; i++) cnt += pk_sel[i];
-        prect_t c = stage_page(&s, "bpkg", "Extra packages", "Tick what you want. They are on this PC already; nothing is downloaded.", 5, NSTEP, &b);
+        prect_t c = stage_page(&s, "applib", "Get more apps", "Games, tools and drivers come from the App Library. Try how it works.", 5, NSTEP, &b);
         const pxui_theme_t *t = pxui_theme();
-        int fp = s.fp, rh = b.h / n; if (rh > fp * 3) rh = fp * 3;
-        for (int i = 0; i < n; i++) {
-            prect_t r = { b.x, b.y + i * rh, b.w, rh - 3 };
-            int hot = pxui_hit(r, &in);
-            uint32_t bg = i == cur || hot ? t->raised : t->bg;
-            if (bg != t->bg) px_round(r.x, r.y, r.w, r.h, 8, bg, t->bg);
-            int bs = fp + 4, bx = r.x + 10, by = r.y + (r.h - bs) / 2;
-            px_round(bx, by, bs, bs, 5, pk_sel[i] ? t->accent : t->border, bg);
-            if (!pk_sel[i]) px_round(bx + 1, by + 1, bs - 2, bs - 2, 4, t->field, t->border);
-            else {
-                px_line(bx + bs / 4, by + bs / 2, bx + bs * 5 / 12, by + bs * 3 / 4 - 1, 1, t->on_accent, t->accent);
-                px_line(bx + bs * 5 / 12, by + bs * 3 / 4 - 1, bx + bs * 3 / 4, by + bs / 4, 1, t->on_accent, t->accent);
-            }
-            int ty = r.y + (r.h - px_text_h(fp, 0)) / 2, nx = bx + bs + 12;
-            px_text(nx, ty, bpkg_pkg_name(i), fp, 1, t->text, bg, fp * 13);
-            px_text(nx + fp * 13 + 8, ty, bpkg_pkg_desc(i), fp, 0, t->muted, bg, r.x + r.w - nx - fp * 13 - 16);
-            if (hot && in.released) { pk_sel[i] = !pk_sel[i]; cur = i; in.released = 0; fresh(&in); i = n; }
+        int fp = s.fp, y = b.y + fp / 2, pc = 0;
+        if (st == 1) { pc = (int)((boot_ms() - t0) / 16); if (pc >= 100) { pc = 100; st = 2; } }
+
+        /* one card, as in the App Library */
+        int h = fp * 5, is = px_icon_size(h - fp * 2), bw = pxui_text_w("Remove") + fp * 3, bh = pxui_line_h() + 12;
+        px_round(b.x, y, b.w, h, 12, t->panel, t->bg);
+        px_icon(b.x + fp, y + (h - is) / 2, wm_icon_find("2048"), is, t->panel);
+        int x = b.x + fp * 2 + is, ty = y + (h - px_text_h(fp + 1, 1) - px_text_h(fp, 0)) / 2, mw = b.x + b.w - bw - fp * 2 - x;
+        px_text(x, ty, "Example game", fp + 1, 1, t->text, t->panel, mw);
+        px_text(x, ty + px_text_h(fp + 1, 1), st == 2 ? "Installed: it is in Start" : st ? "Downloading" : "Only an example, nothing is installed", fp, 0, t->muted, t->panel, mw);
+        prect_t g = { b.x + b.w - bw - fp, y + (h - bh) / 2, bw, bh };
+        if (st == 1) { prect_t p = { g.x, y + h / 2 - 4, bw, 8 }; pxui_progress(p, pc); }
+        else if (pxui_button(g, st ? "Remove" : "Get", !st, 1, &in)) { st = st ? 0 : 1; t0 = boot_ms(); in.released = 0; }
+        y += h + fp;
+
+        static const char *const ln[4] = {
+            "Open the App Library from Start and choose Get. That needs the internet.",
+            "The app is in Start right after, in Apps or in Games.",
+            "Remove takes it off this PC again, with everything it kept.",
+            "Every download is checked before it runs." };
+        for (int i = 0; i < 4; i++) {
+            int on = (i == 0 && !st) || (i == 1 && st) || (i == 2 && st == 2);
+            px_round(b.x + 2, y + px_text_h(fp, 0) / 2 - 3, 6, 6, 3, on ? t->accent : t->border, t->bg);
+            y += stage_wrap(b.x + fp + 6, y, b.w - fp - 6, ln[i], fp, on ? t->text : t->muted, t->bg, 1) + fp / 2;
         }
-        int k = stage_buttons(c, cnt ? "Install" : "Skip", "Back", 1, &in);
+        int k = stage_buttons(c, "Next", "Back", 1, &in);
         stage_show();
         if (k) return k == 1;
-        stage_wait(&in, 0);
-        if (in.key == KEY_UP && cur) cur--;
-        if (in.key == KEY_DOWN && cur < n - 1) cur++;
-        if (in.key == ' ') pk_sel[cur] = !pk_sel[cur];
-        if (in.key == 'a' || in.key == 'A') for (int i = 0; i < n; i++) pk_sel[i] = 1;
-        if (in.key == 'n' || in.key == 'N') for (int i = 0; i < n; i++) pk_sel[i] = 0;
+        if (st == 1) { kpoll_sleep_ms(16); pxui_poll(&in); }
+        else stage_wait(&in, 0);
     }
 }
 
-/* the end: what was chosen is done here, then the button */
+/* the end */
 static void page_ready(const char *name, int admin, int haspw)
 {
-    int n = bpkg_registry_count(), all = 0, did = 0;
-    if (n > PK_MAX) n = PK_MAX;
-    for (int i = 0; i < n; i++) all += pk_sel[i];
     pxui_in_t in; fresh(&in);
-    for (int i = 0; i <= n; i++) {
-        if (i < n && !pk_sel[i]) continue;
-        for (;;) {
-            stage_t s; prect_t b;
-            if (!stage_frame(&s)) return;
-            int fin = i == n;
-            prect_t c = stage_page(&s, fin ? "_user" : "bpkg", fin ? "HavenDOS is ready" : "Installing packages",
-                                   fin ? "Have fun with it." : bpkg_pkg_name(i), 6, NSTEP, &b);
-            const pxui_theme_t *t = pxui_theme();
-            int fp = s.fp, y = b.y + fp;
-            if (!fin) {
-                prect_t p = { b.x, b.y + b.h / 2 - 5, b.w, 10 };
-                pxui_progress(p, all ? did * 100 / all : 100);
-                stage_show();
-                break;
-            }
-            const char *ln[4][2] = { { "Account", name }, { "Role", admin ? "Administrator" : "Standard user" },
-                                     { "Look", ui_theme_name(ui_current_theme()) }, { "Sign in", haspw ? "Your password at every start" : "No password" } };
-            for (int k = 0; k < 4; k++) {
-                px_text(b.x, y, ln[k][0], fp + 1, 0, t->muted, t->bg, 0);
-                px_text(b.x + fp * 9, y, ln[k][1], fp + 1, 1, t->text, t->bg, b.w - fp * 9);
-                y += fp * 2 + 6;
-            }
-            y += fp;
-            stage_wrap(b.x, y, b.w, "All of this can be changed in Settings. The built-in accounts admin, bootos and guest are hidden from the sign-in screen; you find them in Settings, under Accounts.",
-                       fp, t->muted, t->bg, 1);
-            int k = stage_buttons(c, "Start HavenDOS", 0, 1, &in);
-            stage_show();
-            if (k == 1) return;
-            stage_wait(&in, 0);
+    for (;;) {
+        stage_t s; prect_t b;
+        if (!stage_frame(&s)) return;
+        prect_t c = stage_page(&s, "_user", "HavenDOS is ready", "Have fun with it.", 6, NSTEP, &b);
+        const pxui_theme_t *t = pxui_theme();
+        int fp = s.fp, y = b.y + fp;
+        const char *ln[4][2] = { { "Account", name }, { "Role", admin ? "Administrator" : "Standard user" },
+                                 { "Look", ui_theme_name(ui_current_theme()) }, { "Sign in", haspw ? "Your password at every start" : "No password" } };
+        for (int k = 0; k < 4; k++) {
+            px_text(b.x, y, ln[k][0], fp + 1, 0, t->muted, t->bg, 0);
+            px_text(b.x + fp * 9, y, ln[k][1], fp + 1, 1, t->text, t->bg, b.w - fp * 9);
+            y += fp * 2 + 6;
         }
-        if (i < n) { bpkg_install_builtin(bpkg_pkg_id(i)); did++; kpoll_sleep_ms(120); }
+        y += fp;
+        stage_wrap(b.x, y, b.w, "All of this can be changed in Settings. The built-in accounts admin, bootos and guest are hidden from the sign-in screen; you find them in Settings, under Accounts.",
+                   fp, t->muted, t->bg, 1);
+        int k = stage_buttons(c, "Start HavenDOS", 0, 1, &in);
+        stage_show();
+        if (k == 1) return;
+        stage_wait(&in, 0);
     }
 }
 
@@ -377,7 +360,7 @@ int setup_px(void)
             break;
         case 3: ok = px_account_form(name, pass, &admin, 0, 3, NSTEP); break;
         case 4: ok = page_look(); break;
-        case 5: ok = page_packages(); break;
+        case 5: ok = page_apps(); break;
         }
         step += ok ? 1 : -1;
     }

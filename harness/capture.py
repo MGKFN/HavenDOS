@@ -246,13 +246,11 @@ SHELL_SHOTS = [
     ("users",     "users",                "Accounts on this system",),
     ("df",        "df",                   "Free space",),
     ("env",       "env",                  "Shell environment and variables",),
-    ("fortune",   "fortune",              "fortune, one of the optional packages",),
     ("cowsay",    "cowsay HavenDOS 0.8",  "cowsay",),
     ("banner",    "banner HAVEN",         "Large-letter banner text",),
     ("ascii-art", "ascii-art BEACON",     "The ASCII art renderer",),
     ("calendar",  "calendar",             "A month, with today marked",),
     ("man",       "man ls",               "The built-in manual",),
-    ("bpkg",      "bpkg list",            "The package registry",),
     ("ver",       "ver",                  "Version, channel and codename",),
 ]
 
@@ -269,10 +267,7 @@ def shell_tour(q):
 FULLSCREEN = [
     ("dashboard",  "dashboard",      "The system dashboard",             ["q", "esc"]),
     ("edit",       "edit notes.txt", "The text editor",                  ["q", "esc"]),
-    ("paint",      "paint",          "The ASCII drawing canvas",         ["q", "esc"]),
     ("snake",      "snake",          "Snake",                            ["q", "esc"]),
-    ("quiz",       "quiz",           "The trivia quiz",                  ["esc", "q"]),
-    ("hacker",     "hacker",         "Hacker mode",                      ["esc", "q"]),
     ("music",      "music",          "The PC-speaker music player",      ["q", "esc"]),
     ("matrix",     "matrix",         "The matrix screensaver",           ["esc", "q"]),
     ("stars",      "stars",          "The starfield screensaver",        ["esc", "q"]),

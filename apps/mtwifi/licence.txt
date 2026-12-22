@@ -1,0 +1,20 @@
+The files in this folder are MediaTek's firmware for the MT7902 Wi-Fi chip,
+as distributed in linux-firmware (mediatek/WIFI_MT7902_patch_mcu_1_1_hdr.bin
+and mediatek/WIFI_RAM_CODE_MT7902_1.bin). They are not part of HavenDOS and
+are not covered by its licence. Copyright: MediaTek Inc.
+
+Their terms, as linux-firmware gives them (Redistributable-mediatek):
+
+  MediaTek Inc. grants permission to use and redistribute aforementioned firmware
+  files for the use with devices containing MediaTek chipsets, but not as part of
+  the Linux kernel or in any other form which would require these files themselves
+  to be covered by the terms of the GNU General Public License or the GNU Lesser
+  General Public License.
+
+  These firmware files are distributed in the hope that they will be useful, but
+  are provided WITHOUT ANY WARRANTY, INCLUDING BUT NOT LIMITED TO IMPLIED WARRANTY
+  OF MERCHANTABILITY OR FITNESS FOR A PARTICULAR PURPOSE.
+
+SHA-256 (also compiled into drivers/mt7902.c, which refuses anything else):
+d73ba9e982f781221a2b9f10c42031f20a9dce046929fc0d55c791a417efe30a  WIFI_MT7902_patch_mcu_1_1_hdr.bin
+b5958ac72c71fb8405e080f52d378d02b484812b9f1010c8843727056bbfc998  WIFI_RAM_CODE_MT7902_1.bin

@@ -49,7 +49,7 @@ extern int         rtl8139_found(void);
 extern int         e1000_found(void);
 extern int         net_ready(void);
 extern uint32_t    net_get_ip(void);
-extern int         bpkg_installed_count(void);
+extern int         applib_count(void);
 extern const char *current_username(void);
 extern const char *ui_theme_name(int n);
 extern int         ui_current_theme(void);
@@ -282,12 +282,12 @@ void cmd_neofetch_v2(void)
         line("Network", buf, acc);
     }
 
-    /* ── packages ── */
+    /* ── apps ── */
     {
         n = 0;
-        app_u(buf, &n, sizeof buf, (uint32_t)bpkg_installed_count());
+        app_u(buf, &n, sizeof buf, (uint32_t)applib_count());
         app_s(buf, &n, sizeof buf, " installed");
-        line("Packages", buf, acc);
+        line("Apps", buf, acc);
     }
 
     line("Shell", "HavenDOS Shell", acc);

@@ -38,11 +38,6 @@ extern int         ui_theme_count(void);
 extern const char *ui_theme_name(int);
 extern void        ui_set_theme(int);
 extern void        ui_draw_desktop(void);
-extern int         bpkg_install_builtin(const char *id);
-extern int         bpkg_registry_count(void);
-extern const char *bpkg_pkg_id(int i);
-extern const char *bpkg_pkg_name(int i);
-extern const char *bpkg_pkg_desc(int i);
 
 /* ── helpers ─────────────────────────────────────────────────── */
 static void cls(void){
@@ -291,85 +286,26 @@ static int screen_theme(void){
     }
 }
 
-/* ── Screen 4: Package picker ─────────────────────────────────── */
-static void screen_addons(void){
-    int n = bpkg_registry_count();
-    if(n > 10) n = 10;
-
-    /* Selection state: 0=unselected 1=selected */
-    int sel[10]; for(int i=0;i<n;i++) sel[i]=0;
-    /* Select fortune, ascii-art, paint, music by default */
-    for(int i=0;i<n&&i<4;i++) sel[i]=1;
-
-    int cursor=0;
-
-    while(1){
-        cls(); hdr("Packages",3);
-
-        vga_puts_at("Choose packages to install",26,3,VGA_LIGHT_CYAN,VGA_BLACK);
-        vga_puts_at("All selected packages will be installed when setup finishes.",10,4,VGA_DARK_GREY,VGA_BLACK);
-        for(int x=4;x<76;x++) vga_putchar_at(' ',x,5,VGA_DARK_GREY,VGA_BLACK);
-
-        /* Column headers */
-        vga_puts_at(" ",5,6,VGA_DARK_GREY,VGA_BLACK);
-        vga_puts_at("Package",8,6,VGA_DARK_GREY,VGA_BLACK);
-        vga_puts_at("Description",30,6,VGA_DARK_GREY,VGA_BLACK);
-
-        for(int i=0;i<n;i++){
-            int is_cur=(i==cursor);
-            vga_color_t bg=is_cur?VGA_DARK_GREY:VGA_BLACK;
-            vga_color_t fg=is_cur?VGA_WHITE:VGA_LIGHT_GREY;
-
-            /* Checkbox */
-            vga_putchar_at('[',5,7+i,fg,bg);
-            vga_putchar_at(sel[i]?'X':' ',6,7+i,sel[i]?VGA_LIGHT_GREEN:VGA_DARK_GREY,bg);
-            vga_putchar_at(']',7,7+i,fg,bg);
-
-            /* Name — pad to fixed width */
-            const char *nm=bpkg_pkg_name(i);
-            int nx=8;
-            for(int k=0;nm[k]&&nx<28;k++,nx++)
-                vga_putchar_at(nm[k],nx,7+i,fg,bg);
-            while(nx<28){ vga_putchar_at(' ',nx,7+i,fg,bg); nx++; }
-
-            /* Desc */
-            const char *ds=bpkg_pkg_desc(i);
-            int dx=29;
-            /* v0.9.19.3: grey on the grey of the cursor row was invisible */
-            vga_color_t dfg=is_cur?VGA_LIGHT_GREY:VGA_DARK_GREY;
-            for(int k=0;ds[k]&&dx<75;k++,dx++)
-                vga_putchar_at(ds[k],dx,7+i,dfg,bg);
-            while(dx<75){ vga_putchar_at(' ',dx,7+i,dfg,bg); dx++; }
-        }
-
-        /* Count selected */
-        int nsel=0; for(int i=0;i<n;i++) nsel+=sel[i];
-        char sc[24]="Selected: 0 / 00";
-        sc[10]='0'+(nsel);
-        sc[14]='0'+(n/10); sc[15]='0'+(n%10);
-        vga_puts_at(sc,4,7+n+1,VGA_LIGHT_GREEN,VGA_BLACK);
-
-        vga_puts_at("Up/Dn=Move  Space=Toggle  A=All  N=None  Enter=Install",13,23,VGA_DARK_GREY,VGA_BLACK);
-
-        int c=keyboard_waitchar();
-        if(c==0x148&&cursor>0)   cursor--;
-        else if(c==0x150&&cursor<n-1) cursor++;
-        else if(c==' ')         sel[cursor]=!sel[cursor];
-        else if(c=='a'||c=='A'){ for(int i=0;i<n;i++) sel[i]=1; }
-        else if(c=='n'||c=='N'){ for(int i=0;i<n;i++) sel[i]=0; }
-        else if(c=='\n'||c=='\r') {
-            /* Install selected packages */
-            for(int i=0;i<n;i++){
-                if(!sel[i]) continue;
-                cls(); hdr("Installing",3);
-                vga_puts_at("Installing packages...",29,8,VGA_LIGHT_CYAN,VGA_BLACK);
-                vga_puts_at(bpkg_pkg_name(i),32,10,VGA_WHITE,VGA_BLACK);
-                bpkg_install_builtin(bpkg_pkg_id(i));
-                sleep_ms(150);
-            }
-            break;
-        }
-    }
+/* ── Screen 4: where more apps come from ──────────────────────── */
+/* v0.9.20: nothing to choose any more -- there are no packages inside
+   HavenDOS. shell/pxsetup.c's page_apps() is this with a mouse. */
+static void screen_apps(void){
+    static const char *const ln[] = {
+        "Games, tools and drivers come from the App Library.",
+        "",
+        "On the desktop    open App Library in Start and choose Get",
+        "In the Terminal   app list              what there is",
+        "                  app install <id>      get one",
+        "                  app remove <id>       take it off this PC again",
+        "",
+        "It needs the internet, and every download is checked before it runs.",
+        "Nothing is installed now." };
+    cls(); hdr("Apps",3);
+    vga_puts_at("Get more apps",33,4,VGA_LIGHT_CYAN,VGA_BLACK);
+    for(unsigned i=0;i<sizeof ln/sizeof ln[0];i++)
+        vga_puts_at(ln[i],6,7+(int)i,i==0?VGA_WHITE:VGA_LIGHT_GREY,VGA_BLACK);
+    vga_puts_at("Enter=Next",35,23,VGA_DARK_GREY,VGA_BLACK);
+    for(;;){ int c=keyboard_waitchar(); if(c=='\n'||c=='\r') return; }
 }
 
 /* ── Screen 5: Summary ────────────────────────────────────────── */
@@ -466,7 +402,7 @@ static void run_setup_inner(void){
 
     int theme_sel=screen_theme();
 
-    screen_addons();
+    screen_apps();
     screen_summary(uname,is_admin,theme_sel);
 
     /* Mark setup done, hide default accounts, save config */

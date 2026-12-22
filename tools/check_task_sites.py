@@ -106,7 +106,7 @@ def scan_run_apps(bad):
     seen = 0
     for label, fn in rows:
         # The function may be a thin wrapper (appx_music runs the music
-        # package); follow one level of `run_package_app("x", ...)`.
+        # package); follow one level of `pkg_x()`.
         targets = [fn]
         for d in ("shell",):
             for name in sorted(os.listdir(d)):
@@ -117,7 +117,7 @@ def scan_run_apps(bad):
                 body, line0 = function_body(text, fn)
                 if body is None:
                     continue
-                pk = re.search(r'run_package_app\(\s*"(\w+)"', body)
+                pk = re.search(r'\bpkg_(\w+)\(', body)
                 if pk:
                     targets.append("pkg_" + pk.group(1))
         for t in targets:

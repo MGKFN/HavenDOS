@@ -1,0 +1,10 @@
+{
+  "name": "MediaTek MT7902 Wi-Fi",
+  "version": "2025.12.12",
+  "author": "MediaTek",
+  "category": "Drivers",
+  "summary": "The files this Wi-Fi chip needs to start",
+  "description": "For laptops with a MediaTek MT7902 (Wi-Fi 6E). The driver itself is part of HavenDOS; this is the chip's own software, which HavenDOS sends to it every time it starts.\nWithout Wi-Fi yet? Use a cable or a phone's USB tethering to get it, then run wifi start in the Terminal.",
+  "kind": "firmware",
+  "min_havendos": "0.9.20"
+}

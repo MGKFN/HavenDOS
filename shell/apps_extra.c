@@ -34,7 +34,8 @@ extern int  keyboard_waitchar(void);
 extern void toast_clear(void);
 
 /* The things being wrapped, all already public except where noted. */
-extern void run_package_app(const char *id, const char *args);
+extern void pkg_music(void);
+extern void pkg_calendar(void);
 extern void cmd_lspci(const char *arg1);
 extern void cmd_usb(const char *arg1);
 extern void cmd_selftest_v6(const char *arg1);
@@ -63,59 +64,15 @@ static void appx_pause(void)
     keyboard_waitchar();
 }
 
-/* ---------------------------------------------------------------
-   appx_ask -- one-line text prompt, for the two apps that need an
-   argument the command line used to supply.  Returns 0 if the user
-   pressed ESC or entered nothing.
-   --------------------------------------------------------------- */
-static int appx_ask(const char *title, const char *hint, char *out, int outsz)
-{
-    theme_t *th = ui_theme();
-    int w = 54, h = 7;
-    int x = (vga_cols() - w) / 2;
-    int y = (vga_rows() - h) / 2;
-
-    ui_draw_window(x, y, w, h, title);
-    vga_puts_at(hint, x + 2, y + 2, th->win_fg, th->win_bg);
-    vga_puts_at("ESC cancels", x + 2, y + h - 2, VGA_DARK_GREY, th->win_bg);
-
-    int n = 0;
-    out[0] = 0;
-    while (1) {
-        /* input field */
-        vga_color_t sf, sb; ui_sel_colors(&sf, &sb);
-        for (int i = 0; i < w - 4; i++)
-            vga_putchar_at(' ', x + 2 + i, y + 4, sf, sb);
-        vga_puts_at(out, x + 2, y + 4, sf, sb);
-        vga_putchar_at('_', x + 2 + n, y + 4, sf, sb);
-        vga_flush();
-
-        int c = keyboard_waitchar();
-        if (c == 27) { out[0] = 0; return 0; }
-        if (c == '\n' || c == '\r') return n > 0;
-        if (c == '\b') { if (n > 0) out[--n] = 0; continue; }
-        if (c >= 32 && c < 127 && n < outsz - 1) { out[n++] = (char)c; out[n] = 0; }
-    }
-}
-
-/* ================================================================
-   bpkg package apps
-   ================================================================
-   run_package_app() is how the shell reaches these, and it is the
-   only entry point, so the desktop uses exactly the same one -- a
-   package that gains behaviour gains it in both places at once. */
-
-void appx_paint(void)    { extern int app_paint_px(void); if (app_paint_px()) return; vga_clear(); run_package_app("paint", ""); }
-void appx_quiz(void)     { extern int app_quiz_px(void); if (app_quiz_px()) return; vga_clear(); run_package_app("quiz", ""); }
-void appx_hacker(void)   { extern int hacker_px(void); if (hacker_px()) return; vga_clear(); run_package_app("hacker", ""); toast_clear(); }
-void appx_music(void)    { vga_clear(); run_package_app("music", ""); }
+/* ── shell/packages.c ── */
+void appx_music(void)    { vga_clear(); pkg_music(); }
 
 void appx_calendar(void)
 {
     extern int app_calendar_px(void);
     if(app_calendar_px()) return;   /* v0.9.19.2: in pixels when it has a window */
     vga_clear();
-    run_package_app("calendar", "");
+    pkg_calendar();
     appx_pause();
 }
 
@@ -126,36 +83,11 @@ extern int px_report(const char *title, const char *hint, void (*gen)(void));
 static void rg_pci(void){ cmd_lspci("-v"); }
 static void rg_usb(void){ cmd_usb("-v"); }
 static void rg_selftest(void){ cmd_selftest_v6(""); }
-static void rg_fortune(void){ run_package_app("fortune", ""); vga_puts("\n(R for another one)\n"); }
 static void rg_bootlog(void){
     extern int klog_count(void); extern int klog_line_text(int, char *, int);
     static char ln[200];
     int n = klog_count();
     for(int i = 0; i < n; i++){ klog_line_text(i, ln, (int)sizeof ln); vga_puts(ln); vga_putchar('\n'); }
-}
-
-void appx_fortune(void)
-{
-    if (px_report("Fortune", 0, rg_fortune)) return;
-    vga_clear();
-    ui_draw_taskbar("Fortune");
-    vga_set_cursor(0, 2);
-    run_package_app("fortune", "");
-    appx_pause();
-}
-
-void appx_ascii_art(void)
-{
-    { extern int ascii_art_px(void); if (ascii_art_px()) return; }      /* v0.9.19.5 */
-    char text[40];
-    vga_clear();
-    ui_draw_taskbar("ASCII Art");
-    if (!appx_ask("ASCII Art", "Text to render as a big banner:", text, sizeof text))
-        return;
-    vga_clear();
-    vga_set_cursor(0, 1);
-    run_package_app("ascii-art", text);
-    appx_pause();
 }
 
 /* ================================================================

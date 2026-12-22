@@ -629,11 +629,11 @@ const cmddoc_t cmddb[] = {
       "or opens its interactive prompt with no file. H has var, if/then/"
       "else/end, while/do, input, println and a small library (abs, len, "
       "str).\n\n"
-      "It is a package: `bpkg install h-lang` first. Haven Code on the "
+      "Haven Code on the "
       "desktop is its editor: F5 runs the program there.",
       "h\tthe H prompt\n"
       "h ~/count.h\trun a program",
-      "bpkg run" },
+      "run" },
 
 /* ── System ───────────────────────────────────────────────────────── */
 
@@ -1402,41 +1402,19 @@ const cmddoc_t cmddb[] = {
       NULL,
       "matrix stars" },
 
-    { "fortune", NULL, CDB_APPS,
-      "fortune",
-      "A random saying",
-      "Prints a random fortune.",
-      NULL,
-      "cowsay" },
-
     { "cowsay", NULL, CDB_APPS,
       "cowsay [text]",
       "A cow says your text",
       "Draws a cow with your text in a speech bubble.",
       "cowsay Hello\tmoo",
-      "fortune banner" },
+      "banner" },
 
     { "banner", NULL, CDB_APPS,
       "banner <text>",
       "Text in big letters",
       "Prints a short text in large block letters.",
       NULL,
-      "ascii-art cowsay" },
-
-    { "ascii-art", NULL, CDB_APPS,
-      "ascii-art <text>",
-      "Your text as big ASCII lettering",
-      "Draws your text (up to 12 characters) in large ASCII lettering.",
-      NULL,
-      "banner" },
-
-    { "paint", NULL, CDB_APPS,
-      "paint",
-      "Draw with characters",
-      "A character-cell paint program: move with the arrow keys and draw "
-      "with # * . + - | @ % 0. S saves to HOME/PAINT.TXT.",
-      NULL,
-      NULL },
+      "cowsay" },
 
     { "music", NULL, CDB_APPS,
       "music",
@@ -1452,21 +1430,6 @@ const cmddoc_t cmddb[] = {
       "Shows the current month from the real-time clock.",
       NULL,
       "date" },
-
-    { "quiz", NULL, CDB_APPS,
-      "quiz",
-      "Eight questions about computers",
-      "A multiple-choice quiz: answer A to D, get a score at the end.",
-      NULL,
-      NULL },
-
-    { "hacker", NULL, CDB_APPS,
-      "hacker",
-      "Movie-style hacking, for show",
-      "Prints a film-style hacking sequence. It does nothing at all to "
-      "any network; it is a screensaver with a plot.",
-      NULL,
-      "matrix" },
 
     { "2048", NULL, CDB_APPS,
       "2048",

@@ -21,6 +21,7 @@ extern int  wifimgr_find(const char *ssid);
 #include "../include/netjobs.h"
 extern int  wifimgr_is_off(void);
 extern int  bt_up(void), bt_seen(void), bt_found_count(void);
+#include "../include/bthost.h"
 extern int  bt_found_text(int i, char *name, int cap, const char **kind, int *rssi);
 extern int  netdev_active(void), netdev_link_up(int i);
 extern const char *netdev_bus_name(int i);
@@ -30,7 +31,7 @@ enum { TG_WIFI, TG_WIFI_OFF, TG_CABLE, TG_SOUND, TG_MUTE, TG_BT, TG_SEARCH, TG_B
 
 enum { TP_BATT, TP_BT, TP_NET, TP_SND };
 enum { W_HEAD, W_SLIDE, W_ROW, W_LINK, W_NOTE, W_INPUT };
-enum { A_NONE, A_TOGGLE, A_SCAN, A_NET, A_SAVED, A_SETTINGS, A_VOL, A_BRI, A_OUT, A_JOIN };
+enum { A_NONE, A_TOGGLE, A_SCAN, A_NET, A_SAVED, A_SETTINGS, A_VOL, A_BRI, A_OUT, A_JOIN, A_FOUND, A_PAIRED };
 typedef struct { int type, act, arg, val, glyph, lv, y, h; char a[72], b[40]; } tpi_t;
 #define TP_MAX 20
 static tpi_t T_it[TP_MAX];
@@ -114,16 +115,27 @@ static void fill_bt(void)
 {
     int up = bt_up();
     tp_add(W_HEAD, A_NONE, 0, "Bluetooth", up ? "On" : "Off");
-    if (up) for (int i = 0; i < bt_found_count() && i < 7; i++) {
+    /* the paired ones (a click connects or disconnects), then what the last
+       search found (a click pairs) */
+    int shown = 0, busy = bg_busy(BG_BT);
+    if (up) for (int i = 0; i < bthost_count() && shown < 5; i++, shown++) {
+        char nm[40]; int kind = 0, conn = 0, le = 0; const uint8_t *a = 0;
+        bthost_device(i, nm, sizeof nm, &kind, &conn, &a, &le);
+        tpi_t *t = tp_add(W_ROW, busy ? A_NONE : A_PAIRED, i, nm, conn ? "Connected" : "Paired"); t->glyph = TG_BT; t->val = conn;
+    }
+    if (up) for (int i = 0; i < bt_found_count() && shown < 8; i++) {
         char nm[40]; const char *k = ""; int r = 0;
         if (!bt_found_text(i, nm, sizeof nm, &k, &r)) break;
-        tpi_t *t = tp_add(W_ROW, A_NONE, 0, nm, k); t->glyph = TG_BT;
+        if (bthost_find(bt_found_at_addr(i)) >= 0) continue;
+        tpi_t *t = tp_add(W_ROW, busy ? A_NONE : A_FOUND, i, nm, k[0] ? k : "Pair"); t->glyph = TG_BT; shown++;
     }
     if (T_msg[0]) tp_note(T_msg);
-    else if (up) tp_note("HavenDOS can find devices, but can't connect to them yet. Mice, keyboards and headphones come in a later update.");
-    if (bg_busy(BG_BT)) return;
-    if (!up) tp_add(W_LINK, A_TOGGLE, 0, "Turn on", 0);
-    else tp_add(W_LINK, A_SCAN, 0, "Search for devices", 0);
+    else if (up && !shown) tp_note("Put the mouse or keyboard in pairing mode, then search.");
+    if (!busy) {
+        if (!up) tp_add(W_LINK, A_TOGGLE, 0, "Turn on", 0);
+        else tp_add(W_LINK, A_SCAN, 0, "Search for devices", 0);
+    }
+    tp_add(W_LINK, A_SETTINGS, 0, "Bluetooth settings", 0);
 }
 static void fill_snd(void)
 {
@@ -293,6 +305,11 @@ static int tp_act(int i)
     } else if (T_which == TP_BT) {
         if (t.act == A_TOGGLE) bt_job(BJ_ON, 0);
         else if (t.act == A_SCAN) bt_job(BJ_SCAN, 10);
+        else if (t.act == A_FOUND) bt_job(BJ_PAIR, t.arg);
+        else if (t.act == A_PAIRED) {
+            if (t.val == 1) { bthost_disconnect(t.arg); strcpy(T_msg, "Disconnecting."); }
+            else { bthost_connect(t.arg); strncpy(T_msg, bthost_message(0), sizeof T_msg - 1); }
+        }
     } else if (T_which == TP_SND) {
         if (t.act == A_TOGGLE) snd_set_muted(!snd_muted());
         else if (t.act == A_OUT) snd_output_select(t.arg);
@@ -379,7 +396,7 @@ static void tp_run(int which)
     vga_wm_repaint_bar();
     if (dirty_cfg) { extern void cfg_save(void); cfg_save(); }
     if (sett) {
-        settings_next(which == TP_SND ? "sound" : wlan_present() ? "wifi" : "network");
+        settings_next(which == TP_SND ? "sound" : which == TP_BT ? "bluetooth" : wlan_present() ? "wifi" : "network");
         chrome_leave_front(); desktop_open_app("settings");
     }
 }

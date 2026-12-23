@@ -990,7 +990,7 @@ static int page_bt(int k, int *sel){
             bthost_device(i,nm,sizeof nm,&kind,&conn,&a,&le);
             if(!up) say(VGA_YELLOW,"Turn Bluetooth on first.");
             else if(conn){ bthost_disconnect(i); say(VGA_WHITE,"Disconnecting."); }
-            else { bthost_connect(i); say(VGA_WHITE,"Calling it: it connects if it is switched on and close by."); }
+            else { bthost_connect(i); say(VGA_WHITE,bthost_message(0)); }
         }
         if(go==1) g_bmine=1;
         else if(go==0) say(VGA_YELLOW,"Bluetooth is busy. Try again in a moment.");

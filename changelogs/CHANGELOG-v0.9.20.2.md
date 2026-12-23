@@ -37,7 +37,8 @@ Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
 
 ## Bluetooth mice and keyboards
 
-- **Pair a Bluetooth mouse or keyboard.** Settings > Bluetooth: turn it on,
+- **Pair a Bluetooth mouse or keyboard.** Settings > Bluetooth, or the Bluetooth
+  icon in the taskbar: turn it on,
   Search, put the device in pairing mode, and press Enter on it. A mouse just
   connects. A keyboard shows six digits: type them on it and press Enter.
   Both the older kind (classic Bluetooth) and the newer kind (Bluetooth LE,

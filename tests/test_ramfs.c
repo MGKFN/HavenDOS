@@ -16,6 +16,9 @@ static int total, fails;
 static void ck(const char *w, int ok, long got)
 { total++; if(ok) printf("  ok    %s\n", w); else { fails++; printf("  FAIL  %s  (%ld)\n", w, got); } }
 
+static int g_count;
+static void count_cb(const char *n, int d, uint32_t z) { (void)n; (void)d; (void)z; g_count++; }
+
 int main(void)
 {
     static char big[20000], out[20000];
@@ -52,7 +55,27 @@ int main(void)
     ck("out of memory: the write fails and says so", ramfs_write("D", big, 5000) == -1, 0);
     ck("  ... and an existing file is left as it was",
        ramfs_write("A.TXT", big, 5000) == -1 && ramfs_read("A.TXT", out, sizeof out) == 5 && !memcmp(out, "hello", 5), 0);
+    ck("  ... and a new one is not left behind, empty", !ramfs_exists("D"), 0);
     g_fail_alloc = 0;
+
+    /* v0.9.20.3: more than 64 files (three App Library apps filled it) */
+    {
+        char nm[16]; int ok = 1;
+        ramfs_mkdir("DIR");
+        for(i = 0; i < 600; i++){ nm[0]='D';nm[1]='I';nm[2]='R';nm[3]='/';nm[4]=(char)('0'+i/100);nm[5]=(char)('0'+i/10%10);nm[6]=(char)('0'+i%10);nm[7]=0;
+            if(ramfs_write(nm, nm, 7) != 7) ok = 0; }
+        ck("600 files in one folder", ok, 0);
+        g_count = 0; ramfs_list_dir("DIR", count_cb);
+        ck("  ... are all listed", g_count == 600, g_count);
+        n = ramfs_read("DIR/599", out, sizeof out);
+        ck("  ... and the last reads back", n == 7 && !memcmp(out, "DIR/599", 7), n);
+        n = g_live;
+        ck("  ... one goes, and its place is used again", !ramfs_delete("DIR/300") && ramfs_write("DIR/NEW", "x", 1) == 1 && g_live == n, g_live);
+        g_fail_alloc = 1; ok = 1;
+        for(i = 0; i < 64 && ok; i++){ nm[4]='N'; nm[5]=(char)('0'+i/10); nm[6]=(char)('0'+i%10); ok = ramfs_write(nm, "x", 1) == 1; }
+        ck("no memory for more: the write fails and says so", !ok, 0);
+        g_fail_alloc = 0;
+    }
 
     printf("\n%d/%d passed\n", total - fails, total);
     return fails ? 1 : 0;

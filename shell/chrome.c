@@ -1043,8 +1043,21 @@ static int wm_hook(ch_task_t *t, int key)
         }
         if(s != task_current()){ wm_bring(s); return -1; }
         if(t && t->on && !t->solo && !t->maxed){
+            /* v0.9.20.3: a click there that resized nothing is for what the
+               person sees: the band is wider than the outline, and covered
+               the bottom of the title bar behind it, which then "did not
+               react" */
+            extern int vga_wm_owner(int x, int y) __attribute__((weak));
+            int rx = t->rx, ry = t->ry, rw = t->rw, rh = t->rh, was = t->moved;
+            int under = vga_wm_owner ? vga_wm_owner(x, y) : -1;
             if(t->snap) wm_split_drag(t, s, part, x, y);
-            else wm_resize(t, s, part, x, y);
+            else {
+                wm_resize(t, s, part, x, y);
+                if(rx == t->rx && ry == t->ry && rw == t->rw && rh == t->rh){
+                    t->moved = was;
+                    if(under > 0 && under != s){ vga_pointer_kind(PTR_ARROW); wm_bring(under); return -1; }
+                }
+            }
         }
         vga_pointer_kind(PTR_ARROW);
         return -1;

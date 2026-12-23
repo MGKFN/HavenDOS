@@ -2385,6 +2385,15 @@ int vga_wm_hit(int x, int y, int *slot, int *part)
     return p == WMP_CONTENT;
 }
 
+/* v0.9.20.3: whose window is DRAWN at a pixel, resize bands aside: the
+   band of the window in front lies over its neighbours. -1: no window. */
+int vga_wm_owner(int x, int y)
+{
+    if (!wm_is_on) return -1;
+    const wm_layer_t *L = &wm_L[wm_owner(x, y)];
+    return L->type == LT_WIN ? L->slot : -1;
+}
+
 /* For the mouse driver: is (x,y) in the CURRENT console's own content,
    and which of its cells? -1 when the window manager does not place the
    current console (it is off, or this is the desktop's grid). The cell

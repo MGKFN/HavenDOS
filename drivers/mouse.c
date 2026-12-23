@@ -711,6 +711,9 @@ void mouse_take_left(int *down, int *edge, uint32_t *seq, uint32_t *dbl)
     if(mouse_mine()){ *edge = mouse_btn_edge & 1; mouse_btn_edge = 0; }
 }
 
+/* v0.9.20.3: where the left button last went down, on the screen */
+void mouse_press_px(int *x, int *y){ *x = g_press_x; *y = g_press_y; }
+
 /* ── v0.9.15.21: THE VMWARE ABSOLUTE POINTER ─────────────────────────────
  * For the browser demo on techhavenstudios.com: v86 (and QEMU with
  * vmmouse, and VMware) answer the "backdoor" port 0x5658 with the

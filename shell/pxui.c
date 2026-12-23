@@ -21,6 +21,7 @@
 #include "../include/wm.h"
 #include "../include/vga.h"
 #include "../include/keys.h"
+#include "../include/uimouse.h"
 #include "../include/pit.h"
 #include "../include/string.h"
 
@@ -97,16 +98,30 @@ void pxui_present(void){ int a = px_canvas_active(); px_canvas_end(); vga_wm_pre
 void pxui_present_rect(prect_t r){ int a = px_canvas_active(); px_canvas_end(); vga_wm_present(r.x, r.y, r.w, r.h); if (a) px_canvas_begin(g_cv, g_w, g_h); }
 
 /* ── input ── */
-static int g_was_down, g_last_mx, g_last_my;
+extern void mouse_press_px(int *x, int *y);
+/* v0.9.20.3: one for each task. An app at work behind the one in front
+   polls too, and with one state for all it saw the button come up first:
+   the app in front never heard of it, and its button did nothing. */
+static struct { int was_down, was_right, last_mx, last_my, again, redraw; uint32_t last_poll, seen, down_seq; } g_p[8];
+static int slot_here(void);
 extern void mouse_take_left(int *down, int *edge, uint32_t *seq, uint32_t *dbl);
-static int g_take_wheel, g_was_right;
+static int g_take_wheel;
 void pxui_take_wheel(int on){ g_take_wheel = on; }
 void pxui_poll(pxui_in_t *in)
 {
-    int sx, sy, x, y, w, h, s, part;
+    int sx, sy, x, y, w, h, s, part, me = slot_here();
     memset(in, 0, sizeof *in);
     if (g_take_wheel) { extern int mouse_get_wheel(void); in->wheel = mouse_get_wheel(); }
-    in->key = keyboard_getchar();
+    /* v0.9.20.3: the layer that makes keys out of clicks for the text apps
+       (shell/uimouse.c) runs inside keyboard_getchar() and took every press
+       before it got here. It only showed in an app that draws slowly: a
+       click that was over before the next look was gone. */
+    {
+        int um = um_mode();
+        if (um & (UM_ZONES | UM_HINTS | UM_RIGHT)) um_set_mode(um & ~(UM_ZONES | UM_HINTS | UM_RIGHT));
+        in->key = keyboard_getchar();
+        um_set_mode(um);
+    }
     if (in->key == '\t') in->focus_next = kbd_shift() ? -1 : 1;
     mouse_get_px(&sx, &sy);
     if (vga_stage_on()) { x = 0; y = vga_stage_strip(); }
@@ -125,30 +140,37 @@ void pxui_poll(pxui_in_t *in)
        double click. Two presses between two polls come out as two: the
        second waits in `again` for the next poll. */
     {
-        static uint32_t last_poll, seen; static int again;
         uint32_t now = get_ticks(), seq, dbl;
         int down, edge;
         mouse_take_left(&down, &edge, &seq, &dbl);
-        if (now - last_poll > 500u) { edge = 0; again = 0; if (!down) seen = seq; }
-        last_poll = now;
+        if (now - g_p[me].last_poll > 500u) { edge = 0; g_p[me].again = 0; if (!down) g_p[me].seen = seq; }
+        g_p[me].last_poll = now;
         in->down = down;
-        in->released = !down && g_was_down;
-        if (in->in && seq != seen && (edge || (down && !g_was_down))) {
+        /* the press this app saw go down, not a later one somewhere else */
+        in->released = !down && g_p[me].was_down && g_p[me].down_seq == seq;
+        g_p[me].down_seq = seq;
+        if (in->in && seq != g_p[me].seen && (edge || (down && !g_p[me].was_down))) {
             in->pressed = 1;
-            if (dbl == seq) { if (seq - seen >= 2u) again = 1; else in->dbl = 1; }
-            seen = seq;
-            if (!down) in->released = 1;
-        } else if (again) {
-            again = 0;
+            if (dbl == seq) { if (seq - g_p[me].seen >= 2u) g_p[me].again = 1; else in->dbl = 1; }
+            g_p[me].seen = seq;
+            if (!down) {
+                in->released = 1;
+                /* the whole click is behind us: it was where it went down,
+                   not where the pointer has gone since */
+                mouse_press_px(&sx, &sy);
+                in->mx = sx - x; in->my = sy - y;
+            }
+        } else if (g_p[me].again) {
+            g_p[me].again = 0;
             if (in->in) { in->pressed = in->dbl = 1; if (!down) in->released = 1; }
         }
     }
     {
         int r = (mouse_buttons_raw() & 2) != 0;
-        in->right = r && !g_was_right && in->in;
-        g_was_right = r;
+        in->right = r && !g_p[me].was_right && in->in;
+        g_p[me].was_right = r;
     }
-    g_was_down = in->down;
+    g_p[me].was_down = in->down;
 }
 /* v0.9.19.7: draw once more although nobody touched anything: something
    else gave the app in task slot `s` new work (a file to open). */
@@ -173,17 +195,16 @@ static int wait_core(pxui_in_t *in, uint32_t until, int *out)
     /* v0.9.11: never wait with a canvas active. While this waits the
        kernel draws the pointer and repaints windows, and with the canvas
        on, all of that went into this app's buffer instead of the screen. */
-    int a = px_canvas_active();
-    static int redraw;
+    int a = px_canvas_active(), me = slot_here();
     px_canvas_end();
     /* v0.9.19.1: one more frame right after a click, key or wheel. Apps
        handle input while they draw, so whatever a click changed (the
        selected file, a toggle) was drawn only on the NEXT frame -- and
        that waited for the pointer to move. Return at once instead. */
-    if (redraw) {
-        redraw = 0;
+    if (g_p[me].redraw) {
+        g_p[me].redraw = 0;
         pxui_poll(in);
-        g_last_mx = in->mx; g_last_my = in->my;
+        g_p[me].last_mx = in->mx; g_p[me].last_my = in->my;
         if (a) px_canvas_begin(g_cv, g_w, g_h);
         return in->key;
     }
@@ -191,13 +212,13 @@ static int wait_core(pxui_in_t *in, uint32_t until, int *out)
         pxui_poll(in);
         if (g_wake >= 0 && task_current && g_wake == task_current()) { g_wake = -1; break; }
         if (job_news()) { in->bg = 1; break; }
-        if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_last_mx || in->my != g_last_my))) break;
-        if (in->in && (in->mx != g_last_mx || in->my != g_last_my)) break;     /* hover */
+        if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my))) break;
+        if (in->in && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my)) break;     /* hover */
         if (out && (int32_t)(get_ticks() - until) >= 0) { *out = 1; break; }
         kpoll_sleep_ms(8);
     }
-    g_last_mx = in->mx; g_last_my = in->my;
-    redraw = in->key >= 0 || in->pressed || in->released || in->wheel || in->right;
+    g_p[me].last_mx = in->mx; g_p[me].last_my = in->my;
+    g_p[me].redraw = in->key >= 0 || in->pressed || in->released || in->wheel || in->right;
     if (a) px_canvas_begin(g_cv, g_w, g_h);
     return in->key;
 }

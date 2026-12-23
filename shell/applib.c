@@ -833,6 +833,7 @@ static int unpack(const ce_t *c, const uint8_t *b, int n)
                 }
                 char fp[48]; app_dir(fp, c->id); strcat(fp, "/"); strcat(fp, name);
                 if (vfs_write(fp, (const char *)p, sz) != (int)sz) {
+                    char d[32]; app_dir(d, c->id); clear_dir(d, 1);      /* give back what half an app took */
                     strcpy(g_err, "Could not write the app's files (is the disk full?)."); return -1;
                 }
                 bg_breathe();

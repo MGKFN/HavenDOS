@@ -1413,6 +1413,8 @@ extern void     ip_to_str(uint32_t, char *);
 extern void     mac_to_str(const uint8_t *, char *);
 extern int      icmp_ping(uint32_t, uint16_t);
 extern int      udp_send(uint32_t,uint16_t,uint16_t,const void*,uint16_t);
+extern void *pmm_alloc_contig(uint32_t nblocks);
+extern void  pmm_free_contig(void *p, uint32_t nblocks);
 extern uint32_t dns_resolve(const char *);
 extern uint32_t net_get_dns(void);
 extern void     net_set_dns(uint32_t);
@@ -1673,19 +1675,24 @@ static void cmd_wget(const char *url, const char *outfile){
         if(!fname[0]) { strncpy(fname,"index.html",63); }
     }
 
+    /* v0.9.20.2: against the working directory, like every other command
+       (a leading '/' became part of the file's name on the live system, so
+       nothing found the file again); the whole download is held in memory
+       first, up to 64 MB instead of 512 KB; and it says so if the file
+       could not be written, where it said "Saved" before. */
+    char path[64];
+    make_path(path, fname);
     out_str("GET "); out_str(url); out_str("\n");
-    out_str("Saving to: "); out_str(fname); out_str("\n");
+    out_str("Saving to: /"); out_str(path[0]=='/' ? path+1 : path); out_str("\n");
 
-    /* v0.7.6: this used to declare a PRIVATE http_resp_t with a completely
-       different field order from include/http.h, then pass it through a
-       `void *` extern so the compiler could not object.  net/http.c read the
-       progress function pointer from 124 bytes past the end of this stack
-       object and called it. */
+    uint32_t mb = 64;
+    uint8_t *buf = 0;
+    while(mb && !(buf = (uint8_t *)pmm_alloc_contig(mb * 256))) mb /= 2;
+    if(!buf){ out_str("Error: not enough memory.\n"); return; }
     http_resp_t resp;
     memset(&resp, 0, sizeof(resp));
-    resp.body           = 0;
-    resp.body_max       = 0;
-    resp.file_path      = fname;
+    resp.body           = buf;
+    resp.body_max       = (int)(mb * 1048576);
     resp.follow_redirect= 1;
     resp.progress       = wget_progress;
 
@@ -1693,12 +1700,16 @@ static void cmd_wget(const char *url, const char *outfile){
     out_str("\n");
     if(status>=200&&status<300){
         char szb[16]; format_bytes(resp.body_len, szb);
-        out_str("Saved "); out_str(szb); out_str(" to "); out_str(fname); out_str("\n");
+        if(resp.body_len >= resp.body_max - 1) out_str("Error: the file is too big for the free memory.\n");
+        else if(vfs_write(path,(const char *)buf,(uint32_t)resp.body_len) != resp.body_len)
+            out_str("Error: could not write the file. Is there room, and does the folder exist?\n");
+        else { out_str("Saved "); out_str(szb); out_str("\n"); }
     } else if(status<0){
         out_str("Error: "); out_str(http_strerror(status)); out_str("\n");
     } else {
         out_str("HTTP "); out_int(status); out_str("\n");
     }
+    pmm_free_contig(buf, mb * 256);
 }
 
 static void cmd_curl(const char *url){

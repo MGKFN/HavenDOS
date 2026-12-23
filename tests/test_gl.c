@@ -259,6 +259,6 @@ int main(int argc, char **argv)
     ok(G->GetError(c) == GL_OUT_OF_MEMORY, "one app does not get all of the memory");
     G->destroy(c);
     ok(blocks == b1 - 2 && pages <= p1, "a context that ends gives everything back");
-    printf("test_gl: %d checks, %d failed\n", done, bad);
+    printf("%d/%d passed\n", done - bad, done);
     return bad != 0;
 }

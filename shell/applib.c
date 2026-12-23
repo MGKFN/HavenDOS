@@ -38,6 +38,8 @@
 #include "../include/version.h"
 #include "../include/kpoll.h"
 #include "../include/update_key.h"
+#include "../include/bgjob.h"
+#include "../include/task.h"
 #include "../third_party/monocypher/monocypher-ed25519.h"
 
 extern void *kmalloc(size_t size);
@@ -73,19 +75,8 @@ extern void  pmm_free_contig(void *p, uint32_t n);
 extern uint32_t boot_ms(void);
 extern int   nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap);
 
-/* One download or install at a time: `app` in a Terminal and the App
-   Library window share the catalogue, and a download lets other tasks run. */
-static uint32_t g_busy;
-extern int      task_current(void);
-extern uint32_t task_id(int slot);
-extern int      task_find_id(uint32_t id);
-static int busy_take(void)
-{
-    if (g_busy && g_busy != task_id(task_current()) + 1 && task_find_id(g_busy - 1) >= 0) return 0;
-    g_busy = task_id(task_current()) + 1;
-    return 1;
-}
-static void busy_give(void) { g_busy = 0; }
+extern void kpoll_sleep_ms(uint32_t ms);
+extern void notif_push(const char *msg);
 
 /* ── small helpers ──────────────────────────────────────────────── */
 
@@ -153,6 +144,7 @@ typedef struct {
     char id[12], regid[16], name[28], version[16], author[36], category[14], main[16], min[16];
     int  net, kind;
     char opens[32];          /* the file types it opens: "png bmp" */
+    int  icon;               /* its icon has been read */
 } inst_t;
 static inst_t g_in[MAXI];
 static int g_nin;            /* all of them; the firmware packages are last */
@@ -199,16 +191,23 @@ static void scan_cb(const char *name, int is_dir, uint32_t size)
     if (is_dir && g_scan_n < MAXI && applib_id_ok(name)) cpyn(g_scan_names[g_scan_n++], name, 12);
 }
 
-/* Reads APPS/ again; registers icons; tells the desktop. */
+/* Reads APPS/ again; registers icons; tells the desktop.
+   v0.9.20.2: an install in the background ends here while the desktop draws
+   Start from the same table. So the new table is made beside the old one,
+   nothing switches in between, and only the icons that changed are read. */
+static char g_fresh[12];     /* the app whose files are new: its icon too */
 void applib_scan(void)
 {
-    for (int i = 0; i < g_nin; i++) wm_icon_unregister(g_in[i].regid);
-    g_nin = 0; g_scan_n = 0;
+    inst_t *nw = (inst_t *)kmalloc(sizeof(inst_t) * MAXI);
+    if (!nw) return;
+    memset(nw, 0, sizeof(inst_t) * MAXI);
+    task_lock();
+    g_scan_n = 0;
     if (vfs_is_dir("APPS")) vfs_list_dir("APPS", scan_cb);
     char inf[1024];
-    g_nrun = 0;
+    int n_in = 0, n_run = 0;
     for (int pass = 0; pass < 2; pass++)
-    for (int k = 0; k < g_scan_n && g_nin < MAXI; k++) {
+    for (int k = 0; k < g_scan_n && n_in < MAXI; k++) {
         char p[48]; app_dir(p, g_scan_names[k]); strcat(p, "/APP.INF");
         int n = vfs_read(p, inf, sizeof inf - 1);
         if (n <= 0) continue;
@@ -216,7 +215,7 @@ void applib_scan(void)
         char kd[12]; inf_value(inf, "kind", kd, sizeof kd);
         int kind = !strcmp(kd, "native") ? K_NATIVE : !strcmp(kd, "firmware") ? K_FIRMWARE : K_PYTHON;
         if ((kind == K_FIRMWARE) != pass) continue;
-        inst_t *a = &g_in[g_nin];
+        inst_t *a = &nw[n_in];
         memset(a, 0, sizeof *a);
         a->kind = kind;
         inf_value(inf, "opens", a->opens, sizeof a->opens);
@@ -230,11 +229,23 @@ void applib_scan(void)
         inf_value(inf, "min", a->min, sizeof a->min);
         char nb[4]; inf_value(inf, "net", nb, sizeof nb); a->net = nb[0] == '1';
         if (!a->name[0] || !applib_file_ok(a->main)) continue;
-        register_icon(a->id, a->regid);
-        g_nin++;
-        if (!pass) g_nrun = g_nin;
+        n_in++;
+        if (!pass) n_run = n_in;
     }
+    for (int i = 0; i < g_nin; i++) {
+        int k = 0;
+        while (k < n_in && strcmp(nw[k].id, g_in[i].id)) k++;
+        if (k == n_in) wm_icon_unregister(g_in[i].regid);
+        else nw[k].icon = g_in[i].icon && strcmp(nw[k].id, g_fresh) && !strcmp(nw[k].version, g_in[i].version);
+    }
+    memcpy(g_in, nw, sizeof(inst_t) * MAXI);
+    g_nin = n_in; g_nrun = n_run;
+    for (int i = 0; i < g_nin; i++)
+        if (!g_in[i].icon) { g_in[i].icon = 1; register_icon(g_in[i].id, g_in[i].regid); }
+    g_fresh[0] = 0;
     if (desktop_apps_changed) desktop_apps_changed();
+    task_unlock();
+    kfree(nw);
 }
 
 int applib_count(void) { return g_nrun; }
@@ -284,6 +295,7 @@ static void out_hook(const char *s, int n)
     }
 }
 
+static int writing(const char *id);
 static void applib_run(int slot)
 {
     if (slot < 0 || slot >= g_nin) return;
@@ -291,6 +303,13 @@ static void applib_run(int slot)
     if (!pxui_begin()) {
         vga_clear(); vga_puts("App Library apps draw in pixels: open them from the desktop. Press a key.");
         keyboard_waitchar(); return;
+    }
+    if (writing(a.id)) {
+        static const char *const ok[] = { "Close" };
+        char title[48]; cat2(title, a.name, " is being updated", sizeof title);
+        pxui_dialog(title, "Its files are being replaced. Open it again in a moment.", ok, 1);
+        pxui_end();
+        return;
     }
     pxui_end();
     char root[32]; app_dir(root, a.id);
@@ -387,16 +406,64 @@ static void base_url(void)
     strcpy(g_base, CAT_DEFAULT);
 }
 
-/* v0.9.20: who shows how far a package download is, if anyone: the window
-   a bar, the `app` command its dots */
-static void (*g_show)(int cur, int total);
-static int   g_want;
+/* ── what is asked of the App Library ───────────────────────────────
+
+   v0.9.20.2. Kyan, 23 Dec: "i cant do smth else at the same time same for
+   app downloads". Everything that uses the internet here -- the catalogue,
+   the icons, the packages -- is done by one background job (kind BG_APPS,
+   include/bgjob.h) that works through what the window and the `app`
+   command ask for, and ends when there is nothing left. So the window is
+   never stuck, may be closed while a download goes on, and several apps
+   can be asked for: they come one after another. Only that job changes
+   g_c and unpacks a download, so nothing here needs a lock. */
+enum { Q_FREE, Q_WAIT, Q_LOAD, Q_WRITE, Q_DONE };
+typedef struct {
+    char id[12], name[28];
+    int  update, state, bad, pct, told;
+    uint32_t no;             /* their order */
+    char err[160];
+} req_t;
+#define QN 8
+static req_t    g_q[QN];
+static uint32_t g_qno;
+static req_t   *g_now;                       /* the one being downloaded */
+static uint32_t g_cat_asked, g_cat_done, g_cat_gen;     /* gen: g_c was filled anew */
+static int      g_cat_bad, g_cat_run;         /* run: it is being read now */
+static char     g_cat_err[160];
+static int      g_icons;                     /* a window wants the icons */
+
+/* the newest request for an app, or 0 */
+static req_t *q_find(const char *id)
+{
+    req_t *q = 0;
+    for (int i = 0; i < QN; i++)
+        if (g_q[i].state != Q_FREE && !strcmp(g_q[i].id, id) && (!q || g_q[i].no > q->no)) q = &g_q[i];
+    return q;
+}
+static req_t *q_active(const char *id) { req_t *q = q_find(id); return q && q->state != Q_DONE ? q : 0; }
+static int writing(const char *id) { req_t *q = q_active(id); return q && q->state == Q_WRITE; }
+
+static int g_want;           /* the size of the package that comes now */
 static void fetch_progress(int cur, int total)
 {
     static uint32_t last;
-    if (!g_show || !g_want || boot_ms() - last < 120) return;
+    if (!g_now || !g_want || boot_ms() - last < 120) return;
     last = boot_ms();
-    g_show(cur, total > 0 ? total : g_want);
+    if (total <= 0) total = g_want;
+    g_now->pct = (int)((uint32_t)cur / ((uint32_t)total / 100u + 1u));
+    bg_progress(g_now->pct);
+}
+
+/* SHA-512 of something big: the others get their turn in between */
+static void sha512_long(uint8_t out[64], const uint8_t *b, uint32_t n)
+{
+    crypto_sha512_ctx c;
+    crypto_sha512_init(&c);
+    for (uint32_t i = 0; i < n; i += 65536u) {
+        crypto_sha512_update(&c, b + i, n - i < 65536u ? n - i : 65536u);
+        bg_breathe();
+    }
+    crypto_sha512_final(&c, out);
 }
 
 /* body into buf (cap bytes); the length, or -1 with g_err set */
@@ -489,15 +556,7 @@ static void free_icons(void)
 }
 
 /* Download, check and read the catalogue. 0, or -1 with g_err. */
-static int load_catalog_(void);
 static int load_catalog(void)
-{
-    if (!busy_take()) { strcpy(g_err, "The App Library is busy with another download: try again when it is done."); return -1; }
-    int r = load_catalog_();
-    busy_give();
-    return r;
-}
-static int load_catalog_(void)
 {
     g_err[0] = 0;
     base_url();
@@ -532,38 +591,31 @@ static int load_catalog_(void)
         klog(KLOG_WARN, "applib: catalogue signature BAD (%d bytes from %s)", n, g_base);
         kfree(buf); return -1;
     }
-    /* good: only now does the list on screen give way to it */
-    free_icons(); g_nc = 0;
+    /* good: only now does the list on screen give way to it, all at once
+       (no disk or network until g_cat_gen says it is another list) */
+    uint32_t seen = read_serial();
+    free_icons(); g_nc = 0; g_cat_gen++;
     char *t = (char *)buf + SIGL;
     t[n] = 0;
     uint32_t serial;
     if (parse_catalog(t, &serial)) { kfree(buf); return -1; }
     kfree(buf);
-    uint32_t seen = read_serial();
     if (serial < seen) {
         klog_snprintf(g_err, sizeof g_err, "This catalogue (%u) is older than one already seen (%u), so it was not trusted.", serial, seen);
         g_nc = 0; return -1;
     }
+    g_loaded = 1;
     if (serial > seen) {
         char s[16]; utoa(serial, s, 10);
         if (!vfs_is_dir("APPS")) vfs_mkdir("APPS");
         vfs_write("APPS/SERIAL", s, (uint32_t)strlen(s));
     }
     klog(KLOG_INFO, "applib: catalogue %u: %d apps, signature good", serial, g_nc);
-    g_loaded = 1;
     return 0;
 }
 
 /* One icon a call, the next one not yet tried; 1 if it tried one. */
-static int load_next_icon_(void);
 static int load_next_icon(void)
-{
-    if (!busy_take()) return 0;
-    int r = load_next_icon_();
-    busy_give();
-    return r;
-}
-static int load_next_icon_(void)
 {
     for (int i = 0; i < g_nc; i++) {
         ce_t *c = &g_c[i];
@@ -673,7 +725,7 @@ static int fw_put(const char *name, const uint8_t *data, uint32_t n)
     if (!vfs_is_dir("/FIRMWARE")) vfs_mkdir("/FIRMWARE");
     fw_path(p, sizeof p, name, 0);
     if (vfs_write(p, (const char *)data, n) != (int)n) return -1;
-    crypto_sha512(h, data, n);
+    sha512_long(h, data, n);
     for (int i = 0; i < 64; i++) { hex[2 * i] = "0123456789abcdef"[h[i] >> 4]; hex[2 * i + 1] = "0123456789abcdef"[h[i] & 15]; }
     fw_path(p, sizeof p, name, 1);
     return vfs_write(p, hex, 128) == 128 ? 0 : -1;
@@ -685,7 +737,7 @@ int applib_firmware_ok(const char *path, const uint8_t *data, uint32_t n)
     const char *name = path;
     for (const char *q = path; *q; q++) if (*q == '/') name = q + 1;
     if (!fw_path(p, sizeof p, name, 1) || !vfs_exists(p) || vfs_read(p, hex, 129) < 128 || unhex(hex, w, 64)) return 0;
-    crypto_sha512(h, data, n);
+    sha512_long(h, data, n);
     return !same64(h, w);
 }
 static int is_fw_file(const char *name) { int l = (int)strlen(name); return l > 4 && !strcmp(name + l - 4, ".bin"); }
@@ -696,7 +748,7 @@ static int unpack(const ce_t *c, const uint8_t *b, int n);
 static int install(const ce_t *cat)
 {
     g_err[0] = 0;
-    ce_t *c = (ce_t *)kmalloc(sizeof *c);       /* a copy: another task may load a new catalogue */
+    ce_t *c = (ce_t *)kmalloc(sizeof *c);
     if (!c) { strcpy(g_err, "Not enough memory."); return -1; }
     *c = *cat;
     /* not kmalloc: a big app is more than the heap holds in one piece */
@@ -704,12 +756,10 @@ static int install(const ce_t *cat)
     uint8_t *b = (uint8_t *)pmm_alloc_contig(pages);
     int rc = -1;
     if (!b) strcpy(g_err, "Not enough memory for this app.");
-    else if (!busy_take()) strcpy(g_err, "The App Library is busy with another download: try again when it is done.");
     else {
         g_want = c->size;
         rc = install_(c, b);
         g_want = 0;
-        busy_give();
     }
     if (b) pmm_free_contig(b, pages);
     kfree(c);
@@ -720,13 +770,17 @@ static int install_(const ce_t *c, uint8_t *b)
     int n = fetch(c->pkg, b, c->size + 16);
     if (n < 0) return -1;
     uint8_t h[64];
-    crypto_sha512(h, b, (size_t)n);
+    sha512_long(h, b, (uint32_t)n);
     if (n != c->size || same64(h, c->sha)) {
         strcpy(g_err, "The download is not what the catalogue signed: not installed.");
         klog(KLOG_WARN, "applib: %s: package %d bytes, catalogue says %d, or SHA-512 differs", c->id, n, c->size);
         return -1;
     }
-    return unpack(c, b, n);
+    if (g_now) g_now->state = Q_WRITE;
+    bg_critical(1);                   /* no restart with half an app on the disk */
+    int rc = unpack(c, b, n);
+    bg_critical(0);
+    return rc;
 }
 
 /* b is the package, checked against the signed catalogue (or, for `app
@@ -765,18 +819,20 @@ static int unpack(const ce_t *c, const uint8_t *b, int n)
                 if (c->kind == K_FIRMWARE && is_fw_file(name)) {
                     if (fw_put(name, p, sz)) { strcpy(g_err, "Could not write to /FIRMWARE (is the disk full?)."); return -1; }
                     p += sz;
+                    bg_breathe();
                     continue;
                 }
                 char fp[48]; app_dir(fp, c->id); strcat(fp, "/"); strcat(fp, name);
                 if (vfs_write(fp, (const char *)p, sz) != (int)sz) {
                     strcpy(g_err, "Could not write the app's files (is the disk full?)."); return -1;
                 }
+                bg_breathe();
             }
             p += sz;
         }
         if (pass == 0 && (!files || !have_main)) { strcpy(g_err, "The package has no main file."); return -1; }
     }
-   
+    cpyn(g_fresh, c->id, sizeof g_fresh);
     if (write_inf(c)) { strcpy(g_err, "Could not write APP.INF."); return -1; }
     klog(KLOG_INFO, "applib: installed %s %s (%d files)", c->id, c->version, files);
     return 0;
@@ -799,6 +855,94 @@ static void uninstall(const char *id)
     clear_dir(d, 0);
     vfs_delete(d);
     klog(KLOG_INFO, "applib: removed %s", id);
+}
+
+/* ── the job ────────────────────────────────────────────────────── */
+
+static ce_t *cat_find(const char *id) { for (int i = 0; i < g_nc; i++) if (!strcmp(g_c[i].id, id)) return &g_c[i]; return 0; }
+
+static void do_request(req_t *q)
+{
+    char m[64];
+    cat2(m, q->update ? "Updating " : "Installing ", q->name, sizeof m);
+    bg_say(m);
+    q->state = Q_LOAD; q->pct = 0;
+    g_now = q;
+    ce_t *c = cat_find(q->id);
+    int bad = -1;
+    if (c) bad = install(c);
+    else strcpy(g_err, "It is no longer in the App Library.");
+    g_now = 0;
+    if (!bad) applib_scan();
+    cpyn(q->err, bad ? g_err[0] ? g_err : "Install failed" : "", sizeof q->err);
+    g_err[0] = 0;
+    q->bad = bad; q->state = Q_DONE;
+    cat2(m, q->name, bad ? q->update ? " was not updated" : " was not installed" : q->update ? " is up to date" : " is installed", sizeof m);
+    bg_say(m);
+    notif_push(m);
+}
+static int apps_fn(void *arg)
+{
+    (void)arg;
+    for (;;) {
+        if (g_cat_asked != g_cat_done) {
+            uint32_t w = g_cat_asked;
+            bg_say("Getting the App Library");
+            g_cat_run = 1;
+            g_cat_bad = load_catalog();
+            g_cat_run = 0;
+            cpyn(g_cat_err, g_err, sizeof g_cat_err);
+            g_err[0] = 0;
+            g_cat_done = w;
+            bg_say("");
+            continue;
+        }
+        req_t *q = 0;
+        for (int i = 0; i < QN; i++) if (g_q[i].state == Q_WAIT && (!q || g_q[i].no < q->no)) q = &g_q[i];
+        if (q) { do_request(q); continue; }
+        if (!g_icons || !load_next_icon()) return 0;
+        bg_say("Getting the icons");
+    }
+}
+/* The job, if it is not running. What it left half done, it crashed on. */
+static void apps_kick(void)
+{
+    if (bg_busy(BG_APPS)) return;
+    for (int i = 0; i < QN; i++)
+        if (g_q[i].state == Q_LOAD || g_q[i].state == Q_WRITE) {
+            g_q[i].state = Q_DONE; g_q[i].bad = -1;
+            strcpy(g_q[i].err, "The install stopped by an error: try again.");
+        }
+    g_now = 0; g_want = 0;
+    if (g_cat_run) {
+        g_cat_run = 0; g_cat_done = g_cat_asked; g_cat_bad = -1;
+        strcpy(g_cat_err, "The App Library could not be read.");
+    }
+    int work = g_cat_asked != g_cat_done;
+    for (int i = 0; i < QN; i++) work |= g_q[i].state == Q_WAIT;
+    for (int i = 0; i < g_nc && g_icons; i++) work |= !g_c[i].icst;
+    if (work) bg_start(BG_APPS, "The App Library", apps_fn, 0);
+}
+static uint32_t cat_ask(void)
+{
+    uint32_t n = g_cat_asked;
+    if (n == g_cat_done) n = ++g_cat_asked;
+    apps_kick();
+    return n;
+}
+/* Ask for an app. 0: too many are waiting. */
+static req_t *q_add(const char *id, const char *name, int update)
+{
+    req_t *q = q_active(id);
+    if (q) return q;
+    for (int i = 0; i < QN; i++)
+        if (g_q[i].state == Q_FREE || (g_q[i].state == Q_DONE && (!q || (q->state == Q_DONE && g_q[i].no < q->no)))) q = &g_q[i];
+    if (!q) return 0;
+    memset(q, 0, sizeof *q);
+    cpyn(q->id, id, sizeof q->id); cpyn(q->name, name, sizeof q->name);
+    q->update = update; q->no = ++g_qno; q->state = Q_WAIT;
+    apps_kick();
+    return q;
 }
 
 /* ── the window ─────────────────────────────────────────────────── */
@@ -863,33 +1007,6 @@ static int ci_contains(const char *h, const char *n)
     return 0;
 }
 
-static void status_frame(const char *msg)
-{
-    if (!pxui_begin()) return;
-    const pxui_theme_t *t = pxui_theme();
-    int W = pxui_w(), H = pxui_h(), lh = pxui_line_h();
-    prect_t r = { W / 2 - 220, H / 2 - lh * 2, 440, lh * 4 };
-    pxui_panel(r, t->panel);
-    pxui_text(r.x + 20, r.y + lh * 3 / 2, msg, t->text, t->panel, r.w - 40);
-    pxui_present();
-    pxui_end();
-}
-
-static char g_doing[80];
-static void window_progress(int cur, int total)
-{
-    if (!pxui_begin()) return;
-    const pxui_theme_t *t = pxui_theme();
-    int W = pxui_w(), H = pxui_h(), lh = pxui_line_h();
-    prect_t r = { W / 2 - 220, H / 2 - lh * 2, 440, lh * 4 };
-    pxui_panel(r, t->panel);
-    pxui_text(r.x + 20, r.y + lh * 3 / 4, g_doing, t->text, t->panel, r.w - 40);
-    prect_t b = { r.x + 20, r.y + lh * 5 / 2, r.w - 40, 10 };
-    pxui_progress(b, total > 0 ? (int)((uint32_t)cur / ((uint32_t)total / 100u + 1u)) : 0);
-    pxui_present();
-    pxui_end();
-}
-
 static int confirm(const char *title, const char *msg, const char *yes)
 {
     const char *b[2] = { yes, "Cancel" };
@@ -897,23 +1014,28 @@ static int confirm(const char *title, const char *msg, const char *yes)
     return r == 0;
 }
 
-static int do_install(ce_t *c, int is_update)
+static void do_install(const ce_t *c, int is_update)
 {
+    char id[12], name[28];                    /* the list may change while it is asked */
+    strcpy(id, c->id); strcpy(name, c->name);
     if (!is_update && c->net) {
-        char m[160]; cat2(m, c->name, " wants to use the internet. Its files stay in its own folder either way.", sizeof m);
-        if (!confirm("Install?", m, "Install")) return 0;
+        char m[160]; cat2(m, name, " wants to use the internet. Its files stay in its own folder either way.", sizeof m);
+        if (!confirm("Install?", m, "Install")) return;
     }
-    char s[80]; cat2(s, is_update ? "Updating " : "Installing ", c->name, sizeof s); strcat(s, "...");
-    status_frame(s);
-    strcpy(g_doing, s);
-    g_show = window_progress;
-    int bad = install(c);
-    g_show = 0;
-    if (bad) { toast_error(g_err[0] ? g_err : "Install failed"); return -1; }
-    applib_scan();
-    char m[64]; cat2(m, c->name, is_update ? " is up to date" : c->kind == K_FIRMWARE ? " is installed" : " is installed: it is in Start", sizeof m);
-    toast_success(m);
-    return 0;
+    if (!q_add(id, name, is_update)) toast_info("Eight apps are waiting already: try again when one is done.");
+}
+
+/* How far an app's download is, where its button was */
+static void draw_request(const req_t *q, prect_t r, uint32_t bg)
+{
+    const pxui_theme_t *t = pxui_theme();
+    char l[24]; int lh = pxui_line_h(), y = r.y + (r.h - lh - 12) / 2;
+    if (q->state == Q_LOAD) klog_snprintf(l, sizeof l, "%d %%", q->pct);
+    else strcpy(l, q->state == Q_WAIT ? "Waiting" : q->update ? "Updating" : "Installing");
+    pxui_text(r.x + (r.w - pxui_text_w(l)) / 2, y, l, t->muted, bg, r.w);
+    int pct = q->state == Q_LOAD ? q->pct : q->state == Q_WRITE ? 100 : 0, w = r.w * pct / 100;
+    px_round(r.x, y + lh + 6, r.w, 6, 3, t->border, bg);
+    if (w >= 6) px_round(r.x, y + lh + 6, w, 6, 3, t->accent, t->border);
 }
 
 void app_applib(void)
@@ -934,8 +1056,22 @@ void app_applib(void)
 #define RESTART { memset(&in, 0, sizeof in); in.key = -1; again = 1; continue; }
     char q[48] = ""; int qfocus = 0;
     pxui_take_wheel(1);
-    if (!g_loaded) { status_frame("Getting the App Library..."); load_catalog(); }
+    char sid[12] = "";                        /* the app of sel, if the list changes */
+    uint32_t gen = g_cat_gen, cat_seen;
+    pxui_watch_jobs(1);                       /* a frame whenever the job has news */
+    g_icons = 1;
+    if (!g_loaded) cat_ask(); else apps_kick();
+    cat_seen = g_loaded ? g_cat_done : g_cat_done + 1;
     for (;;) {
+        apps_kick();
+        if (gen != g_cat_gen) {
+            gen = g_cat_gen;
+            if (sel >= 0) { ce_t *c = cat_find(sid); sel = c ? (int)(c - g_c) : -1; }
+        }
+        for (int i = 0; i < QN; i++)
+            if (g_q[i].state == Q_DONE && !g_q[i].told) { g_q[i].told = 1; if (g_q[i].bad) toast_error(g_q[i].err); }
+        int cat_busy = g_cat_asked != g_cat_done;
+        if (!cat_busy && cat_seen != g_cat_done) { cat_seen = g_cat_done; if (g_cat_bad && g_loaded) toast_error(g_cat_err); }
         if (!pxui_begin()) break;
         const pxui_theme_t *t = pxui_theme();
         int W = pxui_w(), H = pxui_h(), lh = pxui_line_h(), pad = 20;
@@ -960,7 +1096,11 @@ void app_applib(void)
             pxui_text(tx, y + 4 + px_text_h(t->px * 2, 1) + 6 + lh + 4, line, t->muted, t->bg, W - tx - pad);
             /* the buttons */
             int k = inst_find(c->id), by = y + isz + 20, bx = pad, bw = 140, bh = lh + 16;
-            if (too_new(c)) {
+            req_t *rq = q_find(c->id);
+            if (rq && rq->state != Q_DONE) {
+                draw_request(rq, (prect_t){ bx, by, 2 * bw, bh }, t->bg);
+                pxui_text(bx + 2 * bw + 20, by + 8, "You can do something else meanwhile, or close this window.", t->muted, t->bg, W - pad - (bx + 2 * bw + 20));
+            } else if (too_new(c)) {
                 cat2(line, "Needs HavenDOS ", c->min, sizeof line); strcat(line, " or newer: update first (Updates app).");
                 pxui_text(bx, by + 8, line, t->danger, t->bg, W - 2 * pad);
             } else if (k < 0) {
@@ -980,13 +1120,18 @@ void app_applib(void)
                 prect_t d = { bx, by, bw, bh };
                 if (pxui_button(d, "Remove", 0, 1, &in)) {
                     pxui_end();
+                    char id[12]; strcpy(id, c->id);
                     char m[120]; cat2(m, "Remove ", c->name, sizeof m);
                     strcat(m, c->kind == K_FIRMWARE ? "? The hardware stops working until it is installed again." : " and the files it saved?");
-                    if (confirm("Remove app", m, "Remove")) { uninstall(c->id); applib_scan(); toast_info("Removed"); }
+                    if (confirm("Remove app", m, "Remove")) {
+                        if (q_active(id)) toast_info("It is being installed: remove it when that is done.");
+                        else { uninstall(id); applib_scan(); toast_info("Removed"); }
+                    }
                     RESTART
                 }
             }
             y = by + bh + 24;
+            if (rq && rq->state == Q_DONE && rq->bad) { pxui_text(pad, y, rq->err, t->danger, t->bg, W - 2 * pad); y += lh + 14; }
             if (c->kind != K_FIRMWARE) {
                 pxui_text_px(pad, y, "Permissions", t->px, 1, t->text, t->bg, W - 2 * pad); y += lh + 6;
                 pxui_text(pad, y, c->net ? "Uses the internet." : "No internet.", t->muted, t->bg, W - 2 * pad); y += lh + 2;
@@ -1019,18 +1164,19 @@ void app_applib(void)
             if (sr.x > tx + 12) pxui_textfield(sr, q, sizeof q, &qfocus, "Search", &in);
             if (g_loaded || g_nin) {
                 prect_t rr = { W - pad - 110, pad + 6, 110, lh + 14 };
-                if (pxui_button(rr, "Refresh", 0, 1, &in) || in.key == 0x13F /* F5 */) {
-                    pxui_end(); status_frame("Getting the App Library...");
-                    if (load_catalog()) toast_error(g_err);
-                    RESTART
+                if (pxui_button(rr, cat_busy ? "Loading" : "Refresh", 0, !cat_busy, &in) || (in.key == 0x13F /* F5 */ && !cat_busy)) {
+                    pxui_end(); cat_ask(); RESTART
                 }
             }
             int y0 = ty + lh + 14 + 20;
 
-            if (g_err[0] && !g_loaded) {
-                pxui_text(pad, y0, g_err, t->danger, t->bg, W - 2 * pad);
+            if (cat_busy && !g_loaded) {
+                pxui_text(pad, y0, "Getting the App Library...", t->muted, t->bg, W - 2 * pad);
+                y0 += lh + 20;
+            } else if (g_cat_bad && !g_loaded) {
+                pxui_text(pad, y0, g_cat_err, t->danger, t->bg, W - 2 * pad);
                 prect_t r = { pad, y0 + lh + 16, 120, lh + 14 };
-                if (pxui_button(r, "Try again", 1, 1, &in)) { pxui_end(); status_frame("Getting the App Library..."); load_catalog(); RESTART }
+                if (pxui_button(r, "Try again", 1, 1, &in)) { pxui_end(); cat_ask(); RESTART }
                 y0 += lh * 2 + 50;
             }
 
@@ -1113,7 +1259,7 @@ void app_applib(void)
             if (maxtop) by = bar.y + (bar.h - bh) * top / maxtop;
             if (in.my < y0) in.pressed = 0;                /* a card slid under the header is not there */
             px_canvas_clip(0, y0 - 3, W, H); g_blit_top = y0 - 3;
-            if (!qfocus && in.key == '\n' && nl && list[kf] < MAXC) { sel = list[kf]; pxui_end(); RESTART }
+            if (!qfocus && in.key == '\n' && nl && list[kf] < MAXC) { sel = list[kf]; strcpy(sid, g_c[sel].id); pxui_end(); RESTART }
             for (int j = top / (chh + gap) * cols; j < nl; j++) {
                 int col = j % cols, row = j / cols;
                 prect_t r = { pad + col * (cw + gap), y0 + row * (chh + gap) - top, cw, chh };
@@ -1144,13 +1290,15 @@ void app_applib(void)
                 }
                 prect_t b = { r.x + r.w - bw - 14, r.y + (r.h - (lh + 12)) / 2, bw, lh + 12 };
                 int used = 0;
+                req_t *rq = c ? q_active(c->id) : 0;
+                if (rq) { act = 0; draw_request(rq, b, cb); }
                 if (act && pxui_button(b, ACT[act], act != 3, 1, &in)) {
                     used = 1; pxui_end();
                     if (act == 3) desktop_open_app(g_in[k].regid);
                     else do_install(c, act == 2);
                     break;
                 }
-                if (!used && in.pressed && hov && c) { sel = list[j]; }
+                if (!used && in.pressed && hov && c) { sel = list[j]; strcpy(sid, c->id); }
                 else if (!used && in.pressed && hov && !c && k >= 0 && k < g_nrun) desktop_open_app(g_in[k].regid);
             }
             g_blit_top = 0;
@@ -1165,14 +1313,12 @@ void app_applib(void)
         }
         pxui_present();
         pxui_end();
-        /* after any input, one more frame at once, so what it changed shows;
-           icons arrive one a frame while nothing else happens */
+        /* after any input, one more frame at once, so what it changed shows */
         int glide = again == 2;
         int was = again || in.key >= 0 || in.pressed || in.released || in.wheel;
         again = 0;
         if (glide) kpoll_sleep_ms(8);
         if (was) pxui_poll(&in);
-        else if (g_loaded && load_next_icon()) pxui_poll(&in);
         else pxui_wait(&in);
         if (in.key == 0x1B) {
             if (chrome_take_close && chrome_take_close()) break;   /* the window's X */
@@ -1181,6 +1327,8 @@ void app_applib(void)
         }
     }
 #undef RESTART
+    g_icons = 0;                              /* a download goes on without the window */
+    pxui_watch_jobs(0);
     pxui_take_wheel(0);
 }
 
@@ -1190,12 +1338,6 @@ void applib_boot(void) { applib_scan(); }
 /* ── the `app` command ──────────────────────────────────────────── */
 
 extern int vga_cols(void);
-static int g_dots;
-static void dots_progress(int cur, int total)
-{
-    int d = total > 0 ? (int)((uint32_t)cur / ((uint32_t)total / 40u + 1u)) : 0;
-    while (g_dots < d && g_dots < 40) { vga_puts("."); g_dots++; }
-}
 static void put_row(const char *id, const char *name, const char *ver, const char *what)
 {
     char l[128]; int n = 0;
@@ -1210,19 +1352,36 @@ static void put_row(const char *id, const char *name, const char *ver, const cha
     if (max > 1) cpyn(l + n, what, max); else l[n] = 0;
     vga_puts(l); vga_puts("\n");
 }
-static ce_t *cat_find(const char *id) { for (int i = 0; i < g_nc; i++) if (!strcmp(g_c[i].id, id)) return &g_c[i]; return 0; }
-static int cmd_get(ce_t *c, int update)
+/* The job does it; this waits for it and shows how far it is, and every
+   other window works meanwhile. */
+static int cmd_get(const ce_t *c, int update)
 {
-    char name[28]; strcpy(name, c->name);
+    req_t *q = q_add(c->id, c->name, update);
+    if (!q) { vga_puts("Eight apps are waiting already: try again when one is done.\n"); return -1; }
+    uint32_t no = q->no;
+    char name[28]; strcpy(name, q->name);
     vga_puts(update ? "Updating " : "Installing "); vga_puts(name); vga_puts(" ");
-    g_dots = 0; g_show = dots_progress;
-    int bad = install(c);
-    g_show = 0;
+    for (int dots = 0; q->no == no && q->state != Q_DONE; ) {
+        for (; dots < q->pct * 40 / 100; dots++) vga_puts(".");
+        kpoll_sleep_ms(10);
+        apps_kick();
+    }
     vga_puts("\n");
-    if (bad) { vga_puts(g_err); vga_puts("\n"); return -1; }
-    applib_scan();
+    if (q->no == no && q->bad) { vga_puts(q->err); vga_puts("\n"); q->told = 1; return -1; }
     vga_puts(name); vga_puts(update ? " is up to date.\n" : " is installed.\n");
     return 0;
+}
+static int cmd_catalog(void)
+{
+    /* during a download the list that is there will do */
+    if (g_loaded && g_now) return 0;
+    uint32_t n = cat_ask();
+    while ((int32_t)(g_cat_done - n) < 0) {
+        kpoll_sleep_ms(10);
+        apps_kick();
+    }
+    if (g_cat_bad) { vga_puts(g_cat_err); vga_puts("\n"); }
+    return g_cat_bad;
 }
 
 /* `app add <file.hap>`: a package from a disk, made by sdk/hvbuild.py. It
@@ -1286,6 +1445,7 @@ static void cmd_add(const char *path)
         g_err[0] = 0;
         if (!ip || !applib_id_ok(c->id) || !c->name[0] || !applib_file_ok(c->main)) vga_puts("That is not a package made with the HavenDOS SDK.\n");
         else if (too_new(c)) { vga_puts("It needs HavenDOS "); vga_puts(c->min); vga_puts(".\n"); }
+        else if (q_active(c->id)) vga_puts("That app is being installed: try again when it is done.\n");
         else {
             vga_puts(c->name); vga_puts(" "); vga_puts(c->version); vga_puts(" by "); vga_puts(c->author);
             vga_puts("\nNobody checked this package. ");
@@ -1336,6 +1496,7 @@ void app_shell_cmd(const char *verb, const char *arg)
     int k = arg[0] ? inst_find(arg) : -1;
     if (!strcmp(verb, "remove")) {
         if (k < 0) { vga_puts("That app is not installed: `app` lists the ones that are.\n"); return; }
+        if (q_active(arg)) { vga_puts("That app is being installed: remove it when that is done.\n"); return; }
         char name[28]; strcpy(name, g_in[k].name);
         uninstall(arg); applib_scan();
         vga_puts(name); vga_puts(" is removed.\n");
@@ -1354,7 +1515,7 @@ void app_shell_cmd(const char *verb, const char *arg)
                  "app add <file.hap>  a package from a disk\n");
         return;
     }
-    if (load_catalog()) { vga_puts(g_err); vga_puts("\n"); return; }
+    if (cmd_catalog()) return;
     if (ls || se) {
         int shown = 0;
         for (int i = 0; i < g_nc; i++) {

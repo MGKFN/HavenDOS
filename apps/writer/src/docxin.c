@@ -23,7 +23,14 @@
 #include "stb/stb_image.h"
 #pragma GCC diagnostic pop
 
-typedef struct { doc_t *d; xdoc_t rels; int wrap; int in_del; } rd_t;     /* rels: of the part being read */
+typedef struct { doc_t *d; xdoc_t rels; int wrap; const pf_t *cellpf; } rd_t;     /* rels: of the part being read; cellpf: what the table's style says of paragraphs */
+
+/* the styles of tables: only their lines and the spacing of their text */
+typedef struct { char id[40], based[40]; int lines; pf_t pf; const xn_t *ppr; } tstyle_t;
+static tstyle_t g_ts[120];
+static int      g_nts;
+static pf_t     g_defpf;                 /* the document's defaults */
+static tstyle_t *tstyle(const char *id) { for (int i = 0; i < g_nts; i++) if (!strcmp(g_ts[i].id, id)) return &g_ts[i]; return 0; }
 
 static uint32_t color(const char *v, uint32_t none)
 {
@@ -111,6 +118,7 @@ static void ppr(doc_t *d, const xn_t *x, pf_t *f, int keep)
                 }
                 f->tabs = (int16_t)d_tabs(d, &t);
             }
+            if (xml_is(k, "w:pBdr")) f->bdr = (int16_t)d_str(d, k->s, (size_t)(k->e - k->s));
             if (xml_is(k, "w:shd")) { xml_attr(k, "w:fill", v, sizeof v); f->shade = v[0] && strcmp(v, "auto") ? 0x01000000u | color(v, 0) : 0; }
             if (keep) xml_raw(k, &ex);
         }
@@ -191,6 +199,7 @@ static void styles(doc_t *d, const char *name)
     xdoc_t x;
     char *t = part(d, name, &x), v[60];
     cf_t cd; pf_t pd;
+    g_nts = 0;
     memset(&cd, 0, sizeof cd); memset(&pd, 0, sizeof pd);
     cd.color = AUTO; cd.size = 20; cd.font = (int16_t)d_str(d, "Times New Roman", 15); pd.line = 240;
     xn_t *df = xml_kid(x.root, "w:docDefaults");
@@ -199,7 +208,18 @@ static void styles(doc_t *d, const char *name)
     for (xn_t *k = xml_kid(x.root, "w:style"); k; k = xml_next(k, "w:style")) {
         xml_attr(k, "w:type", v, sizeof v);
         int kind = !strcmp(v, "paragraph") ? 0 : !strcmp(v, "character") ? 1 : 2;
-        if (kind == 2) continue;
+        if (kind == 2) {
+            if (strcmp(v, "table") || g_nts == 120) continue;
+            tstyle_t *q = &g_ts[g_nts++];
+            memset(q, 0, sizeof *q);
+            xml_attr(k, "w:styleId", q->id, sizeof q->id);
+            xml_attr(xml_kid(k, "w:basedOn"), "w:val", q->based, sizeof q->based);
+            xn_t *b = xml_kid(xml_kid(k, "w:tblPr"), "w:tblBorders"), *b1 = xml_kid(b, "w:insideH");
+            if (!b1) b1 = xml_kid(b, "w:top");
+            q->lines = b1 ? (xml_attr(b1, "w:val", v, sizeof v), strcmp(v, "none") && strcmp(v, "nil")) : -1;
+            q->ppr = xml_kid(k, "w:pPr");
+            continue;
+        }
         if (d->nst >= d->cst) { int c = d->cst ? d->cst * 2 : 64; style_t *q = realloc(d->st, sizeof *q * (size_t)c); if (!q) break; d->st = q; d->cst = c; }
         style_t *s = &d->st[d->nst];
         memset(s, 0, sizeof *s);
@@ -211,6 +231,15 @@ static void styles(doc_t *d, const char *name)
         d->nst++;
     }
     for (int i = 0; i < d->nst; i++) resolve(d, i, &cd, &pd, 0);
+    g_defpf = pd;
+    for (int i = 0; i < g_nts; i++) {
+        const tstyle_t *up[8] = { &g_ts[i] };
+        int n = 1;
+        while (n < 8 && up[n - 1]->based[0] && (up[n] = tstyle(up[n - 1]->based))) { if (g_ts[i].lines < 0) g_ts[i].lines = up[n]->lines; n++; }
+        g_ts[i].pf = pd;
+        while (n--) ppr(d, up[n]->ppr, &g_ts[i].pf, 0);
+        if (g_ts[i].lines < 0) g_ts[i].lines = 0;
+    }
     for (int i = 0; i < d->nst; i++) d->st[i].x = 0;
     /* the first one must be the default paragraph style: paragraphs without a name use it */
     for (int i = 1; i < d->nst; i++) if (d->st[i].dflt && !d->st[i].kind) {
@@ -321,6 +350,7 @@ int add_image(doc_t *d, uint8_t *data, size_t n)
 }
 
 /* ── the text ── */
+static int g_old;
 static xn_t *deep(xn_t *x, const char *name)
 {
     if (!x) return 0;
@@ -474,6 +504,11 @@ static para_t *paragraph(rd_t *r, xn_t *x, const char *from)
     int num = np ? t.num : snum, lvl = np ? t.lvl : p->pf.lvl;
     if (num) for (int i = 0; i < d->nnu; i++) if (d->nu[i].id == num) { lvl_t *l = &d->ab[d->nu[i].abs].l[lvl]; if (np || !p->pf.left) { p->pf.left = l->left; p->pf.first = l->first; } }
     (void)ind;
+    if (r->cellpf) {                                      /* a table's style goes over the defaults, and under all the rest */
+        if (p->pf.after == g_defpf.after) p->pf.after = r->cellpf->after;
+        if (p->pf.before == g_defpf.before) p->pf.before = r->cellpf->before;
+        if (p->pf.line == g_defpf.line && p->pf.lrule == g_defpf.lrule) { p->pf.line = r->cellpf->line; p->pf.lrule = r->cellpf->lrule; }
+    }
     ppr(d, pr, &p->pf, 1);
     cf_t f = d->st[s].cf;
     rpr(d, xml_kid(pr, "w:rPr"), &f, 0);
@@ -499,7 +534,9 @@ static void table(rd_t *r, xn_t *x, para_t ***l, int *n, int *cap, const char *f
     /* lines: when it says so, or its style is any but the plain one */
     xn_t *bo = xml_kid(pr, "w:tblBorders");
     if (bo) { xml_attr(xml_kid(bo, "w:insideH") ? xml_kid(bo, "w:insideH") : xml_kid(bo, "w:top"), "w:val", v, sizeof v); t.lines = v[0] && strcmp(v, "none") && strcmp(v, "nil"); }
-    else if (xml_attr(xml_kid(pr, "w:tblStyle"), "w:val", v, sizeof v)) t.lines = strcmp(v, "TableNormal") && strcmp(v, "Standaardtabel");
+    tstyle_t *ts = xml_attr(xml_kid(pr, "w:tblStyle"), "w:val", v, sizeof v) ? tstyle(v) : 0;
+    if (!bo && ts) t.lines = ts->lines;
+    if (g_old) t.x -= 108;                                 /* before Word 2013 the text lined up with the margin, not the line */
     t.nrow = nr; t.r = rows; t.col = col;
     nr = 0;
     int widest = 0;
@@ -527,6 +564,7 @@ static void table(rd_t *r, xn_t *x, para_t ***l, int *n, int *cap, const char *f
     if (widest > 64) widest = 64;
     while (t.ncol < widest) { col[t.ncol] = t.ncol ? col[t.ncol - 1] : (d->pw - d->ml - d->mr) / widest; t.ncol++; }   /* no grid, or one too short */
     int id = d_table(d, &t) + 1, made = 0;
+    r->cellpf = ts ? &ts->pf : 0;
     nr = 0;
     for (xn_t *q = xml_kid(x, "w:tr"); q; q = xml_next(q, "w:tr"), nr++) {
         int nc = 0;
@@ -539,6 +577,7 @@ static void table(rd_t *r, xn_t *x, para_t ***l, int *n, int *cap, const char *f
     }
     for (int i = 0; i < t.nrow; i++) free(rows[i].c);
     free(rows);
+    r->cellpf = 0;
     (void)made;
 }
 static void blocks(rd_t *r, xn_t *k, para_t ***l, int *n, int *cap, int tbl, int row, int cell, const char *from)
@@ -633,6 +672,12 @@ doc_t *docx_read(uint8_t *file, size_t n, char *why, int cap)
     char *st = part(d, name, &tmp);
     d->deftab = (int)xml_int(xml_kid(tmp.root, "w:defaultTabStop"), "w:val", 720);
     if (d->deftab < 100) d->deftab = 720;
+    d->sumgap = xml_on(xml_kid(xml_kid(tmp.root, "w:compat"), "w:doNotUseHTMLParagraphAutoSpacing"));
+    g_old = 1;
+    for (xn_t *k = xml_kid(xml_kid(tmp.root, "w:compat"), "w:compatSetting"); k; k = xml_next(k, "w:compatSetting")) {
+        char v[40];
+        if (xml_attr(k, "w:name", v, sizeof v) && !strcmp(v, "compatibilityMode") && xml_int(k, "w:val", 0) >= 15) g_old = 0;
+    }
     xml_free(&tmp); free(st);
 
     d->pre = strndup(x.text, (size_t)(x.root->open_end - x.text));

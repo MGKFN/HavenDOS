@@ -93,6 +93,7 @@ int para_ins(para_t *p, int at, const ch_t *t, int n)
 }
 void para_del(para_t *p, int at, int n)
 {
+    if (n <= 0) return;
     memmove(p->t + at, p->t + at + n, sizeof(ch_t) * (size_t)(p->n - at - n));
     p->n -= n; p->wide = 0;
 }
@@ -107,7 +108,7 @@ static void ins(doc_t *d, int at, para_t *p) { list_ins(&d->p, &d->n, &d->cap, a
 static void del(doc_t *d, int at, int n)
 {
     for (int i = 0; i < n; i++) para_free(d->p[at + i]);
-    memmove(d->p + at, d->p + at + n, sizeof(para_t *) * (size_t)(d->n - at - n));
+    if (d->n > at + n) memmove(d->p + at, d->p + at + n, sizeof(para_t *) * (size_t)(d->n - at - n));
     d->n -= n;
 }
 
@@ -177,7 +178,7 @@ void doc_free(doc_t *d)
     for (int i = 0; i < d->nim; i++) { free(d->im[i].data); hv_image_free(d->im[i].im); hv_image_free(d->im[i].small); }
     for (int i = 0; i < d->ntb; i++) { for (int r = 0; r < d->tb[i].nrow; r++) free(d->tb[i].r[r].c); free(d->tb[i].r); free(d->tb[i].col); }
     if (d->haszip) zip_close(&d->z);
-    free(d->p); free(d->cf); free(d->s); free(d->st); free(d->ob); free(d->im); free(d->tb); free(d->ab); free(d->nu); free(d->ts); free(d->pre); free(d->sect);
+    free(d->p); free(d->cf); free(d->s); free(d->st); free(d->ob); free(d->im); free(d->tb); free(d->ab); free(d->nu); free(d->ts); free(d->pre); free(d->sect); free(d->looks);
     free(d);
 }
 
@@ -364,6 +365,7 @@ void type_text(doc_t *d, const ch_t *t, int n, int typing)
 }
 void type_paras(doc_t *d, para_t **l, int n) { replace(d, l, n, 1, 0); }
 
+static void unlist(doc_t *d, para_t *p);
 void key_enter(doc_t *d)
 {
     if (has_sel(d)) sel_delete(d);
@@ -378,7 +380,7 @@ void key_enter(doc_t *d)
     if (p->pf.num && !p->n) {                          /* Enter on an empty item ends the list */
         edit_begin(d, d->c.p, 1);
         if (p->pf.lvl) { p->pf.lvl--; }
-        else { p->pf.num = 0; p->pf.left = 0; p->pf.first = 0; }
+        else unlist(d, p);
         edit_end(d, 1, 0);
         return;
     }
@@ -400,6 +402,12 @@ void key_enter(doc_t *d)
     d->c.p++; d->c.i = 0; d->a = d->c;
     edit_end(d, 2, 0);
     g_next_fmt = -1;
+}
+/* out of its list: the bullet, the indent and the style that lists have */
+static void unlist(doc_t *d, para_t *p)
+{
+    p->pf.num = 0; p->pf.lvl = 0; p->pf.first = 0; p->pf.left = 0;
+    if (!strcasecmp(d->st[p->pf.style].name, "List Paragraph")) for (int i = 0; i < d->nst; i++) if (d->st[i].dflt && !d->st[i].kind) { to_style(d, p, i); break; }
 }
 static void join_next(doc_t *d, int k)                  /* paragraph k + 1 goes on in k */
 {
@@ -499,7 +507,7 @@ static uint16_t restyle(doc_t *d, uint16_t fi, const cf_t *o, const cf_t *n)
     if (f.size == o->size) f.size = n->size;
     return (uint16_t)d_cf(d, &f);
 }
-static void style_one(doc_t *d, para_t *p, int s)
+void to_style(doc_t *d, para_t *p, int s)
 {
     cf_t o = d->st[p->pf.style].cf, n = d->st[s].cf;
     int16_t extra = p->pf.extra, num = p->pf.num; uint8_t lvl = p->pf.lvl;
@@ -509,7 +517,7 @@ static void style_one(doc_t *d, para_t *p, int s)
     p->pf = d->st[s].pf; p->pf.style = (int16_t)s; p->pf.extra = extra;
     if (num && !p->pf.num) { p->pf.num = num; p->pf.lvl = lvl; p->pf.left = left; p->pf.first = first; }
 }
-void set_style(doc_t *d, int s) { set_paras(d, style_one, s); g_next_fmt = -1; }
+void set_style(doc_t *d, int s) { set_paras(d, to_style, s); g_next_fmt = -1; }
 
 /* ── tables ── */
 void tbl_insert(doc_t *d, int rows, int cols)
@@ -602,7 +610,7 @@ void tbl_op(doc_t *d, int op)
             if (!c) oom();
             r->c = c;
             if (op == T_DEL_COL) { memmove(c + cell, c + cell + 1, sizeof *c * (size_t)(r->n - cell - 1)); r->n--; }
-            else { memmove(c + at + 1, c + at, sizeof *c * (size_t)(r->n - at)); r->n++; }
+            else { cell_t like = c[cell]; memmove(c + at + 1, c + at, sizeof *c * (size_t)(r->n - at)); c[at] = like; r->n++; }
             for (int j = 0; j < r->n; j++) c[j].w = col[j];
         }
     }

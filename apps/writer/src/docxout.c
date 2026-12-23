@@ -197,7 +197,11 @@ static void blocks_out(doc_t *d, para_t **l, int n, sb_t *o)
             for (int c = 0; c < t->r[r].n; c++) {
                 const cell_t *e = &t->r[r].c[c];
                 sb_puts(o, "<w:tc>");
-                if (e->pr) sb_puts(o, d->s[e->pr]); else sb_printf(o, "<w:tcPr><w:tcW w:w=\"%d\" w:type=\"dxa\"/></w:tcPr>", e->w);
+                if (e->pr) {                               /* as it was, but as wide as it is now */
+                    const char *q = d->s[e->pr], *w = strstr(q, "<w:tcW "), *z = w ? strchr(w, '>') : 0;
+                    if (z && e->w > 0 && !strstr(q, "w:type=\"pct\"")) { sb_add(o, q, (size_t)(w - q)); sb_printf(o, "<w:tcW w:w=\"%d\" w:type=\"dxa\"/>", e->w); sb_puts(o, z[-1] == '/' ? z + 1 : strstr(z, "</w:tcW>") ? strstr(z, "</w:tcW>") + 8 : z + 1); }
+                    else sb_puts(o, q);
+                } else sb_printf(o, "<w:tcPr><w:tcW w:w=\"%d\" w:type=\"dxa\"/></w:tcPr>", e->w);
                 int any = 0;
                 while (i < n && l[i]->tbl == id && l[i]->row == r && l[i]->cell == c) { any = !l[i]->raw; para_out(d, l[i++], o); }
                 if (!any) sb_puts(o, "<w:p/>");          /* a cell ends with a paragraph, always */
@@ -220,8 +224,9 @@ static int insert(doc_t *d, const char *name, const char *empty, const char *wha
     sb_t b = { 0 };
     if (!t) { t = strdup(empty); if (!t) return 0; }
     char *e = before ? strstr(t, before) : 0;
-    if (!e) { e = strrchr(t, '<'); }
-    if (e && !strncmp(e, "<", 1) && e[1] != '/' && strrchr(t, '/') > e) {      /* <Relationships .../>: it has no end tag yet */
+    int end = !e;
+    if (end) e = strrchr(t, '<');
+    if (e && end && e[1] != '/' && strrchr(t, '/') > e) {      /* <Relationships .../>: it has no end tag yet */
         char *sl = strrchr(e, '/');
         sb_add(&b, t, (size_t)(sl - t)); sb_putc(&b, '>'); sb_puts(&b, what);
         sb_puts(&b, "</"); sb_add(&b, e + 1, strcspn(e + 1, " />")); sb_putc(&b, '>');
@@ -393,11 +398,15 @@ static void sect_out(doc_t *d, sb_t *o)
     for (int k = 0; k < 2; k++) if (d->hfnew[k]) {            /* a header or footer made here */
         sb_t b = { 0 };
         const char *tag = k ? "ftr" : "hdr", *word = k ? "footer" : "header";
-        for (int c = 1; c < 1000; c++) { snprintf(file, sizeof file, "%s%d.xml", word, c); folder(d, file, part, sizeof part); if (zip_find(&d->z, part) < 0) break; }
+        int own = d->hfpart[k][0] && zip_find(&d->z, d->hfpart[k]) >= 0;      /* the document's own one is written over */
+        if (own) strcpy(part, d->hfpart[k]);
+        else for (int c = 1; c < 1000; c++) { snprintf(file, sizeof file, "%s%d.xml", word, c); folder(d, file, part, sizeof part); if (zip_find(&d->z, part) < 0) break; }
         sb_printf(&b, "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n<w:%s %s>", tag, NS);
         blocks_out(d, d->hf[k], d->nhf[k], &b);
         sb_printf(&b, "</w:%s>", tag);
         put_sb(d, part, &b);
+        d->hfnew[k] = 0;
+        if (own) continue;
         override(d, part, word); add_rel(d, word, file, rid, sizeof rid);
         size_t l = strlen(refs);
         snprintf(refs + l, sizeof refs - l, "<w:%sReference xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" w:type=\"default\" r:id=\"%s\"/>", word, rid);

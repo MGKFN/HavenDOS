@@ -36,7 +36,7 @@ typedef struct {                     /* a character's format */
 } cf_t;
 typedef struct {                     /* a paragraph's */
     int16_t  style, num, extra, tabs;
-    uint8_t  align, lvl, lrule, keepnext, pagebefore, tight, pad[2];  /* align: 0 left 1 centre 2 right 3 both; lrule: 0 times, 1 exactly, 2 at least */
+    uint8_t  align, lvl, lrule, keepnext, pagebefore, tight, pad; int16_t bdr, pad2;  /* bdr: <w:pBdr>, lines around it; align: 0 left 1 centre 2 right 3 both; lrule: 0 times, 1 exactly, 2 at least */
     int32_t  left, right, first, before, after, line;                 /* line: 240 is single */
     uint32_t shade;                  /* like mark */
 } pf_t;
@@ -82,6 +82,7 @@ typedef struct {
     num_t  *nu; int nnu;
     tabs_t *ts; int nts;
     int     pw, ph, ml, mr, mt, mb, mhead, mfoot, titlepg, deftab;    /* the paper, twips */
+    int     sumgap;                  /* the space between paragraphs: both added (old documents), not the larger */
     para_t **hf[4]; int nhf[4]; char hfpart[4][64];                   /* header, footer, and those of the first page */
     int     hfnew[4];                /* made here: written when saving */
     zip_t   z; int haszip;
@@ -89,8 +90,9 @@ typedef struct {
     char    major[40], minor[40];
     int     lost;                    /* things in it that are kept but not shown */
     /* the layout */
-    int     npages, body0, body1;    /* where the text may stand on a page */
+    int     npages, hfh[4];          /* how high the headers and footers are */
     int     laid;
+    void   *looks; int nlooks;       /* layout.c: formats, worked out */
     /* editing */
     undo_t  un[300]; int nun, cun;   /* done: 0..cun, undone: cun..nun */
     pos_t   c, a;                    /* the caret, and where the selection began */
@@ -139,6 +141,7 @@ void   set_chars(doc_t *d, cfn_t fn, int v);
 typedef void (*pfn_t)(doc_t *d, para_t *p, int v);
 void   set_paras(doc_t *d, pfn_t fn, int v);
 void   set_style(doc_t *d, int style);
+void   to_style(doc_t *d, para_t *p, int style);
 void   tbl_insert(doc_t *d, int rows, int cols);
 enum { T_ROW_ABOVE, T_ROW_BELOW, T_COL_LEFT, T_COL_RIGHT, T_DEL_ROW, T_DEL_COL, T_DEL };
 void   tbl_op(doc_t *d, int op);
@@ -156,13 +159,13 @@ hv_image *img_get(doc_t *d, int k);                                   /* its pix
 
 /* layout.c */
 void   layout(doc_t *d);
-int    lay_page_top(const doc_t *d, int page);
 typedef struct { doc_t *d; view_t v; double z; int ox, oy, focus, caret; uint32_t sel; } draw_t;   /* z: pixels a layout unit; ox oy: page 0's corner */
 int    page_y(const draw_t *g, int page);                             /* in pixels */
 void   draw_pages(draw_t *g);
 void   doc_pdf(doc_t *d, sb_t *out, const char *title);
 pos_t  pos_at(draw_t *g, int x, int y);
 int    caret_at(doc_t *d, pos_t c, int *page, int *x, int *y, int *h);   /* layout units on the page */
+int    obj_rect(draw_t *g, pos_t c, int *x, int *y, int *w, int *h);     /* the picture at c, in the window; 0: no picture */
 int    line_of(const para_t *p, int i);
 int    char_x(doc_t *d, const para_t *p, const line_t *l, int i);
 int    pos_on_line(doc_t *d, const para_t *p, int ln, int x);

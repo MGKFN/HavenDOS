@@ -946,27 +946,26 @@ static int page_wifi(int k, int *sel){
 #include "../include/bthost.h"
 extern int  bt_up(void);
 extern int  bt_seen(void);
-extern int  bt_turn_on(void (*line)(const char *s));
-extern int  bt_scan(int secs, void (*line)(const char *s));
 extern int  bt_found_count(void);
 extern int  bt_found_text(int i, char *name, int cap, const char **kind, int *rssi);
-extern void bt_pump(void);
-extern uint32_t get_ticks(void);
 static int g_bscanned;
-/* the pump by hand while this page waits: a pairing is a dozen
-   messages back and forth, each answered from bt_pump() */
-static int bt_wait_pairing(void){
-    uint32_t seq0 = 0, t0 = get_ticks();
-    bthost_message(&seq0);
-    while(bthost_pair_state() == 0 && get_ticks() - t0 < 5000u){
-        bt_pump();
-        uint32_t seq; const char *m = bthost_message(&seq);
-        if(seq != seq0){ wifi_line(m); seq0 = seq; }
-        sleep_ms(10);
+/* v0.9.20.2: turning on, searching and pairing are background jobs
+   (shell/netjobs.c); this is their news, as wifi_news() is Wi-Fi's */
+static int g_bmine;
+static void bt_news(int *sel){
+    if(bg_busy(BG_BT)){ const char *l=bg_status(BG_BT); say(VGA_WHITE,l[0]?l:"Working..."); return; }
+    if(!g_bmine) return;
+    g_bmine=0;
+    int r=bg_result(BG_BT), what=bt_job_what();
+    if(what==BJ_ON && r==0) say(VGA_LIGHT_GREEN,"Bluetooth is on. Search for devices below.");
+    else if(what==BJ_SCAN && r>0){ g_bscanned=1; *sel=2; say(VGA_LIGHT_GREEN,"Choose a device and press Enter to pair it."); }
+    else {
+        if(what==BJ_SCAN) g_bscanned = r==0;
+        say(what==BJ_PAIR && r==0 ? VGA_LIGHT_GREEN : VGA_YELLOW, bt_job_text());
     }
-    return bthost_pair_state();
 }
 static int page_bt(int k, int *sel){
+    bt_news(sel);
     int seen = bt_seen(), up = bt_up();
     int nf = g_bscanned && up ? bt_found_count() : 0;
     int np = bthost_count();
@@ -978,25 +977,14 @@ static int page_bt(int k, int *sel){
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<nrows-1) (*sel)++;
     else if(seen && (k=='\n'||k=='\r')){
+        int go=-1;
         if(*sel==0){
             if(up) say(VGA_WHITE,"Bluetooth is on.");
-            else { wifi_line("Turning Bluetooth on ..."); if(bt_turn_on(wifi_line)==0) say(VGA_LIGHT_GREEN,"Bluetooth is on. Search for devices below.");
-                   else say(VGA_YELLOW,g_wline); }
+            else go=bt_job(BJ_ON,0);
         } else if(*sel==1){
-            if(!up){ wifi_line("Turning Bluetooth on ..."); if(bt_turn_on(wifi_line)!=0){ say(VGA_YELLOW,g_wline); return 1; } }
-            wifi_line("Searching for 8 seconds: put the mouse or keyboard in pairing mode ...");
-            g_bscanned = bt_scan(8, wifi_line) >= 0;
-            say(VGA_LIGHT_GREEN, bt_found_count() ? "Choose a device and press Enter to pair it." : "Nothing found. Is it in pairing mode, and close by?");
-            *sel = bt_found_count() ? 2 : 1;
+            go=bt_job(BJ_SCAN,8);                 /* turns it on first */
         } else if(*sel<2+shown){
-            int r = bt_pair_found(*sel-2);
-            if(r==-4) say(VGA_YELLOW,"Bluetooth headphones come in the next update. Mice and keyboards work now.");
-            else if(r<0){ uint32_t q; const char *m=bthost_message(&q); say(VGA_YELLOW, r==-3 && m[0] ? m : "Could not start pairing."); }
-            else {
-                uint32_t q; wifi_line(bthost_message(&q));
-                int st = bt_wait_pairing();
-                say(st==1?VGA_LIGHT_GREEN:VGA_YELLOW, bthost_message(&q));
-            }
+            go=bt_job(BJ_PAIR,*sel-2);
         } else {
             int i=*sel-2-shown, kind=0, conn=0, le=0; char nm[40]; const uint8_t *a=0;
             bthost_device(i,nm,sizeof nm,&kind,&conn,&a,&le);
@@ -1004,6 +992,9 @@ static int page_bt(int k, int *sel){
             else if(conn){ bthost_disconnect(i); say(VGA_WHITE,"Disconnecting."); }
             else { bthost_connect(i); say(VGA_WHITE,"Calling it: it connects if it is switched on and close by."); }
         }
+        if(go==1) g_bmine=1;
+        else if(go==0) say(VGA_YELLOW,"Bluetooth is busy. Try again in a moment.");
+        bt_news(sel);
     }
     else if((k=='d'||k=='D') && *sel>=2+shown && *sel<nrows){
         char nm[40]; int kind=0,conn=0,le=0; const uint8_t *a=0;

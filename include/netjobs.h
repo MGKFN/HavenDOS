@@ -15,8 +15,10 @@ int  wifi_job_run(int what, const char *ssid, const char *pass, void (*line)(con
 const char *wifi_job_text(void);
 int  wifi_job_what(void);
 
-enum { BJ_ON, BJ_SCAN };
-int  bt_job(int what, int secs);
+/* n: seconds for BJ_SCAN, the number in the scan's list for BJ_PAIR */
+enum { BJ_ON, BJ_SCAN, BJ_PAIR };
+int  bt_job(int what, int n);
+int  bt_job_what(void);
 const char *bt_job_text(void);
 void bt_command(const char *a1, const char *a2);
 

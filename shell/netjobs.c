@@ -13,6 +13,7 @@
 #include "../include/wlan.h"
 #include "../include/bgjob.h"
 #include "../include/netjobs.h"
+#include "../include/bthost.h"
 
 typedef void (*line_fn)(const char *s);
 extern void vga_puts(const char *s);
@@ -81,6 +82,8 @@ int wifi_job_run(int what, const char *ssid, const char *pass, line_fn line)
 
 /* ── Bluetooth: the card is usb/btusb.c's ────────────────────────────── */
 extern int  bt_turn_on(line_fn line);
+extern int  bt_up(void);
+extern void sleep_ms(uint32_t ms);
 extern int  bt_scan(int secs, line_fn line);
 extern void bt_cmd(const char *a1, const char *a2);
 
@@ -88,19 +91,52 @@ static struct { int what, secs; char a1[24], a2[24]; } g_b;
 static char g_btext[96];
 const char *bt_job_text(void) { return g_btext; }
 
+int bt_job_what(void) { return g_b.what; }
+
+/* Device i of the last scan. The talking is done by the Bluetooth pump
+   (usb/btusb.c), which runs while this sleeps; this says what it says,
+   such as the number to type on the keyboard. */
+static int bt_pair_job(int i)
+{
+    uint32_t seq0 = 0, seq, t = 0;
+    bthost_message(&seq0);
+    int r = bt_pair_found(i);
+    if (r == -4) strcpy(g_btext, "Bluetooth headphones come in the next update. Mice and keyboards work now.");
+    else if (r < 0) {
+        const char *m = bthost_message(&seq);
+        strncpy(g_btext, seq != seq0 && m[0] ? m : "Could not start pairing.", sizeof g_btext - 1);
+    }
+    if (r < 0) return r;
+    while (bthost_pair_state() == 0 && t < 60000u) {
+        const char *m = bthost_message(&seq);
+        if (seq != seq0) { bg_say(m); seq0 = seq; }
+        sleep_ms(100); t += 100u;
+    }
+    r = bthost_pair_state();
+    if (r == 0) { bthost_pair_cancel(); strcpy(g_btext, "The device stopped answering. Try again."); return -1; }
+    strncpy(g_btext, bthost_message(&seq), sizeof g_btext - 1);
+    return r == 1 ? 0 : r;
+}
+
 static int bt_fn(void *arg)
 {
     (void)arg;
     int r;
     g_btext[0] = 0;
-    if (g_b.what == BJ_ON) {
+    if (g_b.what == BJ_PAIR) {
+        r = bt_pair_job(g_b.secs);
+    } else if (g_b.what == BJ_ON) {
         r = bt_turn_on(bg_say);
         if (r != 0) {
             strncpy(g_btext, bg_status(BG_BT), sizeof g_btext - 1);
             if (!g_btext[0]) strcpy(g_btext, "Bluetooth did not start.");
         }
     } else {
-        r = bt_scan(g_b.secs, bg_say);
+        r = bt_up() ? 0 : bt_turn_on(bg_say);
+        if (r == 0) {
+            bg_say("Searching: put the mouse or keyboard in pairing mode ...");
+            r = bt_scan(g_b.secs, bg_say);
+        } else if (r > 0) r = -1;
         if (r < 0) strncpy(g_btext, bg_status(BG_BT), sizeof g_btext - 1);
         else if (r == 0) strcpy(g_btext, "Nothing found. Is the device in pairing mode, and close by?");
     }

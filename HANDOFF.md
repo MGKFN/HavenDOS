@@ -52,6 +52,7 @@ chat, with the bundle zip, to pick up where this left off.
 - Python's port/lib.c sincosf() called itself (gcc joins sinf and cosf of one
   number): haven3d.ball() restarted the PC. Fixed; it was there before 0.9.20.2.
 - Next: ClassiCube (0.9.20.3) can use its OpenGL 1 backend on this.
+
 ## v0.9.20.2, background jobs (23 Dec 2026)
 
 - include/bgjob.h says all of it; kernel/bgjob.c is the code. A job is a task

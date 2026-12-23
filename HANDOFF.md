@@ -44,7 +44,7 @@ chat, with the bundle zip, to pick up where this left off.
   was resized (visit_go, with vga_wm_quiet so nothing blinks).
 - A pixel app's surface is kept over a resize (surf_keep) until it draws.
 - Icons: tools/glass_icons.py draws all 61; its docstring says how to draw
-  one for another app. `python3 tools/glass_icons.py`, then make.
+  one for another app. `python3 tools/glass_icons.py`, `python3 tools/make_color_icons.py`, then make.
 - File Manager: include/fmpath.h has the lengths (name 128, path 224).
   usb_hotplug_settled() counts finished rescans, blk_scanned() says whether
   the disks were looked for at all.

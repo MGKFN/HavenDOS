@@ -31,6 +31,27 @@ chat, with the bundle zip, to pick up where this left off.
   list), report protocol (non-boot devices), A2DP headphones (0.9.20.3).
   On the HP, if pairing fails: `save dmesg` after `bt pair` has every step.
 
+## v0.9.20.2, Writer and Sheets (23 Dec 2026)
+
+- apps/writer and apps/sheets: our own C (ZIP, XML, PDF and layout too); the
+  only libraries are stb_truetype and stb_image. Sheets builds the shared
+  parts out of ../writer/src ("sources" in its app.json): buf, zip, xml, font,
+  pdf, ui. Fonts: Carlito, Liberation and such, with the widths of Word's.
+- Files keep what the apps don't understand: docxin/docxout and xlsx.c write
+  the original parts back, with only what changed replaced.
+- Documents: hv_pick_open/hv_pick_save (shell/filepick.c) and hv_path_* in
+  shell/nativeapp.c. An app reads and writes only what was picked, or what it
+  was opened with. applib_open_with() leaves a file for an app that runs.
+- keyboard.c keeps Shift/Ctrl/Alt with each key in the ring (kbd_mod): a
+  quick Ctrl+End used to arrive as End.
+- Tests: `python3 tests/office/run.py` on a PC (264 formulas against
+  LibreOffice, a workbook there and back); tests/office/host.c runs either
+  app's window on a PC from a script; harness/office_0920.py does it in QEMU
+  and reads the stick back afterwards (11 checks, 32 and 64-bit).
+- A live HavenDOS has room for one of the two in its RAM disk, not both.
+- NOT on hardware yet. Missing: showing charts, .doc/.xls, Slides (next),
+  tracked changes.
+
 ## v0.9.20.2, the desktop part (23 Dec 2026)
 
 - Painting: everything the window manager paints goes to wm_mir (RAM) and

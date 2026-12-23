@@ -95,8 +95,13 @@ mb2_end:
 .align 8
 gdt_start:
     .quad  0x0000000000000000   /* null */
-    .quad  0x00CF9A000000FFFF   /* code: base=0 limit=4G ring0 32bit */
-    .quad  0x00CF92000000FFFF   /* data: base=0 limit=4G ring0 32bit */
+    .quad  0x00CF9A000000FFFF   /* 0x08 code: base=0 limit=4G ring0 32bit */
+    .quad  0x00CF92000000FFFF   /* 0x10 data: base=0 limit=4G ring0 32bit */
+    .quad  0x00CFFA000000FFFF   /* 0x18 user code: base=0 limit=4G ring3 32bit */
+    .quad  0x00CFF2000000FFFF   /* 0x20 user data: base=0 limit=4G ring3 32bit */
+.global tss32_desc
+tss32_desc:
+    .quad  0x0000000000000000   /* 0x28 32-bit TSS */
 gdt_end:
 
 gdt_ptr:
@@ -108,7 +113,9 @@ gdt_ptr:
 .align 16
 stack_bottom:
     .skip  262144
+.global boot_stack_top
 stack_top:
+boot_stack_top:
 
 /* ---- Entry point ---- */
 .section .text
@@ -152,6 +159,24 @@ _start:
     cli
     hlt
     jmp    .Lhalt
+
+/* enter_usermode(uintptr_t entry, uintptr_t user_stack) */
+.global enter_usermode
+enter_usermode:
+    movl   4(%esp), %ecx
+    movl   8(%esp), %edx
+    movw   $(0x20 | 3), %ax
+    movw   %ax, %ds
+    movw   %ax, %es
+    movw   %ax, %fs
+    movw   %ax, %gs
+    pushl  $(0x20 | 3)
+    pushl  %edx
+    pushfl
+    orl    $0x200, (%esp)
+    pushl  $(0x18 | 3)
+    pushl  %ecx
+    iret
 
 /* Storage for magic/mbinfo (saved before GDT reload) */
 .section .data

@@ -25,6 +25,8 @@ static int g_force_apic_timer;   /* v0.9.18.1: `apictimer` on the boot line */
 void pit_init(uint32_t hz);
 #include "../include/kpoll.h"
 #include "../include/task.h"
+#include "../include/userland.h"
+#include "../include/vmm.h"
 #include "../include/pit.h"
 void pmm_init(uint32_t mem_size);
 void heap_init(void);
@@ -1000,6 +1002,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
          magic, g_kernel_load_addr, g_kernel_size / 1024);
 
     pmm_init(ram_bytes);
+    vmm_init();
     {
         extern uint32_t pmm_total_blocks(void);
         extern uint32_t pmm_free_blocks(void);
@@ -1739,6 +1742,8 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
         klog(KLOG_INFO, "tasks: off (%s) -- one app at a time",
              g_no_tasks ? "`notasks`" : "safe mode");
     }
+
+    userland_init();
 
     klog(KLOG_OK, "System ready");
 

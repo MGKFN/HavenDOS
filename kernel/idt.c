@@ -4,6 +4,7 @@
 #include "../include/appguard.h"
 #include "../include/highfb.h"
 #include "../include/klog.h"
+#include "../include/userland.h"
 
 #ifdef __x86_64__
 /* The 64-bit beta: a long-mode gate is 16 bytes, with the upper half of
@@ -35,6 +36,11 @@ static void idt_set(int n, uintptr_t handler) {
     idt[n].high  = (uint32_t)(handler >> 32);
     idt[n].zero  = 0;
 }
+
+static void idt_set_user(int n, uintptr_t handler) {
+    idt_set(n, handler);
+    idt[n].flags = 0xEE;   /* present, ring 3, 64-bit interrupt gate */
+}
 #else
 typedef struct {
     uint16_t low;
@@ -58,6 +64,11 @@ static void idt_set(int n, uint32_t handler) {
     idt[n].zero  = 0;
     idt[n].flags = 0x8E;   /* present, ring 0, 32-bit interrupt gate */
     idt[n].high  = (handler >> 16) & 0xFFFF;
+}
+
+static void idt_set_user(int n, uint32_t handler) {
+    idt_set(n, handler);
+    idt[n].flags = 0xEE;   /* present, ring 3, 32-bit interrupt gate */
 }
 
 #endif
@@ -113,6 +124,7 @@ __asm__(
 "IRQ 16  80\n"  "IRQ 17  81\n"  "IRQ 18  82\n"  "IRQ 19  83\n"
 "IRQ 20  84\n"  "IRQ 21  85\n"  "IRQ 22  86\n"  "IRQ 23  87\n"
 "IRQ 24 255\n"
+"ISR_NOERR 128\n"
 
 ".macro SAVE_ALL\n"
 "  pushq %rax\n  pushq %rbx\n  pushq %rcx\n  pushq %rdx\n"
@@ -195,6 +207,7 @@ __asm__(
 "IRQ 16  80\n"  "IRQ 17  81\n"  "IRQ 18  82\n"  "IRQ 19  83\n"
 "IRQ 20  84\n"  "IRQ 21  85\n"  "IRQ 22  86\n"  "IRQ 23  87\n"
 "IRQ 24 255\n"
+"ISR_NOERR 128\n"
 
 "isr_common_stub:\n"
 "  pusha\n"
@@ -356,6 +369,10 @@ static const char *exc_names[] = {
 #define REG_IP(r) ((r)->eip)
 #endif
 void isr_handler(regs_t *r) {
+    if(r->int_no == 0x80){
+        userland_syscall(r);
+        return;
+    }
     /* Disable interrupts and show panic screen */
     __asm__ volatile("cli");
 
@@ -478,6 +495,7 @@ extern void irq15(void);
 extern void irq16(void); extern void irq17(void); extern void irq18(void);
 extern void irq19(void); extern void irq20(void); extern void irq21(void);
 extern void irq22(void); extern void irq23(void); extern void irq24(void);
+extern void isr128(void);
 
 void idt_init(void) {
     /* Zero IDT */
@@ -511,6 +529,7 @@ void idt_init(void) {
     idt_set(0x54,(uintptr_t)irq20); idt_set(0x55,(uintptr_t)irq21);
     idt_set(0x56,(uintptr_t)irq22); idt_set(0x57,(uintptr_t)irq23);
     idt_set(0xFF,(uintptr_t)irq24);
+    idt_set_user(0x80,(uintptr_t)isr128);
 
     /* Load IDT */
     idt_ptr.limit = sizeof(idt) - 1;

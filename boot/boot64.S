@@ -39,6 +39,9 @@
 
 .set SEG_CODE,  0x08
 .set SEG_DATA,  0x10
+.set SEG_UDATA, 0x18
+.set SEG_UCODE, 0x20
+.set SEG_TSS,   0x28
 
 .section .multiboot, "a"
 .align 4
@@ -78,6 +81,13 @@ gdt64:
     .quad  0x0000000000000000
     .quad  0x00AF9A000000FFFF   /* 0x08 code: L=1, ring 0 */
     .quad  0x00CF92000000FFFF   /* 0x10 data              */
+    .quad  0x00CFF2000000FFFF   /* 0x18 user data */
+    .quad  0x00AFFA000000FFFF   /* 0x20 user code */
+.global tss64_desc
+tss64_desc:
+    .quad  0x0000000000000000   /* 0x28 TSS low   */
+    .quad  0x0000000000000000   /* 0x30 TSS high  */
+
 gdt64_end:
 
 /* lgdt in 32-bit mode reads a 6-byte pointer, in 64-bit mode a 10-byte
@@ -228,5 +238,19 @@ long_entry:
     cli
     hlt
     jmp    .Lhalt
+.global enter_usermode
+enter_usermode:
+    movw   $(SEG_UDATA | 3), %ax
+    movw   %ax, %ds
+    movw   %ax, %es
+    movw   %ax, %fs
+    movw   %ax, %gs
+    pushq  $(SEG_UDATA | 3)
+    pushq  %rsi
+    pushfq
+    orq    $0x200, (%rsp)
+    pushq  $(SEG_UCODE | 3)
+    pushq  %rdi
+    iretq
 
 .section .note.GNU-stack,"",@progbits

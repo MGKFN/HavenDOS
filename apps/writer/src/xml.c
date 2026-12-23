@@ -135,7 +135,9 @@ long xml_int(const xn_t *x, const char *name, long none)
     char *q;
     if (!v) return none;
     double d = strtod(v, &q);                    /* some programs write "240.0" */
-    return q == v ? none : (long)d;
+    if (q == v || d != d) return none;
+    /* no size in a real file comes near this; past it, sums of sizes overflow */
+    return d > 5e7 ? 50000000 : d < -5e7 ? -50000000 : (long)d;
 }
 int xml_on(const xn_t *x)
 {

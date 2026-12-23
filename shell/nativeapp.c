@@ -89,7 +89,9 @@ typedef struct {
     uint32_t  last;
     uint8_t   held[32];              /* raw keys it was told are down */
     int       raw, audio, told;
+    int       raw, audio, told;
     hv_glctx *gl[NGL];
+    char      title[64]; int retitle;
     int       code;
     void     *jb[5];
 } inst_t;
@@ -108,7 +110,8 @@ static int32_t a_frame(haven_input_t *out, int32_t wait)
 {
     inst_t *m = me();
     if (m->open) { if (!m->shown) pxui_present(); pxui_end(); m->open = 0; }   /* what was drawn */
-    if (wait > 0 && !m->again) { if (wait == 1) pxui_wait(&m->in); else pxui_wait_max(&m->in, (uint32_t)wait); }
+    if (m->retitle) { m->retitle = 0; vga_wm_title(task_current(), m->title); }
+    if (wait > 0 && !m->again) pxui_wait_ms(&m->in, wait == 1 ? 0 : (uint32_t)wait);
     else {
         if (wait == 0) {                                 /* about 60 a second */
             uint32_t el = boot_ms() - m->last;
@@ -400,11 +403,14 @@ static int32_t a_opath(char *path, int32_t cap)
     return 1;
 }
 static int32_t a_mods(void) { return task_is_front() ? keyboard_mods() : 0; }
-static void a_title(const char *s)
+static void a_title(const char *s)                      /* shown by the next frame: a title bar can't be painted while a canvas is on */
 {
-    char b[64] = "";
+    inst_t *m = me();
+    char b[sizeof m->title] = "";
     if (s) { strncpy(b, s, sizeof b - 1); b[sizeof b - 1] = 0; }
-    vga_wm_title(task_current(), b);
+    if (!strcmp(b, m->title)) return;
+    strcpy(m->title, b);
+    m->retitle = 1;
 }
 
 /* ── the clipboard, sound, the internet ──────────────────────────── */

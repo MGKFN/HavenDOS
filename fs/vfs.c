@@ -54,8 +54,8 @@ extern int  fat16_delete_path(const char*);
    slash in its name. */
 extern int  fat32_init(void);
 extern int  fat32_detected(void);
-extern int  fat32_write(const char*, const char*, uint32_t);
-extern int  fat32_read(const char*, char*, uint32_t);
+extern int  fat32_sys_write_file(const char*, const char*, uint32_t);
+extern int  fat32_sys_read_file(const char*, char*, uint32_t);
 extern int  fat32_delete(const char*);
 extern void fat32_list(void(*)(const char*,int,uint32_t));
 extern void fat32_list_dir(const char*, void(*)(const char*,int,uint32_t));
@@ -315,8 +315,8 @@ int vfs_write(const char *name, const char *data, uint32_t size) {
         int ok_;
         if (!fat32_sys_begin()) return -1;
         f32_make_parents(name);
-        ok_ = fat32_write(name, data, size) == 1;
         fat32_sys_end();
+        ok_ = fat32_sys_write_file(name, data, size);     /* v0.9.20.2: in pieces, in a background job */
         return ok_ ? (int)size : -1;
     }
     if (using_fat16 && fs_borrowed()) return -1;
@@ -329,7 +329,7 @@ int vfs_write(const char *name, const char *data, uint32_t size) {
 int vfs_read(const char *name, char *buf, uint32_t bufsz) {
     { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return cdv_read(c_, buf, bufsz); }
     { const char *r; if (usbv_path(name, &r)) return usbv_read(r, buf, bufsz); }
-    if (using_fat32) { F32_SYS(fat32_read(name, buf, bufsz)); }
+    if (using_fat32) return fat32_sys_read_file(name, buf, bufsz);
     if (using_fat16 && fs_borrowed()) return -1;
     if (using_fat16) return has_dir(name) ? fat16_read_path(name, buf, bufsz)
                                           : fat16_read(name, buf, bufsz);

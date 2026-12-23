@@ -133,8 +133,12 @@ static uint32_t g_us;                    /* the clock bgjob.c reads    */
 static int      g_raw_sleeps;
 int g_ip_send_depth;
 static char g_note[64];
+void kpoll_sleep_ms(uint32_t ms){ g_us += ms * 1000u; task_yield(); }
+static int g_heard; static char g_heard1[40];
+static void hear(const char *s){ if(!g_heard++) strncpy(g_heard1, s, 39); }
 uint32_t kpoll_clock_us(void){ return g_us += 50; }
 void sleep_ms_here(uint32_t ms){ g_raw_sleeps++; g_us += ms * 1000u; }
+void sleep_ms(uint32_t ms);
 void notif_push(const char *m){ strncpy(g_note, m, sizeof g_note - 1); }
 int klog_snprintf(char *b, int n, const char *f, ...){
     va_list a; va_start(a, f); int r = vsnprintf(b, n, f, a); va_end(a); return r;
@@ -144,6 +148,7 @@ int  appguard_arm(const char *n){ g_guard_live.name = n; return g_arm_ok; }
 int  appguard_setjmp(void){ return g_fault; }
 void appguard_leave(void){ g_guard_live.name = "(none)"; }
 #include "../kernel/bgjob.c"
+void sleep_ms(uint32_t ms){ if(!bg_sleep(ms)) sleep_ms_here(ms); }
 
 /* ════════════════════════════════════════════════════════════════════
    the tasks the suite runs
@@ -258,6 +263,8 @@ static int j_lock(void *a){
 }
 static int j_lock2(void *a){ (void)a; trace(4); int r = bg_lock(BGL_WLAN); trace(5); bg_unlock(BGL_WLAN); return r; }
 static int j_keeps(void *a){ (void)a; bg_lock(BGL_UDP); return 0; }
+static int j_ask(void *a){ (void)a; return bg_ask("Sure?") * 10 + bg_ask("Really?"); }
+static int j_front(void *a){ (void)a; bg_say("in front"); return 0; }
 static int j_crit(void *a){ (void)a; bg_critical(1); bg_sleep(30); trace(6); bg_critical(0); return 0; }
 static int j_refused(void *a){
     (void)a;
@@ -635,6 +642,23 @@ int main(void)
     while(bg_any()) task_yield();
     ck("a job that ends holding a lock does not keep it", bg_lock_other(BGL_UDP) == 0, 0);
 
+    head("a command follows its job line by line");
+    g_heard = 0;
+    ck("bg_run() gives what the job returned", bg_run(BG_APPS, "Get", j_wait, (void *)5, hear) == 5, 0);
+    ck("  ... and passed its line on, once", g_heard == 1 && !strcmp(g_heard1, "waiting"), g_heard);
+    bg_start(BG_APPS, "Get", j_wait, 0);
+    ck("busy: said, not queued", bg_run(BG_APPS, "Get", j_wait, 0, hear) == BG_BUSY && g_heard == 2, g_heard);
+    while(bg_any()) task_yield();
+
+    head("a question to the person");
+    bg_start(BG_UPDATE, "Update", j_ask, 0);
+    ck("none before it is asked", bg_question(BG_UPDATE) == 0, 0);
+    while(!bg_question(BG_UPDATE)) task_yield();
+    ck("it is there, and the job waits", !strcmp(bg_question(BG_UPDATE), "Sure?") && (task_yield(), bg_busy(BG_UPDATE)), 0);
+    bg_answer(BG_UPDATE, 1);
+    { int n = 0; while(bg_busy(BG_UPDATE) && n < 700000){ task_yield(); g_us += 1000; n++; }
+      ck("yes is yes, and no answer in ten minutes is no", bg_result(BG_UPDATE) == 10 && n > 500000, bg_result(BG_UPDATE)); }
+
     head("restarts wait, crashes do not spread, and without tasks it still works");
     bg_start(BG_UPDATE, "Update", j_crit, 0);
     task_yield();
@@ -651,7 +675,7 @@ int main(void)
     task_yield();
     g_alloc_fail_after = 0; g_ntrace = 0;
     ck("no memory for a task: it runs here and now",
-       bg_start(BG_APPS, "Install", j_keeps, 0) == 1 && !bg_busy(BG_APPS) && bg_result(BG_APPS) == 0, 0);
+       bg_start(BG_APPS, "Install", j_front, 0) == 1 && !bg_busy(BG_APPS) && bg_result(BG_APPS) == 0 && !strcmp(bg_status(BG_APPS), "in front"), 0);
     g_alloc_fail_after = -1;
 
     printf("\n%d/%d passed\n", total - fails, total);

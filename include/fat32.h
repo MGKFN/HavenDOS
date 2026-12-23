@@ -112,6 +112,12 @@ int  fat32_mount_system(fat32_read_fn rd, fat32_write_fn wr, void *ctx,
                         uint64_t part_lba);
 int  fat32_sys_begin(void);
 void fat32_sys_end(void);
+/* v0.9.20.2: a whole file on the system volume, with its own turn. In a
+   background job a big one goes in pieces, with the other tasks running
+   in between (include/bgjob.h); a file that is replaced stays whole until
+   the new one is complete. write: 1 or 0. read: bytes, or -1. */
+int  fat32_sys_write_file(const char *path, const char *buf, uint32_t len);
+int  fat32_sys_read_file(const char *path, char *buf, uint32_t max);
 int  fat32_system_mounted(void);  /* in the slot or parked               */
 int  fat32_borrowed(void);        /* the slot holds somebody else's      */
 

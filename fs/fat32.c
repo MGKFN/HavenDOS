@@ -1403,6 +1403,99 @@ int fat32_write(const char *path, const char *buf, uint32_t len){
     return fat32_flush() ? 1 : 0;
 }
 
+/* ── v0.9.20.2: A BIG FILE, IN PIECES ─────────────────────────────────
+   A kernel is 13 MB, and written in one go it held the whole system for
+   as long as the disk took. In a background job (include/bgjob.h) the
+   data goes down first, a piece at a time, as a chain of clusters no name
+   points at; other tasks may use the volume between two pieces, because
+   the FAT already says those clusters are taken. The name is pointed at
+   the chain at the very end. So a file being replaced is the old one,
+   whole, until it is the new one, whole -- and power lost halfway costs
+   some free space, not the file. */
+extern int  bg_in_job(void) __attribute__((weak));
+extern void bg_breathe(void) __attribute__((weak));
+#define PIECE 65536u
+static uint32_t piece_bytes(void){
+    uint32_t c = g_sects_per_clust * SECT_SZ;
+    return c > PIECE ? c : PIECE;               /* whole clusters: both are powers of two */
+}
+static int in_pieces(uint32_t len){
+    return bg_in_job && bg_breathe && bg_in_job() && !g_sys_turn && len > PIECE;
+}
+/* point `path` at a chain that is already written */
+static int name_chain(const char *path, uint32_t start, uint32_t len){
+    f32_ent_t e;
+    uint32_t dir = 0;
+    char leaf[F32_NAME_MAX];
+    int found = path_walk(path, &e, &dir, leaf, sizeof leaf);
+    if(found < 0 || !leaf[0]) return 0;
+    if(found == 1){
+        if(e.attr & ATTR_DIRECTORY) return 0;
+        uint32_t old = e.clus;
+        if(!entry_set_data(&e, start, len)) return 0;
+        if(old) chain_free(old);
+        return 1;
+    }
+    uint8_t n11[11], ntres;
+    int nlfn = 0;
+    f32_cur_t at;
+    if(!make_sname(dir, leaf, n11, &ntres, &nlfn)) return 0;
+    if(!dir_alloc_slots(dir, nlfn + 1, &at)) return 0;
+    return write_entry(at, leaf, n11, ntres, nlfn, ATTR_ARCHIVE, start, len);
+}
+int fat32_sys_write_file(const char *path, const char *buf, uint32_t len){
+    int ok;
+    if(!in_pieces(len)){
+        if(!fat32_sys_begin()) return 0;
+        ok = fat32_write(path, buf, len) == 1;
+        fat32_sys_end();
+        return ok;
+    }
+    uint32_t first = 0, last = 0;
+    for(uint32_t done = 0; done < len; ){
+        uint32_t st = 0;
+        if(!fat32_sys_begin()) return 0;
+        uint32_t n = piece_bytes();
+        if(n > len - done) n = len - done;
+        ok = g_wr && write_chain(buf + done, n, &st);
+        if(ok && first && !fat_set(last, st)){ chain_free(st); ok = 0; }
+        if(ok){ if(!first) first = st; ok = chain_last(st, &last); }
+        if(ok) ok = fat32_flush();
+        if(!ok){
+            /* no room for the old and the new at once, or a bad write:
+               give it back, and let the plain way try */
+            if(first) chain_free(first);
+            ok = fat32_write(path, buf, len) == 1;
+            fat32_sys_end();
+            return ok;
+        }
+        fat32_sys_end();
+        done += n;
+        bg_breathe();
+    }
+    if(!fat32_sys_begin()) return 0;
+    ok = name_chain(path, first, len);
+    if(!ok) chain_free(first);
+    if(!fat32_flush()) ok = 0;
+    fat32_sys_end();
+    return ok;
+}
+int fat32_sys_read_file(const char *path, char *buf, uint32_t max){
+    uint32_t done = 0;
+    for(;;){
+        int cut = in_pieces(max);
+        if(!fat32_sys_begin()) return -1;
+        uint32_t n = max - done;
+        if(cut && n > PIECE) n = PIECE;
+        int r = fat32_read_at(path, done, buf + done, n);
+        fat32_sys_end();
+        if(r < 0) return -1;
+        done += (uint32_t)r;
+        if((uint32_t)r < n || done >= max) return (int)done;
+        bg_breathe();
+    }
+}
+
 int fat32_delete(const char *path){
     f32_ent_t e;
     if(!g_mounted || !g_wr) return 0;

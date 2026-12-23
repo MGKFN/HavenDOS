@@ -46,7 +46,6 @@ int sysvol_exists(const char *path)
 
 int sysvol_read(const char *path, char *buf, uint32_t max)
 {
-    int r;
     switch(sysvol_kind()){
     case SYSVOL_FAT16: return fat16_read_path(path, buf, max);
     case SYSVOL_FAT32:
@@ -60,9 +59,8 @@ int sysvol_read(const char *path, char *buf, uint32_t max)
            FAT32 system failed its own verify and rolled back. A caller
            that needs the whole file sizes its buffer, as fat16.h says. */
         if(!fat32_exists(path) || fat32_is_dir(path)){ fat32_sys_end(); return -1; }
-        r = fat32_read(path, buf, max);
         fat32_sys_end();
-        return r;
+        return fat32_sys_read_file(path, buf, max);     /* v0.9.20.2: in pieces, in a background job */
     }
     return -1;
 }
@@ -73,8 +71,8 @@ int sysvol_write(const char *path, const char *buf, uint32_t len)
     switch(sysvol_kind()){
     case SYSVOL_FAT16: return fat16_write_path(path, buf, len);
     case SYSVOL_FAT32:
-        if(!fat32_sys_begin()) return -1;
-        r = fat32_write(path, buf, len) == 1 && fat32_file_size(path) == len;
+        if(!fat32_sys_write_file(path, buf, len) || !fat32_sys_begin()) return -1;
+        r = fat32_file_size(path) == len;
         fat32_sys_end();
         return r ? (int)len : -1;
     }

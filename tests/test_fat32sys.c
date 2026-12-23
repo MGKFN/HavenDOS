@@ -51,6 +51,25 @@ int blk_write(int d, uint64_t l, const uint8_t *b){
     return fwrite(b, 1, 512, g_disk) == 512;
 }
 
+/* v0.9.20.2: "in a background job", and what another task does to the
+   volume between two pieces of a big file */
+static int g_in_job, g_breaths, g_old_whole;
+int bg_in_job(void){ return g_in_job; }
+void bg_breathe(void){
+    static char b[8192];
+    char n[24];
+    g_breaths++;
+    if(g_sys_turn) g_old_whole = -100;                     /* never inside a turn */
+    if(g_breaths > 12) return;
+    sprintf(n, "/other%d.txt", g_breaths);
+    memset(b, 'a' + g_breaths, sizeof b);
+    if(!fat32_sys_begin()) return;
+    fat32_write(n, b, sizeof b);
+    if(g_breaths == 5) fat32_delete("/other2.txt");
+    if(fat32_exists("/big.bin") && fat32_file_size("/big.bin") == 300000) g_old_whole++;
+    fat32_sys_end();
+}
+
 /* fs/sysvol.c, against stubs for the FAT16 half and the VFS's answer */
 static int g_v16 = 0, g_v32 = 1, g_f16_calls = 0;
 int fat16_detected(void){ return g_v16; }
@@ -476,6 +495,30 @@ int main(void){
     ck("a directory is refused across directories",
        fat32_rename("/d2/inner", "/boot/inner") == 0, 0);
     ck("\".\" is refused", fat32_rename("/d2/.", "/d3") == 0, 0);
+
+    head("a big file from a background job, in pieces");
+    {
+        static char big[900000], back[1000000];
+        for(size_t i = 0; i < sizeof big; i++) big[i] = (char)(i * 7 + i / 512);
+        ck("the old one, plain", fat32_sys_write_file("/big.bin", big + 1, 300000) == 1 && g_breaths == 0, g_breaths);
+        g_in_job = 1;
+        ck("the new one, in pieces", fat32_sys_write_file("/big.bin", big, sizeof big) == 1, 0);
+        ck("others had turns in between", g_breaths >= 10, g_breaths);
+        ck("  ... and saw the old file whole in every one", g_old_whole == (g_breaths > 12 ? 12 : g_breaths), g_old_whole);
+        g_breaths = 100;
+        int n = fat32_sys_read_file("/big.bin", back, sizeof back);
+        ck("it reads back, in pieces, the same", n == (int)sizeof big && !memcmp(big, back, sizeof big), n);
+        ck("what the others wrote is right too", fat32_file_size("/other7.txt") == 8192, 0);
+        ck("a big file that is new", fat32_sys_write_file("/boot/big2.bin", big, 200001) == 1 &&
+           fat32_file_size("/boot/big2.bin") == 200001, 0);
+        uint32_t left = fat32_free_clusters();
+        ck("no directory: refused, and nothing is lost", fat32_sys_write_file("/nodir/x.bin", big, sizeof big) == 0 &&
+           fat32_free_clusters() == left, (long)fat32_free_clusters() - (long)left);
+        g_breaths = 100;
+        ck("mid-borrow", fat32_sys_begin() == 1 && fat32_sys_write_file("/big3.bin", big, 100000) == 1, 0);
+        fat32_sys_end();
+        g_in_job = 0;
+    }
 
     head("and the outside tools agree");
     fat32_flush();

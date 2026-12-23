@@ -112,6 +112,7 @@ flowchart TB
 | Boot, 32-bit | `boot/boot.S`, `fs/esp.c` | GRUB2 Multiboot, one ISO for BIOS and UEFI | Works on the HP |
 | 64-bit | `boot/boot64.S`, `boot/linker64.ld`, `Makefile.x64` | Same source in long mode, RAM above 4 GB, Stable since 0.9.20 (`x64-` releases; the ISO holds both kernels) | Works on the HP |
 | Memory | `kernel/pmm.c`, `heap.c`, `hmem.c` | Pages, heap, memory above 4 GB | Works on the HP |
+| Ring 3 | `kernel/vmm.c`, `userland.c`, `userelf.c`, `shell/ring3cmd.c`, `ring3demo.c`, `sdk/ring3/` | Programs in their own address space, walled off from the kernel; `ring3 <file.elf>` and Ring 3 Demo. Other apps do not use it yet | Works in QEMU |
 | Tasks & timers | `kernel/task.c`, `bgjob.c`, `kpoll.c`, `idt.c`, `msi.c`, `pit.c` | Scheduler, background jobs, interrupts, MSI/MSI-X, APIC timer takeover | Works on the HP |
 | Power & ACPI | `kernel/acpi.c`, `power.c`, `cpuidle.c`, `shell/powermgr.c`, `third_party/uacpi/` | Battery, charger, lid, power key, sleep, deep idle | Battery on the HP; sleep not confirmed |
 | Kernel log & safety | `kernel/klog.c`, `errors.c`, `appguard.c`, `entropy.c` | `dmesg`, error screens, app guard, randomness | Works on the HP |

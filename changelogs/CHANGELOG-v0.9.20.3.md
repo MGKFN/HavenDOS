@@ -1,4 +1,4 @@
-# HavenDOS v0.9.20.3 "Dionysus" — starts everywhere, hears every click
+# HavenDOS v0.9.20.3 "Dionysus" — ring 3, UEFI on an empty disk, and every click counts
 
 Released 24 December 2026. Stable. Tested in QEMU, **not tested on a real machine**.
 

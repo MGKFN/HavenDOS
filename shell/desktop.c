@@ -3171,7 +3171,7 @@ static int fm_open_lib(const char *path){
 static void fm_open_file(const char *path){
     const fm_type_t *t = fm_type(path);
     char how = t ? t->how : 0;
-    if(!how && fm_open_lib(path)) return;
+    if((!how || ext_is(path, "csv")) && fm_open_lib(path)) return;     /* a table: Sheets, when it is installed */
     if(!how){
         /* no known extension: text if the start of it reads as text */
         char b[256]; int n = vfs_read(path, b, sizeof b), bin = 0;
@@ -3271,13 +3271,14 @@ static const char *fx_icon(int i){
     if(ext_is(n, "mp3,wav")) return "music";
     if(ext_is(n, "py")) return "python";
     if(ext_is(n, EXT_CODE)) return "code";
-    if(ext_is(n, "txt,md,log,csv")) return "edit";
+    if(ext_is(n, "txt,md,log")) return "edit";
     if(ext_is(n, "iso,img")) return "_hdd";
     /* v0.9.20.2: a kind an app from the App Library opens has its icon */
     { extern int applib_opener(const char *ext); extern const char *applib_regid(int i);
       const char *e = 0; for(const char *p = n; *p; p++) if(*p == '.') e = p + 1;
       int k = e && *e ? applib_opener(e) : -1;
       if(k >= 0 && wm_icon_find(applib_regid(k)) >= 0 && wm_icon_find(applib_regid(k)) != wm_icon_find("_app")) return applib_regid(k); }
+    if(ext_is(n, "csv")) return "edit";
     return "_file";
 }
 static void fx_say(const char *m){ strncpy(g_fx_msg, m, sizeof g_fx_msg - 1); g_fx_msg[sizeof g_fx_msg - 1] = 0; g_fx_msg_t = get_ticks(); }

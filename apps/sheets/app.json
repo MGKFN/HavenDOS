@@ -1,0 +1,14 @@
+{
+  "name": "Sheets",
+  "version": "1.0.0",
+  "author": "Tech Haven",
+  "category": "Apps",
+  "summary": "Tables that calculate, also for Excel",
+  "description": "Lists, budgets and marks in cells that work things out: 190 functions, from SUM to VLOOKUP, with help while you type.\nOpens and saves Excel workbooks (.xlsx) and .csv, also straight from a USB stick, and keeps what it doesn't know in a workbook instead of throwing it away.\nMore sheets, number formats, colours and lines, sorting, filling, find and replace, and pages as PDF. An unsaved workbook is there again if the computer goes off.",
+  "kind": "native",
+  "permissions": [],
+  "min_havendos": "0.9.20.2",
+  "opens": ["xlsx", "csv", "xlsm"],
+  "build": {"sources": ["src/main.c", "src/grid.c", "src/book.c", "src/calc.c", "src/numfmt.c", "src/xlsx.c",
+                        "../writer/src/buf.c", "../writer/src/zip.c", "../writer/src/xml.c", "../writer/src/font.c", "../writer/src/pdf.c", "../writer/src/ui.c"]}
+}

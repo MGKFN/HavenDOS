@@ -358,9 +358,8 @@ void fmt_num(const char *f, double v, int chars, sb_t *o, uint32_t *color)
 int fmt_text(const char *f, const char *t, sb_t *o)
 {
     const char *s = f, *e, *a, *b;
-    int n = 0;
     if (!f || !strchr(f, '@') || !strcmp(f, "@")) { sb_puts(o, t); return 0; }
-    for (;;) { e = section_end(s); n++; if (!*e) break; s = e + 1; }
+    for (;;) { e = section_end(s); if (!*e) break; s = e + 1; }
     if (!memchr(s, '@', (size_t)(e - s))) { sb_puts(o, t); return 0; }
     while (s < e) {
         int k = item(&s, &a, &b);

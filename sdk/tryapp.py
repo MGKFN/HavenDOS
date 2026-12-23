@@ -43,7 +43,7 @@ def lint(path):
                         print("warning: %s:%d: a[x:y] = ... works on lists; on a bytearray HavenDOS 0.9.20 stops with a TypeError" % (f, n.lineno))
         for n, line in enumerate(text.split("\n"), 1):
             m = re.match(r"\s*(?:import|from)\s+(\w+)", line)
-            if m and m.group(1) not in ("haven", "math", "random", "time", "sys", "gc", "array", "struct", "collections", "micropython") \
+            if m and m.group(1) not in ("haven", "haven3d", "math", "random", "time", "sys", "gc", "array", "struct", "collections", "micropython") \
                     and not os.path.exists(os.path.join(path, m.group(1) + ".py")):
                 print("warning: %s:%d: HavenDOS has no module %s" % (f, n, m.group(1)))
 

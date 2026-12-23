@@ -105,6 +105,8 @@ typedef struct {
     int      open;               /* a canvas has been begun */
     int      again;              /* draw the next frame without waiting */
     uint32_t last_frame;
+    void    *gl;                 /* modhaven3d.c: its 3D, made at the first use */
+    int      in3d;               /* between haven3d.begin() and end() */
 } haven_ctx_t;
 static haven_ctx_t g_hv;
 #define g_root       g_hv.root
@@ -116,6 +118,9 @@ static haven_ctx_t g_hv;
 int  haven_ctx_size(void) { return (int)sizeof g_hv; }
 void haven_ctx_save(void *to) { memcpy(to, &g_hv, sizeof g_hv); }
 void haven_ctx_load(const void *from) { memcpy(&g_hv, from, sizeof g_hv); }
+
+void **haven_gl_slot(int **in3d) { if (in3d) *in3d = &g_hv.in3d; return &g_hv.gl; }   /* modhaven3d.c */
+int  haven_window_open(void) { return g_open; }
 
 /* around every call that can switch tasks (havendos_port.c) */
 extern void *py_park(void);
@@ -177,7 +182,7 @@ static void g_listing_reset(void);
 
 /* a new run of the interpreter (havendos_port.c) */
 extern void appptr_shape(int shape);     /* include/appptr.h */
-void haven_reset(void) { appptr_shape(0); memset(&g_in, 0, sizeof g_in); g_in.key = -1; g_open = 0; g_again = 1; g_listing_reset(); }
+void haven_reset(void) { appptr_shape(0); memset(&g_in, 0, sizeof g_in); g_in.key = -1; g_open = 0; g_again = 1; g_hv.gl = 0; g_hv.in3d = 0; g_listing_reset(); }
 
 static int arg_int(size_t n, const mp_obj_t *a, size_t i, int def) { return i < n && a[i] != mp_const_none ? mp_obj_get_int(a[i]) : def; }
 static uint32_t col(mp_obj_t o, uint32_t def) { return o == mp_const_none ? def : (uint32_t)mp_obj_get_int_truncated(o); }
@@ -194,6 +199,7 @@ static mp_obj_t haven_frame(size_t n, const mp_obj_t *a)
 {
     int wait = n > 0 ? mp_obj_is_true(a[0]) : 1;
     if (g_open) { pxui_end(); g_open = 0; }
+    g_hv.in3d = 0;
     pxui_in_t in;
     void *me = py_park();
     if (wait && !g_again) pxui_wait(&in);

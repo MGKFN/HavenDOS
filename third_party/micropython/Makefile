@@ -2,12 +2,12 @@
 # HavenDOS kernel. No MicroPython tools needed: genhdr/ is committed
 # (regenerate with tools/vendor_micropython.py).
 CC      ?= gcc
-SRCS    := $(shell cat SOURCES) port/havendos_port.c port/lib.c port/modhaven.c
+SRCS    := $(shell cat SOURCES) port/havendos_port.c port/lib.c port/modhaven.c port/modhaven3d.c
 OBJS    := $(addprefix build/,$(SRCS:.c=.o))
 CFLAGS  := -m32 -ffreestanding -fno-stack-protector -fno-pie -fno-pic \
            -fno-asynchronous-unwind-tables -std=gnu99 -fbuiltin -Os -DNDEBUG \
            -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -DMICROPY_ROM_TEXT_COMPRESSION=1 \
-           -Iport -I. -w
+           -Iport -I. -I../../sdk/include -w
 
 all: build/libmpy.a
 .PHONY: all

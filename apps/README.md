@@ -118,6 +118,48 @@ while haven.frame():              # False once the window is closed
 Also there: `math`, `random`, `time` (`time.sleep`, `time.ticks_ms`), and
 `print()` (shown if the app stops with an error).
 
+## 3D
+
+From HavenDOS 0.9.20.2 (`"min_havendos": "0.9.20.2"`), `haven3d` draws 3D in
+the window, with the processor. What comes after `end()` goes on top.
+
+```python
+import haven, haven3d as d3
+a = 0
+while haven.frame(False):
+    d3.begin(0x203050)                    # the colour of the sky
+    d3.camera(0, 2, 5, 0, 0, 0)           # from there, looking at that
+    d3.light(1, 2, 1)                     # comes from that side
+    d3.turn(a, 0, 1, 0)
+    d3.color(0xff9f0a)
+    d3.cube()
+    d3.end()
+    haven.text(10, 10, "A cube", bg=0x203050, color=0xffffff)
+    haven.present()
+    a += 1
+```
+
+x goes to the right, y up, z towards you. Everything is drawn where `move`,
+`turn` and `scale` have brought you since `camera()`.
+
+| Call | Does |
+|---|---|
+| `begin(sky=0, fov=60, near=0.1, far=500)`, `end()` | around the 3D of one frame; `fov` is how wide the lens is, in degrees |
+| `camera(ex, ey, ez, x, y, z)` | stand at `e`, look at the other |
+| `move(x, y, z)`, `turn(degrees, x=0, y=1, z=0)`, `scale(x, y=x, z=x)` | where the next things go |
+| `push()`, `pop()` | remember this place, and go back to it |
+| `color(0xRRGGBB, alpha=1)` | under 1 is see-through: draw that last |
+| `light(x, y, z, ambient=0.3)`, `light()` | light from that side; off |
+| `fog(near, far)`, `fog()` | things fade into the sky; off |
+| `cube(size=1)`, `ball(radius=0.5, parts=16)`, `plane(size=10, tiles=1)` | shapes; the plane lies flat |
+| `triangles(points, colors=None, uvs=None, normals=None)` | your own: `points` is `x, y, z, x, y, z, ...`, three corners a triangle, as a list or an `array("f")`; one colour, two texture numbers (0 to 1) and three for the normal a corner |
+| `mesh(...)` | the same, kept: gives a number for `draw(number)`, which is much faster. `free_mesh(number)` |
+| `texture(w, h, pixels, smooth=True)` | a picture, as from `load_image`: gives a number for `use(number)`; `use(None)` for none. `smooth=False` keeps the pixels sharp. `free_texture(number)` |
+| `where(x, y, z)` | `(x, y, distance)` of a point in the window, for a name above something; `None` behind you |
+
+Make textures and meshes once, before the loop. The preview on a PC
+(`tryapp.py`) is rough: whole triangles in one colour, no pictures on them.
+
 ## Trying an app on your PC
 
 `python sdk/tryapp.py apps/myapp` opens it in a window that looks like

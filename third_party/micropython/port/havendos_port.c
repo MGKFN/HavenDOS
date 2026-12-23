@@ -231,6 +231,7 @@ static char *read_whole(const char *path, uint32_t *len) {
    (modhaven.c, the sandbox) */
 extern int  haven_resolve(char *full, const char *name);
 extern void haven_reset(void);
+extern void haven3d_free(void);     /* modhaven3d.c */
 
 mp_import_stat_t mp_import_stat(const char *path) {
     char full[200];
@@ -324,6 +325,7 @@ int python_main(const char *path) {
         }
     }
     if (!path) mp_hal_stdout_tx_strn("\n", 1);   /* Ctrl+D leaves the cursor after ">>> " */
+    haven3d_free();
     gc_sweep_all();
     mp_deinit();
     vga_flush();

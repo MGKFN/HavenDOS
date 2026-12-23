@@ -33,7 +33,7 @@ def main():
         shutil.rmtree(port)
     shutil.copytree(os.path.join(DST, "port"), port,
                     ignore=shutil.ignore_patterns("build", "Makefile.havendos"))
-    subprocess.check_call(["make", "-C", port, "-j8"])
+    subprocess.check_call(["make", "-C", port, "-j8", "HAVEN_SDK=" + os.path.join(ROOT, "sdk", "include")])
     build = os.path.join(port, "build")
     srcs = []
     for dp, _, fs in os.walk(build):
@@ -48,7 +48,7 @@ def main():
             shutil.rmtree(p)
     copied = []
     for rel in srcs:
-        if rel in ("havendos_port.c", "lib.c", "modhaven.c"):
+        if rel in ("havendos_port.c", "lib.c", "modhaven.c", "modhaven3d.c"):
             continue
         os.makedirs(os.path.dirname(os.path.join(DST, rel)), exist_ok=True)
         shutil.copy(os.path.join(mpy, rel), os.path.join(DST, rel))

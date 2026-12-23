@@ -28,4 +28,11 @@ float nanf(const char *tag) { (void)tag; union { uint32_t u; float f; } v = { 0x
 /* gcc joins sinf(x) and cosf(x) of one x into a call to this */
 float sinf(float x);
 float cosf(float x);
-void sincosf(float x, float *s, float *c) { *s = sinf(x); *c = cosf(x); }
+/* gcc makes one call to sincosf() of a sinf() and a cosf() of the same number,
+   in here too: that called itself until the stack was gone. The pointers keep
+   the two apart. */
+void sincosf(float x, float *s, float *c)
+{
+    float (*volatile fs)(float) = sinf, (*volatile fc)(float) = cosf;
+    *s = fs(x); *c = fc(x);
+}

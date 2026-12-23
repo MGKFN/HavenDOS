@@ -2612,7 +2612,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         char ls_dir[64];
         if(arg1[0] && arg1[0]!='-'){
             make_path(ls_dir,arg1);
-            if(!vfs_is_dir(ls_dir)){
+            if(ls_dir[0] && !vfs_is_dir(ls_dir)){          /* v0.9.20.2: `ls /` is "" here */
                 vga_set_color(VGA_LIGHT_RED,VGA_BLACK);
                 vga_printf("  ls: not a folder: %s\n",ls_dir);
                 vga_set_color(VGA_WHITE,VGA_BLACK);
@@ -3141,8 +3141,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
                     vga_set_color(VGA_LIGHT_GREY,VGA_BLACK);
                 }
                 vga_set_color(VGA_DARK_GREY,VGA_BLACK);
-                vga_puts("  A stick plugged in after boot needs "
-                         "'usb rescan'.\n");
+                vga_puts("  A stick shows up here a moment after it is plugged in.\n");
             }
             vga_set_color(VGA_LIGHT_GREY,VGA_BLACK);
         }

@@ -167,7 +167,8 @@ static int job_news(void)
     g_watch[s].seq = bg_seq(); g_watch[s].at = get_ticks();
     return 1;
 }
-int pxui_wait(pxui_in_t *in)
+/* until: in ticks, with `out`, which says whether the time was up */
+static int wait_core(pxui_in_t *in, uint32_t until, int *out)
 {
     /* v0.9.11: never wait with a canvas active. While this waits the
        kernel draws the pointer and repaints windows, and with the canvas
@@ -192,12 +193,23 @@ int pxui_wait(pxui_in_t *in)
         if (job_news()) { in->bg = 1; break; }
         if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_last_mx || in->my != g_last_my))) break;
         if (in->in && (in->mx != g_last_mx || in->my != g_last_my)) break;     /* hover */
+        if (out && (int32_t)(get_ticks() - until) >= 0) { *out = 1; break; }
         kpoll_sleep_ms(8);
     }
     g_last_mx = in->mx; g_last_my = in->my;
     redraw = in->key >= 0 || in->pressed || in->released || in->wheel || in->right;
     if (a) px_canvas_begin(g_cv, g_w, g_h);
     return in->key;
+}
+int pxui_wait(pxui_in_t *in) { return wait_core(in, 0, 0); }
+/* v0.9.20.2: pxui_wait(), but back after `ms` when nothing happened --
+   for an app that shows something that changes by itself. 1: something
+   happened, 0: the time was up. */
+int pxui_wait_max(pxui_in_t *in, uint32_t ms)
+{
+    int out = 0;
+    wait_core(in, get_ticks() + ms / 10u, &out);
+    return !out;
 }
 int pxui_hit(prect_t r, const pxui_in_t *in)
 {

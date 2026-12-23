@@ -1103,9 +1103,8 @@ void cmd_usb(const char *arg1)
                         : " of them are disks: 'disk' lists them,\n");
               up("and a FAT16 or FAT32 volume on one can be mounted.\n");
           } else {
-              up("None of them is a disk. A stick plugged in after\n");
-              up("boot needs 'usb rescan' -- nothing here runs on a\n");
-              up("timer, so a device is noticed when it is asked for.\n");
+              up("None of them is a disk. A stick you plug in shows up\n");
+              up("by itself; behind a hub it can need 'usb rescan'.\n");
           } }
     }
 

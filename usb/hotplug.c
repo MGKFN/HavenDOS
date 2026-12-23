@@ -227,6 +227,11 @@ static uint32_t g_truncated;        /* controllers with >32 root ports  */
 
 uint32_t usb_hotplug_changes(void){ return g_changes; }
 uint32_t usb_hotplug_rescans(void){ return g_rescans; }
+/* v0.9.20.2: rescans that are FINISHED. g_rescans goes up before the bus
+   walk, and other tasks run during it: File Manager looked for the stick
+   then, found none yet, and did not look again. */
+static uint32_t g_settled;
+uint32_t usb_hotplug_settled(void){ return g_settled; }
 
 /* ── v0.8.9.6: A STORM IS NOT A SERIES OF PLUG EVENTS ───────────────
  *
@@ -485,6 +490,7 @@ static void usb_hotplug_work(void)
        can disagree with the settled one.  Without this, one plug event
        could rescan twice. */
     usb_hotplug_baseline();
+    g_settled++;
 
     /* An occupied root port with nothing in the table: owe a retry,
        while the plug event's pair lasts -- see v0.9.7.6 above. */

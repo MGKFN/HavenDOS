@@ -181,6 +181,8 @@ void app_diskutil(void)
     if (!pxui_begin()) { app_system_open("storage"); return; }
     pxui_end();
     memset(g_known, 0, sizeof g_known); memset(g_kbs, 0, sizeof g_kbs);
+    extern uint32_t usb_hotplug_settled(void);
+    uint32_t usb_seen = usb_hotplug_settled();
     int cur = -1, busy = 0, top = 0;
     pxui_take_wheel(1);
     for (;;) {
@@ -270,7 +272,12 @@ void app_diskutil(void)
             if (act == 3) { desktop_open_path("/USB"); }
             continue;
         }
-        pxui_wait(&in);
+        /* v0.9.20.2: a stick plugged in or taken out: the disks again */
+        while (!pxui_wait_max(&in, 400) && usb_hotplug_settled() == usb_seen) { }
+        if (usb_hotplug_settled() != usb_seen) {
+            usb_seen = usb_hotplug_settled();
+            memset(g_known, 0, sizeof g_known); memset(g_kbs, 0, sizeof g_kbs);
+        }
         int k = in.key;
         if (k == KEY_RESIZE) continue;
         if (gx_quit(k)) break;

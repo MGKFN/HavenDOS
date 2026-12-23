@@ -462,6 +462,7 @@ const usb_rescan_t *usb_rescan_result(void);
 void                usb_kpoll_register(void);
 void                usb_hotplug_baseline(void);
 uint32_t            usb_hotplug_changes(void);
+uint32_t            usb_hotplug_settled(void);
 uint32_t            usb_hotplug_rescans(void);
 uint32_t            usb_hotplug_truncated(void);
 /* v0.8.9.6: storms held off, and zero-device retries run. */

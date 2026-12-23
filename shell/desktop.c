@@ -3722,12 +3722,16 @@ static int app_files_px(void){
     char back[8][64]; int nback = 0;
     int sel = 0, top = 0, reload = 1;
     int has_usb = 0, has_cd = 0, reload_pl = 1; uint32_t pl_t = 0;
+    extern uint32_t usb_hotplug_settled(void);
+    uint32_t usb_seen = usb_hotplug_settled();
+    char keep[32] = "";                        /* the selected name, across a reload */
     for(;;){
         if(reload){
             reload_pl = 1;
             fm_count = 0;
             vfs_list_dir(fm_cwd, fm_collect_cb);
             fx_sort();
+            if(keep[0]){ for(int i = 0; i < fm_count; i++) if(!strcmp(fm_names[i], keep)){ sel = i; break; } keep[0] = 0; }
             if(sel >= fm_count) sel = fm_count ? fm_count - 1 : 0;
             reload = 0;
         }
@@ -3910,7 +3914,23 @@ static int app_files_px(void){
         if(ctrl && key == 0x16){ memset(&in, 0, sizeof in); if(fx_action(4, -1)) reload = 1; continue; }
         if(key == 0x1B){ if(chrome_take_close()) break; if(fm_cwd[0] && 0) {} break; }
         if(key == KEY_RESIZE){ memset(&in, 0, sizeof in); continue; }
-        pxui_wait(&in);
+        /* v0.9.20.2: a memory stick plugged in or taken out shows at once,
+           in the places and in the folder that is open. The list was read
+           only when a folder was opened, so This computer showed the stick
+           after going to Home and back (Kyan, 23 Dec). */
+        while(!pxui_wait_max(&in, 400) && usb_hotplug_settled() == usb_seen){ }
+        if(usb_hotplug_settled() != usb_seen){
+            usb_seen = usb_hotplug_settled();
+            if(sel < fm_count) strcpy(keep, fm_names[sel]);
+            const char *rest; extern int usbv_path(const char *p, const char **rest);
+            if(usbv_path(fm_cwd, &rest) && !vfs_is_dir(fm_cwd)){
+                int gone = !vfs_is_dir("/usb");
+                if(gone){ fm_cwd[0] = 0; nback = 0; fx_say("The memory stick was taken out"); }
+                else strcpy(fm_cwd, "/usb");
+                keep[0] = 0; sel = 0; top = 0;
+            }
+            reload = 1;
+        }
     }
     pxui_take_wheel(0);
     fm_cwd[0] = 0;

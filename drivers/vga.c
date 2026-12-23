@@ -209,6 +209,7 @@ static void      wm_put_cur(int idx, uint16_t entry);
 static void      wm_flush_cur(void);
 static void      wm_caret(int idx);
 static void      wm_ptr_touch(void);
+static int       wm_ptr_to(int x, int y, int s, int kind, int down);
 static void      wm_invalidate_all(void);
 static void      wm_rebuild(void);
 
@@ -971,6 +972,7 @@ int vga_pointer_show(int col, int row, int fx, int fy, int down)
     nx -= ptr_hot[ptr_kind][0] * ns; ny -= ptr_hot[ptr_kind][1] * ns;    /* v0.9.9 */
     if (fbc_ptr_on && nx == fbc_ptr_x && ny == fbc_ptr_y && down == fbc_ptr_down && ns == fbc_ptr_s)
         return 1;
+    if (wm_ptr_to(nx, ny, ns, ptr_kind, down)) return 1;      /* v0.9.20.2 */
     if (fbc_ptr_on) { fbc_ptr_on = 0; fbc_ptr_touch(); }
     fbc_ptr_x = nx; fbc_ptr_y = ny; fbc_ptr_down = down; fbc_ptr_s = ns;
     fbc_ptr_on = 1;
@@ -985,6 +987,7 @@ void vga_pointer_kind(int kind)
     if (fbc_ptr_on) {
         /* the same tip, the new shape: put back what the old one covered */
         int s = fbc_ptr_s, tx = fbc_ptr_x + ptr_hot[ptr_kind][0] * s, ty = fbc_ptr_y + ptr_hot[ptr_kind][1] * s;
+        if (wm_ptr_to(tx - ptr_hot[kind][0] * s, ty - ptr_hot[kind][1] * s, s, kind, fbc_ptr_down)) return;
         fbc_ptr_on = 0;
         if (fbc_active && fbc_addr && (g_vis || wm_is_on)) fbc_ptr_touch();
         ptr_kind = kind;

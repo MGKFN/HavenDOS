@@ -48,6 +48,10 @@ int blk_register(const blk_ops_t *ops, uint8_t kind, int unit,
     return g_ndev++;
 }
 
+/* v0.9.20.2: the buses have been looked at -- so an empty table means a
+   machine with no disks, not one nobody has asked about yet */
+static int g_scanned;
+int               blk_scanned(void)      { return g_scanned; }
 int               blk_count(void)        { return g_ndev; }
 const blk_dev_t  *blk_dev(int i)         { return (i>=0 && i<g_ndev) ? &g_dev[i] : 0; }
 uint64_t          blk_sectors(int i)     { return (i>=0 && i<g_ndev) ? g_dev[i].sectors : 0; }
@@ -350,6 +354,7 @@ const blk_ops_t blk_usb_ops = {
    property as a check. */
 int blk_scan(void){
     blk_reset();
+    g_scanned = 1;
 
     /* 1 -- VirtIO */
     { int n = virtio_scan_drives();

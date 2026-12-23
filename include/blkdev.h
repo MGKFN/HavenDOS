@@ -156,6 +156,7 @@ int blk_register(const blk_ops_t *ops, uint8_t kind, int unit,
 void blk_reset(void);
 
 int               blk_count(void);
+int               blk_scanned(void);        /* v0.9.20.2 */
 const blk_dev_t  *blk_dev(int i);          /* 0 if out of range           */
 uint64_t          blk_sectors(int i);
 uint8_t           blk_kind(int i);

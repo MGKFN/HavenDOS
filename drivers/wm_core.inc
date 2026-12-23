@@ -94,6 +94,16 @@ static inline void mir_px(int x, int y, uint32_t c)
 {
     if (MIR_ON) wm_mir[(uint32_t)y * wm_mir_w + (uint32_t)x] = c;
 }
+/* ── v0.9.20.2: PAINTED OUT OF SIGHT ───────────────────────────────────
+   Kyan, 23 Dec: "some parts do flicker in OS". The taskbar, the Start
+   menu, menus, title bars and the icons on the desktop were painted on
+   the screen itself: first the background, then the text and icons over
+   it, and the pointer last of all. Each repaint blanked them for a
+   moment. Now, while the copy is trusted, everything is painted in the
+   copy only, and wm_show() puts the finished rectangle on the screen,
+   each row once, with the pointer already in it. */
+static int wm_direct;                           /* vga_px_direct(): the boot splash */
+#define TO_MIR (wm_mir_ok && !wm_direct && MIR_ON)
 static int mir_ensure(void)
 {
     if (wm_mir && wm_mir_w == fbc_w && wm_mir_h == fbc_h) return 1;
@@ -405,8 +415,14 @@ static inline void wm_px(int x, int y, uint32_t c)
         if (wm_owner(x, y) != wm_cl) return;
         c = shade(wm_cl, x, y, c);
     }
-    fbc_addr[(uint32_t)y * fbc_pitch + (uint32_t)x] = wm_night ? nl_px(c) : c;
     mir_px(x, y, c);
+    if (!TO_MIR) fbc_addr[(uint32_t)y * fbc_pitch + (uint32_t)x] = wm_night ? nl_px(c) : c;
+}
+/* a row of finished pixels, from (x,y) */
+static void wm_row(int x, int y, const uint32_t *src, size_t n)
+{
+    if (MIR_ON) memcpy32(wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)x, src, n);
+    if (!TO_MIR) fb_row(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)x, src, n);
 }
 
 static void ptr_over_px(int x0, int y0, int x1, int y1)
@@ -426,6 +442,41 @@ static void ptr_over_px(int x0, int y0, int x1, int y1)
             if (c == '1')      fbc_addr[(uint32_t)y * fbc_pitch + (uint32_t)x] = edge;
             else if (c == '2') fbc_addr[(uint32_t)y * fbc_pitch + (uint32_t)x] = fill;
         }
+    }
+}
+
+/* What was painted in this rectangle, onto the screen (v0.9.20.2). */
+static void wm_show(int x0, int y0, int x1, int y1)
+{
+    if (!TO_MIR) { ptr_over_px(x0, y0, x1, y1); return; }
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)fbc_w) x1 = (int)fbc_w;
+    if (y1 > (int)fbc_h) y1 = (int)fbc_h;
+    if (x0 >= x1) return;
+    int s = fbc_ptr_s, a = fbc_ptr_x > x0 ? fbc_ptr_x : x0, b = fbc_ptr_x + PTR_W * s;
+    if (b > x1) b = x1;
+    int over = fbc_ptr_on && a < b && b - a <= (int)FBC_ROW_MAX;
+    uint32_t edge = 0x13161cu, fill = fbc_ptr_down ? 0xe2673fu : 0xe8e4dau;
+    for (int y = y0; y < y1; y++) {
+        const uint32_t *src = wm_mir + (uint32_t)y * wm_mir_w;
+        uint32_t *dst = fbc_addr + (uint32_t)y * fbc_pitch;
+        if (!over || y < fbc_ptr_y || y >= fbc_ptr_y + PTR_H * s) {
+            fb_row(dst + x0, src + x0, (size_t)(x1 - x0));
+            continue;
+        }
+        /* the pointer's own colours are not dimmed by night light */
+        static uint32_t mixrow[FBC_ROW_MAX];
+        const char *row = ptr_shape[(y - fbc_ptr_y) / s];
+        fb_row(mixrow, src + a, (size_t)(b - a));
+        for (int x = a; x < b; x++) {
+            char c = row[(x - fbc_ptr_x) / s];
+            if (c == '1') mixrow[x - a] = edge;
+            else if (c == '2') mixrow[x - a] = fill;
+        }
+        fb_row(dst + x0, src + x0, (size_t)(a - x0));
+        memcpy32(dst + a, mixrow, (size_t)(b - a));
+        fb_row(dst + b, src + b, (size_t)(x1 - b));
     }
 }
 
@@ -459,9 +510,7 @@ static void wm_cell(int i, uint16_t entry, int sx, int sy)
                 if (g_rowbuf[x - sx] == b) g_rowbuf[x - sx] = wl[x];
         }
         if (wm_fast) {
-            uint32_t *line = fbc_addr + (uint32_t)y * fbc_pitch;
-            fb_row(line + x0, g_rowbuf + (x0 - sx), (size_t)(x1 - x0));
-            if (MIR_ON) memcpy32(wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)x0, g_rowbuf + (x0 - sx), (size_t)(x1 - x0));
+            wm_row(x0, y, g_rowbuf + (x0 - sx), (size_t)(x1 - x0));
         } else {
             for (int x = x0; x < x1; x++) wm_px(x, y, g_rowbuf[x - sx]);
         }
@@ -680,8 +729,7 @@ static void blit_surf(int i, const wm_win_t *w)
             if (fast) {
                 for (int y = b; y < d; y++) {
                     const uint32_t *src = w->surf + (uint32_t)(y - w->y) * (uint32_t)w->pw + (uint32_t)(a - w->x);
-                    fb_row(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)a, src, (size_t)(c - a));
-                    if (MIR_ON) memcpy32(wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)a, src, (size_t)(c - a));
+                    wm_row(a, y, src, (size_t)(c - a));
                 }
                 wm_stat_px += (uint32_t)((c - a) * (d - b));
                 continue;
@@ -1351,7 +1399,7 @@ static void paint_cells(int i, uint16_t *cells, uint16_t *painted, int gx, int g
                 /* a cell that changed is painted whole, never half old */
                 clip_set(sx, sy, sx + cw, sy + ch);
                 wm_cell(i, shown_entry(cells, idx, e), sx, sy);
-                ptr_over_px(sx, sy, sx + cw, sy + ch);
+                wm_show(sx, sy, sx + cw, sy + ch);
                 painted[idx] = e;
                 wm_cx0 = sx0; wm_cy0 = sy0; wm_cx1 = sx1; wm_cy1 = sy1;
             } else wm_cell(i, shown_entry(cells, idx, e), sx, sy);
@@ -1407,7 +1455,7 @@ static void win_paint_content(int i, wm_win_t *w, int slot)
             if (wm_painted[slot][idx] != e) {
                 clip_set(sx, sy, sx + w->cw, sy + w->ch);
                 win_cell_px(i, w, shown_entry(w->cells, idx, e), sx, sy);
-                ptr_over_px(sx, sy, sx + w->cw, sy + w->ch);
+                wm_show(sx, sy, sx + w->cw, sy + w->ch);
                 wm_painted[slot][idx] = e;
                 wm_cx0 = sx0; wm_cy0 = sy0; wm_cx1 = sx1; wm_cy1 = sy1;
             } else win_cell_px(i, w, shown_entry(w->cells, idx, e), sx, sy);
@@ -1445,8 +1493,7 @@ static void paint_layer(int i)
         if (wm_stage_depth) {
             for (int y = wm_cy0; y < wm_cy1; y++) {
                 const uint32_t *src = wm_stage + (uint32_t)y * fbc_w + (uint32_t)wm_cx0;
-                fb_row(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)wm_cx0, src, (size_t)(wm_cx1 - wm_cx0));
-                if (MIR_ON) memcpy32(wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)wm_cx0, src, (size_t)(wm_cx1 - wm_cx0));
+                wm_row(wm_cx0, y, src, (size_t)(wm_cx1 - wm_cx0));
             }
             break;
         }
@@ -1490,15 +1537,15 @@ void vga_wm_repaint_rect(int x0, int y0, int x1, int y1)
     if (wm_cx0 >= wm_cx1 || wm_cy0 >= wm_cy1) return;
     stat_in();
     for (int i = 0; i < wm_nL; i++) paint_layer(i);
-    ptr_over_px(x0, y0, x1, y1);
+    wm_show(x0, y0, x1, y1);
     stat_out();
 }
 void vga_wm_repaint_all(void)
 {
     if (!wm_is_on || !fbc_active || !fbc_addr) return;
-    mir_ensure();
+    /* every pixel is painted now, so the copy can be trusted from here on */
+    wm_mir_ok = mir_ensure() && !wm_mir_off;
     vga_wm_repaint_rect(0, 0, (int)fbc_w, (int)fbc_h);
-    wm_mir_ok = wm_mir != 0 && !wm_mir_off;   /* every pixel came through here just now */
 }
 
 static void layer_rect(int i, int *x0, int *y0, int *x1, int *y1)
@@ -1569,7 +1616,7 @@ static void wm_put_cur_(int idx, uint16_t entry)
         int sx = (int)fbc_ox + idx % g_cols * (int)fbc_cwp, sy = (int)fbc_oy + idx / g_cols * (int)fbc_chp;
         clip_set(sx, sy, sx + (int)fbc_cwp, sy + (int)fbc_chp);
         wm_cell(i, shown_entry(shadow, idx, entry), sx, sy);
-        ptr_over_px(sx, sy, sx + (int)fbc_cwp, sy + (int)fbc_chp);
+        wm_show(sx, sy, sx + (int)fbc_cwp, sy + (int)fbc_chp);
         return;
     }
     wm_win_t *w = &wm_w[slot];
@@ -1590,7 +1637,7 @@ static void wm_put_cur_(int idx, uint16_t entry)
         clip_set(sx, sy, sx + w->cw, sy + w->ch);
         win_cell_px(i, w, shown_entry(shadow, idx, entry), sx, sy);
     }
-    ptr_over_px(sx, sy, sx + w->cw, sy + w->ch);
+    wm_show(sx, sy, sx + w->cw, sy + w->ch);
 }
 
 static void wm_flush_cur_(void);
@@ -1633,7 +1680,7 @@ static void wm_flush_cur_(void)
                 int x1 = w->x + w->padx + (bc1 + 1) * w->cw, y1 = w->y + w->pady + (br1 + 1) * w->ch;
                 clip_set(x0, y0, x1, y1);
                 blit_surf(i, w);
-                ptr_over_px(x0, y0, x1, y1);
+                wm_show(x0, y0, x1, y1);
             }
             bc0 = c0; bc1 = c1; br0 = br1 = r;
         }
@@ -1713,7 +1760,7 @@ static int vga_wm_scroll_cur_(int vx, int vy, int vw, int vh)
     if (i >= 0 && !w->min) {
         clip_set(w->x, w->y, w->x + w->pw, w->y + w->ph);
         blit_surf(i, w);
-        ptr_over_px(w->x, w->y, w->x + w->pw, w->y + w->ph);
+        wm_show(w->x, w->y, w->x + w->pw, w->y + w->ph);
     }
     wm_stat_scroll++;
     return 1;
@@ -1728,20 +1775,30 @@ static void wm_ptr_touch(void)
     if (MIR_ON && wm_mir_ok) {
         /* v0.9.18.10: from the copy, not from the layers */
         stat_in();
-        if (fbc_ptr_on) ptr_over_px(x0, y0, x1, y1);
-        else {
-            int a = x0 < 0 ? 0 : x0, b = y0 < 0 ? 0 : y0;
-            int c = x1 > (int)fbc_w ? (int)fbc_w : x1, d = y1 > (int)fbc_h ? (int)fbc_h : y1;
-            for (int y = b; y < d && a < c; y++)
-                fb_row(fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)a,
-                       wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)a, (size_t)(c - a));
-        }
+        wm_show(x0, y0, x1, y1);
         wm_ptr_fast++;
         stat_out();
         return;
     }
     wm_ptr_slow++;
     vga_wm_repaint_rect(x0, y0, x1, y1);
+}
+/* v0.9.20.2: the pointer to (x,y) in one step -- old place and new one in
+   the same copy when they overlap, as they do in all but fast moves, so
+   it is never off the screen in between. 0: the caller does it in two. */
+static int wm_ptr_to(int x, int y, int s, int kind, int down)
+{
+    if (!wm_is_on || !fbc_ptr_on || !TO_MIR) return 0;
+    int a = fbc_ptr_x, b = fbc_ptr_y, c = a + PTR_W * fbc_ptr_s, d = b + PTR_H * fbc_ptr_s;
+    int e = x + PTR_W * s, f = y + PTR_H * s;
+    fbc_ptr_x = x; fbc_ptr_y = y; fbc_ptr_s = s; fbc_ptr_down = down; ptr_kind = kind;
+    stat_in();
+    if (x < c && e > a && y < d && f > b)
+        wm_show(a < x ? a : x, b < y ? b : y, c > e ? c : e, d > f ? d : f);
+    else { wm_show(x, y, e, f); wm_show(a, b, c, d); }
+    wm_ptr_fast++;
+    stat_out();
+    return 1;
 }
 /* for `perf bench`: the old way for a moment, to time both on one machine */
 int vga_wm_mir_force_off(int off)
@@ -2247,8 +2304,9 @@ void vga_px_direct(int on)
     if (on == 1) {
         sx0 = wm_cx0; sy0 = wm_cy0; sx1 = wm_cx1; sy1 = wm_cy1; sf = wm_fast;
         clip_set(0, 0, (int)fbc_w, (int)fbc_h);
-        wm_fast = 1;
+        wm_fast = 1; wm_direct = 1;
     } else {
+        wm_direct = 0;
         wm_cx0 = sx0; wm_cy0 = sy0; wm_cx1 = sx1; wm_cy1 = sy1; wm_fast = sf;
         if (on == 0) return;
         /* 2: done with the pixels -- the cells take the screen back, every
@@ -2358,7 +2416,7 @@ void vga_wm_present(int x, int y, int w, int h)
         stat_in();
         clip_set(v->x + x, v->y + y, v->x + x + w, v->y + y + h);
         blit_surf(i, v);
-        ptr_over_px(v->x + x, v->y + y, v->x + x + w, v->y + y + h);
+        wm_show(v->x + x, v->y + y, v->x + x + w, v->y + y + h);
         stat_out();
         return;
     }

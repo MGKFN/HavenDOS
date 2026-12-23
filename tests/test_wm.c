@@ -84,6 +84,14 @@ static void fill_console(int bg){
 
 static int bar_painted;
 static void bar_fn(int x0, int y0, int x1, int y1){ bar_painted++; px_fill(x0, y0, x1 - x0, y1 - y0, 0x00ABCDEFu); }
+/* v0.9.20.2: what the panel shows at (900,1070) between a blank bar and
+   the finished one */
+static uint32_t half_seen;
+static void bar2_fn(int x0, int y0, int x1, int y1){
+    px_fill(x0, y0, x1 - x0, y1 - y0, 0);
+    half_seen = px(900, 1070);
+    px_fill(x0, y0, x1 - x0, y1 - y0, 0x00ABCDEFu);
+}
 static void pop_fn(int x0, int y0, int x1, int y1){ px_fill(x0, y0, x1 - x0, y1 - y0, 0x00FEDCBAu); }
 
 static uint16_t cells1[VGA_CELLS_MAX], cells2[VGA_CELLS_MAX];
@@ -569,6 +577,21 @@ int main(void)
         ck("off: the shadow again", lum(px(800, below)) < lum(GREEN) - 20, lum(px(800, below)));
         vga_ctx_save(&c1); vga_ctx_load(&c0);
     }
+
+    head("v0.9.20.2: nothing half painted reaches the panel");
+    vga_wm_repaint_all();
+    vga_wm_set_bar(bar2_fn);
+    half_seen = 1; vga_wm_repaint_bar();
+    ck("while the taskbar is painted, the panel keeps the old one", (half_seen & 0xFFFFFF) == 0xABCDEF, (long)half_seen);
+    ck("  ... and then shows the new one", px(900, 1070) == 0x00ABCDEFu, (long)px(900, 1070));
+    stale_px(0);                     /* the caret settles */
+    vga_pointer_show(30, 10, 3, 3, 0);
+    { long d = stale_px("pointer"); ck("the pointer is part of what is copied", d == 0, d); }
+    for(int k = 0; k < 40; k++) vga_pointer_show(30 + k / 9, 10 + k / 20, k % 16, k % 32, k & 1);
+    vga_pointer_kind(PTR_EW);
+    { long d = stale_px("pointer moved"); ck("moved in small steps and reshaped, it leaves nothing behind", d == 0, d); }
+    vga_pointer_kind(PTR_ARROW); vga_pointer_hide();
+    vga_wm_set_bar(bar_fn);
 
     head("closing");
     vga_wm_close(1);

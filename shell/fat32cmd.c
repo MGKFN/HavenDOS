@@ -209,6 +209,13 @@ static int scan_disks(int nd, int removable_only){
         uint8_t mbr[512];
         if(!inst_disk_read(d, 0, mbr)) continue;
         if(!(mbr[510] == 0x55 && mbr[511] == 0xAA)) continue;
+        /* v0.9.20.2: a stick with no partition table, the volume on the
+           whole of it (mkfs on the disk itself, some cameras) */
+        if(blk_removable(d) && (mbr[0] == 0xEB || mbr[0] == 0xE9) &&
+           (!memcmp(mbr + 82, "FAT32", 5) || !memcmp(mbr + 3, "EXFAT", 5))){
+            consider(d, 0, blk_sectors(d), 0, 0, 0);
+            continue;
+        }
         for(int i = 0; i < 4 && g_nvols < MAX_VOLS; i++){
             const uint8_t *e = mbr + 446 + i*16;
             uint32_t lba = rd32(e + 8), cnt = rd32(e + 12);
@@ -231,7 +238,7 @@ static int scan_into_g(void){ return scan_disks(inst_disk_scan(), 0); }
    2.6 seconds in QEMU, and File Manager asked for it with each frame. */
 int fat_scan_removable(int want, fat32_vol_t *out, int max){
     int n, usb = 0;
-    if(blk_count() == 0) blk_scan();
+    if(!blk_scanned()) blk_scan();
     blk_bus_counts(0, 0, 0, 0, &usb);
     if(usb != msc_count() && blk_count() < BLK_MAX_DEV) blk_scan();
     g_want = want;

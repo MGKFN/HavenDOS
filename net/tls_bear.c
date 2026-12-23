@@ -28,7 +28,7 @@
 
 extern void net_poll(void);
 
-#define TLSB_SLOTS 3
+#define TLSB_SLOTS 5
 typedef struct {
     br_ssl_client_context  sc;
     br_x509_minimal_context xc;
@@ -37,8 +37,13 @@ typedef struct {
     int                    fd;            /* -1: free */
     uint32_t               timeout_ms;
 } tlsb_slot_t;
-static tlsb_slot_t g_s[TLSB_SLOTS] = { { .fd = -1 }, { .fd = -1 }, { .fd = -1 } };
-static int         g_err;                 /* BearSSL's last error, or ours */
+static tlsb_slot_t g_s[TLSB_SLOTS] = { { .fd = -1 }, { .fd = -1 }, { .fd = -1 }, { .fd = -1 }, { .fd = -1 } };
+/* BearSSL's last error, or ours. v0.9.20.2: one per task -- a download in
+   the background must not hand its error to the app in front. */
+extern int task_current(void) __attribute__((weak));
+static int         g_errs[16];
+static int *err_here(void) { int t = task_current ? task_current() : 0; return &g_errs[t > 0 && t < 16 ? t : 0]; }
+#define g_err (*err_here())
 static uint32_t    g_hs_ms = 15000;       /* v0.9.18.12: the handshake's wait */
 void tlsb_set_handshake_ms(uint32_t ms) { g_hs_ms = ms ? ms : 15000; }
 

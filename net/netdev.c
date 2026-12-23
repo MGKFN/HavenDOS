@@ -140,17 +140,31 @@ const char *netdev_bus_name(int i)
    Dispatch
    ════════════════════════════════════════════════════════════════════ */
 
+/* v0.9.20.2: a background job is scanning or joining with this card
+   (include/bgjob.h). Its driver waits on the card's own rings, so nobody
+   else may touch them: a frame sent now is lost and none is handed out,
+   which is what bad air does too, and TCP sends it again. The job itself
+   is not held: it asks for an address over the card it just joined. */
+extern int bg_lock_other(int l) __attribute__((weak));
+#define BGL_WLAN 1                       /* include/bgjob.h */
+int netdev_held(int i)
+{
+    return i >= 0 && i < g_nnic && g_nic[i].kind == NET_BUS_WIFI && bg_lock_other && bg_lock_other(BGL_WLAN);
+}
+
 int netdev_send(int i, const void *data, uint16_t len)
 {
     if (i < 0 || i >= g_nnic || !data) return -1;
     if (!g_nic[i].ops->send)           return -1;   /* receive-only */
     if (len == 0)                      return -1;
+    if (netdev_held(i))                return len;  /* lost on the air */
     return g_nic[i].ops->send(g_nic[i].unit, data, len);
 }
 
 uint16_t netdev_recv(int i, void *buf, uint16_t maxlen)
 {
     if (i < 0 || i >= g_nnic || !buf || maxlen == 0) return 0;
+    if (netdev_held(i))                              return 0;
     if (!g_nic[i].ops->recv)                         return 0;
     return g_nic[i].ops->recv(g_nic[i].unit, buf, maxlen);
 }

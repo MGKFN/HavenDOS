@@ -137,6 +137,7 @@ const char *netdev_bus_name(int i);
    which is not an error and is the usual answer. */
 int      netdev_send(int i, const void *data, uint16_t len);
 uint16_t netdev_recv(int i, void *buf, uint16_t maxlen);
+int      netdev_held(int i);         /* v0.9.20.2: a background job has the card */
 void     netdev_mac(int i, uint8_t mac[6]);
 int      netdev_link_up(int i);
 

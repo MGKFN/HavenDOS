@@ -29,7 +29,6 @@ extern int  vfs_write(const char*, const char*, uint32_t);
 extern uint32_t rtc_read_seconds_approx(void);
 
 #define HTTP_RECV_CHUNK  1024
-static int g_use_tls = 0;   /* set per-request */
 /* v0.9.12.2: 16 KB (was 4). github.com's redirect to a download carries
    ~6 KB of headers (a long Content-Security-Policy and session cookies),
    with the Location line past byte 4096 -- cut off, so the redirect was
@@ -48,8 +47,56 @@ static int g_use_tls = 0;   /* set per-request */
 extern void *pmm_alloc_contig(uint32_t nblocks);
 extern void  pmm_free_contig(void *p, uint32_t nblocks);
 #define FILEBUF_BLOCKS (HTTP_BODY_MAX / 4096)
-static uint8_t *g_filebuf = 0;
-static int g_conn_rc;          /* v0.9.13.3: tcp_connect's last failure, -1 or -2 */
+
+/* v0.9.12: a path of up to 2 KB -- GitHub sends a download to a signed
+   address of 700-900 characters, which used to be cut at 255 */
+#define HTTP_PATH_MAX 2048
+typedef struct {
+    char host[128];
+    char path[HTTP_PATH_MAX];
+    uint16_t port;
+    int is_https;
+} parsed_url_t;
+
+/* ── v0.9.20.2: ONE OF THESE PER TASK ────────────────────────────────
+   A request's buffers were static, which is right for as long as one
+   request ends before the next begins. A download in the background
+   (include/bgjob.h) lets other tasks run while it waits, and one of them
+   may load a page. So each task has its own set, made at its first
+   request and kept; slot 0's is static, so the first task never has to
+   ask for memory. */
+typedef struct {
+    parsed_url_t pu;
+    char     hbuf[HTTP_MAX_HEADER], keep[HTTP_MAX_HEADER];
+    char     url[HTTP_PATH_MAX + 160];        /* where a redirect goes     */
+    char     req[HTTP_PATH_MAX + 1024];
+    uint8_t  rbuf[HTTP_RECV_CHUNK + 16];
+    int      use_tls, conn_rc, resumes;
+    uint8_t *filebuf;
+    uint32_t deadline;                        /* get_ticks(); 0 = none     */
+    const char *req_hdrs;
+} http_ctx_t;
+extern void *kmalloc(size_t n);
+extern int   task_current(void) __attribute__((weak));
+extern void  bg_breathe(void) __attribute__((weak));
+#define HTTP_TASKS 16                         /* TASK_MAX + TASK_JOBS fit  */
+static http_ctx_t  g_cx0;
+static http_ctx_t *g_cx[HTTP_TASKS];
+static http_ctx_t *cx(void)
+{
+    int t = task_current ? task_current() : 0;
+    if(t <= 0 || t >= HTTP_TASKS) return &g_cx0;
+    if(!g_cx[t] && (g_cx[t] = (http_ctx_t *)kmalloc(sizeof(http_ctx_t))) != 0)
+        memset(g_cx[t], 0, sizeof(http_ctx_t));
+    return g_cx[t];
+}
+#define g_use_tls  (cx()->use_tls)
+#define g_conn_rc  (cx()->conn_rc)       /* v0.9.13.3: tcp_connect's last failure, -1 or -2 */
+#define g_resumes  (cx()->resumes)       /* how many times the last get resumed */
+#define g_filebuf  (cx()->filebuf)
+#define g_deadline (cx()->deadline)
+#define g_req_hdrs (cx()->req_hdrs)
+
 
 const char *http_strerror(int err)
 {
@@ -57,7 +104,7 @@ const char *http_strerror(int err)
         case HTTP_ERR_URL:      return "bad URL";
         case HTTP_ERR_DNS:      return "DNS lookup failed";
         case HTTP_ERR_CONNECT:  /* v0.9.13.3: which way it failed */
-            return g_conn_rc == -2 ? "TCP connect failed: all connections are in use"
+            return cx() && g_conn_rc == -2 ? "TCP connect failed: all connections are in use"
                                    : "TCP connect failed: no answer from the server (4 tries, 15 s each)";
         case HTTP_ERR_TLS:      return tlsb_strerror(tlsb_last_error());   /* v0.9.12: why */
         case HTTP_ERR_SEND:     return "send failed";
@@ -70,15 +117,6 @@ const char *http_strerror(int err)
 }
 
 /* ── URL parser ─────────────────────────────────────────────────── */
-/* v0.9.12: a path of up to 2 KB -- GitHub sends a download to a signed
-   address of 700-900 characters, which used to be cut at 255 */
-#define HTTP_PATH_MAX 2048
-typedef struct {
-    char host[128];
-    char path[HTTP_PATH_MAX];
-    uint16_t port;
-    int is_https;
-} parsed_url_t;
 
 static int parse_url(const char *url, parsed_url_t *out)
 {
@@ -119,8 +157,8 @@ static int send_request(int fd, const char *host, const char *path)
     /* v0.7.5: 640 bytes with explicit bounds.  The old 512-byte buffer had
        ~59 bytes of headroom over the worst-case path(255)+host(127) and no
        bounds check at all. */
-    static char req[HTTP_PATH_MAX + 384];      /* v0.9.12: long paths */
-    const int cap = (int)sizeof(req);
+    char *req = cx()->req;                     /* v0.9.12: long paths */
+    const int cap = HTTP_PATH_MAX + 1024;
     int len=0;
     #define PUT(str) for(const char *_q=(str);*_q&&len<cap-1;_q++) req[len++]=*_q
     /* GET line */
@@ -196,6 +234,7 @@ static int parse_headers(char *hbuf, int hlen,
 
 /* HTTPS-aware receive — calls tls_recv or tcp_recv based on g_use_tls */
 static int http_recv(int fd, uint8_t *buf, uint16_t len, uint32_t timeout){
+    if(bg_breathe) bg_breathe();       /* v0.9.20.2: data that is there already never waits */
     return g_use_tls ? tlsb_recv(fd, buf, len, timeout)
                      : tcp_recv(fd, buf, len, timeout);
 }
@@ -216,7 +255,7 @@ static int read_chunked(int fd, uint8_t *body, int maxlen,
                          const char *filepath,
                          void(*progress)(int,int))
 {
-    static uint8_t rbuf[HTTP_RECV_CHUNK+16];
+    uint8_t *rbuf = cx()->rbuf;
     int total=0;
     int filelen=0;
     int guard=0;
@@ -288,7 +327,7 @@ static int read_body(int fd, int content_len,
                       const char *filepath,
                       void(*progress)(int,int))
 {
-    static uint8_t rbuf[HTTP_RECV_CHUNK];
+    uint8_t *rbuf = cx()->rbuf;
     int total=0, filelen=0;
     const int to_file = (filepath && filepath[0] && g_filebuf);
 
@@ -340,6 +379,7 @@ int http_get(const char *url, http_resp_t *resp)
     /* The staging buffer lives exactly as long as the request. Redirects
        recurse inside http_get_internal, so it is acquired out here once. */
     int owned = 0;
+    if(!cx()) return HTTP_ERR_NOMEM;
     if(!g_filebuf){
         g_filebuf = (uint8_t *)pmm_alloc_contig(FILEBUF_BLOCKS);
         owned = (g_filebuf != 0);
@@ -364,7 +404,6 @@ static int open_request_m(const parsed_url_t *pu, const char *method, const char
    minutes for a station that half answers. With a deadline set, each
    step gets at most what is left of it, and a connect is tried twice. */
 extern uint32_t get_ticks(void);           /* 10 ms units */
-static uint32_t g_deadline;                /* get_ticks() value; 0 = none */
 static uint32_t left_ms(void)
 {
     if(!g_deadline) return 15000;
@@ -407,7 +446,7 @@ static int open_request_m(const parsed_url_t *pu, const char *method, const char
     if(fd < 0 && g_deadline && left_ms() < 1000) return HTTP_ERR_TIMEOUT;
     if(fd < 0) return g_conn_rc ? HTTP_ERR_CONNECT : HTTP_ERR_TLS;
     if(pu->is_https || body || extra || strcmp(method, "GET")){
-        static char req[HTTP_PATH_MAX + 1024]; const int cap=(int)sizeof(req); int len=0;
+        char *req = cx()->req; const int cap = HTTP_PATH_MAX + 1024; int len=0;
         #define PUT(str) for(const char *_q=(str);*_q&&len<cap-1;_q++) req[len++]=*_q
         PUT(method); PUT(" "); PUT(pu->path); PUT(" HTTP/1.1\r\nHost: "); PUT(pu->host);
         PUT("\r\nConnection: close\r\nAccept: */*\r\n");
@@ -452,7 +491,7 @@ static int read_headers(int fd, int https, char *hbuf, int cap)
     extern uint32_t get_ticks(void);
     uint32_t t0 = get_ticks();
     int hlen=0;
-    static uint8_t tbuf[1];
+    uint8_t tbuf[1];
     int prev3=0, prev2=0, prev1=0;
     for(;;){
         uint32_t w = left_ms();
@@ -470,21 +509,20 @@ static int read_headers(int fd, int https, char *hbuf, int cap)
     return hlen;
 }
 
-static int g_resumes;                  /* how many times the last get resumed */
-int http_last_resumes(void){ return g_resumes; }
+int http_last_resumes(void){ return cx() ? g_resumes : 0; }
 
 static int http_get_internal(const char *url, http_resp_t *resp, int depth)
 {
-    static parsed_url_t pu;            /* static: it is 2 KB, and nothing uses it after a redirect */
-    if(parse_url(url, &pu) < 0) return HTTP_ERR_URL;
+    parsed_url_t *pu = &cx()->pu;
+    if(parse_url(url, pu) < 0) return HTTP_ERR_URL;
 
     int fd = -1;
-    int oe = open_request(&pu, 0, &fd);
+    int oe = open_request(pu, 0, &fd);
     if(oe < 0) return oe;
 
     /* Read response headers into buffer */
-    static char hbuf[HTTP_MAX_HEADER];
-    int hlen = read_headers(fd, pu.is_https, hbuf, HTTP_MAX_HEADER);
+    char *hbuf = cx()->hbuf;
+    int hlen = read_headers(fd, pu->is_https, hbuf, HTTP_MAX_HEADER);
 
     int status=0, content_len=-1, chunked=0;
     parse_headers(hbuf, hlen, &status, &content_len, &chunked);
@@ -503,20 +541,20 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
         while(*loc){
             if(hdr_is(loc,"location:")){
                 loc+=9; while(*loc==' ')loc++;
-                static char newurl[HTTP_PATH_MAX + 160]; int ui=0;
-                const int UMAX = (int)sizeof newurl - 1;
+                char *newurl = cx()->url; int ui=0;
+                const int UMAX = HTTP_PATH_MAX + 160 - 1;
                 /* v0.7.5 FIX: relative Location values ("/path") used to be
                    handed straight to parse_url(), which requires a host and
                    returned HTTP_ERR_URL.  Rebuild an absolute URL first. */
                 if(*loc=='/'){
-                    const char *sch = pu.is_https ? "https://" : "http://";
+                    const char *sch = pu->is_https ? "https://" : "http://";
                     for(const char *q=sch;*q&&ui<UMAX;q++) newurl[ui++]=*q;
-                    for(const char *q=pu.host;*q&&ui<UMAX;q++) newurl[ui++]=*q;
+                    for(const char *q=pu->host;*q&&ui<UMAX;q++) newurl[ui++]=*q;
                 }
                 while(*loc&&*loc!='\r'&&*loc!='\n'&&ui<UMAX)
                     newurl[ui++]=*loc++;
                 newurl[ui]=0;
-                if(pu.is_https) tlsb_close(fd); else tcp_close(fd);
+                if(pu->is_https) tlsb_close(fd); else tcp_close(fd);
                 /* Cap redirect depth to prevent stack overflow / loops */
                 if(depth >= 4) return HTTP_ERR_REDIRECT;
                 if(!newurl[0])  return HTTP_ERR_URL;
@@ -551,15 +589,15 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
            something new; it stops after 4 tries in a row that bring
            nothing, or 200 tries in all. */
         for(int tries = 0, dry = 0; tries < 200 && dry < 4 && body_len < content_len; tries++){
-            if(fd >= 0){ if(pu.is_https) tlsb_close(fd); else tcp_close(fd); }
+            if(fd >= 0){ if(pu->is_https) tlsb_close(fd); else tcp_close(fd); }
             char range[48], num[12]; int d = 0; uint32_t v = (uint32_t)body_len;
             do { num[d++] = (char)('0' + v % 10); v /= 10; } while(v);
             int k = 0; const char *h = "Range: bytes=";
             while(*h) range[k++] = *h++;
             while(d) range[k++] = num[--d];
             range[k++] = '-'; range[k++] = '\r'; range[k++] = '\n'; range[k] = 0;
-            if(open_request(&pu, range, &fd) < 0){ fd = -1; dry++; continue; }
-            read_headers(fd, pu.is_https, hbuf, HTTP_MAX_HEADER);
+            if(open_request(pu, range, &fd) < 0){ fd = -1; dry++; continue; }
+            read_headers(fd, pu->is_https, hbuf, HTTP_MAX_HEADER);
             int st2=0, cl2=-1, ch2=0;
             parse_headers(hbuf, (int)strlen(hbuf), &st2, &cl2, &ch2);
             if(st2 != 206 || ch2 || cl2 <= 0) break;   /* the server will not resume */
@@ -578,7 +616,7 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
     if(resp->body && body_len >= 0 && body_len < resp->body_max)
         resp->body[body_len] = 0;   /* null-terminate */
 
-    if(pu.is_https) tlsb_close(fd);
+    if(pu->is_https) tlsb_close(fd);
     else            tcp_close(fd);
     return status;
 }
@@ -587,20 +625,20 @@ static int http_get_internal(const char *url, http_resp_t *resp, int depth)
    API (the Discord app). No redirects and no resuming: an API answers
    where it was asked. The status, or a negative HTTP_ERR_*. `headers` is
    whole lines, each ending in CRLF. */
-static const char *g_req_hdrs = "";
-const char *http_last_headers(void){ return g_req_hdrs; }
+const char *http_last_headers(void){ return cx() && g_req_hdrs ? g_req_hdrs : ""; }
 int http_request(const char *method, const char *url, const char *headers,
                  const char *body, int blen, http_resp_t *resp)
 {
-    static parsed_url_t pu;
+    parsed_url_t *pu = &cx()->pu;
+    if(!cx()) return HTTP_ERR_NOMEM;
     g_req_hdrs = "";
-    if(parse_url(url, &pu) < 0) return HTTP_ERR_URL;
+    if(parse_url(url, pu) < 0) return HTTP_ERR_URL;
     int fd = -1;
-    int oe = open_request_m(&pu, method, headers, body, blen, &fd);
+    int oe = open_request_m(pu, method, headers, body, blen, &fd);
     if(oe < 0) return oe;
-    static char hbuf[HTTP_MAX_HEADER];
-    int hlen = read_headers(fd, pu.is_https, hbuf, HTTP_MAX_HEADER);
-    static char keep[HTTP_MAX_HEADER];
+    char *hbuf = cx()->hbuf;
+    int hlen = read_headers(fd, pu->is_https, hbuf, HTTP_MAX_HEADER);
+    char *keep = cx()->keep;
     memcpy(keep, hbuf, (size_t)hlen + 1); g_req_hdrs = keep;
     int status = 0, content_len = -1, chunked = 0;
     parse_headers(hbuf, hlen, &status, &content_len, &chunked);
@@ -612,7 +650,7 @@ int http_request(const char *method, const char *url, const char *headers,
     if(body_len < 0) body_len = 0;
     resp->body_len = body_len;
     if(resp->body && body_len < resp->body_max) resp->body[body_len] = 0;
-    if(pu.is_https) tlsb_close(fd); else tcp_close(fd);
+    if(pu->is_https) tlsb_close(fd); else tcp_close(fd);
     return status;
 }
 
@@ -654,6 +692,7 @@ int http_stream_open(const char *url, http_stream_t *st)
 {
     memset(st, 0, sizeof *st);
     st->fd = -1;
+    if(!cx()) return HTTP_ERR_NOMEM;
     g_deadline = get_ticks() + 2000u;          /* v0.9.18.12: 20 s for the whole open */
     int rc = stream_open_in_time(url, st);
     g_deadline = 0;
@@ -662,40 +701,40 @@ int http_stream_open(const char *url, http_stream_t *st)
 
 static int stream_open_in_time(const char *url, http_stream_t *st)
 {
-    static parsed_url_t pu;
-    static char cur[HTTP_PATH_MAX + 160];
-    static char hbuf[4096];
-    strncpy(cur, url, sizeof cur - 1); cur[sizeof cur - 1] = 0;
+    parsed_url_t *pu = &cx()->pu;
+    char *cur = cx()->url;
+    char *hbuf = cx()->hbuf;
+    strncpy(cur, url, (HTTP_PATH_MAX + 160) - 1); cur[(HTTP_PATH_MAX + 160) - 1] = 0;
     for(int depth = 0; depth < 6; depth++){
-        if(parse_url(cur, &pu) < 0) return HTTP_ERR_URL;
+        if(parse_url(cur, pu) < 0) return HTTP_ERR_URL;
         int fd = -1;
-        int oe = open_request_m(&pu, "GET", "Icy-MetaData: 1\r\n", 0, 0, &fd);
+        int oe = open_request_m(pu, "GET", "Icy-MetaData: 1\r\n", 0, 0, &fd);
         if(oe < 0) return oe;
-        int hlen = read_headers(fd, pu.is_https, hbuf, (int)sizeof hbuf);
-        if(!left_ms() && hlen < 4){ if(pu.is_https) tlsb_close(fd); else tcp_close(fd); return HTTP_ERR_TIMEOUT; }
+        int hlen = read_headers(fd, pu->is_https, hbuf, HTTP_MAX_HEADER);
+        if(!left_ms() && hlen < 4){ if(pu->is_https) tlsb_close(fd); else tcp_close(fd); return HTTP_ERR_TIMEOUT; }
         int status = 0, clen = -1, chunked = 0;
         parse_headers(hbuf, hlen, &status, &clen, &chunked);
         if(status == 301 || status == 302 || status == 303 || status == 307 || status == 308){
             char loc[HTTP_PATH_MAX];
             hdr_value(hbuf, "location:", loc, (int)sizeof loc);
-            if(pu.is_https) tlsb_close(fd); else tcp_close(fd);
+            if(pu->is_https) tlsb_close(fd); else tcp_close(fd);
             if(!loc[0]) return HTTP_ERR_URL;
             if(loc[0] == '/'){
                 int k = 0;
-                const char *sch = pu.is_https ? "https://" : "http://";
+                const char *sch = pu->is_https ? "https://" : "http://";
                 for(const char *q = sch; *q; q++) cur[k++] = *q;
-                for(const char *q = pu.host; *q; q++) cur[k++] = *q;
-                if(!((pu.is_https && pu.port == 443) || (!pu.is_https && pu.port == 80))){
-                    char pn[8]; int d = 0; uint32_t v = pu.port; char t[8];
+                for(const char *q = pu->host; *q; q++) cur[k++] = *q;
+                if(!((pu->is_https && pu->port == 443) || (!pu->is_https && pu->port == 80))){
+                    char pn[8]; int d = 0; uint32_t v = pu->port; char t[8];
                     do { t[d++] = (char)('0' + v % 10); v /= 10; } while(v);
                     cur[k++] = ':'; while(d) pn[0] = t[--d], cur[k++] = pn[0];
                 }
-                for(const char *q = loc; *q && k < (int)sizeof cur - 1; q++) cur[k++] = *q;
+                for(const char *q = loc; *q && k < (HTTP_PATH_MAX + 160) - 1; q++) cur[k++] = *q;
                 cur[k] = 0;
-            } else { strncpy(cur, loc, sizeof cur - 1); cur[sizeof cur - 1] = 0; }
+            } else { strncpy(cur, loc, (HTTP_PATH_MAX + 160) - 1); cur[(HTTP_PATH_MAX + 160) - 1] = 0; }
             continue;
         }
-        st->fd = fd; st->tls = pu.is_https; st->status = status; st->chunked = chunked;
+        st->fd = fd; st->tls = pu->is_https; st->status = status; st->chunked = chunked;
         char v[96];
         hdr_value(hbuf, "icy-metaint:", v, sizeof v);
         for(const char *q = v; *q >= '0' && *q <= '9'; q++) st->metaint = st->metaint * 10 + (uint32_t)(*q - '0');

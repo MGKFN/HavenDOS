@@ -200,7 +200,20 @@ uint32_t dhcp_stat_offers(void){ return g_dhcp_offers; }
 uint32_t dhcp_stat_acks(void)  { return g_dhcp_acks;   }
 uint32_t dhcp_stat_naks(void)  { return g_dhcp_naks;   }
 
+/* v0.9.20.2: one waiter for UDP at a time, see net/dns.c */
+extern int  bg_lock(int l) __attribute__((weak));
+extern void bg_unlock(int l) __attribute__((weak));
+#define BGL_UDP 0                            /* include/bgjob.h */
+static int dhcp_ask(void);
 int dhcp_request(void)
+{
+    if(bg_lock && !bg_lock(BGL_UDP)) return 0;
+    int ok = dhcp_ask();
+    if(bg_unlock) bg_unlock(BGL_UDP);
+    return ok;
+}
+
+static int dhcp_ask(void)
 {
     static uint8_t pkt[sizeof(dhcp_pkt_t)];
     uint32_t bcast = 0xFFFFFFFF;

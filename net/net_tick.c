@@ -53,6 +53,9 @@
 #include "../include/netdev.h"
 #include "../include/klog.h"
 #include "../include/types.h"
+#include "../include/bgjob.h"
+extern int bg_busy(int kind) __attribute__((weak));      /* absent in the host tests */
+extern int bg_start(int kind, const char *title, int (*fn)(void *arg), void *arg) __attribute__((weak));
 
 extern int  dhcp_request(void);
 extern int  keyboard_haschar(void);
@@ -100,8 +103,37 @@ void net_dhcp_retry_reset(void)
 int net_dhcp_tries(void){ return g_dhcp_done ? -1 : g_dhcp_tries; }
 uint32_t net_dhcp_deferred(void){ return g_dhcp_skipped_key; }
 
+static int dhcp_job(void *arg)
+{
+    (void)arg;
+    dhcp_request();
+
+    if(net_config_source() != NET_CFG_FALLBACK){
+        g_dhcp_done = 1;
+        klog(KLOG_OK, "dhcp: address negotiated on try %u",
+             (uint32_t)(g_dhcp_tries + 1));
+        return 0;
+    }
+
+    g_dhcp_tries++;
+    if(g_dhcp_tries >= DHCP_MAX_TRIES){
+        g_dhcp_done = 1;
+        /* Said once, not every interval.  A line printed on every
+           healthy pass buries the one that matters -- 0.8.7.8's
+           spurious-warning lesson, and `dmesg | grep` is how every
+           hardware question in this tree has been answered. */
+        klog(KLOG_WARN, "dhcp: no answer after %u tries, keeping the "
+                        "built-in address (ifconfig set <ip> <gw>)",
+             (uint32_t)DHCP_MAX_TRIES);
+        return 0;
+    }
+    g_dhcp_next = kpoll_ticks() + DHCP_BACKOFF_TICKS[g_dhcp_tries];
+    return 0;
+}
+
 static void net_dhcp_work(void)
 {
+    if(bg_busy && (bg_busy(BG_NET) || bg_busy(BG_WIFI))) return;      /* asking already, or about to */
     /* Nothing to do: the address was negotiated, or set by hand. */
     if(net_config_source() != NET_CFG_FALLBACK){ g_dhcp_done = 1; return; }
     if(g_dhcp_done) return;
@@ -118,28 +150,11 @@ static void net_dhcp_work(void)
     klog(KLOG_INFO, "dhcp: no address yet, asking again (try %u of %u)",
          (uint32_t)(g_dhcp_tries + 1), (uint32_t)DHCP_MAX_TRIES);
 
-    dhcp_request();
-
-    if(net_config_source() != NET_CFG_FALLBACK){
-        g_dhcp_done = 1;
-        klog(KLOG_OK, "dhcp: address negotiated on try %u",
-             (uint32_t)(g_dhcp_tries + 1));
-        return;
-    }
-
-    g_dhcp_tries++;
-    if(g_dhcp_tries >= DHCP_MAX_TRIES){
-        g_dhcp_done = 1;
-        /* Said once, not every interval.  A line printed on every
-           healthy pass buries the one that matters -- 0.8.7.8's
-           spurious-warning lesson, and `dmesg | grep` is how every
-           hardware question in this tree has been answered. */
-        klog(KLOG_WARN, "dhcp: no answer after %u tries, keeping the "
-                        "built-in address (ifconfig set <ip> <gw>)",
-             (uint32_t)DHCP_MAX_TRIES);
-        return;
-    }
-    g_dhcp_next = kpoll_ticks() + DHCP_BACKOFF_TICKS[g_dhcp_tries];
+    /* v0.9.20.2: those four seconds are a background job's now, so the
+       person at the keyboard does not wait for them */
+    g_dhcp_next = kpoll_ticks() + DHCP_BACKOFF_TICKS[DHCP_MAX_TRIES - 1];
+    if(bg_start) bg_start(BG_NET, "Network address", dhcp_job, 0);
+    else dhcp_job(0);
 }
 
 /* ── carrier ─────────────────────────────────────────────────────────

@@ -5,7 +5,7 @@
    caller receives from tcp_connect()/tcp_accept() is a real index into that
    table and must be passed back to every other call — before v0.7.13 every
    function took an fd and ignored it. */
-#define TCP_MAX_SOCK 6
+#define TCP_MAX_SOCK 10    /* v0.9.20.2: 6 before background downloads */
 
 int  tcp_connect(uint32_t ip, uint16_t port);   /* → fd, or <0 on error */
 int  tcp_send(int fd, const void *data, uint16_t len);

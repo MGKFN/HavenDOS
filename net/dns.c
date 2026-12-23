@@ -367,6 +367,19 @@ int dns_hosts_dump(int idx, char *name, uint32_t *ip)
     return 1;
 }
 
+/* v0.9.20.2: the question itself, one at a time. net/udp.c has one
+   receive slot, and a background job (include/bgjob.h) lets other tasks
+   run while it waits for its answer. While another job has the Wi-Fi
+   card (a scan, a join) no answer can come through it, so that is waited
+   for first. */
+extern int  bg_lock(int l) __attribute__((weak));
+extern void bg_unlock(int l) __attribute__((weak));
+extern int  netdev_held(int i) __attribute__((weak));
+extern int  netdev_active(void) __attribute__((weak));
+#define BGL_UDP 0                            /* include/bgjob.h */
+static int nic_held(void) { return netdev_held && netdev_active && netdev_held(netdev_active()); }
+static uint32_t ask_server(const char *hostname);
+
 /* ── Public: dns_resolve ─────────────────────────────────────────── */
 uint32_t dns_resolve(const char *hostname)
 {
@@ -397,6 +410,15 @@ uint32_t dns_resolve(const char *hostname)
         return 0;
     }
 
+    for(int ms = 0; ms < 15000 && nic_held(); ms += 20) sleep_ms(20);
+    if(bg_lock && !bg_lock(BGL_UDP)) return 0;
+    uint32_t got = ask_server(hostname);
+    if(bg_unlock) bg_unlock(BGL_UDP);
+    return got;
+}
+
+static uint32_t ask_server(const char *hostname)
+{
     static uint8_t qbuf[DNS_BUF];
     static uint16_t txid = 0x4400;
     txid++;
@@ -426,6 +448,7 @@ uint32_t dns_resolve(const char *hostname)
                     return ip;
                 }
             }
+            if(nic_held()) break;             /* a scan began: ask again after it */
             sleep_ms(5);
         }
     }

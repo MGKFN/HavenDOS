@@ -5,6 +5,32 @@ on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 update x64-0.9.20.1 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
+## v0.9.20.2, Bluetooth mice and keyboards (23 Dec 2026)
+
+- usb/bthost.c (+ usb/bthost_le.inc) is the host above usb/btusb.c. Classic:
+  SSP (Just Works for mice, passkey shown for keyboards, PIN 0000 for pre-2.1),
+  link keys in the root dotfile .btdevs (8 devices, 96-byte records "HBT1"),
+  page scan on so paired devices call back, L2CAP signalling, HID boot
+  protocol on PSM 0x11/0x13. LE: LE legacy pairing (c1/s1 with BearSSL AES,
+  checked against the spec's sample values), LTK+EDIV+Rand saved, HID over
+  GATT (service 1812, boot mouse 2A33 / boot keyboard 2A22 notifications).
+  Paired LE devices that are away go on the controller's filter accept list
+  with LE Create Connection (policy 1), so they connect when they wake;
+  `bt scan` cancels that and it is re-armed after.
+- usb/btusb.c: bt_hci_queue (one command at a time, next on its CC/CS or
+  after 2 s), bt_acl_send, and bt_pump, a kpoll client "bt" registered when
+  Bluetooth first comes on. g_busy is a counter: while a command here waits
+  for its answer, the pump leaves the event endpoint alone but still drains
+  bulk IN. Input goes to usb/hid.c hid_feed_keyboard/mouse.
+- Settings > Bluetooth page (shell/settings.c page_bt); the background-jobs
+  thread made its scan and pairing run as bg jobs.
+- Tests: test_bt 52 (pump, queue, ACL reassembly), test_bthost 111 (classic
+  mouse/keyboard/PIN/timeouts/reconnect, LE mouse/keyboard/passkey/wrong
+  passkey/SC-only/no HID/reconnect with saved LTK).
+- NOT on hardware yet. Missing: LE Secure Connections, RPA (IRK + resolving
+  list), report protocol (non-boot devices), A2DP headphones (0.9.20.3).
+  On the HP, if pairing fails: `save dmesg` after `bt pair` has every step.
+
 ## v0.9.20.2, the built-in 3D (23 Dec 2026)
 
 - kernel/gl.c and gl_raster.inc: OpenGL 1.x, drawn by the processor. Our own

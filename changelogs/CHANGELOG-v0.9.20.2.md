@@ -17,6 +17,21 @@ Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
 - **The list scrolls smoothly** instead of jumping a card at a time, and has a
   scrollbar you can drag. Page Up and Page Down work too.
 
+## Bluetooth mice and keyboards
+
+- **Pair a Bluetooth mouse or keyboard.** Settings > Bluetooth: turn it on,
+  Search, put the device in pairing mode, and press Enter on it. A mouse just
+  connects. A keyboard shows six digits: type them on it and press Enter.
+  Both the older kind (classic Bluetooth) and the newer kind (Bluetooth LE,
+  like most mice from the last few years) work.
+- **They connect by themselves** after that: switch the mouse on or move it,
+  and it is back, with no questions. The pairing is kept when you restart.
+- In the Terminal: `bt pair <number>` after `bt scan`, `bt devices`,
+  `bt connect`, `bt disconnect` and `bt forget`.
+- Not yet: headphones (next update), devices that need "LE Secure
+  Connections" (HavenDOS says so when one does), and devices that keep
+  changing their address for privacy.
+
 ## 3D
 
 - **HavenDOS draws 3D by itself now**, with the processor, so it works on

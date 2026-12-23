@@ -144,6 +144,23 @@ int main(void)
 [`apps/tour3d`](../apps/tour3d) shows most of it: a landscape, chrome, a
 mirror, and planets with rings.
 
+## Porting a program that exists
+
+- **C or C++.** Put the `.c` and `.cpp` files in `src/`; `"cflags"` in
+  `app.json` holds its defines. C++ is C++17 with classes, templates and
+  `new`, without the standard library (`<string>`, `<vector>` ...), exceptions
+  and RTTI.
+- **Files.** `fopen()` and `open()`, `read()`, `lseek()` work inside the app's
+  own folder. File names are 8.3 and there are no folders in it.
+- **SDL.** There is no SDL, but games use little of it.
+  [`apps/castle3d/src/haven_sdl.cpp`](../apps/castle3d/src/haven_sdl.cpp) is
+  the part that Wolfenstein 3D's engine needs, in 330 lines: a window, keys,
+  mouse, sound. It is a good start for another game.
+- **Data.** Only put a game's files in an app if its licence lets you share
+  them. Otherwise let people open their own with `"opens"`, as Castle 3D does.
+- [`apps/doom`](../apps/doom) (C), [`apps/gbplayer`](../apps/gbplayer) (C, one
+  header) and `apps/castle3d` (C++) are ports to look at.
+
 ## Things to know
 
 - **Tasks take turns.** `hv_frame()`, `hv_tick()` and `hv_sleep()` let the

@@ -59,6 +59,18 @@ Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
 - **Long names**: 127 characters of a name (it was 31), also in the Trash,
   Start's search and the apps a file opens in.
 
+## New games in the App Library
+
+- **Castle 3D**: the real engine of Wolfenstein 3D (free software since id
+  released it), with five floors, robots, sounds and music that we made for
+  HavenDOS. The original's own files may not be shared as far as we could
+  find, so they are not in it. Do you have them? Put them in a .zip, change
+  the end of its name to .w3d, open it in File Manager, and Castle 3D plays
+  Wolfenstein 3D or Spear of Destiny as well.
+- **GB Player**: Game Boy games in a window, with sound and a save at any
+  moment. Four free games come with it. Your own .gb files open from File
+  Manager.
+
 ## App Library
 
 - **The list scrolls smoothly** instead of jumping a card at a time, and has a
@@ -89,8 +101,17 @@ Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
   second your PC draws; R halves the detail if that is too few.
 - **The Pipes screensaver is real 3D**, with light, depth and joints.
 
+## Fixed
+
+- `wget` saves where you are, like every other command, and says so when a
+  file could not be written; it said "Saved" before. Downloads can be 64 MB
+  (it was 512 KB).
+- An app that opened a file from File Manager could get only its first part.
+
 ## For people who make apps
 
+- Apps can be written in **C++**, and have `open()`, `read()` and `lseek()`.
+  sdk/README.md has a chapter about porting games.
 - C: `hv_pointer(HV_PTR_HIDDEN)`; Python: `haven.pointer("hidden")`.
 - 3D: OpenGL 1 in C (`<GL/gl.h>` between `hv_gl_begin()` and `hv_gl_end()`,
   see sdk/README.md) and the `haven3d` module in Python (apps/README.md).

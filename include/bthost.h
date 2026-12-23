@@ -44,6 +44,7 @@ int  bthost_connected_count(void);
 /* from usb/btusb.c: device i (0-based) of the last `bt scan` */
 int  bt_found_pair_kind(int i);               /* BTK_*                            */
 int  bt_pair_found(int i);                    /* bthost_pair() on it; -4 headphones */
+const uint8_t *bt_found_at_addr(int i);
 
 /* the transport, from usb/btusb.c */
 int  bt_hci_queue(uint16_t op, const uint8_t *par, int plen);

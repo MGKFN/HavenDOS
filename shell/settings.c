@@ -97,13 +97,13 @@ static int W, H;            /* the console                            */
 static int PX, PW;          /* the page: first column and width       */
 #define SIDE_W 16
 
-enum { S_APPEAR, S_DISPLAY, S_DESKTOP, S_SHELL, S_ACCOUNTS, S_WIFI, S_NETWORK,
+enum { S_APPEAR, S_DISPLAY, S_DESKTOP, S_SHELL, S_ACCOUNTS, S_WIFI, S_BT, S_NETWORK,
        S_SOUND, S_SAVER, S_UPDATES, S_STARTUP, S_ABOUT, S_N };
 static const char *sect_names[S_N] = {
-    "Appearance","Display","Desktop","Terminal","Accounts","Wi-Fi","Network","Sound","Screensaver","Updates","Startup","About"
+    "Appearance","Display","Desktop","Terminal","Accounts","Wi-Fi","Bluetooth","Network","Sound","Screensaver","Updates","Startup","About"
 };
 static const char *sect_keys[S_N] = {
-    "appearance","display","desktop","shell","accounts","wifi","network","sound","saver","updates","startup","about"
+    "appearance","display","desktop","shell","accounts","wifi","bluetooth","network","sound","saver","updates","startup","about"
 };
 
 /* ── v0.9.19: SETTINGS IN PIXELS ──────────────────────────────────────
@@ -945,6 +945,116 @@ static int page_wifi(int k, int *sel){
     return 1;
 }
 
+/* ── Bluetooth (v0.9.20.2) ────────────────────────────────────────────
+   Kyan, 23 Dec: "BT doesnt connect to stuff yet". Turn it on, search,
+   pair a mouse or keyboard from the list (Enter), and the paired ones
+   below: Enter connects or disconnects, D forgets. The work is
+   usb/btusb.c's and usb/bthost.c's. */
+#include "../include/bthost.h"
+extern int  bt_up(void);
+extern int  bt_seen(void);
+extern int  bt_turn_on(void (*line)(const char *s));
+extern int  bt_scan(int secs, void (*line)(const char *s));
+extern int  bt_found_count(void);
+extern int  bt_found_text(int i, char *name, int cap, const char **kind, int *rssi);
+extern void bt_pump(void);
+extern uint32_t get_ticks(void);
+static int g_bscanned;
+/* the pump by hand while this page waits: a pairing is a dozen
+   messages back and forth, each answered from bt_pump() */
+static int bt_wait_pairing(void){
+    uint32_t seq0 = 0, t0 = get_ticks();
+    bthost_message(&seq0);
+    while(bthost_pair_state() == 0 && get_ticks() - t0 < 5000u){
+        bt_pump();
+        uint32_t seq; const char *m = bthost_message(&seq);
+        if(seq != seq0){ wifi_line(m); seq0 = seq; }
+        sleep_ms(10);
+    }
+    return bthost_pair_state();
+}
+static int page_bt(int k, int *sel){
+    int seen = bt_seen(), up = bt_up();
+    int nf = g_bscanned && up ? bt_found_count() : 0;
+    int np = bthost_count();
+    int room = H-4-12; if(room<2) room=2;
+    int shown = nf < room ? nf : room;
+    int nrows = 2 + shown + np;
+    if(*sel>=nrows) *sel=nrows-1;
+
+    if(k==KEY_UP && *sel>0) (*sel)--;
+    else if(k==KEY_DOWN && *sel<nrows-1) (*sel)++;
+    else if(seen && (k=='\n'||k=='\r')){
+        if(*sel==0){
+            if(up) say(VGA_WHITE,"Bluetooth is on.");
+            else { wifi_line("Turning Bluetooth on ..."); if(bt_turn_on(wifi_line)==0) say(VGA_LIGHT_GREEN,"Bluetooth is on. Search for devices below.");
+                   else say(VGA_YELLOW,g_wline); }
+        } else if(*sel==1){
+            if(!up){ wifi_line("Turning Bluetooth on ..."); if(bt_turn_on(wifi_line)!=0){ say(VGA_YELLOW,g_wline); return 1; } }
+            wifi_line("Searching for 8 seconds: put the mouse or keyboard in pairing mode ...");
+            g_bscanned = bt_scan(8, wifi_line) >= 0;
+            say(VGA_LIGHT_GREEN, bt_found_count() ? "Choose a device and press Enter to pair it." : "Nothing found. Is it in pairing mode, and close by?");
+            *sel = bt_found_count() ? 2 : 1;
+        } else if(*sel<2+shown){
+            int r = bt_pair_found(*sel-2);
+            if(r==-4) say(VGA_YELLOW,"Bluetooth headphones come in the next update. Mice and keyboards work now.");
+            else if(r<0){ uint32_t q; const char *m=bthost_message(&q); say(VGA_YELLOW, r==-3 && m[0] ? m : "Could not start pairing."); }
+            else {
+                uint32_t q; wifi_line(bthost_message(&q));
+                int st = bt_wait_pairing();
+                say(st==1?VGA_LIGHT_GREEN:VGA_YELLOW, bthost_message(&q));
+            }
+        } else {
+            int i=*sel-2-shown, kind=0, conn=0, le=0; char nm[40]; const uint8_t *a=0;
+            bthost_device(i,nm,sizeof nm,&kind,&conn,&a,&le);
+            if(!up) say(VGA_YELLOW,"Turn Bluetooth on first.");
+            else if(conn){ bthost_disconnect(i); say(VGA_WHITE,"Disconnecting."); }
+            else { bthost_connect(i); say(VGA_WHITE,"Calling it: it connects if it is switched on and close by."); }
+        }
+    }
+    else if((k=='d'||k=='D') && *sel>=2+shown && *sel<nrows){
+        char nm[40]; int kind=0,conn=0,le=0; const uint8_t *a=0;
+        bthost_device(*sel-2-shown,nm,sizeof nm,&kind,&conn,&a,&le);
+        char q[64]; klog_snprintf(q,sizeof q,"Forget %s?",nm);
+        if(confirm(q)){ bthost_forget(*sel-2-shown); say(VGA_LIGHT_GREEN,"Forgotten."); }
+    }
+    else if(k) return 0;
+
+    up = bt_up(); nf = g_bscanned && up ? bt_found_count() : 0; np = bthost_count();
+    shown = nf < room ? nf : room;
+    nrows = 2 + shown + np; if(*sel>=nrows) *sel=nrows-1;
+    int y=3;
+    if(!seen){
+        put(PX+1,y++,"This machine has no Bluetooth HavenDOS knows.",VGA_YELLOW,VGA_BLACK);
+        put(PX+1,y++,"Supported: MediaTek MT7902 (HP 15).",VGA_DARK_GREY,VGA_BLACK);
+        if(np) put(PX+1,y++,"Paired devices are kept for when it is back.",VGA_DARK_GREY,VGA_BLACK);
+        return 1;
+    }
+    char v[64];
+    int nc = bthost_connected_count();
+    if(up){ if(nc) klog_snprintf(v,sizeof v,"On, %d connected",nc); else strcpy(v,"On"); row(y++,*sel==0,"Bluetooth",v,VGA_LIGHT_GREEN); }
+    else row(y++,*sel==0,"Bluetooth","Off (Enter: on)",VGA_YELLOW);
+    row(y++,*sel==1,"Search for devices",0,VGA_WHITE);
+    y++;
+    put(PX+1,y++,g_bscanned&&up?"Devices around (Enter pairs)":"Devices around: Search first",VGA_DARK_GREY,VGA_BLACK);
+    for(int i=0;i<shown;i++){
+        char name[40]; const char *kind=""; int rssi=0;
+        bt_found_text(i,name,sizeof name,&kind,&rssi);
+        klog_snprintf(v,sizeof v,"%s%s%s",kind[0]?kind:"device",
+                      bthost_find(bt_found_at_addr(i))>=0?", paired":"", rssi>-60?", near":rssi>-80?"":", far");
+        row(y++,*sel==2+i,name,v,VGA_WHITE);
+    }
+    y++;
+    put(PX+1,y++,np?"Paired (Enter connects, D forgets)":"Paired: none yet",VGA_DARK_GREY,VGA_BLACK);
+    for(int i=0;i<np;i++){
+        char nm[40]; int kind=0,conn=0,le=0; const uint8_t *a=0;
+        bthost_device(i,nm,sizeof nm,&kind,&conn,&a,&le);
+        klog_snprintf(v,sizeof v,"%s, %s",kind==BTK_KEYBOARD?"keyboard":kind==BTK_MOUSE?"mouse":"device",conn?"connected":"not connected");
+        row(y++,*sel==2+shown+i,nm,v,conn?VGA_LIGHT_GREEN:VGA_WHITE);
+    }
+    return 1;
+}
+
 /* ── Network ──────────────────────────────────────────────────────── */
 static void ip_s(uint32_t ip, char *o){ ip_to_str(ip,o); }
 
@@ -1260,11 +1370,12 @@ static int  g_nshown, g_sect_px, g_focus_px, g_hover = -1;
 static char g_status[96];
 
 static const char *const sect_icon[S_N] = {
-    "themes", "_desktop", "wallpapers", "shell", "users", "net", "pci", "music", "screensvr", "updates", "power", "neofetch"
+    "themes", "_desktop", "wallpapers", "shell", "users", "net", "net", "pci", "music", "screensvr", "updates", "power", "neofetch"
 };
 static const char *const sect_sub[S_N] = {
     "Dark or light, theme, wallpaper", "Size, screen, performance", "Icons and favourites",
     "Prompt and colours", "People who use this computer", "Networks and passwords",
+    "Mice and keyboards",
     "Address, DHCP, DNS", "Volume, output, sounds", "When nobody touches the computer",
     "New versions of HavenDOS", "Boot, sign-in, name", "This HavenDOS"
 };
@@ -1361,6 +1472,7 @@ static int page_buttons(int s, sbtn_t *b){
     case S_ACCOUNTS: b[n].key='p'; b[n++].label="Password"; b[n].key='a'; b[n++].label="Admin"; b[n].key='l'; b[n++].label="Auto sign-in";
                      b[n].key='h'; b[n++].label="Hide"; b[n].key='d'; b[n++].label="Delete"; break;
     case S_WIFI:     b[n].key='d'; b[n++].label="Forget network"; break;
+    case S_BT:       b[n].key='d'; b[n++].label="Forget device"; break;
     }
     return n;
 }
@@ -1379,7 +1491,7 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
     int sy = 16, ih = g_fp * 2 + 10, isz = px_icon_size(g_fp + 10);
     px_text(16, sy, "Settings", g_fp + 6, 1, t->text, side, g_sb - 24);
     sy += g_fp * 2 + 16;
-    { int room = (g_ph - sy - 8) / S_N - 2; if(room < ih) ih = room < g_fp + 8 ? g_fp + 8 : room; }   /* v0.9.20: twelve pages */
+    { int room = (g_ph - sy - 8) / S_N - 2; if(room < ih) ih = room < g_fp + 8 ? g_fp + 8 : room; }   /* v0.9.20: twelve pages (thirteen with Bluetooth) */
     if(isz > ih - 2) isz = px_icon_size(ih - 2);
     for(int i = 0; i < S_N && sy + ih < g_ph; i++, sy += ih + 2){
         prect_t r = { 8, sy, g_sb - 16, ih };
@@ -1593,6 +1705,7 @@ static const char *page_keys(int s){
     case S_ACCOUNTS: return "P password  A role  D delete  H hide  L auto-login  ESC back";
     case S_NETWORK:  return "Up/Down choose  Enter do it  Left back";
     case S_WIFI:     return "Up/Down choose  Enter join/switch  D forget  Left back";
+    case S_BT:       return "Up/Down choose  Enter pair/connect  D forget  Left back";
     case S_SOUND:    return "Up/Down choose  Left/Right volume  Enter change  ESC back";
     case S_STARTUP:  return "Up/Down choose  Enter/Left/Right change  ESC back";
     case S_SAVER:    return "Up/Down choose  Enter choose  Left/Right time  ESC back";
@@ -1610,6 +1723,7 @@ static int run_page(int s, int k, int *sel){
     case S_ACCOUNTS: return page_accounts(k,sel);
     case S_NETWORK:  return page_network(k,sel);
     case S_WIFI:     return page_wifi(k,sel);
+    case S_BT:       return page_bt(k,sel);
     case S_SOUND:    return page_sound(k,sel);
     case S_STARTUP:  return page_startup(k,sel);
     case S_SAVER:    return page_saver(k,sel);

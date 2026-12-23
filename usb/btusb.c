@@ -274,6 +274,7 @@ static void bt_event_(const uint8_t *e, int n)
 }
 
 int bt_found_count(void) { return g_nfound; }
+const uint8_t *bt_found_at_addr(int i) { return (i >= 0 && i < g_nfound) ? g_found[i].addr : 0; }
 const bt_found_t *bt_found_at(int i) { return (i >= 0 && i < g_nfound) ? &g_found[i] : 0; }
 void bt_found_clear(void) { g_nfound = 0; }
 

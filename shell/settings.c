@@ -45,6 +45,8 @@
 #include "klog.h"
 
 extern int  keyboard_waitchar(void);
+extern int  keyboard_getchar(void);
+extern void kpoll_sleep_ms(uint32_t ms);
 extern void sleep_ms(uint32_t);
 extern int  atoi(const char*);
 extern uint32_t pmm_total_blocks(void);
@@ -260,7 +262,6 @@ static void frame(int sect, int focus_page, const char *keys){
    1 on Enter, 0 on ESC. */
 static int px_ask(const char *prompt, char *buf, int max, int secret);
 static int px_confirm(const char *q);
-static void px_status(const char *line);
 static int ask(const char *prompt, char *buf, int max, int secret){
     if(g_px) return px_ask(prompt,buf,max,secret);
     int n=0; buf[0]=0;
@@ -824,28 +825,29 @@ extern const char *wifimgr_name(int i);
 extern int  wifimgr_find(const char *ssid);
 extern int  wifimgr_auto(void);
 extern void wifimgr_set_auto(int on);
-extern void wifimgr_busy(int on);
-extern void wifimgr_remember(void);
 extern int  wifimgr_forget(const char *ssid);
-extern int  wifimgr_disconnect(void (*line)(const char *s));
-extern int  wifimgr_connect_saved(void (*line)(const char *s));
 extern int  wifimgr_is_off(void);
-extern int  wifimgr_join_saved(const char *ssid, void (*line)(const char *s));
+#include "../include/bgjob.h"
+#include "../include/netjobs.h"
 
-static char g_wline[96];
-static void wifi_line(const char *s){           /* the driver's progress, one line at a time */
-    int i=0; while(s[i] && i<95){ g_wline[i]=s[i]; i++; } g_wline[i]=0;
-    if(g_px){ px_status(g_wline); return; }
-    fill(PX,H-3,PW,VGA_BLACK);
-    put(PX+1,H-3,g_wline,VGA_LIGHT_GREY,VGA_BLACK);
-    vga_flush();
+static int g_wscanned;
+/* v0.9.20.2: what the Wi-Fi job says while it runs, and how it ended.
+   g_wmine: this page asked for it (joining by itself is not reported). */
+static int g_wmine;
+static void wifi_news(void){
+    if(bg_busy(BG_WIFI)){ const char *l=bg_status(BG_WIFI); say(VGA_WHITE,l[0]?l:"Working..."); return; }
+    if(!g_wmine) return;
+    g_wmine=0;
+    int r=bg_result(BG_WIFI);
+    if(wifi_job_what()==WJ_SCAN) g_wscanned = r==0;
+    say(r==0?VGA_LIGHT_GREEN:VGA_YELLOW,wifi_job_text());
 }
 static const char *sig_word(int rssi){
     return rssi>=-55?"strong":rssi>=-67?"good":rssi>=-78?"fair":"weak";
 }
-static int g_wscanned;
 static int page_wifi(int k, int *sel){
     int have=wlan_present();
+    wifi_news();
     int ns = g_wscanned ? wlan_scan_count() : 0;
     int nsv = wifimgr_count();
     int room = H-4-12; if(room<2) room=2;                   /* rows the two lists may use */
@@ -858,19 +860,18 @@ static int page_wifi(int k, int *sel){
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<nrows-1) (*sel)++;
     else if(have && (k=='\n'||k=='\r')){
-        wifimgr_busy(1);
+        /* v0.9.20.2: each of these is a background job (shell/netjobs.c).
+           It starts here; wifi_news() above says how it went. */
+        int go=-1;
         if(*sel==0){
-            if(wlan_connected()){ wifimgr_disconnect(wifi_line); say(VGA_LIGHT_GREEN,"Wi-Fi is off. Enter turns it back on."); }
-            else if(!nsv){ wifi_line("Searching..."); g_wscanned = wlan_scan(wifi_line)==0; *sel=3; say(VGA_WHITE,"Choose a network below and press Enter."); }
-            else if(wifimgr_connect_saved(wifi_line)==0){ char m[64]; klog_snprintf(m,sizeof m,"Connected to %s.",wlan_ssid()); say(VGA_LIGHT_GREEN,m); }
-            else say(VGA_YELLOW,g_wline);
+            if(wlan_connected()) go=wifi_job(WJ_OFF,0,0);
+            else if(!nsv){ go=wifi_job(WJ_SCAN,0,0); *sel=3; }
+            else go=wifi_job(WJ_ON,0,0);
         } else if(*sel==1){
             wifimgr_set_auto(!wifimgr_auto());
             say(VGA_LIGHT_GREEN,wifimgr_auto()?"Saved networks are joined by themselves.":"Wi-Fi joins only when you ask.");
         } else if(*sel==2){
-            wifi_line("Searching for networks (a few seconds)...");
-            g_wscanned = wlan_scan(wifi_line)==0;
-            say(g_wscanned?VGA_LIGHT_GREEN:VGA_YELLOW, g_wscanned?"Done. Choose a network and press Enter.":g_wline);
+            go=wifi_job(WJ_SCAN,0,0);
         } else if(*sel<3+shown){
             char name[33]; int rssi=0, locked=0, ok=0;
             wlan_scan_entry(*sel-3,name,&rssi,&locked,&ok);
@@ -878,25 +879,17 @@ static int page_wifi(int k, int *sel){
             else if(!ok) say(VGA_YELLOW,"That kind of network (WEP, WPA, WPA3, enterprise) is not supported yet.");
             else if(wlan_connected() && !strcmp(wlan_ssid(),name)) say(VGA_WHITE,"Already connected to that network.");
             else {
-                char pw[64]; int go=1; int r;
+                char pw[64]; int yes=1;
                 pw[0]=0;
-                if(locked && wifimgr_find(name)<0) go=ask("Password:",pw,64,1) && pw[0];
-                if(!go) say(VGA_WHITE,"Not joined.");
-                else{
-                    if(locked && !pw[0]) r = wifimgr_join_saved(name, wifi_line);   /* saved: no password needed */
-                    else r = wlan_join(name,pw,wifi_line);
-                    memset(pw,0,sizeof pw);
-                    if(r==0 && wlan_connected()){ char m[72]; wifimgr_remember(); klog_snprintf(m,sizeof m,"Connected to %s.",name); say(VGA_LIGHT_GREEN,m); }
-                    else if(r==-2) say(VGA_YELLOW,"The password is not right (capitals count).");
-                    else say(VGA_YELLOW,g_wline[0]?g_wline:"Could not join.");
-                }
+                if(locked && wifimgr_find(name)<0) yes=ask("Password:",pw,64,1) && pw[0];
+                if(!yes) say(VGA_WHITE,"Not joined.");
+                else go=wifi_job(locked && !pw[0] ? WJ_SAVED : WJ_JOIN,name,pw);   /* saved: no password needed */
+                memset(pw,0,sizeof pw);
             }
-        } else {
-            const char *nm=wifimgr_name(*sel-3-shown);
-            { if(wifimgr_join_saved(nm,wifi_line)==0){ char m[72]; klog_snprintf(m,sizeof m,"Connected to %s.",nm); say(VGA_LIGHT_GREEN,m); }
-              else say(VGA_YELLOW,g_wline); }
-        }
-        wifimgr_busy(0);
+        } else go=wifi_job(WJ_SAVED,wifimgr_name(*sel-3-shown),0);
+        if(go==1) g_wmine=1;
+        else if(go==0) say(VGA_YELLOW,"Wi-Fi is busy. Try again in a moment.");
+        wifi_news();
     }
     else if(have && (k=='d'||k=='D') && *sel>=3+shown && *sel<nrows){
         char nm[33]; strncpy(nm,wifimgr_name(*sel-3-shown),32); nm[32]=0;
@@ -1124,17 +1117,14 @@ static int page_sound(int k, int *sel){
     return 1;
 }
 
+static int g_nmine;                     /* v0.9.20.2: this page asked for an address */
 static int page_network(int k, int *sel){
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<2) (*sel)++;
     else if(k=='\n'||k=='\r'){
         if(netdev_count()<=0){ say(VGA_YELLOW,"There is no network adapter to configure."); }
         else if(*sel==0){
-            if(g_px) px_status("Asking the network for an address...");
-            else { put(PX+1,H-3,"Asking the network for an address...",VGA_WHITE,VGA_BLACK); vga_flush(); }
-            int ok=dhcp_request();
-            if(ok){ net_config_source_set(NET_CFG_DHCP); say(VGA_LIGHT_GREEN,"Got an address from DHCP."); }
-            else say(VGA_YELLOW,"No DHCP server answered. The address is unchanged.");
+            if(dhcp_job_start()) g_nmine=1; else say(VGA_YELLOW,"The network is busy. Try again in a moment.");
         } else if(*sel==1){
             char a[20], g[20];
             if(ask("Address (e.g. 192.168.1.50):",a,20,0) && a[0] &&
@@ -1154,6 +1144,12 @@ static int page_network(int k, int *sel){
     }
     else if(k) return 0;
 
+    if(g_nmine && bg_busy(BG_NET)) say(VGA_WHITE,"Asking the network for an address...");
+    else if(g_nmine){
+        g_nmine=0;
+        if(bg_result(BG_NET)==1) say(VGA_LIGHT_GREEN,"Got an address from DHCP.");
+        else say(VGA_YELLOW,"No DHCP server answered. The address is unchanged.");
+    }
     char b[24];
     int y=3;
     if(netdev_count()<=0){
@@ -1267,15 +1263,11 @@ static int page_saver(int k, int *sel){
 #include "../include/verinfo.h"
 extern int  ver_set_subscription(int ch);
 extern void machine_reset(void);
-static void redraw_page(int sect, int *sel);
-static int  *g_upd_sel;
-static void upd_draw(void){ redraw_page(S_UPDATES,g_upd_sel); }
 static int g_page_live;                 /* the page has the focus: not a look at it from the list */
 static int page_updates(int k, int *sel){
     static int looked;
     updpage_t u; updpage_get(&u);
     enum { U_CHECK, U_INSTALL, U_BACK, U_CHAN, U_ARCH, U_N };
-    g_upd_sel=sel;
     int go=-1;
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<U_N-1) (*sel)++;
@@ -1291,25 +1283,30 @@ static int page_updates(int k, int *sel){
                                        ver_cpu_has_lm()?"Install the update to switch; going back returns to 32-bit.":
                                        "This processor runs only the 32-bit kernel.");
         else if(!current_user_admin()) say(VGA_YELLOW,"Only an administrator can change this.");
-        else if(!updpage_switch_64(upd_draw)) say(VGA_LIGHT_RED,"Could not save that (/boot/arch.inf).");
-        else { g_msg[0]=0; frame(S_UPDATES,1,"Up/Down choose  Enter do it  ESC back"); }
+        else if(!updpage_switch_64()) say(VGA_LIGHT_RED,"Could not save that (/boot/arch.inf).");
+        else g_msg[0]=0;
     }
     else if(k=='\n'||k=='\r'||k==' ') go=*sel;
     else if(k) return 0;
     if(!looked && k==0 && go<0 && !u.busy && g_page_live){ looked=1; go=U_CHECK; }   /* the first time the page opens */
-    if(go==U_CHECK && !u.busy){ looked=1; g_msg[0]=0; updpage_check(upd_draw); }
+    if(go==U_CHECK && !u.busy){ looked=1; g_msg[0]=0; updpage_check(); }
     if(go==U_INSTALL && u.done){ machine_reset(); }
+    else if(go==U_INSTALL && u.busy) say(VGA_WHITE,"It is working on it. You can go on with something else.");
     else if(go==U_INSTALL){
         if(!current_user_admin()) say(VGA_YELLOW,"Only an administrator can install updates.");
-        else if(u.can_install) updpage_run(0,upd_draw);
+        else if(u.can_install) updpage_run(0);
         else say(VGA_YELLOW,u.checked?"There is nothing to install.":"Check for updates first.");
     }
     if(go==U_BACK){
         if(!current_user_admin()) say(VGA_YELLOW,"Only an administrator can do that.");
-        else if(u.can_back) updpage_run(1,upd_draw);
+        else if(u.can_back) updpage_run(1);
         else say(VGA_YELLOW,"There is no previous version kept.");
     }
-    if(go==U_CHECK||go==U_INSTALL||go==U_BACK) frame(S_UPDATES,1,"Up/Down choose  Enter do it  ESC back");   /* upd_draw drew in between */
+    /* v0.9.20.2: it runs behind; what it wants to know is asked here */
+    if(g_page_live && k==0 && bg_question(BG_UPDATE)){
+        char q[120]; strncpy(q,bg_question(BG_UPDATE),119); q[119]=0;
+        bg_answer(BG_UPDATE,confirm(q));
+    }
     updpage_get(&u);
     { extern const char *ver_display(void); info(3,"This computer has",ver_display(),VGA_WHITE); }
     put(PX+1,4,u.busy && u.pct<0 && !u.nlog?"Looking for updates...":u.checked?u.status:"Not checked yet.",u.can_install||u.done?VGA_LIGHT_GREEN:VGA_WHITE,VGA_BLACK);
@@ -1367,7 +1364,6 @@ static int page_about(int k, int *sel){
 /* ── v0.9.19: the pixel renderer ──────────────────────────────────── */
 static se_t g_shown[SE_MAX];        /* the last page drawn: a prompt draws over it */
 static int  g_nshown, g_sect_px, g_focus_px, g_hover = -1;
-static char g_status[96];
 
 static const char *const sect_icon[S_N] = {
     "themes", "_desktop", "wallpapers", "shell", "users", "net", "net", "pci", "music", "screensvr", "updates", "power", "neofetch"
@@ -1640,11 +1636,6 @@ static void keep_shown(int sect, int focus){
     memcpy(g_shown, g_se, sizeof(se_t) * (size_t)g_nse); g_nshown = g_nse;
     g_sect_px = sect; g_focus_px = focus;
 }
-static void px_status(const char *line){
-    int i = 0; while(line[i] && i < 95){ g_status[i] = line[i]; i++; } g_status[i] = 0;
-    render_px(g_shown, g_nshown, g_sect_px, g_focus_px, g_status);
-    g_status[0] = 0;
-}
 static int px_confirm(const char *q){
     render_px(g_shown, g_nshown, g_sect_px, g_focus_px, 0);
     static const char *const b[] = { "Yes", "No" };
@@ -1734,14 +1725,18 @@ static int run_page(int s, int k, int *sel){
 }
 
 static char g_next_sect[16];
-/* v0.9.20: a page drawing itself while it works (Updates) */
-static void redraw_page(int sect, int *sel){
-    if(g_px){
-        frame(sect,1,0); run_page(sect,0,sel);
-        keep_shown(sect,1); render_px(g_shown,g_nshown,sect,1,0);
-        return;
+
+/* v0.9.20.2: the old grid's wait. While a background job runs, its news
+   is a reason to draw again too. */
+static int wait_key_or_job(void){
+    uint32_t seen=bg_seq();
+    while(bg_any()){
+        int k=keyboard_getchar();
+        if(k!=-1) return k;
+        kpoll_sleep_ms(50);
+        if(bg_seq()!=seen) return KEY_RESIZE;
     }
-    vga_begin_frame(); frame(sect,1,page_keys(sect)); run_page(sect,0,sel); vga_end_frame(); vga_flush();
+    return bg_seq()!=seen ? KEY_RESIZE : keyboard_waitchar();
 }
 
 void settings_open(const char *section){
@@ -1762,7 +1757,7 @@ void settings_open(const char *section){
     int key=0;
     /* v0.9.19: in a pixel window, the pixel renderer */
     g_px = pxui_begin();
-    if(g_px){ pxui_end(); pxui_take_wheel(1); }
+    if(g_px){ pxui_end(); pxui_take_wheel(1); pxui_watch_jobs(1); }
     int q[64], nq=0;
     pxui_in_t in; memset(&in,0,sizeof in);
     for(;;){
@@ -1819,7 +1814,7 @@ void settings_open(const char *section){
                     if(nq){ key=0; continue; }
                     key=0; continue;
                 }
-                if(key<0){ key=0; if(moved||nq) continue; goto wait_again; }
+                if(key<0){ key=0; if(moved||nq||in.bg) continue; goto wait_again; }
             }
         } else {
         vga_begin_frame();
@@ -1835,7 +1830,7 @@ void settings_open(const char *section){
         vga_end_frame();
         vga_flush();
 
-        key=keyboard_waitchar();
+        key=wait_key_or_job();
         if(key==KEY_RESIZE){ key=0; continue; }   /* v0.9.9: the window changed size: lay out again */
         }
         if(!focus){
@@ -1852,7 +1847,7 @@ void settings_open(const char *section){
         }
     }
     um_set_mode(um_was);
-    if(g_px){ pxui_take_wheel(0); g_px=0; }
+    if(g_px){ pxui_take_wheel(0); pxui_watch_jobs(0); g_px=0; }
     vga_clear();
 }
 

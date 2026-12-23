@@ -129,6 +129,10 @@ const usb_rescan_t *usb_rescan_result(void){ return &g_last; }
 
 void usb_rescan_all(void)
 {
+    /* v0.9.20.2: a background job may ask for this (the Realtek stick
+       leaving its "driver CD" mode), and the device table is half built
+       in between: nobody else runs until it is whole again */
+    kpoll_enter();
     usbnet_release();
     lockdown_forget();
     usbmux_close();
@@ -139,6 +143,7 @@ void usb_rescan_all(void)
     g_last.nics    = usbnet_probe();
     g_last.hubs    = usb_hub_count();
     g_last.behind  = usb_hub_devices();
+    kpoll_leave();
 }
 
 /* ── v0.9.15.23: A PLUG EVENT TOUCHES ONLY ITS OWN PORT ───────────────

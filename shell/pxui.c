@@ -155,6 +155,18 @@ void pxui_poll(pxui_in_t *in)
 extern int task_current(void) __attribute__((weak));
 static int g_wake = -1;
 void pxui_wake(int s) { g_wake = s; }
+/* v0.9.20.2: include/bgjob.h */
+extern uint32_t bg_seq(void) __attribute__((weak));
+static struct { uint8_t on; uint32_t seq, at; } g_watch[8];
+static int slot_here(void) { int s = task_current ? task_current() : 0; return s > 0 && s < 8 ? s : 0; }
+void pxui_watch_jobs(int on) { int s = slot_here(); g_watch[s].on = (uint8_t)(on != 0); if (bg_seq) g_watch[s].seq = bg_seq(); }
+static int job_news(void)
+{
+    int s = slot_here();
+    if (!g_watch[s].on || !bg_seq || g_watch[s].seq == bg_seq() || get_ticks() - g_watch[s].at < 10u) return 0;
+    g_watch[s].seq = bg_seq(); g_watch[s].at = get_ticks();
+    return 1;
+}
 int pxui_wait(pxui_in_t *in)
 {
     /* v0.9.11: never wait with a canvas active. While this waits the
@@ -177,6 +189,7 @@ int pxui_wait(pxui_in_t *in)
     for (;;) {
         pxui_poll(in);
         if (g_wake >= 0 && task_current && g_wake == task_current()) { g_wake = -1; break; }
+        if (job_news()) { in->bg = 1; break; }
         if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_last_mx || in->my != g_last_my))) break;
         if (in->in && (in->mx != g_last_mx || in->my != g_last_my)) break;     /* hover */
         kpoll_sleep_ms(8);

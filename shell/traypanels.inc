@@ -8,8 +8,8 @@
  *
  * A panel is a list of items that tp_fill() writes out again whenever
  * something changed; painting, clicks and keys all read that list.
- * Joining a network, scanning and switching Bluetooth on wait inside the
- * drivers, so those say what they are doing as they go (tp_line).
+ * Joining a network, scanning and switching Bluetooth on are background
+ * jobs (v0.9.20.2, shell/netjobs.c): the panel shows what they say.
  */
 #include "../include/wlan.h"
 #include "../include/sound.h"
@@ -17,14 +17,10 @@
 extern int  wifimgr_count(void);
 extern const char *wifimgr_name(int i);
 extern int  wifimgr_find(const char *ssid);
-extern void wifimgr_busy(int on);
-extern void wifimgr_remember(void);
-extern int  wifimgr_disconnect(void (*line)(const char *s));
-extern int  wifimgr_connect_saved(void (*line)(const char *s));
-extern int  wifimgr_join_saved(const char *ssid, void (*line)(const char *s));
+#include "../include/bgjob.h"
+#include "../include/netjobs.h"
 extern int  wifimgr_is_off(void);
-extern int  bt_up(void), bt_seen(void), bt_turn_on(void (*line)(const char *s));
-extern int  bt_scan(int secs, void (*line)(const char *s)), bt_found_count(void);
+extern int  bt_up(void), bt_seen(void), bt_found_count(void);
 extern int  bt_found_text(int i, char *name, int cap, const char **kind, int *rssi);
 extern int  netdev_active(void), netdev_link_up(int i);
 extern const char *netdev_bus_name(int i);
@@ -111,7 +107,7 @@ static void fill_net(void)
     }
     if (T_msg[0]) tp_note(T_msg);
     else if (T_scanned && !shown && !wlan_connected()) tp_note("No networks heard.");
-    tp_add(W_LINK, A_SCAN, 0, T_scanned ? "Search again" : "Search for networks", 0);
+    if (!bg_busy(BG_WIFI)) tp_add(W_LINK, A_SCAN, 0, T_scanned ? "Search again" : "Search for networks", 0);
     tp_add(W_LINK, A_SETTINGS, 0, "Wi-Fi settings", 0);
 }
 static void fill_bt(void)
@@ -125,6 +121,7 @@ static void fill_bt(void)
     }
     if (T_msg[0]) tp_note(T_msg);
     else if (up) tp_note("HavenDOS can find devices, but can't connect to them yet. Mice, keyboards and headphones come in a later update.");
+    if (bg_busy(BG_BT)) return;
     if (!up) tp_add(W_LINK, A_TOGGLE, 0, "Turn on", 0);
     else tp_add(W_LINK, A_SCAN, 0, "Search for devices", 0);
 }
@@ -244,16 +241,31 @@ static void tp_show(void)
     vga_wm_set_popup(F_x, F_y, F_w, F_h, tp_paint);
     T_open = 1;
 }
-static void tp_line(const char *s)
+/* v0.9.20.2: what the panel starts runs in the background
+   (shell/netjobs.c), so the panel can be closed and everything else goes
+   on. Open, it shows the job's own words, and at the end how it went. */
+static int T_mine;                    /* this panel asked for the job */
+static int tp_kind(void) { return T_which == TP_NET ? BG_WIFI : T_which == TP_BT ? BG_BT : -1; }
+static void tp_news(void)
 {
-    strncpy(T_msg, s, sizeof T_msg - 1); T_msg[sizeof T_msg - 1] = 0;
-    if (T_open) tp_show();
-}
-static void tp_joined(int r)
-{
-    if (r == 0 && wlan_connected()) { wifimgr_remember(); T_msg[0] = 0; T_ask = 0; }
-    else if (r == -2) strcpy(T_msg, "That password isn't right. Capitals count.");
-    else if (!T_msg[0]) strcpy(T_msg, "Couldn't connect.");
+    int k = tp_kind();
+    if (k < 0) return;
+    if (bg_busy(k)) {
+        const char *l = bg_status(k);
+        strncpy(T_msg, l[0] ? l : "Working ...", sizeof T_msg - 1); T_msg[sizeof T_msg - 1] = 0;
+        T_mine = 1;
+        return;
+    }
+    if (!T_mine) return;
+    T_mine = 0;
+    int r = bg_result(k);
+    T_msg[0] = 0;
+    if (k == BG_BT) { strncpy(T_msg, bt_job_text(), sizeof T_msg - 1); return; }
+    if (wlan_scan_count() > 0) T_scanned = 1;
+    if (r != 0) strncpy(T_msg, wifi_job_text(), sizeof T_msg - 1);
+    else if (wifi_job_what() == WJ_OFF) T_scanned = 0;
+    else if (wifi_job_what() == WJ_SCAN) T_scanned = 1;
+    if (r == 0 && wlan_connected()) { T_ask = 0; T_pn = 0; memset(T_pw, 0, sizeof T_pw); }
 }
 /* 1: close the panel and open Settings */
 static int tp_act(int i)
@@ -261,43 +273,31 @@ static int tp_act(int i)
     if (i < 0 || i >= T_n) return 0;
     tpi_t t = T_it[i];
     if (t.act == A_SETTINGS) return 1;
+    if (tp_kind() >= 0 && bg_busy(tp_kind())) return 0;       /* one thing at a time; it says what */
     if (T_which == TP_NET) {
-        wifimgr_busy(1);
         if (t.act == A_TOGGLE) {
             T_ask = 0;
-            if (t.val) { wifimgr_disconnect(tp_line); T_msg[0] = 0; T_scanned = 0; }
-            else if (wifimgr_count()) { tp_line("Connecting ..."); if (wifimgr_connect_saved(tp_line) == 0) T_msg[0] = 0; }
+            if (t.val) wifi_job(WJ_OFF, 0, 0);
+            else if (wifimgr_count()) wifi_job(WJ_ON, 0, 0);
             else t.act = A_SCAN;
         }
-        if (t.act == A_SCAN) {
-            tp_line("Searching, a few seconds ...");
-            T_scanned = wlan_scan(tp_line) == 0;
-            if (T_scanned) T_msg[0] = 0;
-        } else if (t.act == A_SAVED) {
-            char nm[33]; strncpy(nm, t.a, 32); nm[32] = 0;
-            tp_line("Connecting ...");
-            tp_joined(wifimgr_join_saved(nm, tp_line));
-        } else if (t.act == A_NET) {
+        if (t.act == A_SCAN) wifi_job(WJ_SCAN, 0, 0);
+        else if (t.act == A_SAVED) wifi_job(WJ_SAVED, t.a, 0);
+        else if (t.act == A_NET) {
             int r = 0, lock = 0, ok = 0;
             wlan_scan_entry(t.arg, T_ssid, &r, &lock, &ok);
             T_msg[0] = 0;
             if (lock && wifimgr_find(T_ssid) < 0) { T_ask = 1; T_pn = 0; T_pw[0] = 0; }
-            else { tp_line("Connecting ..."); tp_joined(lock ? wifimgr_join_saved(T_ssid, tp_line) : wlan_join(T_ssid, "", tp_line)); }
-        } else if (t.act == A_JOIN && T_pn) {
-            tp_line("Connecting ...");
-            tp_joined(wlan_join(T_ssid, T_pw, tp_line));
-            if (!T_ask) { memset(T_pw, 0, sizeof T_pw); T_pn = 0; }
-        }
-        wifimgr_busy(0);
+            else wifi_job(lock ? WJ_SAVED : WJ_JOIN, T_ssid, "");
+        } else if (t.act == A_JOIN && T_pn) wifi_job(WJ_JOIN, T_ssid, T_pw);
     } else if (T_which == TP_BT) {
-        if (t.act == A_TOGGLE) { tp_line("Turning Bluetooth on ..."); if (bt_turn_on(tp_line) == 0) T_msg[0] = 0; }
-        else if (t.act == A_SCAN) { tp_line("Searching for 10 seconds. Put the device in pairing mode."); if (bt_scan(10, tp_line) > 0) T_msg[0] = 0; else strcpy(T_msg, "Nothing found. Is the device in pairing mode, and close by?"); }
+        if (t.act == A_TOGGLE) bt_job(BJ_ON, 0);
+        else if (t.act == A_SCAN) bt_job(BJ_SCAN, 10);
     } else if (T_which == TP_SND) {
         if (t.act == A_TOGGLE) snd_set_muted(!snd_muted());
         else if (t.act == A_OUT) snd_output_select(t.arg);
     }
-    while (keyboard_getchar() != -1) ;                    /* typed while it was busy */
-    mouse_take_wm_clicks(0, 0);
+    tp_news();
     tp_show();
     return 0;
 }
@@ -318,18 +318,23 @@ static void tp_slide(int act, int v)
 static void tp_run(int which)
 {
     int done = 0, sett = 0, drag = -1, lx = -2, ly = -2, dirty_cfg = 0;
-    uint32_t next = get_ticks() + 100;
+    uint32_t next = get_ticks() + 100, seq = bg_seq();
     if (!vga_wm_on()) return;
     wm_busy(1);
     fp = vga_wm_font_px(); pad = fp;
     T_which = which; T_open = 0; T_h = 0; T_sel = T_hov = -1; T_msg[0] = 0; T_ask = 0; T_pn = 0;
     T_scanned = which == TP_NET && wlan_present() && wlan_scan_count() > 0;
+    T_mine = 0;
+    tp_news();
     mouse_take_wm_clicks(0, 0);
     tp_show();
     while (!done) {
         int k = keyboard_getchar(), cx, cy, mx, my;
         wm_pointer_update();
-        if ((int32_t)(get_ticks() - next) >= 0) { next = get_ticks() + 100; tp_show(); }
+        if ((int32_t)(get_ticks() - next) >= 0 || (bg_seq() != seq && (int32_t)(next - get_ticks()) < 85)) {
+            next = get_ticks() + 100; seq = bg_seq();
+            tp_news(); tp_show();
+        }
         mouse_get_px(&mx, &my);
         if (mx != lx || my != ly) {
             int h = tp_at(mx, my);

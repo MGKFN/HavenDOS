@@ -21,6 +21,12 @@
 #include "../include/upd_sig.h"
 
 extern void machine_reset(void);
+/* v0.9.20.2: checking and installing are a background job (Kyan, 23 Dec:
+   "when updating ... i cant do smth else at the same time"). The job
+   writes the log and the status below; whoever shows them -- Settings,
+   the Classic window, the Terminal -- draws when bg_seq() has moved. */
+#include "../include/bgjob.h"
+extern void notif_push(const char *msg);
 
 /* ── the log: the updater's lines, with their colours ──────────────── */
 #define LOG_N   200
@@ -44,34 +50,37 @@ static void log_newline(void) {
     g_log[g_nlog][0] = 0; g_logc[g_nlog] = g_col; g_nlog++;
 }
 
-static void render(void);
-
 static void ui_text(const char *s) {
     if (!g_nlog) log_newline();
     for (; *s; s++) {
-        if (*s == '\n') { log_newline(); continue; }
+        if (*s == '\n') { bg_say(g_log[g_nlog - 1]); log_newline(); continue; }
         if (*s == '\r') { g_log[g_nlog - 1][0] = 0; continue; }
         char *l = g_log[g_nlog - 1];
         int n = (int)strlen(l);
         if (n == 0) g_logc[g_nlog - 1] = g_col;   /* a line takes the colour it starts in */
         if (n < LOG_W - 1) { l[n] = *s; l[n + 1] = 0; }
     }
-    if (g_busy) render();
 }
 static void ui_color(uint8_t c) { g_col = c; }
+static int g_yes;                       /* the button already asked the usual one */
 static int ui_confirm(const char *q) {
+    static char msg[120];
     while (*q == ' ') q++;
-    char msg[120]; strncpy(msg, q, sizeof msg - 2); msg[sizeof msg - 2] = 0; strcat(msg, "?");
-    static const char *const b[] = { "Yes", "No" };
-    int r = pxui_dialog("Updates", msg, b, 2) == 0;
-    render();
-    return r;
+    /* "Install this update": that is what Install was pressed for */
+    if (g_yes && (!strncmp(q, "Install this", 12) || !strncmp(q, "Restore prev", 12) || !strncmp(q, "Switch kern", 11))) return 1;
+    strncpy(msg, q, sizeof msg - 2); msg[sizeof msg - 2] = 0; strcat(msg, "?");
+    if (!bg_in_job()) {                   /* no room for a task: it runs in this window */
+        static const char *const b[] = { "Yes", "No" };
+        return g_yes && pxui_dialog("Updates", msg, b, 2) == 0;
+    }
+    if (g_yes) notif_push("The update has a question: Settings > Updates");
+    return bg_ask(msg);
 }
 static void ui_progress(uint32_t done, uint32_t total) {
     int p = total ? (int)((uint64_t)done * 100u / total) : 0;
     if (p == g_pct) return;
     g_pct = p;
-    render();
+    bg_progress(p);
 }
 static const upd_ui_t g_ui = { ui_text, ui_color, ui_confirm, ui_progress };
 
@@ -145,10 +154,7 @@ static int can_offer_64(void) {
 static pxui_in_t g_in;              /* the loop's input, for the buttons' hover and clicks */
 static int g_act;
 
-static void (*g_page)(void);          /* v0.9.20: the Settings page draws itself */
-
 static void render(void) {
-    if (g_page) { g_page(); return; }
     if (!pxui_begin()) return;
     const pxui_theme_t *t = pxui_theme();
     int W = pxui_w(), H = pxui_h(), lh = pxui_line_h(), pad = 16, bh = lh + 16;
@@ -216,22 +222,30 @@ static void render(void) {
     pxui_end();
 }
 
-static void do_check(void) {
-    g_busy = 1; render();
-    upd_check(&g_chk);
-    g_checked = 1; g_busy = 0;
+/* ── the two jobs ───────────────────────────────────────────────────── */
+static int g_want64;                    /* a check after "Switch to 64-bit" */
+static int check_fn(void *arg) {
+    static upd_check_t c;
+    (void)arg;
+    upd_check(&c);
+    g_chk = c;
     describe();
+    g_checked = 1;
+    if (g_want64 && c.state == UPDC_NEWER)
+        strcpy(g_detail, "Install the update to switch to 64-bit. Files and apps stay.");
+    g_want64 = 0;
+    g_busy = 0;
+    return c.state;
 }
-
-static void do_run(int rollback) {
-    g_nlog = 0; g_pct = -1; g_busy = 1; g_col = VGA_WHITE;
+static int run_fn(void *arg) {
+    int rollback = arg != 0;
     int ok = upd_run_ui(&g_ui, rollback);
-    g_busy = 0; g_pct = -1;
-    g_done_ok = ok;
+    g_pct = -1;
     if (ok) {
         strcpy(g_status, rollback ? "The previous version is back." : "Update complete.");
         strcpy(g_detail, "Restart to run it. The old kernel is kept for Roll back.");
         g_checked = 1;
+        if (g_yes) notif_push(rollback ? "The previous version is back: restart to run it" : "HavenDOS is updated: restart to run it");
     } else if (!rollback && g_chk.state == UPDC_NEWER) {
         /* v0.9.14: Kyan, 7 Dec: "I can't press update again without
            rebooting". A failed download re-checked straight away, and on
@@ -242,14 +256,90 @@ static void do_run(int rollback) {
         strcpy(g_status, "The download did not finish.");
         strcpy(g_detail, "Nothing was written. Update now tries again; the log below says what happened.");
         g_checked = 1;
-    } else {
-        do_check();
-    }
+        if (g_yes) notif_push("The update did not finish: see Settings > Updates");
+    } else if (g_yes) check_fn(0);
+    g_done_ok = ok;
+    g_busy = 0;
+    return ok;
+}
+static int start_check(void) {
+    if (bg_busy(BG_UPDATE)) return 0;
+    g_nlog = 0; g_pct = -1; g_done_ok = 0; g_busy = 1;
+    if (bg_start(BG_UPDATE, "Checking for updates", check_fn, 0)) return 1;
+    g_busy = 0;
+    return 0;
+}
+static int start_run(int rollback, int from_page) {
+    if (bg_busy(BG_UPDATE)) return 0;
+    g_nlog = 0; g_pct = -1; g_busy = 1; g_col = VGA_WHITE; g_done_ok = 0; g_yes = from_page;
+    if (bg_start(BG_UPDATE, rollback ? "Going back a version" : "Updating HavenDOS", run_fn, rollback ? (void *)1 : 0)) return 1;
+    g_busy = 0;
+    return 0;
 }
 
+/* ── the `update` and `rollback` commands ─────────────────────────────
+   The same job, followed from the Terminal: its lines, a bar for the
+   download, and its questions. The Terminal waits for it; every other
+   window works. Closing the Terminal does not stop it. */
+extern int  keyboard_getchar(void);
+extern void kpoll_sleep_ms(uint32_t ms);
+extern int  task_ready(void);
+static void term_line(const char *l) {
+    const char *p = l; while (*p == ' ') p++;
+    int c = !strncmp(p, "OK ", 3) ? VGA_LIGHT_GREEN : !strncmp(p, "ERR", 3) ? VGA_LIGHT_RED :
+            !strncmp(p, "WARN", 4) ? VGA_YELLOW : *p == '+' || *p == '|' ? VGA_LIGHT_CYAN : VGA_WHITE;
+    vga_set_color((vga_color_t)c, VGA_BLACK);
+    vga_puts(l); vga_putchar('\n');
+    vga_set_color(VGA_WHITE, VGA_BLACK);
+}
+static void term_bar(int pct) {
+    vga_puts("\r  [");
+    for (int i = 0; i < 38; i++) vga_putchar(i * 100 < pct * 38 ? '=' : '-');
+    vga_printf("] %d%%  ", pct);
+}
+static void term_follow(int rollback) {
+    char l[160];
+    uint32_t at = bg_lines(BG_UPDATE);
+    int shown = -1;
+    if (!task_ready()) { upd_run_ui(0, rollback); return; }    /* safe mode: here, as it always was */
+    if (!start_run(rollback, 0)) {
+        vga_printf("Busy: %s. Settings > Updates shows how far it is.\n", bg_title(BG_UPDATE));
+        return;
+    }
+    for (;;) {
+        int busy = bg_busy(BG_UPDATE);
+        int pct = bg_pct(BG_UPDATE);
+        while (bg_next_line(BG_UPDATE, &at, l, sizeof l)) {
+            if (shown >= 0) { vga_putchar('\n'); shown = -1; }
+            term_line(l);
+        }
+        if (!busy) break;
+        if (pct >= 0 && pct < 100 && pct != shown) { term_bar(pct); shown = pct; }
+        const char *q = bg_question(BG_UPDATE);
+        if (q) {
+            vga_set_color(VGA_YELLOW, VGA_BLACK);
+            vga_puts("  "); vga_puts(q); vga_puts(" [Y/N]: ");
+            vga_set_color(VGA_WHITE, VGA_BLACK);
+            int yes = -1;
+            while (yes < 0 && bg_question(BG_UPDATE)) {
+                int c = keyboard_getchar();
+                if (c == 'y' || c == 'Y') yes = 1;
+                else if (c == 'n' || c == 'N' || c == 27 || c == 'q') yes = 0;
+                else kpoll_sleep_ms(10);
+            }
+            vga_puts(yes == 1 ? "Y\n" : "N\n");
+            if (yes >= 0) bg_answer(BG_UPDATE, yes);
+        }
+        kpoll_sleep_ms(10);
+    }
+    if (shown >= 0) vga_putchar('\n');
+}
+void cmd_update(void)   { term_follow(0); }
+void cmd_rollback(void) { term_follow(1); }
+
 /* ── v0.9.20: for Settings > Updates ─────────────────────────────────
-   draw is called while a check or an update runs, for its progress; the
-   questions come up in the window that is open, as in every app. */
+   The page draws from updpage_get(). A question of the job's (an update
+   that is not signed) is bg_question(BG_UPDATE); the page asks it. */
 void updpage_get(updpage_t *p)
 {
     p->checked = g_checked; p->busy = g_busy; p->pct = g_pct; p->done = g_done_ok;
@@ -267,28 +357,16 @@ const char *updpage_log(int i, uint8_t *col)
 }
 /* 0.9.20: the "Switch to 64-bit" row of Settings > Updates */
 int updpage_can_offer_64(void) { return can_offer_64(); }
-int updpage_switch_64(void (*draw)(void))
+int updpage_switch_64(void)
 {
+    if (bg_busy(BG_UPDATE)) return -1;
     if (!ver_set_arch_pref(64)) return 0;
-    g_page = draw; g_nlog = 0; g_pct = -1; g_done_ok = 0;
-    do_check();
-    if (g_chk.state == UPDC_NEWER)
-        strcpy(g_detail, "Install the update to switch to 64-bit. Files and apps stay.");
-    g_page = 0;
+    g_want64 = 1;
+    start_check();
     return 1;
 }
-void updpage_check(void (*draw)(void))
-{
-    g_page = draw; g_nlog = 0; g_pct = -1; g_done_ok = 0;
-    do_check();
-    g_page = 0;
-}
-void updpage_run(int rollback, void (*draw)(void))
-{
-    g_page = draw;
-    do_run(rollback);
-    g_page = 0;
-}
+int updpage_check(void) { return start_check(); }
+int updpage_run(int rollback) { return start_run(rollback, 1); }
 
 void app_updates(void)
 {
@@ -300,9 +378,14 @@ void app_updates(void)
         return;
     }
     pxui_end();
-    g_nlog = 0; g_pct = -1; g_done_ok = 0;
-    do_check();
+    pxui_watch_jobs(1);
+    start_check();
     for (;;) {
+        const char *q = bg_question(BG_UPDATE);
+        if (q) {
+            static const char *const b[] = { "Yes", "No" };
+            bg_answer(BG_UPDATE, pxui_dialog("Updates", q, b, 2) == 0);
+        }
         g_act = 0;
         render();
         int act = g_act;
@@ -315,15 +398,12 @@ void app_updates(void)
             if ((k == 'u' || k == 'U' || k == '\n') && g_checked && g_chk.state == UPDC_NEWER && g_chk.signed_ >= 0) act = 2;
             if (!act) continue;
         }
-        if (act == 1) { g_done_ok = 0; do_check(); }
-        if (act == 2) do_run(0);
-        if (act == 3) do_run(1);
+        if (act == 1) start_check();
+        if (act == 2) start_run(0, 1);
+        if (act == 3) start_run(1, 1);
         if (act == 4) machine_reset();
         if (act == 5) {
-            if (ver_set_arch_pref(64)) {
-                g_done_ok = 0; do_check();
-                if (g_chk.state == UPDC_NEWER)
-                    strcpy(g_detail, "Update now installs the 64-bit kernel. Your files and apps stay; Roll back returns to 32-bit.");
+            if (updpage_switch_64()) {
             } else {
                 strcpy(g_status, "Could not save the choice.");
                 strcpy(g_detail, "/boot/arch.inf would not write. `update arch 64` in the Terminal says more.");
@@ -332,4 +412,5 @@ void app_updates(void)
         }
         memset(&in, 0, sizeof in);
     }
+    pxui_watch_jobs(0);
 }

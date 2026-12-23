@@ -1,4 +1,6 @@
 #include "../include/io.h"
+#include "../include/bgjob.h"         /* v0.9.20.2 */
+#include "../include/netjobs.h"
 #include "../include/uimouse.h"
 #include "version.h"
 #include "../include/vga.h"
@@ -528,7 +530,7 @@ static int hist_search(char *buf, int max, const char *prompt){
         for(int i=0;i<40;i++) vga_putchar(' ');
 
         int c=-1;
-        while(c==-1){ c=keyboard_getchar(); if(c==-1){toast_tick();{ extern void powermgr_service(void) __attribute__((weak)); if (powermgr_service) powermgr_service(); }sleep_ms(10);} }
+        while(c==-1){ c=keyboard_getchar(); if(c==-1){toast_tick();{ extern void powermgr_service(void) __attribute__((weak)); if (powermgr_service) powermgr_service(); }sleep_ms(bg_any()?2:10);} }
 
         if(c=='\n'||c=='\r'){
             if(found>=0){ strncpy(buf,history[found%MAX_HIST],max-1); buf[max-1]=0; }
@@ -576,7 +578,7 @@ void shell_read_line(char *buf, int max, const char *prompt){
 
     while(1){
         int c=-1;
-        while(c==-1){ c=keyboard_getchar(); if(c==-1){toast_tick();{ extern void powermgr_service(void) __attribute__((weak)); if (powermgr_service) powermgr_service(); }sleep_ms(10);} }
+        while(c==-1){ c=keyboard_getchar(); if(c==-1){toast_tick();{ extern void powermgr_service(void) __attribute__((weak)); if (powermgr_service) powermgr_service(); }sleep_ms(bg_any()?2:10);} }
 
         if(c=='\n'||c=='\r'){ vga_putchar('\n'); buf[len]=0; return; }
         /* v0.9.6.6: the window's X arrives as ESC, and ESC here does
@@ -1450,7 +1452,7 @@ static void cmd_ifconfig(const char *a1, const char *a2){
     /* ifconfig dhcp */
     if(!strcmp(a1,"dhcp")){
         out_str("Running DHCP...\n");
-        if(dhcp_request()){
+        if(dhcp_job_run()){
             char buf[20];
             out_str("DHCP OK. IP: ");
             ip_to_str(net_get_ip(),buf); out_str(buf);
@@ -2818,22 +2820,16 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     /* v0.9.15: what ACPI power off found (a photo of this on a new machine) */
     else if(!strcmp(cmd,"wifi")){                       /* v0.9.15.5: MT7902, step 1 */
         extern int wlan_probe(int do_reset, void (*line)(const char *s));
-        extern int wlan_start(void (*line)(const char *s));
         extern int wlan_fetch(void (*line)(const char *s));
-        extern int wlan_scan(void (*line)(const char *s));
-        extern int wlan_join(const char *ssid, const char *pass, void (*line)(const char *s));
-        extern int wlan_net_security(const char *want, void (*line)(const char *s));
         extern void wifimgr_busy(int on);
         wifimgr_busy(1);                                    /* v0.9.16: the automatic side waits */
-        if(!strcmp(arg1,"start")) wlan_start(acpi_line_out);
+        if(!strcmp(arg1,"start")) wifi_job_run(WJ_START,0,0,acpi_line_out);
         /* ── v0.9.16 ── */
         else if(!strcmp(arg1,"disconnect")||!strcmp(arg1,"off")){
-            extern int wifimgr_disconnect(void (*line)(const char *s));
-            if(wifimgr_disconnect(acpi_line_out)==0) vga_puts("  Wi-Fi stays off until `wifi connect`, `wifi join` or Settings.\n"); }
+            if(wifi_job_run(WJ_OFF,0,0,acpi_line_out)==0) vga_puts("  Wi-Fi stays off until `wifi connect`, `wifi join` or Settings.\n"); }
         else if(!strcmp(arg1,"connect")||!strcmp(arg1,"on")){
-            extern int wifimgr_connect_saved(void (*line)(const char *s));
             extern void wifimgr_set_auto(int on); extern int wifimgr_auto(void);
-            if(wifimgr_connect_saved(acpi_line_out)==0) wifimgr_set_auto(wifimgr_auto()); }
+            if(wifi_job_run(WJ_ON,0,0,acpi_line_out)==0) wifimgr_set_auto(wifimgr_auto()); }
         else if(!strcmp(arg1,"saved")||!strcmp(arg1,"auto")){
             extern void wifimgr_describe(void (*line)(const char *s)); extern void wifimgr_set_auto(int on);
             if(!strcmp(arg2,"on")) wifimgr_set_auto(1);
@@ -2863,7 +2859,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
             int k=0; const char *q=arg2; while(*q==' '||*q=='"')q++;
             while(q[k]&&k<39){want[k]=q[k];k++;} while(k&&(want[k-1]==' '||want[k-1]=='"'))k--; want[k]=0;
             pw[0]=0;
-            if(want[0] && wlan_net_security(want, acpi_line_out)==3){          /* SEC_WPA2 */
+            if(want[0] && wifi_job_run(WJ_SECURITY,want,0,acpi_line_out)==3){          /* SEC_WPA2 */
                 vga_puts("Password: ");
                 int pi=0;
                 while(1){int c=keyboard_waitchar();if(c=='\n'||c=='\r')break;
@@ -2872,13 +2868,13 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
                 }
                 vga_putchar('\n');
             }
-            if(wlan_join(want, pw, acpi_line_out)==0){        /* v0.9.16: saved, for next time */
-                extern void wifimgr_remember(void); extern int wlan_connected(void);
-                if(wlan_connected()){ wifimgr_remember(); if(pw[0]) vga_puts("  Saved: HavenDOS joins it by itself from now on (wifi saved).\n"); }
+            if(wifi_job_run(WJ_JOIN, want, pw, acpi_line_out)==0){        /* v0.9.16: saved, for next time */
+                extern int wlan_connected(void);
+                if(wlan_connected()){ if(pw[0]) vga_puts("  Saved: HavenDOS joins it by itself from now on (wifi saved).\n"); }
             }
             memset(pw, 0, sizeof pw);
         }
-        else if(!strcmp(arg1,"scan")) wlan_scan(acpi_line_out);
+        else if(!strcmp(arg1,"scan")) wifi_job_run(WJ_SCAN,0,0,acpi_line_out);
         else if(!strcmp(arg1,"firmware")) wlan_fetch(acpi_line_out);
         else if(!strcmp(arg1,"sizes")){ extern int wlan_sizes(void (*line)(const char *s));
             wlan_sizes(acpi_line_out); }
@@ -2896,7 +2892,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     else if(!strcmp(cmd,"power")){ extern void power_cmd(const char*,const char*); power_cmd(arg1,arg2); }
     else if(!strcmp(cmd,"sleep")){ extern void sleep_cmd(void); sleep_cmd(); }
     else if(!strcmp(cmd,"irq")){ extern void irq_cmd(const char*); irq_cmd(arg1); }
-    else if(!strcmp(cmd,"bt")){ extern void bt_cmd(const char*,const char*); bt_cmd(arg1,arg2); }   /* v0.9.18: usb/btusb.c */
+    else if(!strcmp(cmd,"bt")){ bt_command(arg1,arg2); }   /* v0.9.18: usb/btusb.c */
     /* v0.9.13: the Trash from the Shell. `rm` stays final. */
     else if(!strcmp(cmd,"trash")){
         extern int trash_move(const char*, const char**); extern int trash_count(void);

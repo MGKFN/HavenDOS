@@ -166,10 +166,20 @@ static void screen_on(void)
 }
 
 /* ── sleep ──────────────────────────────────────────────────────────── */
-static int g_in_sleep;
+static int g_in_sleep, g_said_wait;
+#include "../include/bgjob.h"
+extern void notif_push(const char *msg);
 void powermgr_sleep(const char *why)
 {
     if (g_in_sleep) return;
+    /* v0.9.20.2: not in the middle of a download, a scan or an update.
+       The wish is kept, and powermgr_service() comes back to it. */
+    if (bg_any()) {
+        if (!g_want_sleep || !g_said_wait) { g_said_wait = 1; notif_push("Sleep: as soon as the work behind is done"); }
+        g_want_why = why; g_want_sleep = 1;
+        return;
+    }
+    g_said_wait = 0;
     g_in_sleep = 1;
     g_want_sleep = 0;
     klog(KLOG_INFO, "power: going to sleep (%s)", why);

@@ -883,7 +883,9 @@ static int bt_fetch(bt_line_fn line)
     return rc;
 }
 
-static void out(const char *s) { vga_puts(s); vga_puts("\n"); }
+extern int  bg_in_job(void);
+extern void bg_say(const char *s);
+static void out(const char *s) { if (bg_in_job()) bg_say(s); else { vga_puts(s); vga_puts("\n"); } }   /* v0.9.20.2 */
 
 /* v0.9.20.2: what pairing should expect of a device in the last scan */
 int bt_found_pair_kind(int i)

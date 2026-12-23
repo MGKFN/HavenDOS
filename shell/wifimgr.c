@@ -47,6 +47,7 @@
 #include "../include/pci.h"
 
 extern void notif_push(const char *msg);
+#include "../include/bgjob.h"
 extern void net_dhcp_retry_reset(void);
 extern int  vfs_read(const char *name, char *buf, uint32_t bufsz);
 extern int  vfs_write(const char *name, const char *data, uint32_t size);
@@ -122,6 +123,7 @@ static void note(int lvl, const char *msg)
    `wifi auto`; the driver's own SAY() lines are in the log already */
 static void quiet(const char *s)
 {
+    bg_say(s);                              /* v0.9.20.2: the panel shows it */
     int i = 0;
     while (s[i] && i < (int)sizeof g_last - 1) { g_last[i] = s[i]; i++; }
     g_last[i] = 0;
@@ -346,10 +348,31 @@ static int other_network_up(void)
 
 static const uint32_t BACKOFF[] = { 300, 1000, 3000, 6000, 12000, 30000 };   /* kpoll ticks: 3 s .. 5 min (v0.9.19: was 5 s, 15 s first) */
 
+/* v0.9.20.2: in the background (include/bgjob.h). It ran inside the
+   poll, so the whole system stood still for the scan and the join. */
+static int auto_join(void *arg)
+{
+    (void)arg;
+    note(KLOG_INFO, "joining a saved network by itself");
+    if (wifimgr_connect_saved(quiet) == 0) {
+        static char m[72];
+        g_joins++; g_fails = 0; g_said_fail = 0;
+        klog_snprintf(m, sizeof m, "Wi-Fi connected to %s", wlan_ssid());
+        notif_push(m);
+        note(KLOG_OK, m);
+        g_was_active = netdev_active() == wlan_netdev();
+        return 0;
+    }
+    if (!g_said_fail) { g_said_fail = 1; notif_push("Wi-Fi: no saved network answered; trying again"); }
+    g_next = kpoll_ticks() + BACKOFF[g_fails < 5 ? g_fails : 5];
+    if (g_fails < 5) g_fails++;
+    return -1;
+}
+
 static void wifi_work(void)
 {
     uint32_t now = kpoll_ticks();
-    if (g_busy) return;
+    if (g_busy || bg_busy(BG_WIFI)) return;
     if (!wlan_present()) return;          /* asked each time: a USB adapter can come and go */
 
     if (wlan_connected()) {
@@ -380,19 +403,8 @@ static void wifi_work(void)
     if (other_network_up()) { g_next = now + 1000u; return; }
     if (!wlan_firmware_ready()) { g_next = now + 6000u; return; }   /* MT7902: `wifi firmware` has not run */
 
-    note(KLOG_INFO, "joining a saved network by itself");
-    if (wifimgr_connect_saved(quiet) == 0) {
-        static char m[72];
-        g_joins++; g_fails = 0; g_said_fail = 0;
-        klog_snprintf(m, sizeof m, "Wi-Fi connected to %s", wlan_ssid());
-        notif_push(m);
-        note(KLOG_OK, m);
-        g_was_active = netdev_active() == wlan_netdev();
-        return;
-    }
-    if (!g_said_fail) { g_said_fail = 1; notif_push("Wi-Fi: no saved network answered; trying again"); }
-    g_next = now + BACKOFF[g_fails < 5 ? g_fails : 5];
-    if (g_fails < 5) g_fails++;
+    g_next = now + 100u;                  /* no room for a job now: in a second */
+    bg_start(BG_WIFI, "Wi-Fi", auto_join, 0);
 }
 
 void wifimgr_register(void)

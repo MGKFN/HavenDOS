@@ -48,9 +48,10 @@ typedef struct {
 } updpage_t;
 void updpage_get(updpage_t *p);
 const char *updpage_log(int i, uint8_t *vga_col);
-void updpage_check(void (*draw)(void));
-void updpage_run(int rollback, void (*draw)(void));
+/* v0.9.20.2: both start a background job (BG_UPDATE); 0: one is going */
+int  updpage_check(void);
+int  updpage_run(int rollback);
 /* 0.9.20: a 32-bit system on a 64-bit processor is offered the 64-bit
    kernel (never forced): saves /boot/arch.inf and checks again */
 int  updpage_can_offer_64(void);
-int  updpage_switch_64(void (*draw)(void));
+int  updpage_switch_64(void);          /* 1 checking, 0 could not save, -1 busy */

@@ -26,10 +26,15 @@ typedef struct {
     int focus_next;                 /* Tab: the app moves focus */
     int wheel;                      /* v0.9.13: notches, + away from the user (pxui_take_wheel) */
     int right;                      /* v0.9.13: the right button went down this frame */
+    int bg;                         /* v0.9.20.2: a background job has news (pxui_watch_jobs) */
 } pxui_in_t;
 /* v0.9.13: 1 -- this app reads the wheel itself (in->wheel) instead of
    getting it as arrow keys. Set by the app, cleared by pxui_end_app(). */
 void pxui_take_wheel(int on);
+/* v0.9.20.2: 1 -- pxui_wait() also returns (key -1, in->bg 1) when a
+   background job says something, moves on or ends, at most ten times a
+   second. For this task's app; 0 before it closes. */
+void pxui_watch_jobs(int on);
 
 /* The current task's window as the canvas; 0 when there is none (not on
    the desktop, or no memory for its pixels). */

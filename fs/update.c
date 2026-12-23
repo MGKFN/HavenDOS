@@ -112,6 +112,10 @@ extern void sleep_ms(uint32_t ms);
    below writes through these. */
 #include "../include/upd_ui.h"
 static const upd_ui_t *g_ui = 0;
+/* v0.9.20.2: include/bgjob.h. Critical: no restart in the middle of this. */
+extern void bg_critical(int on) __attribute__((weak));
+extern void bg_breathe(void) __attribute__((weak));
+static void critical(int on) { if (bg_critical) bg_critical(on); }
 static int g_last_ok = 0;            /* the last run ended in "complete" */
 
 static void u_puts(const char *s) {
@@ -232,6 +236,7 @@ static void strip_nl(char *s) {
 
 /* Progress bar: filled / total, width 40 */
 static void draw_progress(uint32_t done, uint32_t total) {
+    if (bg_breathe) bg_breathe();
     if (g_ui && g_ui->progress) { g_ui->progress(done, total); return; }
     int w = 38;
     int fill = 0;
@@ -715,7 +720,10 @@ static void cmd_update_inner(void) {
     /* ── Step 7: Write the new kernel to the system volume ── */
     step("Writing new kernel to disk...");
 
-    if (sysvol_exists("/boot/havendos.elf"))
+    critical(1);
+    /* v0.9.20.2: on FAT32 the old kernel stays whole until the new one is
+       (fat32_sys_write_file); only FAT16 clears it away first */
+    if (sysvol_kind() != SYSVOL_FAT32 && sysvol_exists("/boot/havendos.elf"))
         sysvol_delete("/boot/havendos.elf");
 
     wrote_kernel = 1;
@@ -787,6 +795,7 @@ rollback:
     }
 
 done:
+    critical(0);
     if (src && src->release) src->release();
 }
 
@@ -818,6 +827,7 @@ static void cmd_rollback_inner(void) {
     }
 
     vga_puts("\n");
+    critical(1);
     if (do_restore()) {
         vga_puts("\n");
         { extern void safeboot_clear(void); safeboot_clear(); }
@@ -850,28 +860,8 @@ static void elf_buf_release(void) {
     g_elf_buf = 0; g_elf_cap = 0;
 }
 
-void cmd_update(void) {
-    if (!elf_buf_acquire()) {
-        UC_ERR;
-        vga_puts("\n  Not enough free memory to stage a kernel image.\n\n");
-        UC_NORM;
-        return;
-    }
-    cmd_update_inner();
-    elf_buf_release();
-}
-
-void cmd_rollback(void) {
-    if (!elf_buf_acquire()) {
-        UC_ERR;
-        vga_puts("\n  Not enough free memory to stage a kernel image.\n\n");
-        UC_NORM;
-        return;
-    }
-    cmd_rollback_inner();
-    elf_buf_release();
-}
-
+/* cmd_update() and cmd_rollback() are in shell/updates.c since v0.9.20.2:
+   they run the updater below as a background job. */
 
 /* ── v0.9.11: for the Updates app (include/upd_ui.h) ──────────────── */
 
@@ -884,6 +874,7 @@ int upd_run_ui(const upd_ui_t *ui, int rollback)
         return 0;
     }
     if (rollback) cmd_rollback_inner(); else cmd_update_inner();
+    critical(0);
     elf_buf_release();
     g_ui = 0;
     return g_last_ok;

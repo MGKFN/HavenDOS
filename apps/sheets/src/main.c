@@ -7,6 +7,7 @@
 #include <string.h>
 
 HV_STACK(4 * 1024 * 1024);
+#define BAR (SZ(32) + SZ(40))                          /* how high the menus and the tools are */
 
 static char    g_path[HV_PATH_MAX];                  /* "" until it is saved */
 static uint32_t g_acted, g_kept, g_kept_edits;
@@ -127,7 +128,13 @@ static int open_path(const char *path)
 {
     char why[160] = "", w2[160], p[HV_PATH_MAX];
     strlcpy(p, path, sizeof p);
-    if (read_book(p, why, sizeof why)) { show_book(p); kept_forget(); return 1; }
+    if (read_book(p, why, sizeof why)) {
+        int more = 0;                                    /* what is in the file and not on the screen */
+        show_book(p); kept_forget();
+        for (int i = 0; i < B->z.n && B->has; i++) if (strstr(B->z.e[i].name, "charts/chart") || strstr(B->z.e[i].name, "xl/media/") || strstr(B->z.e[i].name, "pivotTable")) more = 1;
+        if (more) hv_toast("Charts and pictures can't be shown yet. They stay in the file.");
+        return 1;
+    }
     if (!B) { if (!g_path[0] || !read_book(g_path, w2, sizeof w2)) fresh(); else show_book(g_path); }
     hv_message("Can't open it", why);
     return 0;
@@ -1039,7 +1046,7 @@ static void to_l1(const char *s, char *b, int cap) { int q = 0; const char *e = 
 static void top_bar(void)
 {
     static const char *const word[] = { "File", "Edit", "Insert", "Format", "Data", "View" };
-    int x = SZ(6), y = SZ(2), mh = SZ(32), wide = V.w > SZ(1010), mid = V.w > SZ(840);
+    int x = SZ(6), y = SZ(2), mh = SZ(32), wide = V.w > SZ(1010), big = V.w > SZ(850), mid = V.w > SZ(745);
     hv_fill(0, 0, V.w, mh + SZ(40), T.panel);
     hv_fill(0, mh + SZ(40) - 1, V.w, 1, T.border);
     for (int i = 0; i < 6; i++) ACT(ui_word(&x, y, word[i]), A_FILE + i);
@@ -1050,9 +1057,11 @@ static void top_bar(void)
     ACT(ui_tool(&x, y, IC_UNDO, 0, 0, "Undo (Ctrl+Z)"), A_UNDO);
     ACT(ui_tool(&x, y, IC_REDO, 0, 0, "Redo (Ctrl+Y)"), A_REDO);
     ui_sep(&x, y);
-    if (mid) {
+    if (big) {
         to_l1(s->font, b, sizeof b);
         ACT(ui_drop(&x, y, SZ(wide ? 118 : 96), b, "Font"), A_FONT);
+    }
+    if (mid) {
         snprintf(b, sizeof b, s->size & 1 ? "%d.5" : "%d", s->size / 2);
         ACT(ui_drop(&x, y, SZ(54), b, "Size"), A_SIZE);
     }
@@ -1153,7 +1162,7 @@ static void act(void)
     case A_LESS: looks(f_dec, -1, 0); break;
     case A_SUM: if (g_ed) ed_type("SUM(", 4); else auto_sum("SUM"); break;
     case A_SORT: { static const char *const it[] = { "A to Z, small to big", "Z to A, big to small" }; r = hv_menu(x, by, it, 2); if (r >= 0) cmd(r ? C_SORTD : C_SORT); break; }
-    case A_FNS: fn_menu(x, SZ(104)); break;
+    case A_FNS: fn_menu(x, BAR + SZ(32)); break;
     case A_TAB: go_sheet(g_actn); break;
     case A_TABNEW: cmd(C_SHEET); break;
     case A_TABNAME: if (ed_end()) rename_sheet(g_actn); break;
@@ -1634,7 +1643,7 @@ static int edge_row(int my) { int r = row_at(my), d = SZ(3); if (my > ry(r + 1) 
 static void mouse(int busy)
 {
     int in = ui_over(GX, GY, GR - GX, GB - GY) && !busy, inc = ui_over(GX, GY - HH, GR - GX, HH) && !busy, inr = ui_over(0, GY, HW, GB - GY) && !busy;
-    int inbar = ui_over(g_barx, SZ(72), g_barw, SZ(34)) && !busy, shape = HV_PTR_ARROW, sh = hv_mods() & HV_MOD_SHIFT;
+    int inbar = ui_over(g_barx, BAR, g_barw, SZ(34)) && !busy, shape = HV_PTR_ARROW, sh = hv_mods() & HV_MOD_SHIFT;
     int inbox = in && g_bw && ui_over(g_bx, g_by, g_bw, g_bh);
     rng_t a = B->sel;
     int hx = R5(cx(a.c1 + 1)) - 1, hy = R5(ry(a.r1 + 1)) - 1, handle = !g_ed && in && !whole_c(a) && !whole_r(a) && U.mx >= hx - SZ(5) && U.mx <= hx + SZ(6) && U.my >= hy - SZ(5) && U.my <= hy + SZ(6);
@@ -1645,7 +1654,7 @@ static void mouse(int busy)
     if (U.pressed && inbar) {
         if (!g_ed) ed_begin(2, 0);
         g_ed = g_ed ? 2 : 0; g_bar = 1; g_refa = -1;
-        if (g_ed) { int i = ed_text(g_barx + 2, SZ(76), g_barw - 4, SZ(25), font_face(F_CALM, 0, 0), SZ(15), 0, 1, 1, U.mx, U.my); g_ec = i; if (!sh) g_ea = i; g_m = M_TEXT; }
+        if (g_ed) { int i = ed_text(g_barx + 2, BAR + SZ(4), g_barw - 4, SZ(25), font_face(F_CALM, 0, 0), SZ(15), 0, 1, 1, U.mx, U.my); g_ec = i; if (!sh) g_ea = i; g_m = M_TEXT; }
     } else if (U.pressed && inbox) {
         int i = ed_text(g_bx, g_by, g_bw, g_bh, g_bface, g_bem, 0, 0, 1, U.mx, U.my);
         g_bar = 0; g_ed = 2; g_refa = -1; g_ec = i; if (!sh) g_ea = i;
@@ -1687,7 +1696,7 @@ static void mouse(int busy)
         if (g_m == M_COLS) { g_xc = c; B->sel.c0 = (int16_t)(c < B->c ? c : B->c); B->sel.c1 = (int16_t)(c < B->c ? B->c : c); }
         if (g_m == M_ROWS) { g_xr = r; B->sel.r0 = r < B->r ? r : B->r; B->sel.r1 = r < B->r ? B->r : r; }
         if (g_m == M_POINT && g_refa >= 0) { if (g_ms == -2) { if (c != g_xpc) point(0, g_pc, MAXR - 1, c); } else if (g_ms == -3) { if (r != g_xpr) point(g_pr, 0, r, MAXC - 1); } else if (r != g_xpr || c != g_xpc) point(g_pr, g_pc, r, c); }
-        if (g_m == M_TEXT) g_ec = g_bar ? ed_text(g_barx + 2, SZ(76), g_barw - 4, SZ(25), font_face(F_CALM, 0, 0), SZ(15), 0, 1, 1, U.mx, U.my) : g_bw ? ed_text(g_bx, g_by, g_bw, g_bh, g_bface, g_bem, 0, 0, 1, U.mx, U.my) : g_ec;
+        if (g_m == M_TEXT) g_ec = g_bar ? ed_text(g_barx + 2, BAR + SZ(4), g_barw - 4, SZ(25), font_face(F_CALM, 0, 0), SZ(15), 0, 1, 1, U.mx, U.my) : g_bw ? ed_text(g_bx, g_by, g_bw, g_bh, g_bface, g_bem, 0, 0, 1, U.mx, U.my) : g_ec;
         if (g_m == M_FILL) {
             int dn = r > a.r1 ? r - a.r1 : r < a.r0 ? a.r0 - r : 0, rt = c > a.c1 ? c - a.c1 : c < a.c0 ? a.c0 - c : 0;
             g_to = a;
@@ -1746,7 +1755,7 @@ static void fn_list(void)                                  /* functions that beg
     if (!n || n < 1) return;
     while (k < 7 && (f[k] = fn_begins(g_e + a, (size_t)n, k))) { int q = hv_text_w(f[k], 0, 0); if (q > w) w = q; k++; }
     if (!k) return;
-    int x = g_bar || !g_bw ? g_barx : g_bx, y = g_bar || !g_bw ? SZ(108) : g_by + g_bh + SZ(4), h = SZ(26);
+    int x = g_bar || !g_bw ? g_barx : g_bx, y = g_bar || !g_bw ? BAR + SZ(36) : g_by + g_bh + SZ(4), h = SZ(26);
     char b[140];
     const char *help = fn_help(f[0], strlen(f[0]));
     snprintf(b, sizeof b, "Tab: %s", help ? help : f[0]);
@@ -1754,7 +1763,7 @@ static void fn_list(void)                                  /* functions that beg
     if (hw > w) w = hw;
     w += SZ(24);
     int all = h * k + SZ(30);
-    if (y + all > GB) y = (g_bar || !g_bw ? SZ(108) : g_by - all - SZ(4));
+    if (y + all > GB) y = (g_bar || !g_bw ? BAR + SZ(36) : g_by - all - SZ(4));
     if (x + w > V.w - SZ(6)) x = V.w - SZ(6) - w;
     hv_round(x - 1, y - 1, w + 2, all + 2, SZ(8), T.border); hv_round(x, y, w, all, SZ(8), T.panel);
     for (int i = 0; i < k; i++) {
@@ -1770,7 +1779,7 @@ static int over_list(void)                                 /* the pointer is on 
     int a, n = fn_word(&a), k = 0;
     if (!n) return 0;
     while (k < 7 && fn_begins(g_e + a, (size_t)n, k)) k++;
-    int y = g_bar || !g_bw ? SZ(108) : g_by + g_bh + SZ(4), all = SZ(26) * k + SZ(30);
+    int y = g_bar || !g_bw ? BAR + SZ(36) : g_by + g_bh + SZ(4), all = SZ(26) * k + SZ(30);
     if (y + all > GB && !(g_bar || !g_bw)) y = g_by - all - SZ(4);
     return k && ui_over(g_bar || !g_bw ? g_barx : g_bx, y, SZ(260), all);
 }
@@ -1793,11 +1802,11 @@ int app_main(void)
         snprintf(title, sizeof title, "%s%s - Sheets", B->changed || (g_ed && strcmp(g_e, g_was)) ? "*" : "", g_path[0] ? base_name(g_path) : "New workbook");
         hv_title(title);
 
-        GY = SZ(72) + SZ(34) + (g_find ? SZ(44) : 0) + SZ(22);
+        GY = BAR + SZ(34) + (g_find ? SZ(44) : 0) + SZ(22);
         places();
         if (U.key >= 0 && !g_names && !(g_find && (g_focus[0] || g_focus[1]))) { on_key(U.key, hv_mods()); U.key = -1; }
         if (g_quit) break;
-        GY = SZ(72) + SZ(34) + (g_find ? SZ(44) : 0) + SZ(22);
+        GY = BAR + SZ(34) + (g_find ? SZ(44) : 0) + SZ(22);
         places();
         if (g_show) { if (g_ed) { if (B->act == g_es && g_refa < 0) show_cell(g_er, g_ek); } else show_cell(one(B->sel) || whole_c(B->sel) || whole_r(B->sel) ? B->r : g_xr, one(B->sel) || whole_c(B->sel) || whole_r(B->sel) ? B->c : g_xc); g_show = 0; }
         if (U.wheel && ui_over(0, GY - HH, V.w, GB - GY + HH)) {
@@ -1830,8 +1839,8 @@ int app_main(void)
         tabs(ty, th, half);
         if (ui_scroll(half, ty + SZ(9), V.w - half - SZ(12), ht, (int64_t)vc * 64, &ax, 1, &hdrag)) { g_c0 = S()->fc + (int)(ax / 64); if (g_c0 >= MAXC) g_c0 = MAXC - 1; g_ox = cw(g_c0) * (double)(ax % 64) / 64; }
         top_bar();
-        form_bar(SZ(72));
-        if (g_find) find_bar(SZ(106));
+        form_bar(BAR);
+        if (g_find) find_bar(BAR + SZ(34));
         fn_list();
         status_bar(V.h - SZ(28));
         act();

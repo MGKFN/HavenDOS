@@ -122,7 +122,8 @@ void num_text(double v, sb_t *o)
 {
     char t[60], *e;
     if (v != v || v - v != 0) { sb_puts(o, "0"); return; }
-    for (int p = 15; p <= 17; p++) { snprintf(t, sizeof t, "%.*g", p, v); if (strtod(t, 0) == v) break; }
+    volatile double back;                                  /* as a double, not as the processor has it */
+    for (int p = 15; p <= 17; p++) { snprintf(t, sizeof t, "%.*g", p, v); back = strtod(t, 0); if (back == v) break; }
     if ((e = strchr(t, 'e'))) *e = 'E';
     sb_puts(o, t);
 }

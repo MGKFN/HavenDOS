@@ -279,7 +279,13 @@ int ui_form(const char *title, const char *note, ui_field_t *f, int n, const cha
         if (note) { hv_text_max(x + SZ(22), Y, note, 0, 0, T.muted, T.panel, w - SZ(44)); Y += lh + SZ(10); }
         for (int i = 0; i < n; i++, Y += rh) {
             int fx = x + SZ(34) + lw, fw = w - (fx - x) - SZ(22), fo = focus == i;
-            if (f[i].check) { hv_checkbox(x + SZ(22), Y + SZ(4), w - SZ(44), fh - SZ(8), f[i].label, f[i].check); continue; }
+            if (f[i].check) {
+                int bw = SZ(24), by = Y + (fh - bw) / 2;    /* the words are drawn here: the panel has its own colour */
+                if (ui_hit(x + SZ(22) + bw, by, w - SZ(44) - bw, bw)) *f[i].check = !*f[i].check;
+                hv_checkbox(x + SZ(22), by, bw, bw, "", f[i].check);
+                hv_text(x + SZ(30) + bw, Y + (fh - lh) / 2, f[i].label, 0, 0, T.text, T.panel);
+                continue;
+            }
             hv_text(x + SZ(22), Y + SZ(7), f[i].label, 0, 0, T.text, T.panel);
             if (f[i].choice) { if (hv_button(fx, Y, fw, fh, f[i].choice[*f[i].sel], 0)) { int c = hv_menu(fx, Y + fh, f[i].choice, f[i].nchoice); if (c >= 0) *f[i].sel = c; } continue; }
             hv_textfield(fx, Y, fw, fh, f[i].buf, f[i].cap, &fo, "");

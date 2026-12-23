@@ -145,23 +145,68 @@ unsigned long strtoul(const char *s, char **end, int base) { return (unsigned lo
 long          strtol(const char *s, char **end, int base)  { return (long)strtoull(s, end, base); }
 int  atoi(const char *s) { return (int)strtol(s, 0, 10); }
 long atol(const char *s) { return strtol(s, 0, 10); }
+/* m * 10^e, rounded once and right, for the numbers people write: -27 <= e
+   <= 27. Done in whole numbers: the 32-bit processor rounds twice. sticky:
+   there was more after m. */
+static double scaled(unsigned long long m, int e, int sticky)
+{
+    unsigned long long five = 1, q = 0, rem = 0;
+    int x = e, k = e < 0 ? -e : e;                         /* the value is q * 2^x */
+    union { unsigned long long u; double d; } r;
+    if (!m) return 0;
+    while (k--) five *= 5;
+    if (e < 0) {
+        for (int i = 63; i >= 0 && !(m >> 63); i--) { m <<= 1; x--; }
+        q = m / five; rem = m % five;
+        while (!(q >> 63)) { rem <<= 1; q <<= 1; if (rem >= five) { rem -= five; q |= 1; } x--; }
+        if (rem) sticky = 1;
+    } else {
+        unsigned long long a = m >> 32, b = m & 0xFFFFFFFFu, c = five >> 32, d = five & 0xFFFFFFFFu;
+        unsigned long long lo = b * d, mid = a * d + (lo >> 32), mid2 = b * c + (mid & 0xFFFFFFFFu);
+        q = a * c + (mid >> 32) + (mid2 >> 32); lo = mid2 << 32 | (lo & 0xFFFFFFFFu); x += 64;
+        if (!q) { q = lo; lo = 0; x -= 64; }
+        while (!(q >> 63)) { q = q << 1 | lo >> 63; lo <<= 1; x--; }
+        if (lo) sticky = 1;
+    }
+    unsigned long long low = q & 0x7FF;
+    q >>= 11; x += 11;
+    if (low > 0x400 || (low == 0x400 && (sticky || (q & 1)))) if (++q >> 53) { q >>= 1; x++; }
+    r.u = (unsigned long long)(x + 52 + 1023) << 52 | (q & 0xFFFFFFFFFFFFFull);
+    return r.d;
+}
 double strtod(const char *s, char **end)
 {
     const char *p = s;
-    int neg = 0, any = 0, e = 0;
-    double v = 0;
+    int neg = 0, any = 0, e = 0, more = 0;
+    unsigned long long m = 0;
+    volatile double v;                                     /* volatile: no more digits than a double has */
     while (isspace((unsigned char)*p)) p++;
     if (*p == '+' || *p == '-') neg = *p++ == '-';
-    for (; isdigit((unsigned char)*p); p++, any = 1) v = v * 10 + (*p - '0');
-    if (*p == '.') for (p++; isdigit((unsigned char)*p); p++, any = 1) { v = v * 10 + (*p - '0'); e--; }
+    for (int dot = 0; isdigit((unsigned char)*p) || (*p == '.' && !dot); p++) {
+        if (*p == '.') { dot = 1; continue; }
+        any = 1;
+        if (m < 1000000000000000000ull) { m = m * 10 + (unsigned)(*p - '0'); if (dot) e--; }
+        else { if (*p != '0') more = 1; if (!dot) e++; }
+    }
     if (any && (*p | 32) == 'e') {
         char *q;
         long x = strtol(p + 1, &q, 10);
-        if (q != p + 1) { e += (int)x; p = q; }
+        if (q != p + 1) { e += x > 9999 ? 9999 : x < -9999 ? -9999 : (int)x; p = q; }
     }
     if (end) *end = (char *)(any ? p : s);
-    while (e > 0) { v *= 10; e--; }
-    if (e < 0) { double d = 1; while (e < 0 && e > -300) { d *= 10; e++; } v /= d; }
+    if (!m) return neg ? -0.0 : 0.0;
+    if (e >= -27 && e <= 27) v = scaled(m, e, more);
+    else {
+        long double w = m, t = 10;
+        int k = e < 0 ? -e : e, down = 0;
+        if (k > 340 && e < 0) { down = k - 340 > 40 ? 40 : k - 340; k = 340; }
+        if (k > 400) k = 400;
+        long double f = 1;
+        if (sizeof f > 8) { for (; k; k >>= 1, t *= t) if (k & 1) f *= t; w = e < 0 ? w / f : w * f; }
+        else while (k--) w = e < 0 ? w / 10 : w * 10;
+        while (down--) w /= 10;
+        v = (double)w;
+    }
     return neg ? -v : v;
 }
 float  strtof(const char *s, char **end) { return (float)strtod(s, end); }

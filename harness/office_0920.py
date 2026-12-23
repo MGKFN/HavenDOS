@@ -93,14 +93,50 @@ class Desk:
                 self.q.key(*s.split("+")); time.sleep(0.25)
 
 
-STEPS = {}
+STICK = ("click", 318, 268)                             # in the window of Open and Save As
+FIRST = ("click", 450, 238)
+OK = ("click", 986, 622)
+OPEN = ["ctrl+o", "wait1.5", STICK, "wait1", FIRST, OK, "wait2"]
+STEPS = {
+    # a new document saved on the stick; then the report is opened, a line
+    # and a picture come at its end, and it is saved and exported
+    "writer": [
+        "=Hello from HavenDOS", "ctrl+s", "wait1.5", STICK, "wait0.5", OK, "wait2", ("shot", "new"),
+        "ctrl+o", "wait1.5", STICK, "wait1", ("click", 450, 268), OK, "wait2", ("shot", "opened"),
+        "ctrl+end", "ret", "=Added in HavenDOS", "ret", ("click", 323, 145), "wait0.5", ("click", 340, 183), "wait1.5", STICK, "wait1", FIRST, OK, "wait1",
+        ("shot", "picture"), "ctrl+s", "wait2", "ctrl+p", "wait1.5", OK, "wait2"],
+    # the workbook is opened, a mark changed and a formula made with the
+    # mouse; it is saved and exported
+    "sheets": OPEN + [
+        ("shot", "opened"), ("click", 700, 374), "=9.5", "ret", ("click", 700, 562), "==max(", ("drag", 555, 357, 700, 515), ("shot", "formula"), "ret", "ctrl+s", "wait2",
+        "ctrl+p", "wait1", ("click", 795, 440), "wait1.5", OK, "wait2"],
+}
+
+
+def check(ids):
+    """What came off the stick, read by somebody else's programs."""
+    import openpyxl, docx
+    if "writer" in ids:
+        a = docx.Document(os.path.join(OUT, "Document.docx"))
+        A.check("the new document holds what was typed", [p.text for p in a.paragraphs] == ["Hello from HavenDOS"])
+        a, b = [docx.Document(os.path.join(d, "report.docx")) for d in (os.path.join(ROOT, "tests", "office"), OUT)]
+        ta, tb = [[p.text for p in d.paragraphs] for d in (a, b)]
+        A.check("the report kept its text and has the new line", tb[:len(ta)] == ta and "Added in HavenDOS" in tb, tb[-4:])
+        A.check("the report has the picture", len(b.inline_shapes) == len(a.inline_shapes) + 1)
+        A.check("the report is a PDF", open(os.path.join(OUT, "report.pdf"), "rb").read(5) == b"%PDF-")
+    if "sheets" in ids:
+        w = openpyxl.load_workbook(os.path.join(OUT, "marks.xlsx"))["Marks"]
+        v = openpyxl.load_workbook(os.path.join(OUT, "marks.xlsx"), data_only=True)["Marks"]
+        A.check("the mark and the formula are saved", (w["E4"].value, w["E12"].value, v["E12"].value) == (9.5, "=MAX(C3:E10)", 9.5), (w["E4"].value, w["E12"].value, v["E12"].value))
+        A.check("what depends on them is worked out", abs(v["F4"].value - 18.8 / 3) < 1e-9 and v["G4"].value == "yes", v["F4"].value)
+        A.check("the workbook is a PDF", open(os.path.join(OUT, "marks.pdf"), "rb").read(5) == b"%PDF-")
 
 
 def main():
     ids = [i for i in opt("only", "writer,sheets").split(",") if i]
     os.makedirs(OUT, exist_ok=True); os.makedirs(SHOTS, exist_ok=True)
     haps = [os.path.join(ROOT, "apps", i, "build", i + ".hap") for i in ids]
-    docs = [os.path.join(ROOT, "tests", "office", f) for f in ("report.docx", "marks.xlsx") if os.path.exists(os.path.join(ROOT, "tests", "office", f))]
+    docs = [os.path.join(ROOT, "tests", "office", f) for f in ("report.docx", "marks.xlsx", "photo.png") if os.path.exists(os.path.join(ROOT, "tests", "office", f))]
     disk = os.path.join(OUT, "stick.img")
     img = stick(disk, haps + docs)
     with Q.Qemu(iso=A.ISO, mem=512, sock="/tmp/hd_qmp_%d.sock" % A.PORT, extra=[
@@ -128,6 +164,8 @@ def main():
             A.check("%s runs" % i, "applib: run %s " % i in log and "faulted" not in log and "%s stopped" % i not in log, log[-800:])
         time.sleep(3)
     subprocess.run(["mcopy", "-n", "-o", "-i", img, "::*.docx", "::*.xlsx", "::*.pdf", "::*.csv", OUT], stderr=subprocess.DEVNULL)
+    if "-i" not in sys.argv:
+        check(ids)
     print("%d/%d passed; files and pictures in %s" % (sum(A.results), len(A.results), OUT))
     sys.exit(0 if all(A.results) else 1)
 

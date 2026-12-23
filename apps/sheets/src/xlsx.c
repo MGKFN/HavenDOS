@@ -695,7 +695,7 @@ static int write_book(book_t *b)
         if (xml_is(k, "definedNames") || xml_is(k, "calcPr")) continue;
         if (xml_is(k, "sheets")) {
             sb_puts(&o, "<sheets>");
-            for (int i = 0; i < b->n; i++) { sb_puts(&o, "<sheet name=\""); sb_xmls(&o, b->s[i]->name); sb_printf(&o, "\" sheetId=\"%d\"%s r:id=\"%s\"/>", b->s[i]->id, b->s[i]->hidden == 1 ? " state=\"hidden\"" : "", b->s[i]->rid ? b->s[i]->rid : ""); }
+            for (int i = 0; i < b->n; i++) { sb_puts(&o, "<sheet xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" name=\""); sb_xmls(&o, b->s[i]->name); sb_printf(&o, "\" sheetId=\"%d\"%s r:id=\"%s\"/>", b->s[i]->id, b->s[i]->hidden == 1 ? " state=\"hidden\"" : "", b->s[i]->rid ? b->s[i]->rid : ""); }
             sb_puts(&o, "</sheets>");
         } else if (xml_is(k, "bookViews")) {
             sb_puts(&o, "<bookViews><workbookView");

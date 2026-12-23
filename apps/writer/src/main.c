@@ -845,7 +845,7 @@ int app_main(void)
         hv_title(title);
 
         /* the keys first, so what is drawn is what is */
-        int bar = SZ(72), fbar = g_find ? SZ(44) : 0, st = SZ(28), sw = SZ(12);
+        int bar = SZ(32) + SZ(40), fbar = g_find ? SZ(44) : 0, st = SZ(28), sw = SZ(12);
         area = V.h - bar - fbar - st;
         if (U.key >= 0 && !(g_find && (g_focus[0] || g_focus[1]))) on_key(U.key, hv_mods(), area);
         if (g_quit) break;

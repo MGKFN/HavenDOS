@@ -14,6 +14,7 @@ extern uint8_t boot_stack_top[];
 extern void    enter_usermode(uintptr_t entry, uintptr_t user_stack);
 
 static uint8_t g_user_stack[8192] __attribute__((aligned(16)));
+static uint8_t g_tss_rsp0_stack[16384] __attribute__((aligned(16)));
 
 static volatile uintptr_t g_ret_sp = 0;
 static volatile uintptr_t g_ret_ip = 0;
@@ -93,7 +94,7 @@ static void userland_setup_tss(void) {
     for (uint32_t i = 0; i < sizeof(g_tss64); i++) {
         ((uint8_t *)&g_tss64)[i] = 0;
     }
-    g_tss64.rsp0 = (uint64_t)(uintptr_t)boot_stack_top;
+    g_tss64.rsp0 = (uint64_t)(uintptr_t)(g_tss_rsp0_stack + sizeof(g_tss_rsp0_stack));
     g_tss64.iopb_offset = (uint16_t)sizeof(g_tss64);
 
     tss64_desc[0] = ((uint64_t)(limit & 0xFFFFu))
@@ -198,7 +199,7 @@ static void userland_setup_tss(void) {
         ((uint8_t *)&g_tss32)[i] = 0;
     }
     g_tss32.ss0        = 0x10;
-    g_tss32.esp0       = (uint32_t)(uintptr_t)boot_stack_top;
+    g_tss32.esp0       = (uint32_t)(uintptr_t)(g_tss_rsp0_stack + sizeof(g_tss_rsp0_stack));
     g_tss32.iomap_base = (uint16_t)sizeof(g_tss32);
 
     tss32_desc = ((uint64_t)(limit & 0xFFFFu))

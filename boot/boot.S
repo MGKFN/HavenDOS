@@ -113,9 +113,7 @@ gdt_ptr:
 .align 16
 stack_bottom:
     .skip  262144
-.global boot_stack_top
 stack_top:
-boot_stack_top:
 
 /* ---- Entry point ---- */
 .section .text
@@ -159,24 +157,6 @@ _start:
     cli
     hlt
     jmp    .Lhalt
-
-/* enter_usermode(uintptr_t entry, uintptr_t user_stack) */
-.global enter_usermode
-enter_usermode:
-    movl   4(%esp), %ecx
-    movl   8(%esp), %edx
-    movw   $(0x20 | 3), %ax
-    movw   %ax, %ds
-    movw   %ax, %es
-    movw   %ax, %fs
-    movw   %ax, %gs
-    pushl  $(0x20 | 3)
-    pushl  %edx
-    pushfl
-    orl    $0x200, (%esp)
-    pushl  $(0x18 | 3)
-    pushl  %ecx
-    iret
 
 /* Storage for magic/mbinfo (saved before GDT reload) */
 .section .data

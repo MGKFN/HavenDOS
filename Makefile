@@ -433,6 +433,11 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -Wno-pointer-to-int-cast -Iinclude \
 	           -o /tmp/hd_thf tests/test_highfb.c && \
 	  python3 tools/run_suite.py --name test_highfb --min 150 -- /tmp/hd_thf
+	@echo "── test_vmm ───────────────────────────────"
+	@echo "  ring 3: page tables, what a program may hand over, and its loader"
+	@$(TESTCC) -Wall -Iinclude -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tvmm tests/test_vmm.c && \
+	  python3 tools/run_suite.py --name test_vmm --min 80 -- /tmp/hd_tvmm
 	@echo "── test_mbinfo ────────────────────────────"
 	@echo "  the Multiboot structs against the spec -- fbdiag reads its answer here"
 	@$(TESTCC) -o /tmp/hd_tmb tests/test_mbinfo.c && \

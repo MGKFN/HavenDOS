@@ -238,19 +238,5 @@ long_entry:
     cli
     hlt
     jmp    .Lhalt
-.global enter_usermode
-enter_usermode:
-    movw   $(SEG_UDATA | 3), %ax
-    movw   %ax, %ds
-    movw   %ax, %es
-    movw   %ax, %fs
-    movw   %ax, %gs
-    pushq  $(SEG_UDATA | 3)
-    pushq  %rsi
-    pushfq
-    orq    $0x200, (%rsp)
-    pushq  $(SEG_UCODE | 3)
-    pushq  %rdi
-    iretq
 
 .section .note.GNU-stack,"",@progbits

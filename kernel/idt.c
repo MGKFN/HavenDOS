@@ -39,7 +39,7 @@ static void idt_set(int n, uintptr_t handler) {
 
 static void idt_set_user(int n, uintptr_t handler) {
     idt_set(n, handler);
-    idt[n].flags = 0xEE;   /* present, ring 3, 64-bit interrupt gate */
+    idt[n].flags = 0xEE;   /* present, open to ring 3 */
 }
 #else
 typedef struct {
@@ -68,7 +68,7 @@ static void idt_set(int n, uint32_t handler) {
 
 static void idt_set_user(int n, uint32_t handler) {
     idt_set(n, handler);
-    idt[n].flags = 0xEE;   /* present, ring 3, 32-bit interrupt gate */
+    idt[n].flags = 0xEE;   /* present, open to ring 3 */
 }
 
 #endif
@@ -211,6 +211,7 @@ __asm__(
 
 "isr_common_stub:\n"
 "  pusha\n"
+"  cld\n"               /* ring 3 may have set it */
 "  mov  %ds, %ax\n"
 "  push %eax\n"
 "  mov  $0x10, %ax\n"
@@ -242,6 +243,7 @@ __asm__(
 
 "irq_common_stub:\n"
 "  pusha\n"
+"  cld\n"               /* ring 3 may have set it */
 "  mov  %ds, %ax\n"
 "  push %eax\n"
 "  mov  $0x10, %ax\n"
@@ -322,7 +324,7 @@ static inline void snd_irq_call(void){ if(snd_irq) snd_irq(); }
  * registered handler rather than after, so a handler that spends time
  * cannot delay the flags.  tools/check_kpoll_sites.py refuses a call
  * to kernel_poll() from this file. */
-void irq_handler(regs_t *r) {
+static void irq_dispatch(regs_t *r) {
     /* v0.9.18: MSI goes to the local APIC, never to the PIC -- so its EOI
        goes there too, and the PIC's must not be sent. 0xFF is the APIC's
        spurious vector, which takes no EOI at all. */
@@ -353,6 +355,17 @@ void irq_handler(regs_t *r) {
     outb(0x20, 0x20);
 }
 
+void irq_handler(regs_t *r) {
+    extern int lapic_timer_active(void);
+    if((r->cs & 3) != 3){ irq_dispatch(r); return; }
+    /* It came in ring 3: the kernel's page tables for the work, and after a
+       timer tick (sent off already) a turn for the rest of the system. */
+    struct uproc *p = user_from_ring3();
+    irq_dispatch(r);
+    if(r->int_no == 32 || (r->int_no == 0x57 && lapic_timer_active())) user_tick(p);
+    user_back_to_ring3(p);
+}
+
 /* ---- Exception handler ---- */
 static const char *exc_names[] = {
     "Divide By Zero",        "Debug",              "NMI",
@@ -369,9 +382,17 @@ static const char *exc_names[] = {
 #define REG_IP(r) ((r)->eip)
 #endif
 void isr_handler(regs_t *r) {
-    if(r->int_no == 0x80){
-        userland_syscall(r);
-        return;
+    /* From ring 3: a call, or a program that did what it may not. Only the
+       program ends. An NMI and a double fault are not its doing. */
+    if((r->cs & 3) == 3){
+        struct uproc *p = user_from_ring3();
+        if(r->int_no == 0x80){
+            user_syscall(p, r);
+            user_back_to_ring3(p);
+            return;
+        }
+        if(r->int_no != 2 && r->int_no != 8)
+            user_fault(p, (uint32_t)r->int_no, (uintptr_t)REG_IP(r));   /* does not return */
     }
     /* Disable interrupts and show panic screen */
     __asm__ volatile("cli");

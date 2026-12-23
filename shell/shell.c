@@ -416,7 +416,7 @@ static const char *shell_cmds[]={
     "layout","lspci","man","matrix","mem","migrate","mkdir","motd","mouse","music","mv",
     "neofetch","netstat","notepad","notify","nslookup","open","pair","passwd","ping",
     "pipes","play","radio","poweroff","ps","ps1","pwd","quit",
-    "reboot","rename","repeat","res","resolution","retro","rm","rollback","rsa","run",
+    "reboot","rename","repeat","res","resolution","retro","ring3","rm","rollback","rsa","run",
     "screensaver","screenshot","script","selftest","perf","py","python","seq","set","settings","shutdown","snake","sort",
     "source","stars","stat","sysinfo","sysinfo-plus","sysmon","system","tail","tcpsend","tcptest",
     "tee","theme","font","time","timer","tls","tlsinfo","todo","touch",
@@ -3658,6 +3658,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     else if(!strcmp(cmd,"gfx"))      cmd_gfx(arg1,arg2);
     else if(!strcmp(cmd,"pair"))     cmd_pair(arg1);
     else if(!strcmp(cmd,"crash"))    cmd_crash(arg1);
+    else if(!strcmp(cmd,"ring3")){ extern void cmd_ring3(const char*); cmd_ring3(arg1); }
     else if(!strcmp(cmd,"bootmenu")){   /* v0.9.19.4: rewrite the EFI boot menu, and say why not */
         extern int esp_refresh_menu_ex(int); extern const char *esp_refresh_why(void);
         int r = esp_refresh_menu_ex(1);

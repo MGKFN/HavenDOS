@@ -1,345 +1,546 @@
+/* kernel/userland.c -- ring 3: programs that cannot reach the kernel.
+
+   Begun by JSplashh (PR #70): the ring 3 segments, the TSS, int 0x80 and
+   its calls. This version gives every program an address space and a
+   kernel stack of its own, and checks what it hands over.
+
+   THE WAY IN AND OUT
+     userland_run() builds a space, and user_go() leaves for ring 3 in it.
+     Whatever happens there -- int 0x80, a fault, an interrupt -- comes in
+     through kernel/idt.c on the program's kernel stack (the TSS names it).
+     idt.c first calls user_from_ring3(), which loads the kernel's page
+     tables; from then on the kernel is itself again, and interrupts may
+     come. user_back_to_ring3() is the reverse, with interrupts off.
+     A program ends by user_leave(): back on the stack userland_run() was
+     called on, as if user_go() returned.
+
+   SEVERAL AT ONCE
+     A program runs inside the task that started it. While it sleeps in a
+     call, or on a timer tick, other tasks get their turn, and one of them
+     may run a program too. That works because everything about a program
+     is in its uproc_t, and g_run and the TSS are set on each way back.
+
+   A PROGRAM'S MEMORY, from USER_BASE
+     0       the program itself, USER_IMAGE_MAX at most
+     256 MB  what SYS_ALLOC gives, with an empty page after each piece
+     1 GB    the top of its stack
+
+   A pointer from a program is never used as one: include/vmm.h has the
+   copying. */
 #include "../include/userland.h"
 #include "../include/klog.h"
+#include "../include/string.h"
 #include "../include/vga.h"
 #include "../include/pit.h"
+#include "../include/task.h"
+#include "../include/kpoll.h"
 
 extern int   keyboard_getchar(void);
+extern int   keyboard_take_ctrl_c(void);
 extern void *kmalloc(size_t size);
 extern void  kfree(void *p);
 extern int   vfs_read(const char *name, char *buf, uint32_t bufsz);
 extern int   vfs_write(const char *name, const char *data, uint32_t size);
 extern int   vfs_exists(const char *name);
+extern int   vfs_is_dir(const char *name);
+extern int   vfs_mkdir(const char *name);
+extern int   haven_name_ok(const char *s, int slashes);   /* the rule for apps' file names */
 
-extern uint8_t boot_stack_top[];
-extern void    enter_usermode(uintptr_t entry, uintptr_t user_stack);
+#define SEG_KDATA   0x10
+#define SEG_TSS     0x28
+#ifdef __x86_64__
+#define SEG_UDATA   (0x18 | 3)
+#define SEG_UCODE   (0x20 | 3)
+#else
+#define SEG_UCODE   (0x18 | 3)
+#define SEG_UDATA   (0x20 | 3)
+#endif
 
-static uint8_t g_user_stack[8192] __attribute__((aligned(16)));
-static uint8_t g_tss_rsp0_stack[16384] __attribute__((aligned(16)));
+#define PROCS       4                     /* programs at once              */
+#define KSTACK      (64u * 1024)          /* what a call may use; vfs, net */
+#define KCANARY     0x52494E47u
+#define USTACK      (256u * 1024)
+#define HEAP_AT     (USER_BASE + (256u << 20))
+#define STACK_TOP   (USER_END - VMM_PAGE_SIZE)
+#define HEAP_AREA   (STACK_TOP - USTACK - VMM_PAGE_SIZE - HEAP_AT)
+#define ALLOC_MAX   (16u << 20)           /* one piece                     */
+#define HEAP_PAGES  (64u * 256)           /* all of them: 64 MB            */
+#define PIECES      64
+#define FILE_MAX    (4u << 20)
+#define USER_DIR    "RING3"               /* the files programs may touch  */
 
-static volatile uintptr_t g_ret_sp = 0;
-static volatile uintptr_t g_ret_ip = 0;
-static volatile int       g_user_ping_ok = 0;
+typedef struct uproc {
+    int            used;
+    uint32_t       owner;                 /* the id of the task it runs in */
+    pte_t         *space;
+    uintptr_t      ksp;                   /* where user_go() left          */
+    uint8_t       *kstack;
+    uint32_t       limit, start;          /* ms; 0: no limit               */
+    uint32_t       ticks, heap_pages;
+    struct { uintptr_t at; uint32_t pages; } piece[PIECES];
+    user_result_t  res;
+} uproc_t;
 
+static uproc_t  g_proc[PROCS];
+/* In the kernel's image, not the heap: on 32-bit, ring 3's page tables have
+   no more of the kernel than that at the moment an interrupt comes in. */
+static uint8_t  g_kstack[PROCS][KSTACK] __attribute__((aligned(16)));
+static uproc_t *g_run;                    /* in ring 3 now; NULL in ring 0 */
+static int      g_ready;
+
+/* ── the two machines ────────────────────────────────────────────── */
 #ifdef __x86_64__
 
-/* Matches the 64-bit interrupt stack frame pushed in kernel/idt.c */
-typedef struct {
+typedef struct {                          /* the frame of kernel/idt.c */
     uint64_t r15, r14, r13, r12, r11, r10, r9, r8;
     uint64_t rbp, rdi, rsi, rdx, rcx, rbx, rax;
     uint64_t int_no, err_code;
     uint64_t rip, cs, rflags, rsp, ss;
-} userland_regs_t;
+} user_regs_t;
+#define R_NR(r)  ((r)->rax)
+#define R_A0(r)  ((r)->rdi)
+#define R_A1(r)  ((r)->rsi)
+#define R_A2(r)  ((r)->rdx)
 
 typedef struct {
     uint32_t reserved0;
-    uint64_t rsp0;
-    uint64_t rsp1;
-    uint64_t rsp2;
-    uint64_t reserved1;
-    uint64_t ist[7];
-    uint64_t reserved2;
-    uint16_t reserved3;
-    uint16_t iopb_offset;
-} __attribute__((packed, aligned(16))) tss64_t;
-
+    uint64_t sp0, rsp1, rsp2, reserved1, ist[7], reserved2;
+    uint16_t reserved3, iopb;
+} __attribute__((packed)) tss_t;
 extern uint64_t tss64_desc[2];
-extern uint64_t boot_pml4[];
-extern uint64_t boot_pdpt[];
-extern uint64_t boot_pd[];
+#define TSS_DESC tss64_desc
 
-static tss64_t g_tss64;
-
-__attribute__((naked)) static void userland_ring3_probe(void) {
-    __asm__ volatile(
-        "movq $0, %rax\n"      /* SYS_PING */
-        "int  $0x80\n"
-        "movq %rax, %rdi\n"
-        "movq $1, %rax\n"      /* SYS_EXIT */
-        "int  $0x80\n"
-        "1: jmp 1b\n"
-    );
+/* What fxrstor makes of a program's first look at the FPU: all empty, and
+   every exception masked. The kernel gets the same on each way in. */
+uint8_t user_fx0[512] __attribute__((aligned(16)));
+static void fpu_init(void){ user_fx0[0] = 0x7F; user_fx0[1] = 0x03; user_fx0[24] = 0x80; user_fx0[25] = 0x1F; }
+static void fpu_mine(void)
+{
+    static const uint32_t mx = 0x1F80u;
+    __asm__ volatile("fninit; ldmxcsr %0" :: "m"(mx));     /* idt.c's stub saved the program's */
 }
 
-__attribute__((noinline)) static void userland_run_probe(uintptr_t entry, uintptr_t ustack) {
-    __asm__ volatile(
-        "pushq %%rbx\n"
-        "pushq %%rbp\n"
-        "pushq %%r12\n"
-        "pushq %%r13\n"
-        "pushq %%r14\n"
-        "pushq %%r15\n"
-        "movq  %%rsp, %0\n"
-        "leaq  1f(%%rip), %%rax\n"
-        "movq  %%rax, %1\n"
-        "movq  %2, %%rdi\n"
-        "movq  %3, %%rsi\n"
-        "call  enter_usermode\n"
-        "1:\n"
-        "popq  %%r15\n"
-        "popq  %%r14\n"
-        "popq  %%r13\n"
-        "popq  %%r12\n"
-        "popq  %%rbp\n"
-        "popq  %%rbx\n"
-        : "=m"(g_ret_sp), "=m"(g_ret_ip)
-        : "r"((uint64_t)entry), "r"((uint64_t)ustack)
-        : "rax", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11", "memory"
-    );
-}
+/* user_go(ksp, kstack top, entry, user sp, tables): returns by user_leave() */
+__asm__(
+".text\n"
+".globl user_go\n"
+"user_go:\n"
+"   pushq %rbp\n   pushq %rbx\n   pushq %r12\n"
+"   pushq %r13\n   pushq %r14\n   pushq %r15\n"
+"   movq  %rsp, (%rdi)\n"
+"   movq  %rsi, %rsp\n"
+"   pushq $0x1B\n"                 /* SEG_UDATA */
+"   pushq %rcx\n"
+"   pushq $0x202\n"                /* interrupts on, nothing else */
+"   pushq $0x23\n"                 /* SEG_UCODE */
+"   pushq %rdx\n"
+"   fxrstor user_fx0(%rip)\n"
+"   movl  $0x1B, %eax\n"
+"   movw  %ax, %ds\n   movw  %ax, %es\n"
+"   xorl  %eax, %eax\n"
+"   movw  %ax, %fs\n   movw  %ax, %gs\n"
+"   movq  %r8, %cr3\n"
+"   xorl  %ebx, %ebx\n   xorl  %ecx, %ecx\n   xorl  %edx, %edx\n"
+"   xorl  %esi, %esi\n   xorl  %edi, %edi\n   xorl  %ebp, %ebp\n"
+"   xorl  %r8d, %r8d\n   xorl  %r9d, %r9d\n   xorl  %r10d, %r10d\n"
+"   xorl  %r11d, %r11d\n xorl  %r12d, %r12d\n xorl  %r13d, %r13d\n"
+"   xorl  %r14d, %r14d\n xorl  %r15d, %r15d\n"
+"   iretq\n"
+".globl user_leave\n"
+"user_leave:\n"
+"   movl  $0x10, %eax\n"
+"   movw  %ax, %ds\n   movw  %ax, %es\n   movw  %ax, %fs\n"
+"   movw  %ax, %gs\n   movw  %ax, %ss\n"
+"   movq  %rdi, %rsp\n"
+"   popq  %r15\n   popq  %r14\n   popq  %r13\n"
+"   popq  %r12\n   popq  %rbx\n   popq  %rbp\n"
+"   ret\n"
+);
 
-static void userland_setup_tss(void) {
-    uint64_t base  = (uint64_t)(uintptr_t)&g_tss64;
-    uint32_t limit = (uint32_t)(sizeof(g_tss64) - 1);
+#else
 
-    for (uint32_t i = 0; i < sizeof(g_tss64); i++) {
-        ((uint8_t *)&g_tss64)[i] = 0;
-    }
-    g_tss64.rsp0 = (uint64_t)(uintptr_t)(g_tss_rsp0_stack + sizeof(g_tss_rsp0_stack));
-    g_tss64.iopb_offset = (uint16_t)sizeof(g_tss64);
-
-    tss64_desc[0] = ((uint64_t)(limit & 0xFFFFu))
-                  | ((base & 0xFFFFFFull) << 16)
-                  | (0x89ull << 40)
-                  | (((uint64_t)(limit >> 16) & 0xFull) << 48)
-                  | (((base >> 24) & 0xFFull) << 56);
-    tss64_desc[1] = (base >> 32) & 0xFFFFFFFFull;
-
-    __asm__ volatile("ltr %w0" :: "r"((uint16_t)0x28) : "memory");
-}
-
-static void userland_allow_page(uintptr_t addr) {
-    uint64_t pdpt_idx = ((uint64_t)addr >> 30) & 0x3ull;
-    uint64_t pd_idx   = ((uint64_t)addr >> 21) & 0x7FFull;
-
-    boot_pml4[0]        |= 0x04ull;
-    boot_pdpt[pdpt_idx] |= 0x04ull;
-    boot_pd[pd_idx]     |= 0x04ull;
-}
-
-static void userland_flush_tlb(void) {
-    uint64_t cr3;
-    __asm__ volatile("movq %%cr3, %0" : "=r"(cr3));
-    __asm__ volatile("movq %0, %%cr3" :: "r"(cr3) : "memory");
-}
-
-static void userland_mark_user_range(uintptr_t start, size_t sz) {
-    uintptr_t end = start + sz - 1u;
-    for (uintptr_t a = start & ~(uintptr_t)0x1FFFFFull; a <= end; a += 0x200000ull) {
-        userland_allow_page(a);
-    }
-    userland_flush_tlb();
-}
-
-#else /* 32-bit x86 */
-
-/* Matches the 32-bit interrupt stack frame pushed in kernel/idt.c */
 typedef struct {
     uint32_t ds;
     uint32_t edi, esi, ebp, esp_dummy, ebx, edx, ecx, eax;
     uint32_t int_no, err_code;
     uint32_t eip, cs, eflags, useresp, ss;
-} userland_regs_t;
+} user_regs_t;
+#define R_NR(r)  ((r)->eax)
+#define R_A0(r)  ((r)->ebx)
+#define R_A1(r)  ((r)->ecx)
+#define R_A2(r)  ((r)->edx)
 
 typedef struct {
-    uint32_t prev_tss;
-    uint32_t esp0, ss0;
-    uint32_t esp1, ss1;
-    uint32_t esp2, ss2;
-    uint32_t cr3, eip, eflags;
-    uint32_t eax, ecx, edx, ebx;
-    uint32_t esp, ebp, esi, edi;
-    uint32_t es, cs, ss, ds, fs, gs;
-    uint32_t ldt;
-    uint16_t trap;
-    uint16_t iomap_base;
-} __attribute__((packed, aligned(16))) tss32_t;
+    uint32_t prev, sp0, ss0, esp1, ss1, esp2, ss2, cr3, eip, eflags;
+    uint32_t eax, ecx, edx, ebx, esp, ebp, esi, edi;
+    uint32_t es, cs, ss, ds, fs, gs, ldt;
+    uint16_t trap, iopb;
+} __attribute__((packed)) tss_t;
+extern uint64_t tss32_desc[1];
+#define TSS_DESC tss32_desc
 
-extern uint64_t tss32_desc;
-static tss32_t  g_tss32;
+static void fpu_init(void){ }
 
-__attribute__((naked)) static void userland_ring3_probe(void) {
-    __asm__ volatile(
-        "movl $0, %eax\n"      /* SYS_PING */
-        "int  $0x80\n"
-        "movl %eax, %ebx\n"
-        "movl $1, %eax\n"      /* SYS_EXIT */
-        "int  $0x80\n"
-        "1: jmp 1b\n"
-    );
-}
-
-__attribute__((noinline)) static void userland_run_probe(uintptr_t entry, uintptr_t ustack) {
-    __asm__ volatile(
-        "pushl %%ebx\n"
-        "pushl %%ebp\n"
-        "pushl %%esi\n"
-        "pushl %%edi\n"
-        "movl  %%esp, %0\n"
-        "movl  $1f, %1\n"
-        "pushl %3\n"
-        "pushl %2\n"
-        "call  enter_usermode\n"
-        "addl  $8, %%esp\n"
-        "1:\n"
-        "popl  %%edi\n"
-        "popl  %%esi\n"
-        "popl  %%ebp\n"
-        "popl  %%ebx\n"
-        : "=m"(g_ret_sp), "=m"(g_ret_ip)
-        : "r"((uint32_t)entry), "r"((uint32_t)ustack)
-        : "eax", "ecx", "edx", "memory"
-    );
-}
-
-static void userland_setup_tss(void) {
-    uint32_t base  = (uint32_t)(uintptr_t)&g_tss32;
-    uint32_t limit = (uint32_t)(sizeof(g_tss32) - 1);
-
-    for (uint32_t i = 0; i < sizeof(g_tss32); i++) {
-        ((uint8_t *)&g_tss32)[i] = 0;
-    }
-    g_tss32.ss0        = 0x10;
-    g_tss32.esp0       = (uint32_t)(uintptr_t)(g_tss_rsp0_stack + sizeof(g_tss_rsp0_stack));
-    g_tss32.iomap_base = (uint16_t)sizeof(g_tss32);
-
-    tss32_desc = ((uint64_t)(limit & 0xFFFFu))
-               | (((uint64_t)base & 0xFFFFFFull) << 16)
-               | (0x89ull << 40)
-               | (((uint64_t)(limit >> 16) & 0xFull) << 48)
-               | (((uint64_t)(base >> 24) & 0xFFull) << 56);
-
-    __asm__ volatile("ltr %w0" :: "r"((uint16_t)0x28) : "memory");
-}
-
-static void userland_mark_user_range(uintptr_t start, size_t sz) {
-    (void)start;
-    (void)sz;
-}
-
+/* The program's stack is loaded by the iret, because it goes to ring 3.
+   The way back is NOT an iret: one that stays in ring 0 leaves esp alone. */
+__asm__(
+".text\n"
+".globl user_go\n"
+"user_go:\n"
+"   movl  4(%esp), %eax\n"         /* ksp        */
+"   movl  8(%esp), %ecx\n"         /* kstack top */
+"   movl  12(%esp), %edx\n"        /* entry      */
+"   pushl %ebp\n   pushl %ebx\n   pushl %esi\n   pushl %edi\n"
+"   movl  32(%esp), %esi\n"        /* user sp    */
+"   movl  36(%esp), %edi\n"        /* tables     */
+"   movl  %esp, (%eax)\n"
+"   movl  %ecx, %esp\n"
+"   pushl $0x23\n"                 /* SEG_UDATA  */
+"   pushl %esi\n"
+"   pushl $0x202\n"                /* interrupts on, nothing else */
+"   pushl $0x1B\n"                 /* SEG_UCODE  */
+"   pushl %edx\n"
+"   fninit\n"
+"   movl  $0x23, %eax\n"
+"   movw  %ax, %ds\n   movw  %ax, %es\n   movw  %ax, %fs\n   movw  %ax, %gs\n"
+"   movl  %edi, %cr3\n"
+"   xorl  %eax, %eax\n   xorl  %ebx, %ebx\n   xorl  %ecx, %ecx\n   xorl  %edx, %edx\n"
+"   xorl  %esi, %esi\n   xorl  %edi, %edi\n   xorl  %ebp, %ebp\n"
+"   iret\n"
+".globl user_leave\n"
+"user_leave:\n"
+"   movl  4(%esp), %esp\n"
+"   popl  %edi\n   popl  %esi\n   popl  %ebx\n   popl  %ebp\n"
+"   ret\n"
+);
 #endif
 
-static uintptr_t userland_dispatch_syscall(uintptr_t nr, uintptr_t a0, uintptr_t a1, uintptr_t a2, int *do_exit) {
-    *do_exit = 0;
+extern void user_go(uintptr_t *ksp, uintptr_t kstack_top, uintptr_t entry, uintptr_t sp, uintptr_t tables);
+extern void user_leave(uintptr_t ksp) __attribute__((noreturn));
 
-    switch (nr) {
-        case SYS_PING:
-            g_user_ping_ok = 1;
-            return (uintptr_t)0x4841564Eul; /* "HAVN" */
-        case SYS_EXIT:
-            *do_exit = 1;
-            return 0;
-        case SYS_LOG:
-            klog(KLOG_INFO, "userland: syscall log arg=0x%x", (uint32_t)a0);
-            return 0;
-        case SYS_WRITE: {
-            const char *buf = (const char *)a0;
-            uint32_t len = (uint32_t)a1;
-            if (!buf) return (uintptr_t)-1;
-            if (len > 4096u) len = 4096u;
-            for (uint32_t i = 0; i < len; i++) {
-                vga_putchar(buf[i]);
-            }
-            return (uintptr_t)len;
-        }
-        case SYS_PUTCHAR:
-            vga_putchar((char)a0);
-            return 0;
-        case SYS_CLEAR:
-            vga_clear();
-            return 0;
-        case SYS_GETCHAR: {
-            int ch;
-            __asm__ volatile("sti");
-            ch = keyboard_getchar();
-            __asm__ volatile("cli");
-            return (uintptr_t)ch;
-        }
-        case SYS_GET_TICKS:
-            return (uintptr_t)get_ticks();
-        case SYS_BOOT_MS:
-            return (uintptr_t)boot_ms();
-        case SYS_SLEEP_MS: {
-            uint32_t ms = (uint32_t)a0;
-            if (ms > 60000u) ms = 60000u;
-            __asm__ volatile("sti");
-            sleep_ms(ms);
-            __asm__ volatile("cli");
-            return 0;
-        }
-        case SYS_ALLOC: {
-            size_t sz = (size_t)a0;
-            if (sz == 0 || sz > (16u * 1024u * 1024u)) return 0;
-            void *p = kmalloc(sz);
-            if (p) userland_mark_user_range((uintptr_t)p, sz);
-            return (uintptr_t)p;
-        }
-        case SYS_FREE:
-            kfree((void *)a0);
-            return 0;
-        case SYS_FS_READ: {
-            const char *name = (const char *)a0;
-            char *buf = (char *)a1;
-            uint32_t bufsz = (uint32_t)a2;
-            if (!name || !buf) return (uintptr_t)-1;
-            return (uintptr_t)vfs_read(name, buf, bufsz);
-        }
-        case SYS_FS_WRITE: {
-            const char *name = (const char *)a0;
-            const char *data = (const char *)a1;
-            uint32_t len = (uint32_t)a2;
-            if (!name || !data) return (uintptr_t)-1;
-            return (uintptr_t)vfs_write(name, data, len);
-        }
-        case SYS_FS_EXISTS: {
-            const char *name = (const char *)a0;
-            if (!name) return (uintptr_t)-1;
-            return (uintptr_t)vfs_exists(name);
-        }
-        default:
-            return (uintptr_t)-1;
-    }
-}
+static tss_t g_tss __attribute__((aligned(16)));
 
-void userland_syscall(void *regs_ptr) {
-    userland_regs_t *r = (userland_regs_t *)regs_ptr;
-    int do_exit = 0;
-
+static void tss_init(void)
+{
+    uintptr_t base = (uintptr_t)&g_tss;
+    uint32_t  limit = sizeof g_tss - 1u;
+    memset(&g_tss, 0, sizeof g_tss);
+    g_tss.iopb = sizeof g_tss;            /* no port is open to ring 3 */
+#ifndef __x86_64__
+    g_tss.ss0 = SEG_KDATA;
+#endif
+    TSS_DESC[0] = (uint64_t)(limit & 0xFFFFu) | ((uint64_t)(base & 0xFFFFFFu) << 16) |
+                  (0x89ull << 40) | ((uint64_t)((base >> 24) & 0xFFu) << 56);
 #ifdef __x86_64__
-    r->rax = (uint64_t)userland_dispatch_syscall(
-        (uintptr_t)r->rax, (uintptr_t)r->rdi, (uintptr_t)r->rsi, (uintptr_t)r->rdx, &do_exit);
-    if (do_exit && g_ret_ip != 0) {
-        r->rip    = (uint64_t)g_ret_ip;
-        r->cs     = 0x08;
-        r->ss     = 0x10;
-        r->rsp    = (uint64_t)g_ret_sp;
-        r->rflags = 0x202;
-    }
-#else
-    r->eax = (uint32_t)userland_dispatch_syscall(
-        (uintptr_t)r->eax, (uintptr_t)r->ebx, (uintptr_t)r->ecx, (uintptr_t)r->edx, &do_exit);
-    if (do_exit && g_ret_ip != 0) {
-        r->eip     = (uint32_t)g_ret_ip;
-        r->cs      = 0x08;
-        r->ds      = 0x10;
-        r->ss      = 0x10;
-        r->useresp = (uint32_t)g_ret_sp;
-        r->eflags  = 0x202;
-    }
+    TSS_DESC[1] = base >> 32;
 #endif
+    __asm__ volatile("ltr %w0" :: "r"(SEG_TSS) : "memory");
 }
 
-void userland_init(void) {
-    userland_setup_tss();
-    userland_mark_user_range((uintptr_t)userland_ring3_probe, 64u);
-    userland_mark_user_range((uintptr_t)g_user_stack, sizeof(g_user_stack));
+/* ── in and out of ring 3, for kernel/idt.c ──────────────────────── */
 
-    g_user_ping_ok = 0;
-    userland_run_probe((uintptr_t)userland_ring3_probe,
-                       (uintptr_t)(g_user_stack + sizeof(g_user_stack)));
-    g_ret_ip = 0;
-    g_ret_sp = 0;
+struct uproc *user_from_ring3(void)
+{
+    uproc_t *p = g_run;
+    vmm_switch_address_space(NULL);
+    g_run = NULL;
+#ifdef __x86_64__
+    fpu_mine();
+#endif
+    return p;
+}
 
-    klog(g_user_ping_ok ? KLOG_OK : KLOG_WARN,
-         "userland: ring-3 TSS + int 0x80 %s",
-         g_user_ping_ok ? "ok" : "no ping");
+/* The next entry from ring 3 is this program's. Interrupts off from here. */
+static void arm(uproc_t *p)
+{
+    __asm__ volatile("cli");
+    g_tss.sp0 = (uintptr_t)p->kstack + KSTACK;
+    g_run = p;
+}
+
+/* On p's kernel stack, always: another one may lie where, on 32-bit, the
+   program's own memory is once its tables are loaded. */
+void user_back_to_ring3(struct uproc *p)
+{
+    arm(p);
+    vmm_switch_address_space(p->space);
+}
+
+/* The program is over. Runs on its kernel stack, which is not used again. */
+static void __attribute__((noreturn)) finish(uproc_t *p, int how)
+{
+    p->res.how = how;
+    user_leave(p->ksp);
+}
+
+void user_fault(struct uproc *p, uint32_t exc, uintptr_t ip)
+{
+    uintptr_t at = 0;
+    if(exc == 14) __asm__ volatile("mov %%cr2, %0" : "=r"(at));
+    p->res.exc = exc; p->res.ip = ip; p->res.addr = at;
+    finish(p, UR_FAULT);
+}
+
+/* The kernel saves the FPU of a program around work of its own that may use
+   it. On 64-bit the stub in idt.c has done that already. */
+#ifdef __x86_64__
+#define FPU_SAVE()
+#define FPU_BACK()
+#else
+#define FPU_SAVE() uint8_t fpu_[108]; __asm__ volatile("fnsave %0" : "=m"(fpu_))
+#define FPU_BACK() __asm__ volatile("frstor %0" :: "m"(fpu_))
+#endif
+
+static void time_check(uproc_t *p)
+{
+    if(p->limit && boot_ms() - p->start >= p->limit) finish(p, UR_TIMEOUT);
+}
+
+/* The timer went off in ring 3: a program that never calls the kernel. So
+   nothing of the kernel is half done, and this is as good a place as the
+   keyboard's wait to let the rest of the system have its turn, a hundred
+   times a second. */
+void user_tick(struct uproc *p)
+{
+    if(++p->ticks % 10u) return;
+    FPU_SAVE();
+    __asm__ volatile("sti");
+    kpoll_sleep_ms(0);
+    task_yield();
+    time_check(p);
+    if(task_is_front() && keyboard_take_ctrl_c()) finish(p, UR_STOPPED);
+    __asm__ volatile("cli");
+    FPU_BACK();
+}
+
+/* ── the calls ───────────────────────────────────────────────────── */
+
+#define NO ((uintptr_t)-1)
+
+static uintptr_t sys_write(uproc_t *p, uintptr_t at, uintptr_t n)
+{
+    char b[256];
+    if(n > 4096u) n = 4096u;
+    if(!vmm_user_ok(p->space, at, n, 0)) return NO;
+    for(uintptr_t done = 0; done < n; ){
+        uintptr_t part = n - done > sizeof b ? sizeof b : n - done;
+        vmm_copy_in(p->space, b, at + done, part);
+        for(uintptr_t i = 0; i < part; i++) vga_putchar(b[i]);
+        done += part;
+    }
+    return n;
+}
+
+static uintptr_t sys_sleep(uproc_t *p, uint32_t ms)
+{
+    if(ms > 60000u) ms = 60000u;
+    uint32_t t0 = boot_ms(), gone;
+    while((gone = boot_ms() - t0) < ms){
+        time_check(p);
+        if(task_is_front() && keyboard_take_ctrl_c()) finish(p, UR_STOPPED);
+        kpoll_sleep_ms(ms - gone > 50u ? 50u : ms - gone);
+    }
+    return 0;
+}
+
+static uintptr_t sys_alloc(uproc_t *p, uintptr_t bytes)
+{
+    if(!bytes || bytes > ALLOC_MAX) return 0;
+    uint32_t pages = (uint32_t)((bytes + VMM_PAGE_SIZE - 1u) / VMM_PAGE_SIZE);
+    int slot = -1;
+    for(int i = 0; i < PIECES; i++) if(!p->piece[i].pages){ slot = i; break; }
+    if(slot < 0 || p->heap_pages + pages > HEAP_PAGES) return 0;
+    /* the lowest place where it fits with an empty page behind it */
+    uintptr_t at = HEAP_AT;
+    for(int i = 0; i < PIECES; i++){
+        uintptr_t a = p->piece[i].at, e = a + ((uintptr_t)p->piece[i].pages + 1u) * VMM_PAGE_SIZE;
+        if(p->piece[i].pages && at < e && a < at + ((uintptr_t)pages + 1u) * VMM_PAGE_SIZE){ at = e; i = -1; }
+    }
+    if(at - HEAP_AT > HEAP_AREA - ((uintptr_t)pages + 1u) * VMM_PAGE_SIZE) return 0;
+    if(vmm_user_alloc(p->space, at, pages, VMM_WRITE | VMM_NX) != 0) return 0;
+    p->piece[slot].at = at; p->piece[slot].pages = pages;
+    p->heap_pages += pages;
+    return at;
+}
+
+static uintptr_t sys_free(uproc_t *p, uintptr_t at)
+{
+    for(int i = 0; i < PIECES; i++)
+        if(p->piece[i].pages && p->piece[i].at == at){
+            vmm_user_free(p->space, at, p->piece[i].pages);
+            p->heap_pages -= p->piece[i].pages;
+            p->piece[i].pages = 0;
+            return 0;
+        }
+    return NO;
+}
+
+/* A program names files, not places: they are all in one folder. */
+static int file_path(uproc_t *p, uintptr_t name, char *path)
+{
+    char s[41];
+    if(vmm_copy_str(p->space, s, name, sizeof s) <= 0 || !haven_name_ok(s, 0)) return 0;
+    strcpy(path, USER_DIR "/"); strcat(path, s);
+    return 1;
+}
+
+static uintptr_t sys_read_file(uproc_t *p, uintptr_t name, uintptr_t buf, uintptr_t n)
+{
+    char path[64];
+    if(n > FILE_MAX) n = FILE_MAX;
+    if(!n || !file_path(p, name, path) || !vmm_user_ok(p->space, buf, n, 1)) return NO;
+    if(!vfs_exists(path) || vfs_is_dir(path)) return NO;
+    char *k = (char *)kmalloc(n + 1u);
+    if(!k) return NO;
+    int got = vfs_read(path, k, (uint32_t)n + 1u);          /* vfs_read() ends it with a 0 */
+    if(got > (int)n) got = (int)n;
+    if(got > 0 && vmm_copy_out(p->space, buf, k, (uintptr_t)got) != 0) got = -1;
+    kfree(k);
+    return got < 0 ? NO : (uintptr_t)got;
+}
+
+static uintptr_t sys_write_file(uproc_t *p, uintptr_t name, uintptr_t data, uintptr_t n)
+{
+    char path[64];
+    if(n > FILE_MAX || !file_path(p, name, path) || !vmm_user_ok(p->space, data, n, 0)) return NO;
+    char *k = (char *)kmalloc(n + 1u);
+    if(!k) return NO;
+    int r = vmm_copy_in(p->space, k, data, n);
+    k[n] = 0;
+    if(r == 0){
+        if(!vfs_is_dir(USER_DIR)) vfs_mkdir(USER_DIR);
+        r = vfs_write(path, k, (uint32_t)n);
+    }
+    kfree(k);
+    return r < 0 ? NO : (uintptr_t)r;
+}
+
+static uintptr_t call(uproc_t *p, uintptr_t nr, uintptr_t a0, uintptr_t a1, uintptr_t a2)
+{
+    char path[64];
+    int c;
+    switch(nr){
+    case SYS_PING:      return 0x4841564Eu;                 /* "HAVN" */
+    case SYS_EXIT:      p->res.code = (int)a0; finish(p, UR_EXIT);
+    case SYS_LOG:       klog(KLOG_INFO, "ring 3: a program logs 0x%x", (uint32_t)a0); return 0;
+    case SYS_WRITE:     return sys_write(p, a0, a1);
+    case SYS_PUTCHAR:   vga_putchar((char)a0); return 0;
+    case SYS_CLEAR:     vga_clear(); return 0;
+    case SYS_GETCHAR:
+        c = keyboard_getchar();
+        if(c == 3) finish(p, UR_STOPPED);                   /* Ctrl+C */
+        return (uintptr_t)(intptr_t)c;
+    case SYS_GET_TICKS: return get_ticks();
+    case SYS_BOOT_MS:   return boot_ms();
+    case SYS_SLEEP_MS:  return sys_sleep(p, (uint32_t)a0);
+    case SYS_ALLOC:     return sys_alloc(p, a0);
+    case SYS_FREE:      return sys_free(p, a0);
+    case SYS_FS_READ:   return sys_read_file(p, a0, a1, a2);
+    case SYS_FS_WRITE:  return sys_write_file(p, a0, a1, a2);
+    case SYS_FS_EXISTS: return file_path(p, a0, path) ? (uintptr_t)(vfs_exists(path) != 0) : NO;
+    }
+    return NO;
+}
+
+void user_syscall(struct uproc *p, void *regs)
+{
+    user_regs_t *r = (user_regs_t *)regs;
+    FPU_SAVE();
+    __asm__ volatile("sti");
+    time_check(p);
+    R_NR(r) = call(p, R_NR(r), R_A0(r), R_A1(r), R_A2(r));
+    __asm__ volatile("cli");
+    FPU_BACK();
+}
+
+/* ── running one ─────────────────────────────────────────────────── */
+
+static void release(uproc_t *p)
+{
+    if(*(uint32_t *)p->kstack != KCANARY)
+        klog(KLOG_ERR, "ring 3: a call overran its %d KB kernel stack -- memory below it may be damaged", (int)(KSTACK / 1024u));
+    vmm_destroy_address_space(p->space);
+    p->space = NULL;
+    p->used = 0;
+}
+
+static uproc_t *new_proc(void)
+{
+    uint32_t me = task_id(task_current());
+    uproc_t *p = NULL;
+    for(int i = 0; i < PROCS; i++){
+        uproc_t *q = &g_proc[i];
+        /* Its task was ended from outside, or came back here because the
+           kernel's own part of a call crashed: nobody waits for it. */
+        if(q->used && (q->owner == me || task_find_id(q->owner) < 0)) release(q);
+        if(!q->used && !p) p = q;
+    }
+    if(!p) return NULL;
+    memset(p, 0, sizeof *p);
+    p->kstack = g_kstack[p - g_proc];
+    *(uint32_t *)p->kstack = KCANARY;
+    p->owner = me;
+    p->used = 1;
+    return p;
+}
+
+static void run(const uint8_t *img, uint32_t n, int bare, uint32_t limit, user_result_t *out)
+{
+    uintptr_t entry = USER_BASE;
+    memset(out, 0, sizeof *out);
+    if(!vmm_ready() || !g_ready){ out->how = UR_NO_PAGING; return; }
+    uproc_t *p = new_proc();
+    if(!p){ out->how = UR_BUSY; return; }
+
+    int bad = UR_NO_MEMORY;
+    p->space = vmm_create_address_space();
+    if(p->space){
+        if(bare) bad = vmm_user_alloc(p->space, entry, n / VMM_PAGE_SIZE + 1u, 0) || vmm_poke(p->space, entry, img, n) ? UR_NO_MEMORY : 0;
+        else     bad = userelf_load(p->space, img, n, &entry);
+        if(!bad && vmm_user_alloc(p->space, STACK_TOP - USTACK, USTACK / VMM_PAGE_SIZE, VMM_WRITE | VMM_NX) != 0) bad = UR_NO_MEMORY;
+    }
+    if(bad){ p->res.how = bad; }
+    else {
+        p->limit = limit; p->start = boot_ms();
+        arm(p);                                   /* user_go() loads the tables, last */
+        /* the stack as it is just after a call, which C counts on */
+        user_go(&p->ksp, (uintptr_t)p->kstack + KSTACK, entry, STACK_TOP - 5u * sizeof(uintptr_t), (uintptr_t)p->space);
+        __asm__ volatile("sti");
+    }
+    *out = p->res;
+    release(p);
+}
+
+void userland_run(const uint8_t *elf, uint32_t n, uint32_t limit_ms, user_result_t *out){ run(elf, n, 0, limit_ms, out); }
+void userland_run_code(const void *code, uint32_t n, uint32_t limit_ms, user_result_t *out){ run((const uint8_t *)code, n, 1, limit_ms, out); }
+
+const char *userland_strerror(int how)
+{
+    switch(how){
+    case UR_EXIT:       return "ended";
+    case UR_FAULT:      return "stopped by the CPU";
+    case UR_STOPPED:    return "stopped with Ctrl+C";
+    case UR_TIMEOUT:    return "took too long";
+    case UR_NO_PAGING:  return "this PC runs without page tables, which ring 3 needs";
+    case UR_BUSY:       return "too many ring 3 programs are running";
+    case UR_NO_MEMORY:  return "not enough memory";
+    case UR_NOT_ELF:    return "not a ring 3 program (docs/RING3.md says how to make one)";
+    case UR_WRONG_ARCH: return sizeof(void *) == 8 ? "made for 32-bit HavenDOS" : "made for 64-bit HavenDOS";
+    case UR_DAMAGED:    return "the file is damaged, or not linked for ring 3";
+    }
+    return "unknown";
+}
+
+void userland_init(void)
+{
+    extern const uint8_t ut_ping[], ut_ping_end[];
+    user_result_t r;
+    fpu_init();
+    tss_init();
+    if(!vmm_ready()){ klog(KLOG_INFO, "ring 3: off (no page tables)"); return; }
+    g_ready = 1;
+    userland_run_code(ut_ping, (uint32_t)(ut_ping_end - ut_ping), 2000, &r);
+    if(r.how == UR_EXIT && r.code == 0x4841564E){ klog(KLOG_OK, "ring 3: ready"); return; }
+    g_ready = 0;
+    klog(KLOG_WARN, "ring 3: off, its test program %s (exception %d, code 0x%x)", userland_strerror(r.how), (int)r.exc, (uint32_t)r.code);
 }

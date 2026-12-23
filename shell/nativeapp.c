@@ -333,7 +333,8 @@ static int32_t a_oread(void *buf, uint32_t cap)
     char d[96]; strcpy(d, m->opened);
     int k = (int)strlen(d); while (k > 0 && d[k] != '/') k--;
     d[k ? k : 1] = 0;
-    return size_of(m->opened[0] == '/' ? d : ".", m->opened + (k ? k + 1 : m->opened[0] == '/'));
+    return size_of(k ? d : m->opened[0] == '/' ? "/" : ".",     /* v0.9.20.2: File Manager opens HOME/..., with no / in front */
+                   m->opened + (k ? k + 1 : m->opened[0] == '/'));
 }
 
 /* ── the clipboard, sound, the internet ──────────────────────────── */

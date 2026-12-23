@@ -4904,9 +4904,15 @@ static void app_install(void){
         for(int _x=WX+1;_x<WX+WW-1;_x++) \
             vga_putchar_at(' ',_x,_y,th->win_fg,th->win_bg); }while(0)
 
-    vga_clear();
-    ui_draw_taskbar("Install HavenDOS");
-    ui_draw_window(WX, WY, WW, WH, "Install HavenDOS " HAVENDOS_VER);
+    /* the text box is for the two notices below; the installer proper has
+       its own screen. v0.9.20.1: this was drawn first either way, and in a
+       window it went 494 cells past the edge, unseen */
+    { extern int boot_is_live(void);
+      if(boot_is_live() || !havendos_install_image_available()){
+        vga_clear();
+        ui_draw_taskbar("Install HavenDOS");
+        ui_draw_window(WX, WY, WW, WH, "Install HavenDOS " HAVENDOS_VER);
+      } }
 
     /* An installed HavenDOS runs the pass-1 kernel, which carries no image to
        install.  Saying so here costs the user nothing; discovering it at step

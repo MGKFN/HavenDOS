@@ -218,7 +218,10 @@ int set_user_admin(const char *name, int admin){
 /* ── Account persistence ──────────────────────────────────────── */
 #define ACCOUNTS_FILE ".accounts"
 
+static int accounts_unread;      /* v0.9.20.1: the disk did not give the file */
+
 static void accounts_save(void){
+    if(accounts_unread) return;
     static char buf[MAX_USERS * 48];
     int p=0;
     for(int i=0;i<user_count;i++){
@@ -239,7 +242,13 @@ static void accounts_save(void){
 
 static void accounts_load(void){
     static char buf[MAX_USERS * 48];
+    extern uint32_t blk_read_fails(void);
+    uint32_t f0=blk_read_fails();
     int r=vfs_read(ACCOUNTS_FILE, buf, sizeof(buf)-1);
+    if(r<=0 && blk_read_fails()!=f0){
+        accounts_unread=1;
+        klog(KLOG_WARN,"accounts: the disk could not be read");
+    }
     if(r<=0) return;
     buf[r]=0;
     users[0].pw_hash=pw_hash("Admin@123");
@@ -1190,9 +1199,39 @@ static void shell_field(char *buf, int max, int hidden){
     vga_putchar('\n');
 }
 
+/* v0.9.20.1: the settings or the accounts could not be read. Without them
+   this looked like a new PC: setup would have written over both files, and
+   "Shell only" would have let anybody in. So nothing goes on from here. */
+static void disk_unreadable_check(void){
+    extern int cfg_unreadable(void);
+    if(!accounts_unread && !cfg_unreadable()) return;
+    static const char *const l[3] = {
+        "HavenDOS can't read its disk",
+        "Your files and settings have not been changed.",
+        "Press Enter to restart. If this comes back, the disk may be failing." };
+    if(stage_open()){
+        for(;;){
+            stage_t s; if(!stage_frame(&s)) break;
+            stage_ctext(s.W/2,s.H/2-50,l[0],32,1,s.fg,WM_BG_HERE,0);
+            stage_ctext(s.W/2,s.H/2+4,l[1],18,0,s.fg,WM_BG_HERE,0);
+            stage_ctext(s.W/2,s.H/2+34,l[2],18,0,s.mu,WM_BG_HERE,0);
+            stage_show();
+            pxui_in_t in; memset(&in,0,sizeof in); in.key=-1;
+            stage_wait(&in,60000);
+            if(in.key=='\n'||in.key=='\r') machine_reset();
+        }
+        stage_close();
+    }
+    vga_viewport_clear();
+    vga_set_color(VGA_WHITE,VGA_BLACK); vga_clear();
+    for(int i=0;i<3;i++){ vga_puts(l[i]); vga_putchar('\n'); }
+    for(;;){ int c=keyboard_waitchar(); if(c=='\n'||c=='\r') machine_reset(); }
+}
+
 int login_shell(void){
     extern const char *cfg_autologin_user(void);
     login_init();
+    disk_unreadable_check();
     if(!has_own_account()) return 0;
     build_vis_list();
 
@@ -1249,6 +1288,7 @@ int login_shell(void){
 
 static void login_screen_inner(void){
     login_init();
+    disk_unreadable_check();
 
     /* Auto-login check */
     extern int cfg_autologin(void);

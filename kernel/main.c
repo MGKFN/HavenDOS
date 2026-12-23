@@ -1721,7 +1721,8 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
     reminders_load();
 
     /* First-boot after fresh install: run post-install setup wizard */
-    int first_boot = !cfg_setup_done() && !g_demo;   /* the web demo skips setup */
+    extern int cfg_unreadable(void);
+    int first_boot = !cfg_setup_done() && !cfg_unreadable() && !g_demo;   /* the web demo skips setup */
 
     /* v0.9.6: tasks. After the heap and the console, before anything
        that can open an app. Not in safe mode, which keeps the 0.9.5

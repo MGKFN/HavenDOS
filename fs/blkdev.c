@@ -103,10 +103,22 @@ static int blk_read_inner(int i, uint64_t lba, uint8_t *buf){
     return g_dev[i].ops->read(g_dev[i].unit, lba, buf) ? 1 : 0;
 }
 
+/* v0.9.20.1: a fixed disk gets three more tries before a read has failed.
+   One missed read of the settings at boot looked like a disk with no
+   settings on it, and an installed system started first-time setup. A
+   stick is not asked again: it is usually simply gone. The count lets
+   cfg_load() and login.c tell "no such file" from "could not be read". */
+static uint32_t g_read_fails;
+uint32_t blk_read_fails(void){ return g_read_fails; }
+
 int blk_read(int i, uint64_t lba, uint8_t *buf){
     int r;
     kpoll_enter();
     r = blk_read_inner(i, lba, buf);
+    if(!r && buf && i >= 0 && i < g_ndev){
+        for(int t = 0; !r && t < 3 && !g_dev[i].ops->removable; t++) r = blk_read_inner(i, lba, buf);
+        if(!r) g_read_fails++;
+    }
     kpoll_leave();
     blk_after();
     return r;

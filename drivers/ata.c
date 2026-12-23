@@ -96,8 +96,20 @@ static void ata_settle(void){
     for(volatile int i=0;i<400000;i++) __asm__ volatile("pause");
 }
 
+/* v0.9.20.1: a million looks is well under a second on some machines, and
+   a disk that has to spin up or is busy can take longer than that. The disk
+   in use gets ten seconds; a port being probed keeps the short wait. */
+extern uint32_t get_ticks(void) __attribute__((weak));
+static int wait_more(const ata_bus_t *b, int i, uint32_t t0){
+    if(i<1000000) return 1;
+    if(b!=active || !get_ticks) return 0;
+    uint32_t dt=get_ticks()-t0;
+    return dt>0 && dt<1000;                 /* 0: no timer is running yet */
+}
+
 static int bus_wait_bsy(const ata_bus_t *b){
-    for(int i=0;i<1000000;i++){
+    uint32_t t0=get_ticks?get_ticks():0;
+    for(int i=0;wait_more(b,i,t0);i+=i<1000000){
         if(!(inb(b->base+ATA_STATUS)&ATA_SR_BSY)) return 1;
         inb(b->ctrl); inb(b->ctrl); inb(b->ctrl); inb(b->ctrl);
     }
@@ -105,7 +117,8 @@ static int bus_wait_bsy(const ata_bus_t *b){
 }
 
 static int bus_wait_drq(const ata_bus_t *b){
-    for(int i=0;i<1000000;i++){
+    uint32_t t0=get_ticks?get_ticks():0;
+    for(int i=0;wait_more(b,i,t0);i+=i<1000000){
         uint8_t st=inb(b->base+ATA_STATUS);
         if(st&ATA_SR_ERR) return 0;
         if(st&ATA_SR_DRQ) return 1;

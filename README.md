@@ -8,7 +8,7 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. Since 14 December 2026 every release is published as Stable, so the newest one is always "Latest" on the releases page.
 
-## Current version: 0.9.20 "Dionysus": real downloads, an SDK and DOOM
+## Current version: 0.9.20.1 "Dionysus": real downloads, an SDK and DOOM
 
 The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitaire, Sudoku and more, installed with one click or with `app install <name>`. Package Manager is gone, and what it "installed" is a real download now. The Start menu went from more than 50 apps to 36, the taskbar has a search box and separate Bluetooth, Wi-Fi, sound and battery panels, and every icon is new. The release ISO starts the 64-bit kernel on a PC that can run it. See [the changelog](changelogs/CHANGELOG-v0.9.20.md).
 
@@ -18,6 +18,8 @@ The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitair
 
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
+
+- **0.9.20.1.** Repairs: a missed disk read at the start no longer brings up first-time setup, degree signs in Convert, the installer opened from the desktop, and the 64-bit crash screen. [Changelog](changelogs/CHANGELOG-v0.9.20.1.md).
 
 The 0.9.19 line, most recent first:
 

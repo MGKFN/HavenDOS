@@ -103,8 +103,13 @@ int vfs_write(const char *p, const char *d, uint32_t n)
     *fl = (int)n;
     return (int)n;
 }
+/* v0.9.20.1: a disk that does not give the file */
+static int t_bad; static uint32_t t_fails;
+uint32_t blk_read_fails(void){ return t_fails; }
+int cfg_unreadable(void){ return 0; }
 int vfs_read(const char *p, char *out, uint32_t max)
 {
+    if(t_bad){ t_fails++; return -1; }
     char *f = is_log(p) ? g_log : g_file;
     int fl = is_log(p) ? g_loglen : g_filelen;
     if(fl < 0) return -1;
@@ -426,6 +431,23 @@ int main(void)
         strcpy(users[0].name, "admin"); strcpy(users[1].name, "bootos"); strcpy(users[2].name, "guest");
         ck("nobody has an account yet: nothing to ask", login_shell() == 0, "");
         user_count = n; g_hidden[0] = g_hidden[1] = g_hidden[2] = 0;
+    }
+
+    head("v0.9.20.1: accounts the disk does not give are not 'no accounts'");
+    {
+        char was[FAKEFS]; int wl = g_filelen; memcpy(was, g_file, sizeof was);
+        t_bad = 1; accounts_load(); t_bad = 0;
+        accounts_save();
+        ck("nothing is written over the file", g_filelen == wl && !memcmp(was, g_file, sizeof was), "accounts_save() replaced it");
+        int stopped = 0, reset = 0; logged_in_idx = 0; signed_once = 0;
+        t_reset_armed = 1; t_keys = "\n";
+        if(!setjmp(t_reset)) login_shell(); else reset = 1;
+        ck("Shell only stops and offers a restart, it lets nobody in", reset && logged_in_idx == 0, "");
+        if(!setjmp(t_asks)){ t_armed = 1; login_screen(); } else stopped = 1;
+        t_armed = 0; t_reset_armed = 0; t_keys = 0;
+        ck("the desktop does not ask to make a new account", stopped && logged_in_idx == 0, "");
+        accounts_unread = 0; g_filelen = -1; accounts_load();
+        ck("a file that is simply not there is still a new PC", !accounts_unread, "");
     }
 
     printf("\n%d/%d passed\n", total - fails, total);

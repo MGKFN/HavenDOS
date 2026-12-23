@@ -17,6 +17,7 @@
  *   account_hidden_guest=1
  */
 #include "../include/string.h"
+#include "../include/klog.h"
 #include "../include/types.h"
 
 extern int  vfs_read (const char*, char*, uint32_t);
@@ -114,11 +115,22 @@ static void cfg_val_str(const char *line, const char *key, char *out, int max){
 }
 
 /* ── Load ─────────────────────────────────────────────────────── */
+/* v0.9.20.1: 1 when the disk did not give the settings. Then they are not
+   "none": setup must not run and nothing may be saved over them. */
+extern uint32_t blk_read_fails(void) __attribute__((weak));
+static int g_unread;
+int cfg_unreadable(void){ return g_unread; }
+
 void cfg_load(void){
     if(g_loaded) return;
     g_loaded=1;
     char buf[CFG_BUF];
+    uint32_t f0=blk_read_fails?blk_read_fails():0;
     int n=vfs_read(CFG_FILE,buf,CFG_BUF-1);
+    if(n<=0 && blk_read_fails && blk_read_fails()!=f0){
+        g_unread=1;
+        klog(KLOG_WARN,"settings: the disk could not be read; nothing is saved over them");
+    }
     if(n<=0) return;
     buf[n]=0;
     char *line=buf;
@@ -196,6 +208,7 @@ void cfg_load(void){
 
 /* ── Save ─────────────────────────────────────────────────────── */
 void cfg_save(void){
+    if(g_unread) return;
     char buf[CFG_BUF]; int p=0;
     #define EMIT_KV(k,v) do{ \
         const char *_k=(k); while(*_k)buf[p++]=*_k++; \

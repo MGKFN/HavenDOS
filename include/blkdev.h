@@ -167,6 +167,7 @@ uint8_t           blk_pci_dev(int i);
  * old switches already used, so a value that reaches a caller means what
  * it used to mean. */
 int blk_read (int i, uint64_t lba, uint8_t *buf);
+uint32_t blk_read_fails(void);      /* reads that failed for good since the start */
 
 /* Every write in the system funnels through here, so the read-only
  * refusal is BELOW every caller: a future code path cannot reach a disk

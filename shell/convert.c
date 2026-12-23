@@ -166,7 +166,7 @@ static const cunit_t c_mass[] = {
     { "Milligrams", "mg", 1, -6, 0 }, { "Grams", "g", 1, -3, 0 }, { "Kilograms", "kg", 1, 0, 0 }, { "Tonnes", "t", 1, 3, 0 },
     { "Ounces", "oz", 28349523125ull, -12, 0 }, { "Pounds", "lb", 45359237, -8, 0 }, { "Stone", "st", 635029318, -8, 0 },
     { "Tons (US)", "ton", 90718474, -5, 0 }, { "Carats", "ct", 2, -4, 0 } };
-static const cunit_t c_temp[] = { { "Celsius", "\xF8" "C", 0, 0, 0 }, { "Fahrenheit", "\xF8" "F", 0, 0, 0 }, { "Kelvin", "K", 0, 0, 0 } };
+static const cunit_t c_temp[] = { { "Celsius", "\xB0" "C", 0, 0, 0 }, { "Fahrenheit", "\xB0" "F", 0, 0, 0 }, { "Kelvin", "K", 0, 0, 0 } };
 static const cunit_t c_speed[] = {
     { "Kilometres per hour", "km/h", 1, 0, 0 }, { "Metres per second", "m/s", 36, -1, 0 }, { "Miles per hour", "mph", 1609344, -6, 0 },
     { "Knots", "kn", 1852, -3, 0 }, { "Feet per second", "ft/s", 109728, -5, 0 }, { "Mach (sea level)", "", 122508, -2, 0 } };
@@ -191,7 +191,7 @@ static const cunit_t c_press[] = {
     { "Pascals", "Pa", 1, 0, 0 }, { "Hectopascals", "hPa", 1, 2, 0 }, { "Kilopascals", "kPa", 1, 3, 0 }, { "Bar", "bar", 1, 5, 0 },
     { "PSI", "psi", 6894757293ull, -6, 0 }, { "Atmospheres", "atm", 101325, 0, 0 }, { "Millimetres of mercury", "mmHg", 133322387, -6, 0 } };
 static const cunit_t c_angle[] = {
-    { "Degrees", "\xF8", 1, 0, 0 }, { "Radians", "rad", 5729577951308232088ull, -17, 0 }, { "Gradians", "gon", 9, -1, 0 },
+    { "Degrees", "\xB0", 1, 0, 0 }, { "Radians", "rad", 5729577951308232088ull, -17, 0 }, { "Gradians", "gon", 9, -1, 0 },
     { "Arc minutes", "'", 1666666666666666667ull, -20, 0 }, { "Arc seconds", "\"", 2777777777777777778ull, -22, 0 }, { "Turns", "", 360, 0, 0 } };
 static const cunit_t c_fuel[] = {
     { "Kilometres per litre", "km/l", 1, 0, 0 }, { "Litres per 100 km", "l/100 km", 1, 2, 1 },

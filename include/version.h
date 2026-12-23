@@ -230,14 +230,15 @@
 /* v0.9.19.5: the whole OS in the new style -- sign-in, lock, setup, the installer, Python, Package Manager, Manual, User Guide, screensavers, Retro PC and the rest on pixels; Haven Code runs H programs and replaces BOOT IDE. */
 /* v0.9.19.4: fixes from the HP -- the kernel panic screen shows over the desktop, the installer copes with another system's boot file, shows the real reason and is not drawn over, uninstall cleans up, the boot menu's automatic choice is Windows again; `bootmenu`. */
 /* v0.9.20: the SDK and real downloads -- programs in C, DOOM, Chess, Pinball; no more packages inside the kernel; fewer apps, a new taskbar and icons; 64-bit is Stable. */
-#define HAVENDOS_VER_BUILD  0
+/* v0.9.20.1: a missed read of the settings or accounts at boot no longer starts first-time setup; degree signs in Convert, the installer from the desktop stays inside its window, a clearer 64-bit panic screen. */
+#define HAVENDOS_VER_BUILD  1
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.20"
+#define HAVENDOS_VER_NUM    "0.9.20.1"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

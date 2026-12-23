@@ -1,8 +1,8 @@
 # HavenDOS — handoff, 23 December 2026
 
-Current release: **v0.9.20** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.20.1** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.20 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.20.1 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 ## v0.9.20, the App Library part (23 Dec 2026)

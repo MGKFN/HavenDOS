@@ -418,7 +418,10 @@ void isr_handler(regs_t *r) {
     vga_set_cursor(2,6);
     vga_printf("Error Code : 0x%x", (uint32_t)r->err_code);
     vga_set_cursor(2,7);
-    vga_printf("RIP        : 0x%x%8x", (uint32_t)(r->rip >> 32), (uint32_t)r->rip);
+    /* 0x and all sixteen digits only when the top half says something: the
+       kernel runs below 4 GB, and "0x0  22fa25" read as two numbers */
+    if(r->rip >> 32) vga_printf("RIP        : 0x%x%08x", (uint32_t)(r->rip >> 32), (uint32_t)r->rip);
+    else             vga_printf("RIP        : 0x%x", (uint32_t)r->rip);
     vga_set_cursor(2,8);
     vga_printf("CS         : 0x%x  RFLAGS: 0x%x  RSP: 0x%x", (uint32_t)r->cs,
                (uint32_t)r->rflags, (uint32_t)r->rsp);
@@ -426,12 +429,13 @@ void isr_handler(regs_t *r) {
     vga_printf("RAX=0x%x  RBX=0x%x  RCX=0x%x  RDX=0x%x",
                (uint32_t)r->rax, (uint32_t)r->rbx, (uint32_t)r->rcx, (uint32_t)r->rdx);
     vga_set_cursor(2,11);
-    vga_printf("RSI=0x%x  RDI=0x%x  RBP=0x%x  (low 32 bits, 64-bit beta)",
+    vga_printf("RSI=0x%x  RDI=0x%x  RBP=0x%x  (low 32 bits)",
                (uint32_t)r->rsi, (uint32_t)r->rdi, (uint32_t)r->rbp);
     if(r->int_no == 14){
         uintptr_t cr2; __asm__ volatile("mov %%cr2, %0" : "=r"(cr2));
         vga_set_cursor(2,12);
-        vga_printf("CR2        : 0x%x%8x", (uint32_t)((uint64_t)cr2 >> 32), (uint32_t)cr2);
+        if((uint64_t)cr2 >> 32) vga_printf("CR2        : 0x%x%08x", (uint32_t)((uint64_t)cr2 >> 32), (uint32_t)cr2);
+        else                    vga_printf("CR2        : 0x%x", (uint32_t)cr2);
     }
 #else
     vga_set_cursor(2,4);

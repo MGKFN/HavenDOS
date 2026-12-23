@@ -182,7 +182,12 @@ static __attribute__((unused)) void mouse_ratio(int *num_x, int *den_x, int *num
    (drivers/keyboard.c, usb/hid.c), never by a key a click injects. */
 static int g_ptr_wanted;
 void mouse_note_typing(void){ g_ptr_wanted = 0; }
-int  mouse_pointer_wanted(void){ return g_ptr_wanted; }
+/* v0.9.20.2: an app can do without the arrow, or take the mouse to look
+   around with (shell/appptr.c). Weak: the host suites link this file alone. */
+extern int  appptr_hidden(void) __attribute__((weak));
+extern int  appptr_frozen(void) __attribute__((weak));
+extern void appptr_press(void)  __attribute__((weak));
+int  mouse_pointer_wanted(void){ return g_ptr_wanted && !(appptr_hidden && appptr_hidden()); }
 
 /* v0.9.20: how far the mouse itself moved since the last call, wherever
    the pointer is -- games turn with it (shell/nativeapp.c) */
@@ -197,6 +202,7 @@ static void mouse_apply(int raw_dx, int raw_dy, int new_btn)
 {
     int dx, dy, nx, dnx, ny, dny;
     g_mot_x += raw_dx; g_mot_y += raw_dy;
+    if((raw_dx || raw_dy) && appptr_frozen && appptr_frozen()) raw_dx = raw_dy = 0;   /* v0.9.20.2 */
 
     if(raw_dx || raw_dy || new_btn != mouse_btn_prev) g_ptr_wanted = 1;
 
@@ -286,6 +292,7 @@ static void mouse_apply(int raw_dx, int raw_dy, int new_btn)
                 g_wm_edge |= press; g_wm_x = px; g_wm_y = py; g_wm_seq++;
                 press = 0;
             }
+            else if(appptr_press) appptr_press();
         }
         mouse_btn_edge |= press;
     }
@@ -303,6 +310,26 @@ static void px_now(int *x, int *y)
     vga_mouse_px(mouse_x, mouse_y, fx, fy, x, y);
 }
 void mouse_get_px(int *x, int *y){ mouse_sync(); px_now(x, y); }
+/* v0.9.20.2, for shell/appptr.c: where it is without pumping USB (safe in
+   an interrupt), and putting it somewhere, in pixels of the screen */
+void mouse_now_px(int *x, int *y){ px_now(x, y); }
+void mouse_warp_px(int x, int y)
+{
+    extern void vga_mouse_px(int col, int row, int fx, int fy, int *x, int *y);
+    int ox, oy, cw = 8, ch = 16, gw, gh;
+    vga_mouse_px(0, 0, 0, 0, &ox, &oy);
+    vga_cell_px(&cw, &ch);
+    if(cw < 1) cw = 1;
+    if(ch < 1) ch = 1;
+    gw = vga_phys_cols() * cw; gh = vga_phys_rows() * ch;
+    x -= ox; y -= oy;
+    if(x >= gw) x = gw - 1;
+    if(y >= gh) y = gh - 1;
+    if(x < 0) x = 0;
+    if(y < 0) y = 0;
+    mouse_x = x / cw; accum_x = x % cw * 16;
+    mouse_y = y / ch; accum_y = y % ch * 16;
+}
 int mouse_buttons_raw(void){ mouse_sync(); return mouse_btn; }
 int mouse_take_wm_clicks(int *x, int *y)
 {
@@ -729,6 +756,7 @@ static void vmm_poll(void)
         uint32_t st = r[0], ax = r[1] & 0xffffu, ay = r[2] & 0xffffu;
         int btn = ((st & 0x20) ? 1 : 0) | ((st & 0x10) ? 2 : 0) | ((st & 0x08) ? 4 : 0);
         int cw = 8, ch = 16, gw, gh;
+        if(r[3]) mouse_wheel_add(-(int)(int8_t)r[3]);      /* v0.9.20.2: + is towards the user here */
         vga_cell_px(&cw, &ch);
         if(cw < 1) cw = 1;
         if(ch < 1) ch = 1;
@@ -739,8 +767,17 @@ static void vmm_poll(void)
         long py = (long)((uint64_t)ay * (uint64_t)gh * 16u / 65536u);
         int nx = (int)(px / (cw * 16)), ny = (int)(py / (ch * 16));
         int fx = (int)(px - (long)nx * cw * 16), fy = (int)(py - (long)ny * ch * 16);
-        if(nx != mouse_x || ny != mouse_y || fx != accum_x || fy != accum_y) g_ptr_wanted = 1;
-        mouse_x = nx; mouse_y = ny; accum_x = fx; accum_y = fy;
+        /* v0.9.20.2: how far it moved, for an app that looks around with
+           the mouse; while one does, the pointer itself stays */
+        {
+            static long lx = -1, ly;
+            if(lx >= 0){ g_mot_x += (int)(px / 16 - lx); g_mot_y += (int)(py / 16 - ly); }
+            lx = px / 16; ly = py / 16;
+        }
+        if(!(appptr_frozen && appptr_frozen())){
+            if(nx != mouse_x || ny != mouse_y || fx != accum_x || fy != accum_y) g_ptr_wanted = 1;
+            mouse_x = nx; mouse_y = ny; accum_x = fx; accum_y = fy;
+        }
         mouse_apply(0, 0, btn);                          /* the button edges, where the pointer is now */
     }
 }

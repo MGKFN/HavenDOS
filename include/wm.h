@@ -39,7 +39,7 @@
 #define PTR_NS      2
 #define PTR_NWSE    3
 #define PTR_NESW    4
-#define PTR_MOVE    5
+#define PTR_TEXT    5       /* v0.9.20.2: the beam over text */
 
 /* colour roles, from the theme's palette */
 #define WMC_TITLE     0

@@ -43,6 +43,14 @@ typedef struct { char magic[8]; uint32_t bytes; } hv_stack_t;
 extern const hv_stack_t hv_stack_note;
 #define HV_STACK(n) const hv_stack_t hv_stack_note = { { 'H', 'V', 'S', 'T', 'A', 'C', 'K', ':' }, (n) }
 
+/* v0.9.20.2: newer functions. An app is stamped with the oldest HavenDOS
+   table it can do with, so it keeps running on older systems until it uses
+   something new. A wrapper that cannot do without table n starts with
+   HV_NEEDS(n): sdk/hvbuild.py finds the mark if the app uses the wrapper.
+   One that can (hv_pointer) asks hv_has(n) instead. */
+#define HV_NEEDS(n) do { static const char hv_need_[] = "HVNEED:" #n; __asm__ volatile("" : : "r"(hv_need_)); } while (0)
+static inline int  hv_has(int n)            { return hv_sys->abi >= (uint32_t)n; }
+
 /* ── the window ── */
 /* Shows what was drawn, waits for something to happen (a key, the mouse,
    or about half a second), and starts a new frame. */
@@ -58,7 +66,13 @@ static inline int  hv_height(void)          { int32_t w, h; hv_sys->canvas(&w, &
 static inline void hv_fullscreen(int on)    { hv_sys->fullscreen(on); }
 /* The keys themselves, going down and up: HV_SC_... Call until it says 0. */
 static inline int  hv_key_event(int *code, int *down) { return hv_sys->key_event((int32_t *)code, (int32_t *)down); }
-/* How far the mouse moved since the last call, even at the screen's edge */
+/* The arrow over the app's own content: HV_PTR_HIDDEN for a game that is
+   played with the keys, HV_PTR_TEXT over text ... Before 0.9.20.2 it stays
+   an arrow. */
+static inline void hv_pointer(int shape)              { if (hv_has(2)) hv_sys->pointer(shape); }
+/* How far the mouse moved since the last call, even at the screen's edge.
+   From 0.9.20.2 an app that calls this takes the mouse: the arrow is gone
+   and Esc or the Windows key gives it back; a click or a key takes it again. */
 static inline void hv_mouse_motion(int *dx, int *dy)  { hv_sys->mouse_motion((int32_t *)dx, (int32_t *)dy); }
 
 /* ── drawing ── */

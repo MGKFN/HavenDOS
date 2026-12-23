@@ -93,6 +93,7 @@ while haven.frame():              # False once the window is closed
 | `key()` | this frame's key or -1; `haven.KEY_UP`, `KEY_DOWN`, `KEY_LEFT`, `KEY_RIGHT`, `KEY_ENTER`, `KEY_ESC`, `KEY_TAB`, `KEY_BACKSPACE`, `KEY_DELETE`, `KEY_HOME`, `KEY_END`; letters as their character code (`ord('a')`), Space 32 |
 | `mouse()` | `(x, y, down, pressed, released, inside, double, right, wheel)` |
 | `wheel(True)` | the wheel comes in `mouse()` instead of as arrow keys |
+| `pointer(kind)` | from 0.9.20.2: the mouse pointer over the app: `"hidden"` for a game played with the keys, `"arrow"`, `"text"`, or a resize arrow (`"ew"`, `"ns"`, `"nwse"`, `"nesw"`). It is an arrow again over the title bar, menus and dialogs. To run on older versions too: `if hasattr(haven, "pointer"): haven.pointer("hidden")` |
 | `theme()` | the theme's colours (`bg`, `panel`, `raised`, `field`, `text`, `muted`, `border`, `accent`, `on_accent`, `sel`, `sel_text`, `danger`) and `size`, `radius` |
 | `clear(color=None)` | fills the window |
 | `fill(x, y, w, h, color)` | a rectangle |

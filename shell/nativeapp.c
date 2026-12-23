@@ -25,6 +25,7 @@
 #include "../include/http.h"
 #include "../include/keys.h"
 #include "../include/apploader.h"
+#include "../include/appptr.h"
 #include "../sdk/include/haven_abi.h"
 
 extern void *kmalloc(size_t size);
@@ -164,7 +165,7 @@ static void a_motion(int32_t *dx, int32_t *dy)
 {
     int x, y;
     mouse_take_motion(&x, &y);
-    if (!task_is_front()) x = y = 0;
+    if (!appptr_capture()) x = y = 0;    /* v0.9.20.2: also when Esc gave the arrow back */
     *dx = x; *dy = y;
 }
 
@@ -398,6 +399,7 @@ static int32_t a_http(const char *url, void *buf, uint32_t cap)
     int st = http_get(url, &r);
     return st == 200 ? r.body_len : st < 0 ? st : -st;
 }
+static void a_pointer(int32_t shape) { appptr_shape(shape); }
 static void a_log(const char *s) { klog(KLOG_INFO, "app %s: %s", me()->id, s); }
 
 static void __attribute__((noreturn)) a_exit(int32_t code)
@@ -418,6 +420,7 @@ static const haven_abi_t g_abi = {
     a_copy, a_paste,
     a_aopen, a_awrite, a_aqueued, a_aclose,
     a_http, a_log, a_exit,
+    a_pointer,
 };
 
 /* ── running one ─────────────────────────────────────────────────── */
@@ -505,6 +508,7 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     pxui_take_wheel(0);
     int code = m->code;
     klog(KLOG_INFO, "app %s: ended (%d)", m->id, code);
+    appptr_shape(APPPTR_ARROW);
     release(m);
     return 0;
 }

@@ -785,7 +785,10 @@ extern void startmenu_run(void);
 extern void desktop_tbpin_open(int i);
 
 static int g_wm_busy, g_wm_modal;
-void wm_busy(int on){ g_wm_modal += on ? 1 : -1; if(g_wm_modal < 0) g_wm_modal = 0; }
+extern void appptr_letgo(void) __attribute__((weak));     /* v0.9.20.2 */
+extern int  appptr_kind(void)  __attribute__((weak));
+int  wm_busy_now(void){ return g_wm_modal; }
+void wm_busy(int on){ if(on && appptr_letgo) appptr_letgo(); g_wm_modal += on ? 1 : -1; if(g_wm_modal < 0) g_wm_modal = 0; }
 static int g_hov_slot = -1, g_hov_part;
 static uint32_t g_bar_sig, g_bar_next;
 
@@ -1011,7 +1014,8 @@ static int wm_hook(ch_task_t *t, int key)
     mouse_get_px(&x, &y);
     vga_wm_hit(x, y, &s, &part);
     /* v0.9.9: over a window's edge, the pointer says it resizes */
-    vga_pointer_kind(WMP_IS_RESIZE(part) ? ptr_for(part) : PTR_ARROW);
+    vga_pointer_kind(WMP_IS_RESIZE(part) ? ptr_for(part)
+                     : part == WMP_CONTENT && s == task_front() && appptr_kind ? appptr_kind() : PTR_ARROW);
     /* the title bar's buttons light up under the pointer */
     {
         int hs = (s > 0 && part >= WMP_MIN && part <= WMP_CLOSE) ? s : -1;

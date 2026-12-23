@@ -176,7 +176,8 @@ static void data_dir(char *full)
 static void g_listing_reset(void);
 
 /* a new run of the interpreter (havendos_port.c) */
-void haven_reset(void) { memset(&g_in, 0, sizeof g_in); g_in.key = -1; g_open = 0; g_again = 1; g_listing_reset(); }
+extern void appptr_shape(int shape);     /* include/appptr.h */
+void haven_reset(void) { appptr_shape(0); memset(&g_in, 0, sizeof g_in); g_in.key = -1; g_open = 0; g_again = 1; g_listing_reset(); }
 
 static int arg_int(size_t n, const mp_obj_t *a, size_t i, int def) { return i < n && a[i] != mp_const_none ? mp_obj_get_int(a[i]) : def; }
 static uint32_t col(mp_obj_t o, uint32_t def) { return o == mp_const_none ? def : (uint32_t)mp_obj_get_int_truncated(o); }
@@ -242,6 +243,18 @@ static MP_DEFINE_CONST_FUN_OBJ_0(haven_mouse_obj, haven_mouse);
 
 static mp_obj_t haven_wheel(mp_obj_t on) { pxui_take_wheel(mp_obj_is_true(on)); return mp_const_none; }
 static MP_DEFINE_CONST_FUN_OBJ_1(haven_wheel_obj, haven_wheel);
+
+/* pointer("hidden") -- v0.9.20.2: what the mouse pointer is over the app's
+   own content: "arrow", "hidden" (a game played with the keys), "text",
+   "ew", "ns", "nwse", "nesw". Title bar, menus and dialogs keep the arrow. */
+static mp_obj_t haven_pointer(mp_obj_t kind)
+{
+    static const char *const K[7] = { "arrow", "hidden", "text", "ew", "ns", "nwse", "nesw" };
+    const char *k = mp_obj_str_get_str(kind);
+    for (int i = 0; i < 7; i++) if (!strcmp(k, K[i])) { appptr_shape(i); return mp_const_none; }
+    mp_raise_ValueError(MP_ERROR_TEXT("pointer: arrow, hidden, text, ew, ns, nwse or nesw"));
+}
+static MP_DEFINE_CONST_FUN_OBJ_1(haven_pointer_obj, haven_pointer);
 
 static mp_obj_t haven_theme(void)
 {
@@ -650,6 +663,7 @@ static const mp_rom_map_elem_t haven_globals_table[] = {
     { MP_ROM_QSTR(MP_QSTR_key),        MP_ROM_PTR(&haven_key_obj) },
     { MP_ROM_QSTR(MP_QSTR_mouse),      MP_ROM_PTR(&haven_mouse_obj) },
     { MP_ROM_QSTR(MP_QSTR_wheel),      MP_ROM_PTR(&haven_wheel_obj) },
+    { MP_ROM_QSTR(MP_QSTR_pointer),    MP_ROM_PTR(&haven_pointer_obj) },
     { MP_ROM_QSTR(MP_QSTR_theme),      MP_ROM_PTR(&haven_theme_obj) },
     { MP_ROM_QSTR(MP_QSTR_clear),      MP_ROM_PTR(&haven_clear_obj) },
     { MP_ROM_QSTR(MP_QSTR_fill),       MP_ROM_PTR(&haven_fill_obj) },

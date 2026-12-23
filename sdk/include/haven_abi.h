@@ -16,7 +16,7 @@
 
 #include <stdint.h>
 
-#define HAVEN_ABI 1
+#define HAVEN_ABI 2
 
 /* one frame's input */
 typedef struct {
@@ -100,7 +100,20 @@ typedef struct {
 
     void    (*log)(const char *line);                               /* dmesg */
     void    (*exit)(int32_t code) __attribute__((noreturn));        /* also by returning */
+
+    /* ── table 2: HavenDOS 0.9.20.2 ── */
+    void    (*pointer)(int32_t shape);                              /* HV_PTR_... over the app's content */
 } haven_abi_t;
+
+/* pointer(): the arrow comes back by itself on the title bar, over menus and
+   dialogs, and when the app ends */
+#define HV_PTR_ARROW  0
+#define HV_PTR_HIDDEN 1
+#define HV_PTR_TEXT   2
+#define HV_PTR_EW     3              /* resize: sideways, up and down, both diagonals */
+#define HV_PTR_NS     4
+#define HV_PTR_NWSE   5
+#define HV_PTR_NESW   6
 
 /* the app's entry point (lib/crt0.c): the ELF's e_entry */
 typedef int32_t (*haven_entry_t)(const haven_abi_t *abi);

@@ -643,7 +643,7 @@ int vga_fb_init(uint32_t addr, uint32_t w, uint32_t h, uint32_t pitch_bytes,
    that says it can be dragged there to resize it. Every shape is 19x19;
    (ptr_hot) is the pixel that is the pointer's position -- the arrow's
    tip, the double arrows' middle. fbc_ptr_x/y are the shape's top-left. */
-static const char *const ptr_shapes[5][19] = {
+static const char *const ptr_shapes[6][19] = {
   { /* the arrow */
     "1                  ",
     "11                 ",
@@ -749,8 +749,29 @@ static const char *const ptr_shapes[5][19] = {
     "  111111           ",
     "                   ",
   },
+  { /* v0.9.20.2: the beam over text */
+    "                   ",
+    "      111 111      ",
+    "     122212221     ",
+    "      1112111      ",
+    "        121        ",
+    "        121        ",
+    "        121        ",
+    "        121        ",
+    "        121        ",
+    "        121        ",
+    "        121        ",
+    "        121        ",
+    "        121        ",
+    "        121        ",
+    "        121        ",
+    "      1112111      ",
+    "     122212221     ",
+    "      111 111      ",
+    "                   ",
+  },
 };
-static const signed char ptr_hot[5][2] = { {0, 0}, {9, 9}, {9, 9}, {9, 9}, {9, 9} };
+static const signed char ptr_hot[6][2] = { {0, 0}, {9, 9}, {9, 9}, {9, 9}, {9, 9}, {9, 9} };
 static int ptr_kind;
 #define ptr_shape (ptr_shapes[ptr_kind])
 #define PTR_W 19
@@ -959,7 +980,7 @@ int vga_pointer_show(int col, int row, int fx, int fy, int down)
 /* v0.9.9: which shape; the next vga_pointer_show() draws it */
 void vga_pointer_kind(int kind)
 {
-    if (kind < 0 || kind > 4) kind = 0;
+    if (kind < 0 || kind > 5) kind = 0;
     if (kind == ptr_kind) return;
     if (fbc_ptr_on) {
         /* the same tip, the new shape: put back what the old one covered */

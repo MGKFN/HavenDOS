@@ -201,7 +201,10 @@ def build(app, out, quiet=False):
         check_elf(e, "app%s" % arch)
         at = e.find(b"HVSTACK:")
         stack = struct.unpack_from("<I", e, at + 8)[0] if at >= 0 else 256 * 1024
-        hx = struct.pack("<4sIII", b"HVAP", ABI, stack, 0) + e
+        need = max([1] + [int(x) for x in re.findall(rb"HVNEED:(\d+)", e)])    # HV_NEEDS() in haven.h
+        if need > ABI:
+            raise BuildError("the app asks for table %d; this SDK has %d" % (need, ABI))
+        hx = struct.pack("<4sIII", b"HVAP", need, stack, 0) + e
         open(os.path.join(out, "app%s.hx" % arch), "wb").write(hx)
         res["app%s.hx" % arch] = hx
     return res

@@ -445,11 +445,14 @@ static int pxui_menu_(int x, int y, const char *const *items, int n)
 
 /* v0.9.11: as pxui_dialog, drawn into the window's canvas whether or not
    the caller had one begun */
+extern void appptr_show(int on) __attribute__((weak));
 int pxui_menu(int x, int y, const char *const *items, int n)
 {
     int was = px_canvas_active();
     if (!was && !pxui_begin()) return -1;
+    if (appptr_show) appptr_show(1);       /* v0.9.20.2: a game that hides the arrow needs it here */
     int r = pxui_menu_(x, y, items, n);
+    if (appptr_show) appptr_show(0);
     if (!was) pxui_end();
     return r;
 }
@@ -468,6 +471,7 @@ int pxui_dialog(const char *title, const char *msg, const char *const *buttons, 
        none); the caller gets the canvas back as it had it */
     int was = px_canvas_active(), r = -1;
     if (!was && !pxui_begin()) return -1;
+    if (appptr_show) appptr_show(1);
     for (;;) {
         prect_t box = { x, y, w, h };
         boxed(box, g_th.raised, g_th.accent, g_th.bg);
@@ -485,6 +489,7 @@ int pxui_dialog(const char *title, const char *msg, const char *const *buttons, 
         if (in.key == KEY_LEFT && sel > 0) sel--;
         if ((in.key == KEY_RIGHT || in.key == '\t') && sel < n - 1) sel++;
     }
+    if (appptr_show) appptr_show(0);
     if (!was) pxui_end();
     return r;
 }

@@ -36,6 +36,7 @@
 #include "../include/png.h"
 #include "../include/klog.h"
 #include "../include/version.h"
+#include "../include/kpoll.h"
 #include "../include/update_key.h"
 #include "../third_party/monocypher/monocypher-ed25519.h"
 
@@ -802,12 +803,13 @@ static void uninstall(const char *id)
 
 /* ── the window ─────────────────────────────────────────────────── */
 
+static int g_blit_top;             /* v0.9.20.2: rows above this stay as they are (the header, over the list) */
 static void blit_icon(int x, int y, const uint32_t *ic, int s)
 {
     int cw, ch; uint32_t *cv = vga_wm_canvas(&cw, &ch);
     if (!cv || !ic) return;
     for (int yy = 0; yy < s; yy++) {
-        int dy = y + yy; if (dy < 0 || dy >= ch) continue;
+        int dy = y + yy; if (dy < g_blit_top || dy >= ch) continue;
         for (int xx = 0; xx < s; xx++) {
             int dx = x + xx; if (dx < 0 || dx >= cw) continue;
             /* the source pixels under this one, averaged (alpha weighted) */
@@ -922,7 +924,11 @@ void app_applib(void)
         keyboard_waitchar(); return;
     }
     pxui_end();
-    int tab = 0, sel = -1, top = 0, again = 1, kf = 0;   /* kf: the card the keys are on */
+    int tab = 0, sel = -1, again = 1, kf = 0;   /* kf: the card the keys are on */
+    /* v0.9.20.2: the list moves by pixels, not by a card at a time (Kyan,
+       23 Dec): top is where it is, goal where it glides to, grab the
+       scrollbar under the button (how far below its top) */
+    int top = 0, goal = 0, grab = -1; uint32_t moved = 0;
     /* a control above ended the frame (pxui_end) and did something:
        draw again at once, with this frame's input spent */
 #define RESTART { memset(&in, 0, sizeof in); in.key = -1; again = 1; continue; }
@@ -1006,7 +1012,7 @@ void app_applib(void)
                 char lab[24]; strcpy(lab, TABS[i]);
                 if (i == 2 && nupd) { char nb[8]; utoa((uint32_t)nupd, nb, 10); strcat(lab, " ("); strcat(lab, nb); strcat(lab, ")"); }
                 prect_t r = { tx, ty, pxui_text_w(lab) + 36, lh + 14 };
-                if (pxui_button(r, lab, tab == i, 1, &in) && tab != i) { tab = i; top = 0; }
+                if (pxui_button(r, lab, tab == i, 1, &in) && tab != i) { tab = i; top = goal = 0; kf = 0; }
                 tx += r.w + 8;
             }
             prect_t sr = { W - pad - 260, ty, 260, lh + 14 };
@@ -1052,8 +1058,10 @@ void app_applib(void)
             int cw = 340, chh = 96, gap = 14;
             int cols = (W - 2 * pad + gap) / (cw + gap); if (cols < 1) cols = 1;
             cw = (W - 2 * pad - (cols - 1) * gap) / cols;
-            int rows_vis = (H - y0 - pad) / (chh + gap); if (rows_vis < 1) rows_vis = 1;
             int rows = (nl + cols - 1) / cols;
+            int vis = H - y0 - 4, all = rows * (chh + gap) - gap + pad;     /* what shows, and all of it */
+            if (vis < chh) vis = chh;
+            int maxtop = all > vis ? all - vis : 0;
             /* the keys: arrows move between cards, Enter opens one,
                Tab and Shift+Tab change the tab */
             if (!qfocus && nl) {
@@ -1064,21 +1072,53 @@ void app_applib(void)
                 if (in.key == 0x147) kf = 0;          /* Home */
                 if (in.key == 0x14F) kf = nl - 1;     /* End */
             }
-            if (!qfocus && in.focus_next) { tab = (tab + 3 + in.focus_next) % 3; top = 0; kf = 0; }
+            if (!qfocus && in.focus_next) { tab = (tab + 3 + in.focus_next) % 3; top = goal = 0; kf = 0; }
             if (kf >= nl) kf = nl - 1;
             if (kf < 0) kf = 0;
             if (in.key >= 0x147 && in.key <= 0x150 && !qfocus) {
-                if (kf / cols < top) top = kf / cols;
-                if (kf / cols >= top + rows_vis) top = kf / cols - rows_vis + 1;
+                int ky = kf / cols * (chh + gap);                          /* all of its card in view */
+                if (ky < goal) goal = ky;
+                if (ky + chh + 6 > goal + vis) goal = ky + chh + 6 - vis;
             }
-            if (in.wheel) top -= in.wheel;
-            if (top > rows - rows_vis) top = rows - rows_vis;
+            if (!qfocus && (in.key == 0x149 || in.key == 0x151)) goal += (in.key == 0x149 ? -1 : 1) * (vis - gap - lh);   /* PgUp, PgDn */
+            goal -= in.wheel * (chh + gap) * 3 / 4;
+            /* the scrollbar: a drag moves the list with it, a click beside it a page */
+            prect_t bar = { W - 12, y0, 10, vis - 4 };
+            int bh = maxtop ? bar.h * vis / all : 0; if (bh < 32) bh = 32;
+            int by = maxtop ? bar.y + (bar.h - bh) * top / maxtop : bar.y;
+            if (maxtop && in.pressed && pxui_hit(bar, &in)) {
+                if (in.my >= by && in.my < by + bh) grab = in.my - by;
+                else goal += (in.my < by ? -1 : 1) * (vis - gap - lh);
+                in.pressed = 0;
+            }
+            if (!in.down || !maxtop) grab = -1;
+            if (grab >= 0) goal = top = (in.my - grab - bar.y) * maxtop / (bar.h - bh > 0 ? bar.h - bh : 1);
+            if (goal > maxtop) goal = maxtop;
+            if (goal < 0) goal = 0;
+            if (top > maxtop) top = maxtop;
             if (top < 0) top = 0;
+            /* glide: a quarter of what is left every 16 ms */
+            {
+                uint32_t now = boot_ms(), el = now - moved;
+                if (top == goal) moved = now;
+                else {
+                    if (el > 48) el = 16;                  /* it stood still until now */
+                    for (; el >= 8 && top != goal; el -= el < 16 ? el : 16) {
+                        int d = (goal - top) / 4;
+                        top += d ? d : goal > top ? 1 : -1;
+                    }
+                    moved = now;
+                }
+            }
+            if (maxtop) by = bar.y + (bar.h - bh) * top / maxtop;
+            if (in.my < y0) in.pressed = 0;                /* a card slid under the header is not there */
+            px_canvas_clip(0, y0 - 3, W, H); g_blit_top = y0 - 3;
             if (!qfocus && in.key == '\n' && nl && list[kf] < MAXC) { sel = list[kf]; pxui_end(); RESTART }
-            for (int j = top * cols; j < nl && j < (top + rows_vis) * cols; j++) {
-                int col = j % cols, row = j / cols - top;
-                prect_t r = { pad + col * (cw + gap), y0 + row * (chh + gap), cw, chh };
-                int hov = pxui_hit(r, &in);
+            for (int j = top / (chh + gap) * cols; j < nl; j++) {
+                int col = j % cols, row = j / cols;
+                prect_t r = { pad + col * (cw + gap), y0 + row * (chh + gap) - top, cw, chh };
+                if (r.y >= H) break;
+                int hov = pxui_hit(r, &in) && in.my >= y0 && grab < 0;
                 uint32_t cb = hov ? t->raised : t->panel;
                 if (j == kf && !qfocus) px_round(r.x - 2, r.y - 2, r.w + 4, r.h + 4, t->rad + 8, t->accent, t->bg);
                 px_round(r.x, r.y, r.w, r.h, t->rad + 6, cb, j == kf && !qfocus ? t->accent : t->bg);
@@ -1113,14 +1153,24 @@ void app_applib(void)
                 if (!used && in.pressed && hov && c) { sel = list[j]; }
                 else if (!used && in.pressed && hov && !c && k >= 0 && k < g_nrun) desktop_open_app(g_in[k].regid);
             }
+            g_blit_top = 0;
             if (!px_canvas_active()) RESTART        /* a card's button ended the frame */
+            px_canvas_clip(0, 0, W, H);
+            if (maxtop) {
+                int hot = grab >= 0 || pxui_hit(bar, &in);
+                prect_t th = { bar.x + (hot ? 1 : 3), by, hot ? 8 : 5, bh };
+                px_round(th.x, th.y, th.w, th.h, th.w / 2, hot ? t->muted : t->border, t->bg);
+            }
+            if (top != goal || grab >= 0) again = 2;   /* still gliding: the next frame at once */
         }
         pxui_present();
         pxui_end();
         /* after any input, one more frame at once, so what it changed shows;
            icons arrive one a frame while nothing else happens */
+        int glide = again == 2;
         int was = again || in.key >= 0 || in.pressed || in.released || in.wheel;
         again = 0;
+        if (glide) kpoll_sleep_ms(8);
         if (was) pxui_poll(&in);
         else if (g_loaded && load_next_icon()) pxui_poll(&in);
         else pxui_wait(&in);

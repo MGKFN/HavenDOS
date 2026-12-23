@@ -125,6 +125,11 @@ def wheel(on):
     pass
 
 
+def pointer(kind):
+    if kind not in ("arrow", "hidden", "text", "ew", "ns", "nwse", "nesw"):
+        raise ValueError("pointer: arrow, hidden, text, ew, ns, nwse or nesw")
+
+
 def theme():
     return dict(_THEME)
 

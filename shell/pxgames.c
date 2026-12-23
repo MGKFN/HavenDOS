@@ -27,6 +27,7 @@
 #include "rtc.h"
 #include "kpoll.h"
 #include "pxgx.h"
+#include "appptr.h"
 
 extern uint32_t get_ticks(void);
 extern int      keyboard_mods(void);
@@ -130,8 +131,10 @@ int gx_tabs(gx_t *g, int x, int y, const char *const *names, int n, int *cur, co
 }
 /* ESC (or the X) and Q leave */
 int gx_quit(int key){
-    if(key == 0x1B){ chrome_take_close(); return 1; }
-    return key == 'q' || key == 'Q';
+    int quit = key == 0x1B || key == 'q' || key == 'Q';
+    if(key == 0x1B) chrome_take_close();
+    if(quit) appptr_shape(APPPTR_ARROW);
+    return quit;
 }
 static int gx_dir(int k){
     if(k == KEY_LEFT  || k == 'a' || k == 'A') return 0;
@@ -342,6 +345,7 @@ newgame:
             else if(paused) gx_banner(&g, "Paused", "P carries on");
             gx_end();
         }
+        appptr_shape(!over && !paused ? APPPTR_HIDDEN : APPPTR_ARROW);      /* v0.9.20.2 */
         pxui_poll(&in);
         int k = in.key;
         if(k == KEY_RESIZE){ dirty = 1; continue; }
@@ -442,6 +446,7 @@ newgame:;
             else if(!started) gx_banner(&g, "Snake", "Press an arrow to start");
             gx_end();
         }
+        appptr_shape(started && !over ? APPPTR_HIDDEN : APPPTR_ARROW);      /* v0.9.20.2 */
         pxui_poll(&in);
         int k = in.key;
         if(k == KEY_RESIZE){ dirty = 1; continue; }
@@ -681,6 +686,7 @@ newgame:;
         else if(serve) gx_banner(&g, lives == 3 && left == 60 ? "Breakout" : "Ready", "Space or a click serves");
         gx_end();
 
+        appptr_shape(!over ? APPPTR_HIDDEN : APPPTR_ARROW);      /* v0.9.20.2 */
         pxui_poll(&in);
         int k = in.key;
         if(k == KEY_RESIZE) continue;
@@ -758,6 +764,7 @@ newgame:;
         else if(serve) gx_banner(&g, "Pong", "Space or a click serves");
         gx_end();
 
+        appptr_shape(!over ? APPPTR_HIDDEN : APPPTR_ARROW);      /* v0.9.20.2 */
         pxui_poll(&in);
         int k = in.key;
         if(k == KEY_RESIZE) continue;

@@ -107,6 +107,7 @@ static void process_sc(uint8_t sc){
     if(sc==0xFA||sc==0xFF||sc==0x00)return;
     int rel=(sc&0x80); sc&=0x7F;
     { extern void mouse_note_typing(void); if(!rel) mouse_note_typing(); }   /* v0.9.7.10 */
+    { extern void appptr_key(int sc, int e0) __attribute__((weak)); if(!rel && appptr_key) appptr_key(sc, e0); }   /* v0.9.20.2 */
     /* E0 2A / E0 36 are the fake shifts some keyboards wrap arrows in */
     if(!(e0 && (sc==0x2A || sc==0x36))) kbd_raw_put(sc | (e0 ? 0x80 : 0), !rel);
     if(e0){

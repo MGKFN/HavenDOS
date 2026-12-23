@@ -124,7 +124,8 @@ static void app_install(void);
    block lived inside the tables this registry replaced.) */
 static void app_pong(void);
 static void app_hexviewer(void);
-static char g_hex_next[64];    /* v0.9.7.3: a file Files asked it to show */
+#include "../include/fmpath.h"
+static char g_hex_next[FM_PATH];    /* v0.9.7.3: a file Files asked it to show */
 static void fm_open_file(const char *path);
 int desktop_open_app(const char *id);
 static void app_logviewer(void);
@@ -785,10 +786,10 @@ static int reg_fill(int top, int *out){
 #define DESKF_MAX  24
 #define DESKF_BASE 1000
 extern int vfs_is_dir(const char *name);
-static char deskf[DESKF_MAX][128];
+static char deskf[DESKF_MAX][FM_PATH];
 static int  deskf_n;
 static void deskf_load(void){
-    static char buf[DESKF_MAX*130];
+    static char buf[DESKF_MAX*(FM_PATH+2)];
     deskf_n=0;
     int r=vfs_read(DESKF_FILE,buf,sizeof buf-1);
     if(r<=0) return;
@@ -797,12 +798,12 @@ static void deskf_load(void){
     while(*p&&deskf_n<DESKF_MAX){
         char *e=p; while(*e&&*e!='\n'&&*e!='\r') e++;
         int l=(int)(e-p);
-        if(l>0&&l<128){ memcpy(deskf[deskf_n],p,(size_t)l); deskf[deskf_n][l]=0; deskf_n++; }
+        if(l>0&&l<FM_PATH){ memcpy(deskf[deskf_n],p,(size_t)l); deskf[deskf_n][l]=0; deskf_n++; }
         p=e; while(*p=='\n'||*p=='\r') p++;
     }
 }
 static void deskf_save(void){
-    static char buf[DESKF_MAX*130];
+    static char buf[DESKF_MAX*(FM_PATH+2)];
     int o=0;
     for(int i=0;i<deskf_n;i++){
         int l=(int)strlen(deskf[i]);
@@ -816,7 +817,7 @@ int desktop_pin_file(const char *path){
     if(path[0]=='/'&&strncmp(path,"/usb",4)) path++;
     for(int i=0;i<deskf_n;i++) if(!strcmp(deskf[i],path)) return 0;
     if(deskf_n>=DESKF_MAX) return -1;
-    strncpy(deskf[deskf_n],path,127); deskf[deskf_n][127]=0; deskf_n++;
+    strncpy(deskf[deskf_n],path,FM_PATH-1); deskf[deskf_n][FM_PATH-1]=0; deskf_n++;
     deskf_save();
     g_icons_changed=1;
     return 1;
@@ -866,7 +867,7 @@ static const char *deskf_icon(int k){
     if(ext_is(b,EXT_CODE)||!strcmp(b,"Makefile")) return "code";
     return "_file";
 }
-static char g_fm_start[64];
+static char g_fm_start[FM_PATH];
 static void deskf_open(int k){
     if(k<0||k>=deskf_n) return;
     if(!vfs_exists(deskf[k])){
@@ -874,7 +875,7 @@ static void deskf_open(int k){
         deskf_remove(k); g_icons_changed=1; return;
     }
     if(vfs_is_dir(deskf[k])){
-        strncpy(g_fm_start,deskf[k],63); g_fm_start[63]=0;
+        strncpy(g_fm_start,deskf[k],FM_PATH-1); g_fm_start[FM_PATH-1]=0;
         desktop_open_app("files"); return;
     }
     fm_open_file(deskf[k]);
@@ -923,7 +924,7 @@ static void desk_drop(int src, int dst){
         return;
     }
     if(a>=DESKF_BASE && b>=DESKF_BASE){
-        int i=a-DESKF_BASE, j=b-DESKF_BASE; char t[128];
+        int i=a-DESKF_BASE, j=b-DESKF_BASE; char t[FM_PATH];
         strcpy(t,deskf[i]);
         if(i<j) memmove(deskf[i],deskf[i+1],(size_t)(j-i)*sizeof deskf[0]);
         else    memmove(deskf[j+1],deskf[j],(size_t)(i-j)*sizeof deskf[0]);
@@ -946,7 +947,7 @@ static void desk_drop(int src, int dst){
 /* the FILE behind a shortcut goes to the Trash, and the shortcut with it */
 static void desk_trash_file(int k){
     const char *why="";
-    char path[128];
+    char path[FM_PATH];
     if(k<0||k>=deskf_n) return;
     strcpy(path,deskf[k]);
     if(trash_move(path,&why)){
@@ -2865,18 +2866,18 @@ void shell_launch_editor(const char *fname){
 
 /* ---- File manager state ---- */
 #define FM_MAX 256          /* v0.9.19: was 32 -- a USB stick's folder held more */
-static char fm_names[FM_MAX][32];
+static char fm_names[FM_MAX][FM_NAME];
 static int  fm_dirs[FM_MAX];
 static uint32_t fm_sizes[FM_MAX];
 static int  fm_count;
-static char fm_cwd[64] = "";  /* current path in file manager */
+static char fm_cwd[FM_PATH] = "";  /* current path in file manager */
 
 extern void vfs_list_dir(const char*, void(*)(const char*,int,uint32_t));
 extern int  vfs_is_dir(const char*);
 
 static void fm_collect_cb(const char *name, int is_dir, uint32_t size){
     if(fm_count>=FM_MAX) return;
-    strncpy(fm_names[fm_count], name, 31);
+    strncpy(fm_names[fm_count], name, FM_NAME - 1);
     fm_dirs[fm_count]  = is_dir;
     fm_sizes[fm_count] = size;
     fm_count++;
@@ -2908,7 +2909,9 @@ static const fm_type_t FM_TYPES[] = {
     {"TAR","Archive",'n'},  {"7Z","Archive",'n'},   {"RAR","Archive",'n'},
     {"BMP","Picture",'n'},  {"PNG","Picture",'n'},  {"JPG","Picture",'n'},
     {"JPEG","Picture",'n'}, {"GIF","Picture",'n'},  {"PDF","PDF",'n'},
-    {"DOC","Document",'n'}, {"DOCX","Document",'n'},{"MP4","Video",'n'},
+    {"DOC","Document",'n'}, {"DOCX","Document",'n'},
+    {"XLS","Spreadsheet",'n'}, {"XLSX","Spreadsheet",'n'}, {"RTF","Document",'n'},
+   {"MP4","Video",'n'},
 };
 static const fm_type_t *fm_type(const char *name){
     const char *dot = 0;
@@ -3075,7 +3078,7 @@ static int fm_menu(int idx)
     /* v0.9.13: Delete -> Move to Trash; Pin to desktop; Open in Haven Code */
     static const char *const FILE_ITEMS[]={"Open","Rename","Copy","Move","Move to Trash","New folder","Pin to desktop","Open in Haven Code"};
     static const char *const DIR_ONLY[]={"New folder"};
-    char full[64], dest[64], name[40];
+    char full[FM_PATH], dest[FM_PATH], name[FM_NAME];
     const char *why="";
     int pick, isdir = idx>=0 && fm_dirs[idx];
     if(idx>=0) fm_path(full,sizeof full,fm_cwd,fm_names[idx]);
@@ -3083,7 +3086,7 @@ static int fm_menu(int idx)
                   : (popup_menu(g_fm_menu_x,g_fm_menu_y,DIR_ONLY,1) ? 6 : 0);
     switch(pick){
     case 1:                                             /* Open */
-        if(isdir){ strncpy(fm_cwd,full,63); fm_cwd[63]=0; return 1; }
+        if(isdir){ strncpy(fm_cwd,full,FM_PATH-1); fm_cwd[FM_PATH-1]=0; return 1; }
         fm_open_file(full); return 1;
     case 2:                                             /* Rename */
         strncpy(name,fm_names[idx],sizeof name-1); name[sizeof name-1]=0;
@@ -3106,7 +3109,7 @@ static int fm_menu(int idx)
         dest[0]=0;
         if(!fm_prompt("Move to folder (/ for the top):",dest,sizeof dest)) return 0;
         {
-            char to[64], folder[64];
+            char to[FM_PATH], folder[FM_PATH];
             const char *f = dest[0]=='/' ? dest+1 : dest;
             strncpy(folder,f,sizeof folder-1); folder[sizeof folder-1]=0;
             { int l=(int)strlen(folder); while(l>0 && folder[l-1]=='/') folder[--l]=0; }
@@ -3189,7 +3192,7 @@ static void fm_open_file(const char *path){
     case 'h':
         /* v0.9.20: Haven Code shows bytes too; the Hex Viewer is the Classic look's */
         if(!boot_is_classic()){ extern void hcode_open_hex(void); hcode_open_hex(); hcode_set_open(path); desktop_open_app("code"); return; }
-        strncpy(g_hex_next, path, 63); g_hex_next[63] = 0; desktop_open_app("hex"); return;
+        strncpy(g_hex_next, path, FM_PATH - 1); g_hex_next[FM_PATH - 1] = 0; desktop_open_app("hex"); return;
     case 'm': { extern void music_set_open(const char *); music_set_open(path); desktop_open_app("music"); return; }   /* v0.9.17 */
     default: {
         if(fm_open_lib(path)) return;
@@ -3202,14 +3205,14 @@ static void fm_open_file(const char *path){
    anything else the way Files would open it */
 int desktop_open_path(const char *path){
     if(!path || !path[0]) return 0;
-    if(vfs_is_dir(path)){ strncpy(g_fm_start, path, 63); g_fm_start[63] = 0; return desktop_open_app("files"); }
+    if(vfs_is_dir(path)){ strncpy(g_fm_start, path, FM_PATH - 1); g_fm_start[FM_PATH - 1] = 0; return desktop_open_app("files"); }
     g_open_as_app = 1; fm_open_file(path); g_open_as_app = 0;
     return 1;
 }
 /* v0.9.19: files whose name holds q (any case), in your home folder and
    the folders in it, and at the top of the stick */
-static char (*g_ff_out)[64]; static int g_ff_n, g_ff_max; static const char *g_ff_q; static char g_ff_dir[64];
-static char g_ff_sub[8][32]; static int g_ff_nsub;
+static char (*g_ff_out)[FM_PATH]; static int g_ff_n, g_ff_max; static const char *g_ff_q; static char g_ff_dir[FM_PATH];
+static char g_ff_sub[8][FM_NAME]; static int g_ff_nsub;
 static int ff_has(const char *s, const char *q){
     for(; *s; s++){ int k = 0;
         while(q[k] && s[k] && (s[k] | 32) == (q[k] | 32)) k++;
@@ -3219,24 +3222,22 @@ static int ff_has(const char *s, const char *q){
 static void ff_cb(const char *name, int is_dir, uint32_t size){
     (void)size;
     if(name[0] == '.' || g_ff_n >= g_ff_max) return;
-    if(is_dir && g_ff_nsub < 8 && g_ff_dir[0] && strlen(g_ff_dir) < 30){ strncpy(g_ff_sub[g_ff_nsub], name, 31); g_ff_sub[g_ff_nsub][31] = 0; g_ff_nsub++; }
+    if(is_dir && g_ff_nsub < 8 && g_ff_dir[0] && strlen(g_ff_dir) < 30){ strncpy(g_ff_sub[g_ff_nsub], name, FM_NAME - 1); g_ff_sub[g_ff_nsub][FM_NAME - 1] = 0; g_ff_nsub++; }
     if(!ff_has(name, g_ff_q)) return;
     char *o = g_ff_out[g_ff_n];
-    strncpy(o, g_ff_dir, 63); o[63] = 0;
-    if(o[0]) strncat(o, "/", 63 - strlen(o));
-    strncat(o, name, 63 - strlen(o));
+    fm_path(o, FM_PATH, g_ff_dir, name);
     g_ff_n++;
 }
-int desktop_find_files(const char *q, char (*out)[64], int max){
+int desktop_find_files(const char *q, char (*out)[FM_PATH], int max){
     g_ff_out = out; g_ff_n = 0; g_ff_max = max; g_ff_q = q;
     const char *u = current_username();
     char home[64]; strcpy(home, "HOME/"); strncat(home, u, 40);
     if(vfs_is_dir(home)){
         strcpy(g_ff_dir, home); g_ff_nsub = 0;
         vfs_list_dir(home, ff_cb);
-        char subs[8][32]; int ns = g_ff_nsub; memcpy(subs, g_ff_sub, sizeof subs);
+        char subs[8][FM_NAME]; int ns = g_ff_nsub; memcpy(subs, g_ff_sub, sizeof subs);
         for(int i = 0; i < ns && g_ff_n < max; i++){
-            strcpy(g_ff_dir, home); strcat(g_ff_dir, "/"); strncat(g_ff_dir, subs[i], 63 - strlen(g_ff_dir));
+            strcpy(g_ff_dir, home); strcat(g_ff_dir, "/"); strncat(g_ff_dir, subs[i], FM_PATH - 1 - strlen(g_ff_dir));
             g_ff_nsub = 8;   /* no deeper */
             vfs_list_dir(g_ff_dir, ff_cb);
         }
@@ -3258,7 +3259,7 @@ int desktop_find_files(const char *q, char (*out)[64], int max){
    also puts the file's path on the clipboard for any other app.
    ════════════════════════════════════════════════════════════════════ */
 #include "../include/pxui.h"
-static char g_fx_clip[96];       /* a file copied (or cut) in Files */
+static char g_fx_clip[FM_PATH];       /* a file copied (or cut) in Files */
 static int  g_fx_cut;
 static char g_fx_msg[96];
 static uint32_t g_fx_msg_t;
@@ -3272,14 +3273,19 @@ static const char *fx_icon(int i){
     if(ext_is(n, EXT_CODE)) return "code";
     if(ext_is(n, "txt,md,log,csv")) return "edit";
     if(ext_is(n, "iso,img")) return "_hdd";
+    /* v0.9.20.2: a kind an app from the App Library opens has its icon */
+    { extern int applib_opener(const char *ext); extern const char *applib_regid(int i);
+      const char *e = 0; for(const char *p = n; *p; p++) if(*p == '.') e = p + 1;
+      int k = e && *e ? applib_opener(e) : -1;
+      if(k >= 0 && wm_icon_find(applib_regid(k)) >= 0 && wm_icon_find(applib_regid(k)) != wm_icon_find("_app")) return applib_regid(k); }
     return "_file";
 }
 static void fx_say(const char *m){ strncpy(g_fx_msg, m, sizeof g_fx_msg - 1); g_fx_msg[sizeof g_fx_msg - 1] = 0; g_fx_msg_t = get_ticks(); }
 /* folders first, then by name */
 static void fx_sort(void){
     for(int i = 1; i < fm_count; i++){
-        char n[32]; int d = fm_dirs[i]; uint32_t z = fm_sizes[i];
-        memcpy(n, fm_names[i], 32);
+        char n[FM_NAME]; int d = fm_dirs[i]; uint32_t z = fm_sizes[i];
+        memcpy(n, fm_names[i], FM_NAME);
         int j = i - 1;
         while(j >= 0){
             int c = fm_dirs[j] != d ? (d ? 1 : -1) : 0;
@@ -3290,10 +3296,10 @@ static void fx_sort(void){
                     c = c > 0 ? 1 : 0; }
             else c = c > 0 ? 1 : 0;
             if(!c) break;
-            memcpy(fm_names[j + 1], fm_names[j], 32); fm_dirs[j + 1] = fm_dirs[j]; fm_sizes[j + 1] = fm_sizes[j];
+            memcpy(fm_names[j + 1], fm_names[j], FM_NAME); fm_dirs[j + 1] = fm_dirs[j]; fm_sizes[j + 1] = fm_sizes[j];
             j--;
         }
-        memcpy(fm_names[j + 1], n, 32); fm_dirs[j + 1] = d; fm_sizes[j + 1] = z;
+        memcpy(fm_names[j + 1], n, FM_NAME); fm_dirs[j + 1] = d; fm_sizes[j + 1] = z;
     }
 }
 static void fx_up(void){
@@ -3304,14 +3310,14 @@ static void fx_up(void){
 }
 /* a menu action on item idx (-1: the folder); 1 if the folder changed */
 static int fx_action(int act, int idx){
-    char full[96], dest[96], name[40];
+    char full[FM_PATH], dest[FM_PATH], name[FM_NAME];
     const char *why = "";
     int isdir = idx >= 0 && fm_dirs[idx];
     if(idx >= 0) fm_path(full, sizeof full, fm_cwd, fm_names[idx]);
     switch(act){
     case 0:                                             /* Open */
         if(idx < 0) return 0;
-        if(isdir){ strncpy(fm_cwd, full, 63); fm_cwd[63] = 0; return 1; }
+        if(isdir){ strncpy(fm_cwd, full, FM_PATH - 1); fm_cwd[FM_PATH - 1] = 0; return 1; }
         fm_open_file(full); return 0;
     case 1:                                             /* Rename */
         if(idx < 0) return 0;
@@ -3346,12 +3352,7 @@ static int fx_action(int act, int idx){
                       if(vfs_exists(dest) && !vfs_exists(g_fx_clip)){ g_fx_clip[0] = 0; fx_say("Moved here"); return 1; } }
         /* the size, from the folder listing */
         uint32_t size = 0xFFFFFFFFu;
-        { char dir[96]; strncpy(dir, g_fx_clip, sizeof dir - 1); dir[sizeof dir - 1] = 0;
-          char *sl = 0; for(char *p = dir; *p; p++) if(*p == '/') sl = p;
-          if(sl) *sl = 0; else dir[0] = 0;
-          int save_n = fm_count; char save_cwd[64]; strcpy(save_cwd, fm_cwd);
-          (void)save_n; (void)save_cwd;
-          extern int vfs_file_size(const char *path) __attribute__((weak));
+        { extern int vfs_file_size(const char *path) __attribute__((weak));
           if(vfs_file_size){ int z = vfs_file_size(g_fx_clip); if(z >= 0) size = (uint32_t)z; } }
         if(size == 0xFFFFFFFFu){
             /* read up to 8 MB to learn it */
@@ -3397,8 +3398,8 @@ static int fx_action(int act, int idx){
     case 9: {                                           /* Move to a folder */
         if(idx < 0) return 0;
         dest[0] = 0;
-        if(!pxui_prompt("Move", "Folder to move it to (/usb for the stick, empty for the top)", dest, 60, 0) && dest[0]) return 0;
-        char to[96], folder[64];
+        if(!pxui_prompt("Move", "Folder to move it to (/usb for the stick, empty for the top)", dest, sizeof dest - 1, 0) && dest[0]) return 0;
+        char to[FM_PATH], folder[FM_PATH];
         strncpy(folder, dest, sizeof folder - 1); folder[sizeof folder - 1] = 0;
         { int l = (int)strlen(folder); while(l > 1 && folder[l - 1] == '/') folder[--l] = 0; }
         fm_path(to, sizeof to, folder, fm_names[idx]);
@@ -3716,15 +3717,15 @@ static int app_files_px(void){
     pxui_take_wheel(1);
     um_set_mode(0);
     fm_cwd[0] = 0;
-    if(g_fm_start[0]){ strncpy(fm_cwd, g_fm_start, 63); fm_cwd[63] = 0; g_fm_start[0] = 0; }
+    if(g_fm_start[0]){ strcpy(fm_cwd, g_fm_start); g_fm_start[0] = 0; }
     else { const char *u = current_username(); char h[64]; strcpy(h, "HOME/"); strncat(h, u, 40);
            if(vfs_is_dir(h)){ strncpy(fm_cwd, h, 63); fm_cwd[63] = 0; } }
-    char back[8][64]; int nback = 0;
+    char back[8][FM_PATH]; int nback = 0;
     int sel = 0, top = 0, reload = 1;
     int has_usb = 0, has_cd = 0, reload_pl = 1; uint32_t pl_t = 0;
     extern uint32_t usb_hotplug_settled(void);
     uint32_t usb_seen = usb_hotplug_settled();
-    char keep[32] = "";                        /* the selected name, across a reload */
+    char keep[FM_NAME] = "";                        /* the selected name, across a reload */
     for(;;){
         if(reload){
             reload_pl = 1;
@@ -3783,13 +3784,13 @@ static int app_files_px(void){
           px_line(cx + 3, cy - 7, cx - 4, cy, 2, c, bbg); px_line(cx - 4, cy, cx + 3, cy + 7, 2, c, bbg); }
         int go_up = in.released && pxui_hit(bb, &in) && can_up;
         {   /* the path, as places */
-            char shown[96];
+            char shown[FM_PATH + 16];
             if(!fm_cwd[0]) strcpy(shown, "This computer");
-            else if(!strncmp(fm_cwd, "/usb", 4)){ strcpy(shown, "Memory stick"); strncat(shown, fm_cwd + 4, 80); }
-            else { strncpy(shown, fm_cwd, 95); shown[95] = 0; }
+            else if(!strncmp(fm_cwd, "/usb", 4)){ strcpy(shown, "Memory stick"); strcat(shown, fm_cwd + 4); }
+            else { strcpy(shown, fm_cwd); }
             for(char *c = shown; *c; c++) if(*c == '/') *c = 0x10;   /* drawn as a separator below */
             int x = bb.x + bb.w + 14, y = 8 + (tbh - 16 - px_text_h(fp + 2, 1)) / 2;
-            char seg[64]; int k = 0;
+            char seg[FM_NAME]; int k = 0;
             for(const char *c = shown;; c++){
                 if(*c == 0x10 || !*c){
                     seg[k] = 0;
@@ -3798,7 +3799,7 @@ static int app_files_px(void){
                     x += px_text(x, y, "  >  ", fp, 0, t->muted, t->bg, 0);
                     k = 0; continue;
                 }
-                if(k < 63) seg[k++] = *c;
+                if(k < FM_NAME - 1) seg[k++] = *c;
             }
         }
         prect_t nb = { W - 12 - (px_text_w("New folder", fp, 0) + 28), 8, px_text_w("New folder", fp, 0) + 28, tbh - 16 };
@@ -3864,7 +3865,7 @@ static int app_files_px(void){
         pxui_end();
 
         /* what happened */
-        int key = in.key, mods = keyboard_mods(), ctrl = mods & KMOD_CTRL;
+        int key = in.key, mods = keyboard_mods();
         if(click_place >= 0){
             if(pl[click_place].path[0] == 1) desktop_open_app("trash");
             else { if(nback < 8){ strcpy(back[nback++], fm_cwd); } strncpy(fm_cwd, pl[click_place].path, 63); fm_cwd[63] = 0; sel = 0; top = 0; reload = 1; }
@@ -3873,7 +3874,7 @@ static int app_files_px(void){
         if(go_up || ((key == '\b' || (key == KEY_LEFT && (mods & KMOD_ALT))) && fm_cwd[0])){
             fx_up(); sel = 0; top = 0; reload = 1; memset(&in, 0, sizeof in); continue;
         }
-        if(newf || (key == 14 && ctrl)){ memset(&in, 0, sizeof in); if(fx_action(6, -1)) reload = 1; continue; }
+        if(newf || key == 14){ memset(&in, 0, sizeof in); if(fx_action(6, -1)) reload = 1; continue; }
         if(menu_at != -2){
             memset(&in, 0, sizeof in);
             int r;
@@ -3909,9 +3910,9 @@ static int app_files_px(void){
         }
         if(fm_count && (key == KEY_DEL || key == 127)){ memset(&in, 0, sizeof in); if(fx_action(5, sel)) reload = 1; continue; }
         if(fm_count && key == 0x13C){ memset(&in, 0, sizeof in); if(fx_action(1, sel)) reload = 1; continue; }   /* F2 */
-        if(ctrl && key == 3 && fm_count){ fx_action(2, sel); }
-        if(ctrl && key == 24 && fm_count){ fx_action(3, sel); }
-        if(ctrl && key == 0x16){ memset(&in, 0, sizeof in); if(fx_action(4, -1)) reload = 1; continue; }
+        if(key == 3 && fm_count){ fx_action(2, sel); }
+        if(key == 24 && fm_count){ fx_action(3, sel); }
+        if(key == 0x16){ memset(&in, 0, sizeof in); if(fx_action(4, -1)) reload = 1; continue; }
         if(key == 0x1B){ if(chrome_take_close()) break; if(fm_cwd[0] && 0) {} break; }
         if(key == KEY_RESIZE){ memset(&in, 0, sizeof in); continue; }
         /* v0.9.20.2: a memory stick plugged in or taken out shows at once,
@@ -3942,7 +3943,7 @@ static void app_filemanager(void){
     um_set_mode(0);   /* v0.9.6.3: Files reads the mouse itself */
     int sel=0, scroll=0;
     fm_cwd[0]=0;   /* always start at root */
-    if(g_fm_start[0]){ strncpy(fm_cwd,g_fm_start,63); fm_cwd[63]=0; g_fm_start[0]=0; }   /* v0.9.13: a folder on the desktop */
+    if(g_fm_start[0]){ strcpy(fm_cwd,g_fm_start); g_fm_start[0]=0; }   /* v0.9.13: a folder on the desktop */
     const int VISIBLE=14;
 
 reload:
@@ -4040,25 +4041,25 @@ reload:
         /* Enter — also triggered by mouse single-tap via c='\n' */
         if(c=='\n'||c=='\r'){
             if(fm_dirs[sel]){
-                char newpath[64];
+                char newpath[FM_PATH];
                 if(fm_cwd[0]){
-                    strncpy(newpath,fm_cwd,47); strcat(newpath,"/");
+                    strncpy(newpath,fm_cwd,FM_PATH-2); newpath[FM_PATH-2]=0; strcat(newpath,"/");
                     int dl=strlen(newpath);
-                    strncpy(newpath+dl,fm_names[sel],63-dl);
+                    strncpy(newpath+dl,fm_names[sel],FM_PATH-1-dl); newpath[FM_PATH-1]=0;
                 } else {
-                    strncpy(newpath,fm_names[sel],63);
+                    strcpy(newpath,fm_names[sel]);
                 }
-                strncpy(fm_cwd,newpath,63); fm_cwd[63]=0;
+                strcpy(fm_cwd,newpath);
                 sel=0; scroll=0;
                 goto reload;
             } else if(fm_count>0){
-                char fullpath[64];
+                char fullpath[FM_PATH];
                 if(fm_cwd[0]){
-                    strncpy(fullpath,fm_cwd,47); strcat(fullpath,"/");
+                    strncpy(fullpath,fm_cwd,FM_PATH-2); fullpath[FM_PATH-2]=0; strcat(fullpath,"/");
                     int dl=strlen(fullpath);
-                    strncpy(fullpath+dl,fm_names[sel],63-dl);
+                    strncpy(fullpath+dl,fm_names[sel],FM_PATH-1-dl); fullpath[FM_PATH-1]=0;
                 } else {
-                    strncpy(fullpath,fm_names[sel],63);
+                    strcpy(fullpath,fm_names[sel]);
                 }
                 fm_open_file(fullpath);      /* v0.9.7.3: by its type */
                 goto reload;
@@ -4072,13 +4073,13 @@ reload:
             vga_puts_at("  Move this file to the Trash? Y/N  ",20,21,VGA_BLACK,VGA_LIGHT_RED);
             int k=keyboard_waitchar();
             if(k=='y'||k=='Y'){
-                char fullpath[64];
+                char fullpath[FM_PATH];
                 if(fm_cwd[0]){
-                    strncpy(fullpath,fm_cwd,47); strcat(fullpath,"/");
+                    strncpy(fullpath,fm_cwd,FM_PATH-2); fullpath[FM_PATH-2]=0; strcat(fullpath,"/");
                     int dl=strlen(fullpath);
-                    strncpy(fullpath+dl,fm_names[sel],63-dl);
+                    strncpy(fullpath+dl,fm_names[sel],FM_PATH-1-dl); fullpath[FM_PATH-1]=0;
                 } else {
-                    strncpy(fullpath,fm_names[sel],63);
+                    strcpy(fullpath,fm_names[sel]);
                 }
                 const char *why="";
                 if(!trash_move(fullpath,&why)){
@@ -6306,7 +6307,7 @@ static void app_hexviewer(void){
     vga_clear(); ui_draw_taskbar("Hex Viewer");
     ui_draw_window(2,2,76,20,"Hex Viewer  -  Enter filename, ESC to cancel");
     vga_puts_at("File: ",5,4,VGA_LIGHT_GREY,VGA_BLACK);
-    char fname[64]=""; int fpos=0;
+    char fname[FM_PATH]=""; int fpos=0;
     if(g_hex_next[0]){                       /* v0.9.7.3: opened from Files */
         strcpy(fname, g_hex_next); g_hex_next[0]=0;
         vga_puts_at(fname,11,4,VGA_WHITE,VGA_BLACK);

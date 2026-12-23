@@ -36,7 +36,8 @@ extern int   ui_desk_pattern(void);
 extern void  ui_set_desk_pattern(int on);
 
 #define IM_MAX 96
-static char   g_path[IM_MAX][96];
+#include "../include/fmpath.h"
+static char   g_path[IM_MAX][FM_PATH];
 static char   g_name[IM_MAX][48];
 static uint32_t g_size[IM_MAX];
 static const char *g_label[IM_MAX];
@@ -60,8 +61,8 @@ static void found(const char *name, int is_dir, uint32_t size)
     if (!ends_with(name, ".png") && !ends_with(name, ".bmp")) return;
     char *p = g_path[g_n];
     p[0] = 0;
-    if (g_dir[0]) { strncpy(p, g_dir, 60); p[60] = 0; strcat(p, "/"); }
-    strncat(p, name, 95 - strlen(p));
+    if (g_dir[0]) { strncpy(p, g_dir, FM_PATH - 2); p[FM_PATH - 2] = 0; strcat(p, "/"); }
+    strncat(p, name, FM_PATH - 1 - strlen(p));
     strncpy(g_name[g_n], name, 47); g_name[g_n][47] = 0;
     for (int i = 0; i < g_n; i++) if (!strcmp(g_path[i], p)) return;     /* twice */
     g_size[g_n] = size;
@@ -83,7 +84,7 @@ static void scan(void)
 }
 
 /* v0.9.13: a picture to open first -- Files and the desktop ask for one */
-static char g_open_next[96];
+static char g_open_next[FM_PATH];
 void images_set_open(const char *path) { strncpy(g_open_next, path ? path : "", sizeof g_open_next - 1); }
 static int open_next_index(void)
 {
@@ -94,7 +95,7 @@ static int open_next_index(void)
     if (i == g_n && g_n < IM_MAX) {
         const char *base = p;
         for (const char *q = p; *q; q++) if (*q == '/') base = q + 1;
-        strncpy(g_path[g_n], p, 95); g_path[g_n][95] = 0;
+        strncpy(g_path[g_n], p, FM_PATH - 1); g_path[g_n][FM_PATH - 1] = 0;
         strncpy(g_name[g_n], base, 47); g_name[g_n][47] = 0;
         g_size[g_n] = 0; g_label[g_n] = g_name[g_n];
         i = g_n++;

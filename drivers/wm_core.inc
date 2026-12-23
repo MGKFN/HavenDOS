@@ -65,6 +65,8 @@ typedef struct {
     /* v0.9.10: the app draws the surface itself (vga_wm_canvas): cells
        are not drawn into it, and nothing of its console is shown */
     int       own;
+    int       edges;               /* v0.9.20.2: WMT_*, snapped only      */
+    int       stale;               /* ... its pixels are of its last size   */
 } wm_win_t;
 
 static int wm_lite;                                        /* v0.9.10 */
@@ -445,6 +447,40 @@ static void ptr_over_px(int x0, int y0, int x1, int y1)
     }
 }
 
+/* v0.9.20.2: THE GHOST. Where a dragged window will land, as a pane of
+   glass over everything but the window being dragged. Like the pointer it
+   is never in the RAM copy: it is mixed in on the way to the screen. */
+static struct { int on, slot, x0, y0, x1, y1, r; } wm_gh;
+static uint32_t wm_ghrow[4096];
+/* how far a round corner of radius r reaches in, d rows from its end */
+static int gh_inset(int r, int d)
+{
+    if (d >= r) return 0;
+    int dy = r - d, x = 0;
+    while ((x + 1) * (x + 1) + dy * dy <= r * r) x++;
+    return r - x;
+}
+static void gh_mix(uint32_t *row, int y, int x0, int x1)      /* row[0] is x0 */
+{
+    int d = y - wm_gh.y0 < wm_gh.y1 - 1 - y ? y - wm_gh.y0 : wm_gh.y1 - 1 - y;
+    int in = gh_inset(wm_gh.r, d), g0 = wm_gh.x0 + in, g1 = wm_gh.x1 - in, w0 = 0, w1 = 0;
+    for (int j = 1; j < wm_nL; j++) {
+        const wm_layer_t *L = &wm_L[j];
+        if (L->type != LT_WIN || L->slot != wm_gh.slot || y < L->y0 || y >= L->y1) continue;
+        int e = y - L->y0 < L->y1 - 1 - y ? y - L->y0 : L->y1 - 1 - y;
+        e = gh_inset(L->r, e);
+        w0 = L->x0 + e; w1 = L->x1 - e;
+    }
+    for (int x = g0 > x0 ? g0 : x0; x < (g1 < x1 ? g1 : x1); x++) {
+        if (x >= w0 && x < w1) { x = w1 - 1; continue; }
+        int rim = d < 2 || x < g0 + 2 || x >= g1 - 2;
+        uint32_t c = row[x - x0], a = rim ? 150u : 62u, ia = 256u - a;
+        /* towards white, two channels at a time */
+        row[x - x0] = ((((c & 0xFF00FFu) * ia + 0xFF00FFu * a) >> 8) & 0xFF00FFu)
+                    | ((((c & 0x00FF00u) * ia + 0x00FF00u * a) >> 8) & 0x00FF00u);
+    }
+}
+
 /* What was painted in this rectangle, onto the screen (v0.9.20.2). */
 static void wm_show(int x0, int y0, int x1, int y1)
 {
@@ -458,8 +494,14 @@ static void wm_show(int x0, int y0, int x1, int y1)
     if (b > x1) b = x1;
     int over = fbc_ptr_on && a < b && b - a <= (int)FBC_ROW_MAX;
     uint32_t edge = 0x13161cu, fill = fbc_ptr_down ? 0xe2673fu : 0xe8e4dau;
+    int gh = wm_gh.on && x1 - x0 <= (int)(sizeof wm_ghrow / 4) && x0 < wm_gh.x1 && x1 > wm_gh.x0;
     for (int y = y0; y < y1; y++) {
         const uint32_t *src = wm_mir + (uint32_t)y * wm_mir_w;
+        if (gh && y >= wm_gh.y0 && y < wm_gh.y1) {
+            memcpy32(wm_ghrow, src + x0, (size_t)(x1 - x0));
+            gh_mix(wm_ghrow, y, x0, x1);
+            src = wm_ghrow - x0;
+        }
         uint32_t *dst = fbc_addr + (uint32_t)y * fbc_pitch;
         if (!over || y < fbc_ptr_y || y >= fbc_ptr_y + PTR_H * s) {
             fb_row(dst + x0, src + x0, (size_t)(x1 - x0));
@@ -699,6 +741,30 @@ static void surf_drop(wm_win_t *w)
     if (w->surf) pmm_free_big(w->surf, w->surf_pg);
     if (w->gl)   pmm_free_big(w->gl, w->gl_pg);
     w->surf = 0; w->surf_pg = 0; w->gl = 0; w->gl_pg = 0; w->gl_w = w->gl_h = 0;
+}
+/* v0.9.20.2: an app that draws its own pixels lays itself out again only
+   after the resize, and until then its window was black: every snap and
+   every pull at an edge blinked. What it had drawn stays, cut off or
+   filled out with its last colour, until the app draws (vga_wm_canvas). */
+static void surf_make(wm_win_t *w);
+static void surf_keep(wm_win_t *w, int opw, int oph)
+{
+    uint32_t *o = w->surf, opg = w->surf_pg;
+    if (!o || opw < 1 || oph < 1) { surf_make(w); surf_all(w, 0); return; }
+    w->surf = 0; w->surf_pg = 0;
+    surf_make(w);
+    if (w->surf) {
+        int cw = opw < w->pw ? opw : w->pw, ch = oph < w->ph ? oph : w->ph;
+        for (int y = 0; y < w->ph; y++) {
+            const uint32_t *src = o + (uint32_t)(y < ch ? y : oph - 1) * (uint32_t)opw;
+            uint32_t *dst = w->surf + (uint32_t)y * (uint32_t)w->pw, m = src[opw - 1];
+            if (y < ch) memcpy32(dst, src, (size_t)cw);
+            else for (int x = 0; x < cw; x++) dst[x] = m;
+            for (int x = cw; x < w->pw; x++) dst[x] = m;
+        }
+        w->stale = 1;
+    }
+    pmm_free_big(o, opg);
 }
 static void surf_make(wm_win_t *w)
 {
@@ -1250,6 +1316,12 @@ static void wm_paint_title(int i, const wm_win_t *w, int slot)
             int mx = (bx0 + bx1) / 2, my = (by0 + by1) / 2, g = th / 7;
             if (g < 4) g = 4;
             if (part == WMP_MIN) px_line(mx - g, my, mx + g, my, 1, ink, c);
+            else if (part == WMP_MAX && w->mode == WM_MAXED) {       /* v0.9.20.2: "put it back" */
+                int k = g / 2 < 2 ? 2 : g / 2;
+                px_line(mx - g, my - g + k, mx + g - k, my - g + k, 1, ink, c); px_line(mx + g - k, my - g + k, mx + g - k, my + g, 1, ink, c);
+                px_line(mx + g - k, my + g, mx - g, my + g, 1, ink, c); px_line(mx - g, my + g, mx - g, my - g + k, 1, ink, c);
+                px_line(mx - g + k, my - g, mx + g, my - g, 1, ink, c); px_line(mx + g, my - g, mx + g, my + g - k, 1, ink, c);
+            }
             else if (part == WMP_MAX) {
                 px_line(mx - g, my - g, mx + g, my - g, 1, ink, c); px_line(mx + g, my - g, mx + g, my + g, 1, ink, c);
                 px_line(mx + g, my + g, mx - g, my + g, 1, ink, c); px_line(mx - g, my + g, mx - g, my - g, 1, ink, c);
@@ -1917,6 +1989,7 @@ void vga_wm_place(int slot, int vx, int vy, int vw, int vh, int skip,
     if (ph < vh * ch) ph = vh * ch;
     int e = wm_shade_ext(), ox0, oy0, ox1, oy1, vis = !w->min && wm_is_on;
     win_frame(w, &ox0, &oy0, &ox1, &oy1);
+    int opw = w->pw, oph = w->ph;
     int same = w->vx == vx && w->vy == vy && w->vw == vw && w->vh == vh && w->x == x && w->y == y
             && w->mode == mode && w->pw == pw && w->ph == ph && w->cw == cw && w->ch == ch && w->skip == skip;
     int resized = w->pw != pw || w->ph != ph || w->cw != cw || w->ch != ch
@@ -1928,8 +2001,12 @@ void vga_wm_place(int slot, int vx, int vy, int vw, int vh, int skip,
     if (same && (w->surf || !wm_is_on)) return;
     if (resized || !w->surf) {
         win_glyphs(w);
-        if (wm_is_on) surf_make(w);
-        if (w->surf) surf_all(w, wm_painted[slot]);
+        if (wm_is_on && w->own && w->surf && !w->min) surf_keep(w, opw, oph);
+        else {
+            if (wm_is_on) surf_make(w);
+            if (w->surf) surf_all(w, wm_painted[slot]);
+        }
+        if (w->surf) ;
         else for (int k = 0; k < VGA_CELLS_MAX; k++) wm_painted[slot][k] = 0xFFFF;
     }
     wm_rebuild();
@@ -2017,6 +2094,44 @@ void vga_wm_title(int slot, const char *title)
 }
 const char *vga_wm_title_of(int slot){ return vga_wm_is_open(slot) ? wm_w[slot].title : ""; }
 int vga_wm_icon_of(int slot){ return vga_wm_is_open(slot) ? wm_w[slot].icon : wm_icon_find("_app"); }
+
+/* ── v0.9.20.2: for snapping (include/wm.h) ─────────────────────────── */
+void vga_wm_ghost(int slot, int x, int y, int w, int h)
+{
+    int was = wm_gh.on, a = wm_gh.x0, b = wm_gh.y0, c = wm_gh.x1, d = wm_gh.y1;
+    if (!wm_is_on || !TO_MIR) { wm_gh.on = 0; return; }
+    wm_gh.on = w > 0 && h > 0; wm_gh.slot = slot;
+    wm_gh.x0 = x; wm_gh.y0 = y; wm_gh.x1 = x + w; wm_gh.y1 = y + h;
+    wm_gh.r = wm_lite ? 0 : wm_radius();
+    if (!wm_gh.on) { if (was) wm_show(a, b, c, d); return; }
+    if (was) { x = a < x ? a : x; y = b < y ? b : y; if (wm_gh.x1 > c) c = wm_gh.x1; if (wm_gh.y1 > d) d = wm_gh.y1; }
+    else { c = wm_gh.x1; d = wm_gh.y1; }
+    wm_show(x, y, c, d);
+}
+void vga_wm_tile_edges(int slot, int mask){ if (vga_wm_is_open(slot)) wm_w[slot].edges = mask; }
+int vga_wm_btn_at(int slot, int part, int *x0, int *y0, int *x1, int *y1)
+{
+    if (!vga_wm_is_open(slot)) return 0;
+    wm_btn_rect(&wm_w[slot], part, x0, y0, x1, y1);
+    return 1;
+}
+void vga_wm_thumb(int slot, int x, int y, int w, int h, uint32_t bg)
+{
+    if (!vga_wm_is_open(slot) || w < 1 || h < 1) return;
+    const wm_win_t *v = &wm_w[slot];
+    if (!v->surf || v->pw < 1 || v->ph < 1) { px_fill(x, y, w, h, bg); return; }
+    /* four samples a pixel is enough to read as the window */
+    for (int yy = 0; yy < h; yy++) {
+        const uint32_t *r0 = v->surf + (uint32_t)(yy * v->ph / h) * (uint32_t)v->pw;
+        const uint32_t *r1 = v->surf + (uint32_t)((yy * 2 + 1) * v->ph / (h * 2)) * (uint32_t)v->pw;
+        for (int xx = 0; xx < w; xx++) {
+            int a = xx * v->pw / w, b = (xx * 2 + 1) * v->pw / (w * 2);
+            uint32_t p = r0[a], q = r0[b], s = r1[a], t = r1[b];
+            wm_px(x + xx, y + yy,
+                  ((((p & 0xFCFCFCu) >> 2) + ((q & 0xFCFCFCu) >> 2) + ((s & 0xFCFCFCu) >> 2) + ((t & 0xFCFCFCu) >> 2)) & 0xFFFFFFu));
+        }
+    }
+}
 
 void vga_wm_buttons(int slot, int hover, int down)
 {
@@ -2196,6 +2311,24 @@ static int resize_part(const wm_win_t *w, int x, int y)
     return 0;
 }
 
+/* v0.9.20.2: a snapped window's inner edges, where it meets the window
+   beside it: dragging one changes both */
+static int tile_part(const wm_win_t *w, int x, int y)
+{
+    int fx0, fy0, fx1, fy1, g = 5, m = w->edges;
+    if (!m) return 0;
+    win_frame(w, &fx0, &fy0, &fx1, &fy1);
+    if (x < fx0 - g || x >= fx1 + g || y < fy0 - g || y >= fy1 + g) return 0;
+    int n = (m & WMT_N) && y < fy0 + 1, s = (m & WMT_S) && y >= fy1 - 2;
+    int l = (m & WMT_W) && x < fx0 + 1, e = (m & WMT_E) && x >= fx1 - 2;
+    if ((x < fx0 && !l) || (x >= fx1 && !e) || (y < fy0 && !n) || (y >= fy1 && !s)) return 0;
+    if (n && l) return WMP_RS_NW;
+    if (n && e) return WMP_RS_NE;
+    if (s && l) return WMP_RS_SW;
+    if (s && e) return WMP_RS_SE;
+    return n ? WMP_RS_N : s ? WMP_RS_S : l ? WMP_RS_W : e ? WMP_RS_E : 0;
+}
+
 /* What is under a pixel: the slot whose CONTENT is there (0 the desktop),
    or -1 for the window manager's own -- a title bar, an edge, the taskbar,
    the popup -- with *part saying which. A floating window's resize band
@@ -2209,8 +2342,10 @@ int vga_wm_hit(int x, int y, int *slot, int *part)
     for (int j = wm_nL - 1; j > 0; j--) {
         const wm_layer_t *L = &wm_L[j];
         if (in_layer(L, x, y)) break;
-        if (L->type != LT_WIN || wm_w[L->slot].mode != WM_FLOAT) continue;
-        int rp = resize_part(&wm_w[L->slot], x, y);
+        if (L->type != LT_WIN) continue;
+        int md = wm_w[L->slot].mode;
+        if (md != WM_FLOAT && md != WM_TILED) continue;
+        int rp = md == WM_TILED ? tile_part(&wm_w[L->slot], x, y) : resize_part(&wm_w[L->slot], x, y);
         if (rp) { if (slot) *slot = L->slot; if (part) *part = rp; return 0; }
     }
     int i = wm_owner(x, y);
@@ -2224,6 +2359,7 @@ int vga_wm_hit(int x, int y, int *slot, int *part)
         wm_win_t *w = &wm_w[L->slot];
         int cx0, cy0, cx1, cy1, bx0, by0, bx1, by1;
         s = L->slot;
+        if (w->mode == WM_TILED) { int rp = tile_part(w, x, y); if (rp) { p = rp; break; } }
         win_content(w, &cx0, &cy0, &cx1, &cy1);
         if (x >= cx0 && x < cx1 && y >= cy0 && y < cy1) { p = WMP_CONTENT; break; }
         p = WMP_EDGE;
@@ -2389,6 +2525,7 @@ uint32_t *vga_wm_canvas(int *w, int *h)
             if (v->surf) surf_all(v, wm_painted[k]);
         }
         if (!v->surf) return 0;
+        if (v->stale) { v->stale = 0; surf_all(v, wm_painted[k]); }     /* it draws itself anew */
         if (w) *w = v->pw;
         if (h) *h = v->ph;
         return v->surf;

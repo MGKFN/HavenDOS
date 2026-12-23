@@ -61,6 +61,29 @@ void toast_info(const char *m){ (void)m; }
 
 #define WM_HAVE_CHROME
 #include "wm_stubs.inc"          /* v0.9.8: the window manager, off */
+/* v0.9.20.2: what shell/snap.inc draws with; only its rules are tested */
+#include "../include/wm.h"
+void vga_wm_ghost(int s, int x, int y, int w, int h){ (void)s;(void)x;(void)y;(void)w;(void)h; }
+void vga_wm_tile_edges(int s, int m){ (void)s;(void)m; }
+void vga_wm_thumb(int s, int x, int y, int w, int h, uint32_t c){ (void)s;(void)x;(void)y;(void)w;(void)h;(void)c; }
+int  vga_wm_btn_at(int s, int p, int *a, int *b, int *c, int *d){ (void)s;(void)p;(void)a;(void)b;(void)c;(void)d; return 0; }
+void vga_wm_set_menu(int x, int y, int w, int h, wm_paint_fn f){ (void)x;(void)y;(void)w;(void)h;(void)f; }
+void vga_wm_repaint_rect(int a, int b, int c, int d){ (void)a;(void)b;(void)c;(void)d; }
+const char *vga_wm_title_of(int s){ (void)s; return ""; }
+int  vga_wm_icon_of(int s){ (void)s; return 0; }
+int  vga_wm_font_px(void){ return 13; }
+int  vga_wm_lite(void){ return 0; }
+uint32_t wm_rgb(int r){ (void)r; return 0; }
+int  px_icon_size(int w){ return w; }
+void px_icon(int x, int y, int i, int s, uint32_t b){ (void)x;(void)y;(void)i;(void)s;(void)b; }
+int  px_text(int x, int y, const char *s, int p, int b, uint32_t f, uint32_t g, int m){ (void)x;(void)y;(void)s;(void)p;(void)b;(void)f;(void)g;(void)m; return 0; }
+int  px_text_h(int p, int b){ (void)b; return p; }
+void px_fill(int x, int y, int w, int h, uint32_t c){ (void)x;(void)y;(void)w;(void)h;(void)c; }
+void px_round(int x, int y, int w, int h, int r, uint32_t c, uint32_t b){ (void)x;(void)y;(void)w;(void)h;(void)r;(void)c;(void)b; }
+int  keyboard_getchar(void){ return -1; }
+int  keyboard_getchar_raw(void){ return -1; }
+void mouse_repost_at(int e, int x, int y){ (void)e;(void)x;(void)y; }
+uint32_t task_front_seq(int s){ (void)s; return 0; }
 #include "../shell/chrome.c"
 
 static int total, fails;
@@ -192,6 +215,43 @@ int main(void)
         chrome_end();
     }
 
+    head("v0.9.20.2: Windows + an arrow, step by step");
+    {
+        zone_t z = { 0, 0, 0, 0 }, o; int r;
+#define IS(A,B,C,D) (o.x0 == A && o.y0 == B && o.x1 == C && o.y1 == D)
+        r = snap_next(KEY_SNAP_LEFT, 0, 0, &z, 500, 500, &o);
+        ck("a loose window, Left: the left half", r == SNK_ZONE && IS(0, 0, 500, 1000), o.x1); z = o;
+        r = snap_next(KEY_SNAP_UP, 0, 1, &z, 500, 500, &o);
+        ck("then Up: the top left quarter", r == SNK_ZONE && IS(0, 0, 500, 500), o.y1);
+        { zone_t q = o; r = snap_next(KEY_SNAP_UP, 0, 1, &q, 500, 500, &o); ck("then Up: the whole screen", r == SNK_MAX, r);
+          r = snap_next(KEY_SNAP_RIGHT, 0, 1, &q, 500, 500, &o); ck("a quarter, Right: the quarter beside it", r == SNK_ZONE && IS(500, 0, 1000, 500), o.x0);
+          r = snap_next(KEY_SNAP_DOWN, 0, 1, &q, 500, 500, &o); ck("a top quarter, Down: the half again", r == SNK_ZONE && IS(0, 0, 500, 1000), o.y1); }
+        r = snap_next(KEY_SNAP_RIGHT, 0, 1, &z, 500, 500, &o);
+        ck("the left half, Right: a loose window again", r == SNK_FLOAT, r);
+        r = snap_next(KEY_SNAP_LEFT, 0, 1, &z, 500, 500, &o);
+        ck("the left half, Left: round to the right half", r == SNK_ZONE && IS(500, 0, 1000, 1000), o.x0);
+        r = snap_next(KEY_SNAP_DOWN, 0, 1, &z, 500, 500, &o);
+        ck("the left half, Down: the bottom left quarter", r == SNK_ZONE && IS(0, 500, 500, 1000), o.y0); z = o;
+        r = snap_next(KEY_SNAP_DOWN, 0, 1, &z, 500, 500, &o);
+        ck("a bottom quarter, Down: minimised", r == SNK_MIN, r);
+        ck("maximised, Down: put back", snap_next(KEY_SNAP_DOWN, 1, 0, &z, 500, 500, &o) == SNK_UNMAX, 0);
+        ck("maximised, Up: nothing", snap_next(KEY_SNAP_UP, 1, 0, &z, 500, 500, &o) == SNK_NONE, 0);
+        ck("a loose window, Down: minimised", snap_next(KEY_SNAP_DOWN, 0, 0, &z, 500, 500, &o) == SNK_MIN, 0);
+        r = snap_next(KEY_SNAP_RIGHT, 0, 0, &z, 620, 500, &o);
+        ck("beside a window that has 62 %, Right takes the other 38 %", r == SNK_ZONE && IS(620, 0, 1000, 1000), o.x0);
+        r = snap_next(KEY_SNAP_LEFT, 1, 1, &z, 500, 500, &o);
+        ck("maximised over a snap, Left: the left half", r == SNK_ZONE && IS(0, 0, 500, 1000), o.x1);
+        int cover = 0;
+        for(int l = 0; l < (int)(sizeof LAYOUTS / sizeof LAYOUTS[0]); l++){
+            long area = 0; int meet = 0;
+            for(int a = 0; a < LAYOUTS[l].n; a++){
+                const zone_t *p = &LAYOUTS[l].z[a]; area += (long)(p->x1 - p->x0) * (p->y1 - p->y0);
+                for(int b = a + 1; b < LAYOUTS[l].n; b++) meet += zone_meet(p, &LAYOUTS[l].z[b]);
+            }
+            cover += area == 1000000 && !meet;
+        }
+        ck("every layout fills the screen, no two of its places overlapping", cover == 6, cover);
+    }
     printf("%d/%d passed\n", total - fails, total);
     return fails ? 1 : 0;
 }

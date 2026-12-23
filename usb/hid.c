@@ -221,6 +221,11 @@ static void keyboard_report(hid_t *h, const uint8_t *r)
         if (r[0] & MOD_GUI) {                  /* Windows + a key */
             gui_used = 1;
             if (u == 0x0F) keyboard_inject(KEY_LOCK);   /* L */
+            else if (u == 0x50) keyboard_inject(KEY_SNAP_LEFT);     /* v0.9.20.2 */
+            else if (u == 0x4F) keyboard_inject(KEY_SNAP_RIGHT);
+            else if (u == 0x52) keyboard_inject(KEY_SNAP_UP);
+            else if (u == 0x51) keyboard_inject(KEY_SNAP_DOWN);
+            else if (u == 0x1D) keyboard_inject(KEY_SNAP_MENU);     /* Z */
             continue;
         }
         if (u == 0x2B && (r[0] & 0x44)) {      /* Alt+Tab         */

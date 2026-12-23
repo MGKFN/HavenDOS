@@ -67,10 +67,11 @@ extern int      chrome_take_close(void);
 #define RETRO_DIR   "RETRO"
 
 /* `retro <file>` hands the desktop a path before opening the app */
-static char g_next[64];
+#include "../include/fmpath.h"
+static char g_next[FM_PATH];
 void retro_set_next(const char *path){
     int i = 0;
-    while(path && path[i] && i < 63){ g_next[i] = path[i]; i++; }
+    while(path && path[i] && i < FM_PATH - 1){ g_next[i] = path[i]; i++; }
     g_next[i] = 0;
 }
 
@@ -758,7 +759,7 @@ static void app_retro_px(void){
     pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
     int sel = 0, top = 0;
     if(g_next[0]){
-        char path[64];
+        char path[FM_PATH];
         strcpy(path, g_next); g_next[0] = 0;
         run_file(path);
         return;
@@ -815,7 +816,7 @@ static void app_retro_px(void){
 static void app_retro_body(void){
     int sel = 0, top = 0;
     if(g_next[0]){
-        char path[64];
+        char path[FM_PATH];
         strcpy(path, g_next); g_next[0] = 0;
         run_file(path);
         return;

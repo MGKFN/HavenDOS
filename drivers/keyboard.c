@@ -112,6 +112,12 @@ static void process_sc(uint8_t sc){
     if(!(e0 && (sc==0x2A || sc==0x36))) kbd_raw_put(sc | (e0 ? 0x80 : 0), !rel);
     if(e0){
         e0=0;   /* always clear - even if we don't handle this e0 sequence */
+        /* v0.9.20.2: Windows + an arrow snaps the window in front */
+        if(gui_down && !rel && (sc==0x4B || sc==0x4D || sc==0x48 || sc==0x50)){
+            gui_used=1;
+            push_key(sc==0x4B ? KEY_SNAP_LEFT : sc==0x4D ? KEY_SNAP_RIGHT : sc==0x48 ? KEY_SNAP_UP : KEY_SNAP_DOWN);
+            return;
+        }
         if(!rel){
             switch(sc){
                 case 0x48: push_key(0x148); return; /* Up    (ext) */
@@ -154,6 +160,7 @@ static void process_sc(uint8_t sc){
     if(gui_down && !rel && sc!=0x2A && sc!=0x36 && sc!=0x1D && sc!=0x38){
         gui_used=1;
         if(sc==0x26) push_key(KEY_LOCK);
+        else if(sc==0x2C) push_key(KEY_SNAP_MENU);     /* v0.9.20.2: Z */
         return;
     }
     /* Track left/right shift separately - explicit set/clear */

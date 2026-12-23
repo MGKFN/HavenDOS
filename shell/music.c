@@ -37,11 +37,12 @@ extern void  kpoll_sleep_ms(uint32_t ms);
 extern void  cfg_save(void);
 
 #define LIB_MAX PLAYER_QMAX
-static char  g_lib[LIB_MAX][128];
+#include "../include/fmpath.h"
+static char  g_lib[LIB_MAX][FM_PATH];
 static char  g_row[LIB_MAX][96];
 static const char *g_items[LIB_MAX];
 static int   g_n, g_scanned;
-static char  g_open[128];              /* a file to play when the window opens */
+static char  g_open[FM_PATH];              /* a file to play when the window opens */
 
 void music_set_open(const char *path)
 {
@@ -51,7 +52,7 @@ void music_set_open(const char *path)
 
 /* ── the library ─────────────────────────────────────────────────── */
 #define DIRS_MAX 24
-static char  g_dirs[DIRS_MAX][128];
+static char  g_dirs[DIRS_MAX][FM_PATH];
 static int   g_nd;
 static const char *g_scan_at;
 
@@ -59,10 +60,10 @@ static void scan_cb(const char *name, int isdir, uint32_t size)
 {
     (void)size;
     if (!name[0] || name[0] == '.') return;
-    char p[128];
-    if (g_scan_at[0]) { strncpy(p, g_scan_at, 100); p[100] = 0; strcat(p, "/"); }
+    char p[FM_PATH];
+    if (g_scan_at[0]) { strncpy(p, g_scan_at, FM_PATH - 2); p[FM_PATH - 2] = 0; strcat(p, "/"); }
     else p[0] = 0;
-    strncat(p, name, 127 - strlen(p));
+    strncat(p, name, FM_PATH - 1 - strlen(p));
     if (isdir) {
         /* not the system's own folders */
         if (!strcmp(name, "TRASH") || !strcmp(name, "BOOT") || !strcmp(name, "EFI")
@@ -84,7 +85,7 @@ static void walk(const char *dir, int depth)
     int last = g_nd;
     if (depth >= 4) { g_nd = first; return; }
     /* the folders found here, copied out: the walk below reuses g_dirs */
-    static char sub[4][DIRS_MAX][128];
+    static char sub[4][DIRS_MAX][FM_PATH];
     int ns = 0;
     for (int i = first; i < last && ns < DIRS_MAX; i++) strcpy(sub[depth][ns++], g_dirs[i]);
     g_nd = first;

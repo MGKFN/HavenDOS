@@ -91,7 +91,7 @@ extern void fat32_sys_end(void);
    written showed nothing. Called with the system volume's turn held. */
 static void f32_make_parents(const char *path)
 {
-    char buf[128];
+    char buf[256];
     int i;
     for (i = 0; path[i] && i < (int)sizeof buf - 1; i++) {
         buf[i] = path[i];

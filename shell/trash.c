@@ -36,7 +36,8 @@ extern int   chrome_take_close(void) __attribute__((weak));
 #define TR_MAX   128
 #define TR_BIG   (8u * 1024u * 1024u)
 
-typedef struct { char name[16]; char from[128]; uint32_t size; } tr_item_t;
+#include "../include/fmpath.h"
+typedef struct { char name[16]; char from[FM_PATH]; uint32_t size; } tr_item_t;
 static tr_item_t g_it[TR_MAX];
 static int g_n;
 
@@ -57,7 +58,7 @@ static uint32_t file_size(const char *dir, const char *name)
 
 static void index_load(void)
 {
-    static char buf[TR_MAX * 150];
+    static char buf[TR_MAX * (FM_PATH + 18)];
     g_n = 0;
     int n = vfs_read(TR_INDEX, buf, sizeof buf - 1);
     if (n <= 0) return;
@@ -85,7 +86,7 @@ static void index_load(void)
 
 static void index_save(void)
 {
-    static char buf[TR_MAX * 150];
+    static char buf[TR_MAX * (FM_PATH + 18)];
     int o = 0;
     for (int i = 0; i < g_n; i++) {
         int a = (int)strlen(g_it[i].name), b = (int)strlen(g_it[i].from);
@@ -109,7 +110,7 @@ static int move_file(const char *from, const char *to, const char **why)
     if (vfs_exists(to) && !vfs_exists(from)) return 1;
     if (vfs_exists(to)) { *why = "it was copied, but the original would not go"; return 0; }
     /* the size, from the folder listing */
-    char dir[128]; const char *base = from;
+    char dir[FM_PATH]; const char *base = from;
     for (const char *p = from; *p; p++) if (*p == '/') base = p + 1;
     int dl = (int)(base - from) - 1; if (dl < 0) dl = 0;
     memcpy(dir, from, (size_t)dl); dir[dl] = 0;
@@ -188,7 +189,7 @@ static int restore_at(int i, const char **why)
     char from[40]; strcpy(from, TR_DIR "/"); strcat(from, g_it[i].name);
     if (vfs_exists(g_it[i].from)) { *why = "something with that name is back in its place"; return 0; }
     /* its folder may have gone meanwhile */
-    char dir[128]; strncpy(dir, g_it[i].from, sizeof dir - 1); dir[sizeof dir - 1] = 0;
+    char dir[FM_PATH]; strncpy(dir, g_it[i].from, sizeof dir - 1); dir[sizeof dir - 1] = 0;
     char *slash = 0; for (char *p = dir; *p; p++) if (*p == '/') slash = p;
     if (slash && slash != dir) { *slash = 0; if (!vfs_exists(dir)) vfs_mkdir(dir); }
     if (!move_file(from, g_it[i].from, why)) return 0;
@@ -232,7 +233,7 @@ void app_trash(void)
     pxui_end();
     index_load();
     int sel = 0, top = 0;
-    static char rows[TR_MAX][180];
+    static char rows[TR_MAX][FM_PATH + 24];
     static const char *items[TR_MAX];
     for (;;) {
         if (!pxui_begin()) break;
@@ -270,7 +271,7 @@ void app_trash(void)
         if (sel >= g_n) sel = g_n ? g_n - 1 : 0;
         const char *why = "";
         if (act == 1 && g_n) {
-            char from[128]; strcpy(from, g_it[sel].from);
+            char from[FM_PATH]; strcpy(from, g_it[sel].from);
             if (restore_at(sel, &why)) {
                 char m[160]; strcpy(m, "Restored "); strncat(m, from, 140); toast_info(m);
             } else {

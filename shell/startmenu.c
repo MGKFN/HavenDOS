@@ -183,7 +183,7 @@ static void remember(const char *id);
 #define V_SET  1000
 #define V_FILE 2000
 extern void settings_next(const char *section);
-extern int  desktop_find_files(const char *q, char (*out)[64], int max);
+extern int  desktop_find_files(const char *q, char (*out)[224], int max);   /* FM_PATH */
 extern int  desktop_open_path(const char *path);
 static const struct { const char *words, *sect, *label; } g_setq[] = {
     { "wifi wi-fi wireless internet hotspot ssid",                 "wifi",       "Wi-Fi" },
@@ -224,7 +224,8 @@ static const struct { const char *id, *words; } g_appq[] = {
     { "events",   "boot log dmesg errors problems sign-ins login audit viewer" },
     { "disk",     "disk info storage partitions drive usb stick ssd nvme" },
 };
-static char g_fres[8][64]; static int g_nf;
+#include "../include/fmpath.h"
+static char g_fres[8][FM_PATH]; static int g_nf;
 static char g_fq[32]; static uint32_t g_fwant;   /* the query the files are for; when it was typed */
 extern uint32_t get_ticks(void);
 static const char *app_words(const char *id)

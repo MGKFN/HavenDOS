@@ -86,6 +86,14 @@
 #define KEY_TASKSW      0x1E0
 #define KEY_TASKSW_BACK 0x1E1
 #define KEY_LOCK        0x1E2   /* v0.9.19.2: Windows+L locks the screen */
+/* v0.9.20.2: Windows + an arrow snaps the window in front, Windows+Z
+   shows the layouts (shell/snap.inc takes them) */
+#define KEY_SNAP_LEFT   0x1E3
+#define KEY_SNAP_RIGHT  0x1E4
+#define KEY_SNAP_UP     0x1E5
+#define KEY_SNAP_DOWN   0x1E6
+#define KEY_SNAP_MENU   0x1E7
+#define KEY_IS_SNAP(k)  ((k) >= KEY_SNAP_LEFT && (k) <= KEY_SNAP_MENU)
 
 /* v0.9.13: keyboard_mods() -- what is held now */
 #define KMOD_SHIFT 1

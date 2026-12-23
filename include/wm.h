@@ -85,6 +85,19 @@ const char *vga_wm_title_of(int slot);
 int  vga_wm_icon_of(int slot);
 int  vga_wm_bar_rows(void);          /* v0.9.15: the grid rows the taskbar covers */
 void vga_wm_buttons(int slot, int hover, int down);
+/* v0.9.20.2: snapping (shell/snap.inc). The ghost is a see-through
+   rectangle over the screen and under window `slot`: where a dragged
+   window will land. w 0 takes it off. */
+void vga_wm_ghost(int slot, int x, int y, int w, int h);
+#define WMT_N 1
+#define WMT_S 2
+#define WMT_W 4
+#define WMT_E 8
+void vga_wm_tile_edges(int slot, int mask);     /* the edges a snapped window is resized by */
+/* in a paint callback: window `slot` in small */
+void vga_wm_thumb(int slot, int x, int y, int w, int h, uint32_t bg);
+/* where a title bar button is on the screen; 0 if the window is not open */
+int  vga_wm_btn_at(int slot, int part, int *x0, int *y0, int *x1, int *y1);
 void vga_wm_solo(int on);
 int  vga_wm_solo_on(void);
 void vga_wm_full(int slot, int on);

@@ -136,6 +136,7 @@ int chrome_hit(const ch_layout_t *L, int pw, int x, int y, int *chip)
 }
 
 /* ── per task ────────────────────────────────────────────────────────── */
+typedef struct { int16_t x0, y0, x1, y1; } zone_t;   /* v0.9.20.2: thousandths of the space above the taskbar */
 typedef struct {
     uint32_t    id;
     int         on, boxed, full;
@@ -152,7 +153,9 @@ typedef struct {
     int         zoom, gw, gh;   /* the grid a zooming app keeps            */
     int         vx0, vy0;       /* where its viewport sits in its console  */
     int         has_rect, rx, ry, rw, rh;   /* floating: content, px      */
-    int         snap;           /* 1 left half, 2 right half               */
+    int         snap;           /* v0.9.20.2: snapped, to the zone z       */
+    zone_t      z;
+    int         resync;         /* given another place while it was behind */
     int         skip;           /* rows of its own header not shown        */
     int         lw, lh;         /* the size the app last laid out for      */
     int         lpw, lph;       /* v0.9.10: ... in pixels, for a pixel app */
@@ -386,9 +389,11 @@ static void wm_sync(ch_task_t *t)
     if(t->solo){ x = 0; y = 0; pw = vga_screen_w(); ph = vga_screen_h(); mode = WM_FULL; }
     else if(t->maxed){ x = x0; y = y0 + th; pw = x1 - x0; ph = y1 - y0 - th; mode = WM_MAXED; }
     else if(t->snap){
-        int half = (x1 - x0) / 2;
-        x = t->snap == 1 ? x0 : x0 + half; y = y0 + th;
-        pw = t->snap == 1 ? half : x1 - x0 - half; ph = y1 - y0 - th; mode = WM_TILED;
+        int W = x1 - x0, H = y1 - y0;
+        x = x0 + W * t->z.x0 / 1000; y = y0 + H * t->z.y0 / 1000 + th;
+        pw = x0 + W * t->z.x1 / 1000 - x; ph = y0 + H * t->z.y1 / 1000 - y; mode = WM_TILED;
+        vga_wm_tile_edges(s, (t->z.y0 > 0 ? WMT_N : 0) | (t->z.y1 < 1000 ? WMT_S : 0)
+                           | (t->z.x0 > 0 ? WMT_W : 0) | (t->z.x1 < 1000 ? WMT_E : 0));
     } else { x = t->rx; y = t->ry; pw = t->rw; ph = t->rh; mode = WM_FLOAT; }
     wm_cells_for(t, pw, ph, &vw, &vh, &cw, &ch);
     /* the app's console: its viewport is the grid the window shows */
@@ -567,7 +572,7 @@ int chrome_begin_ex(const char *name, int boxed, int flags)
     if(!t || !task_ready()) return 0;
     t->on = 1; t->boxed = boxed; t->full = 0; t->name = name;
     t->moved = 0; t->solo = 0; t->maxed = 0;
-    t->flags = flags; t->has_rect = 0; t->snap = 0; t->skip = 0; t->lw = t->lh = 0;
+    t->flags = flags; t->has_rect = 0; t->snap = 0; t->resync = 0; t->skip = 0; t->lw = t->lh = 0;
     t->zoom = 0; t->vx0 = t->vy0 = 0; t->click_t = 0; t->lpw = t->lph = 0;
     if(wm_managed()){                       /* v0.9.8: a window of pixels */
         extern const char *desktop_app_icon_id(const char *name);
@@ -702,7 +707,7 @@ int chrome_hook(int key)
           return -1;
       }
       if(classic_stage_on && classic_stage_on()){
-          if(key == KEY_SUPER || key == KEY_FULLSCREEN) return -1;
+          if(key == KEY_SUPER || key == KEY_FULLSCREEN || KEY_IS_SNAP(key)) return -1;
           if(key != -1){ g_close_req = 0; return key; }
           key = classic_stage_poll();
           if(key == 27) g_close_req = 1;
@@ -711,6 +716,7 @@ int chrome_hook(int key)
 
     if(vga_wm_on() && !(t && t->on && task_current() == 0)) return wm_hook(t, key);   /* v0.9.8 */
 
+    if(KEY_IS_SNAP(key)) return -1;
     if(!t || !t->on){ return key; }
     if(key == KEY_FULLSCREEN){
         ptr_hide();
@@ -789,7 +795,8 @@ extern void appptr_letgo(void) __attribute__((weak));     /* v0.9.20.2 */
 extern int  appptr_kind(void)  __attribute__((weak));
 int  wm_busy_now(void){ return g_wm_modal; }
 void wm_busy(int on){ if(on && appptr_letgo) appptr_letgo(); g_wm_modal += on ? 1 : -1; if(g_wm_modal < 0) g_wm_modal = 0; }
-static int g_hov_slot = -1, g_hov_part;
+static int g_hov_slot = -1, g_hov_part, g_hov_done;
+static uint32_t g_hov_t;
 static uint32_t g_bar_sig, g_bar_next;
 
 void wm_pointer_update(void)
@@ -825,40 +832,8 @@ static void wm_unstick(ch_task_t *t, int s, int px)
     t->maxed = 0; t->snap = 0;
     t->rx = px - t->rw * frac / 1000;
     if(t->rx < 0) t->rx = 0;
+    t->ry = y;                        /* v0.9.20.2: its title bar stays under the pointer */
     wm_sync(t);
-}
-
-/* Drag window s by its title bar until the button comes up. Let go at
-   the left or right edge of the screen and it takes that half; at the
-   top, it is maximised. */
-static void wm_drag(ch_task_t *t, int s, int px0, int py0)
-{
-    int wx, wy, ww, wh, x, y, nx, ny, lx, ly, edge = 0;
-    int sw = vga_screen_w(), sh = vga_screen_h(), th = vga_wm_title_h(), bh = vga_wm_bar_h();
-    int rx0, rx1, gx, gy0;
-    vga_wm_reach(&rx0, &rx1);
-    vga_mouse_px(0, 0, 0, 0, &gx, &gy0);
-    wm_unstick(t, s, px0);
-    vga_wm_get(s, &wx, &wy, &ww, &wh);
-    lx = wx; ly = wy;
-    vga_pointer_kind(PTR_ARROW);
-    while(mouse_buttons_raw() & 1){
-        mouse_get_px(&x, &y);
-        nx = wx + (x - px0); ny = wy + (y - py0);
-        /* the title bar stays reachable: on the screen, above the bar */
-        if(ny < th) ny = th;
-        if(ny > sh - bh - 4) ny = sh - bh - 4;
-        if(nx > sw - 3 * th) nx = sw - 3 * th;
-        if(nx + ww < 3 * th) nx = 3 * th - ww;
-        if(nx != lx || ny != ly){ vga_wm_move(s, nx, ny); lx = nx; ly = ny; }
-        edge = x <= rx0 + 1 ? 1 : x >= rx1 - 2 ? 2 : y <= gy0 + 1 ? 3 : 0;
-        wm_pointer_update();
-        kpoll_sleep_ms(10);
-    }
-    t->moved = 1; t->wx = lx; t->wy = ly;
-    t->rx = lx; t->ry = ly;
-    if(edge == 3){ t->maxed = 1; wm_sync(t); vga_wm_repaint_bar(); }
-    else if(edge){ t->snap = edge; wm_sync(t); }
 }
 
 /* Resize window s from an edge or a corner until the button comes up.
@@ -925,6 +900,8 @@ static void wm_resize(ch_task_t *t, int s, int part, int px0, int py0)
     }
     t->moved = 1;
 }
+
+#include "snap.inc"
 
 static void wm_taskbar_click(int x, int y)
 {
@@ -1002,7 +979,9 @@ static int wm_hook(ch_task_t *t, int key)
     if(key == KEY_SUPER){ startmenu_run(); return -1; }
     if(key == KEY_LOCK){ extern void desktop_lock_screen(void) __attribute__((weak)); if(desktop_lock_screen) desktop_lock_screen(); return -1; }   /* v0.9.19.2: Windows+L */   /* it guards itself (wm_busy) */
     if(key == KEY_FULLSCREEN && t && t->on){ toggle_full(t); return -1; }
+    if(KEY_IS_SNAP(key)){ snap_key(t, key); return -1; }                       /* v0.9.20.2: Windows + an arrow */
     if(key != -1){ g_close_req = 0; return key; }
+    if((g_after || (t && t->resync)) && task_current() == task_front() && snap_step(t)) return -1;
     if(!mouse_is_ready()) return -1;
     g_wm_busy = 1;
     wm_pointer_update();
@@ -1027,6 +1006,14 @@ static int wm_hook(ch_task_t *t, int key)
             if(g_hov_slot > 0 && g_hov_slot != hs) vga_wm_buttons(g_hov_slot, 0, 0);
             if(hs > 0) vga_wm_buttons(hs, hp, 0);
             g_hov_slot = hs; g_hov_part = hp;
+            g_hov_t = get_ticks(); g_hov_done = 0;
+        }
+        /* v0.9.20.2: held over the maximise button, the layouts */
+        if(hp == WMP_MAX && !g_hov_done && hs == task_current() && hs == task_front() && t && t->on
+           && get_ticks() - g_hov_t > 45u && !(mouse_buttons_raw() & 1)){
+            g_hov_done = 1; g_wm_busy = 0;
+            layouts_run(t, 1);
+            return -1;
         }
     }
     if(part == WMP_BAR) { if(taskbar_hover(x, y)) vga_wm_repaint_bar(); }
@@ -1047,8 +1034,18 @@ static int wm_hook(ch_task_t *t, int key)
     if(WMP_IS_RESIZE(part)){
         /* v0.9.9: an edge or a corner -- of the window in front; another
            window's comes forward first, and the next press resizes it */
+        if(s != task_current() && t && t->on && t->snap && !t->maxed && ct(s) && g_t[s].snap){
+            /* v0.9.20.2: the line between two snapped windows is both's: the
+               one in front is resized from its own side of it */
+            const zone_t *a = &t->z, *b = &g_t[s].z;
+            if((part == WMP_RS_W && a->x1 == b->x0) || (part == WMP_RS_E && a->x0 == b->x1)) part = part == WMP_RS_W ? WMP_RS_E : WMP_RS_W, s = task_current();
+            else if((part == WMP_RS_N && a->y1 == b->y0) || (part == WMP_RS_S && a->y0 == b->y1)) part = part == WMP_RS_N ? WMP_RS_S : WMP_RS_N, s = task_current();
+        }
         if(s != task_current()){ wm_bring(s); return -1; }
-        if(t && t->on && !t->solo && !t->maxed && !t->snap) wm_resize(t, s, part, x, y);
+        if(t && t->on && !t->solo && !t->maxed){
+            if(t->snap) wm_split_drag(t, s, part, x, y);
+            else wm_resize(t, s, part, x, y);
+        }
         vga_pointer_kind(PTR_ARROW);
         return -1;
     }
@@ -1061,8 +1058,7 @@ static int wm_hook(ch_task_t *t, int key)
             uint32_t now = get_ticks();
             if(t->click_t && now - t->click_t < 40u){
                 t->click_t = 0;
-                if(t->snap){ t->snap = 0; t->maxed = 0; }
-                else t->maxed = !t->maxed;
+                t->maxed = !t->maxed;            /* v0.9.20.2: a snapped one too, and back to its place */
                 wm_sync(t); vga_wm_repaint_bar();
                 break;
             }
@@ -1080,9 +1076,9 @@ static int wm_hook(ch_task_t *t, int key)
            taskbar stay. Full screen is F11 or Alt+Enter. */
         if(s != task_current()){ wm_bring(s); break; }
         if(t && t->on){
-            /* v0.9.9: any window -- a snapped one comes back first */
-            if(t->snap){ t->snap = 0; t->maxed = 0; }
-            else t->maxed = !t->maxed;
+            /* v0.9.20.2: a snapped one fills the screen, and goes back to
+               its place (it became a loose window until now) */
+            t->maxed = !t->maxed;
             wm_sync(t); vga_wm_repaint_bar();
         }
         break;

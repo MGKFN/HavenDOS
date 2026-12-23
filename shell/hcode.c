@@ -134,6 +134,7 @@ static void glyph(int x, int y, unsigned char c, uint32_t fg, int clipx1)
 
 /* ═══ themes ═══════════════════════════════════════════════════════ */
 
+#include "../include/fmpath.h"
 typedef struct {
     const char *name;
     uint32_t bg, gutter, gutter_fg, cur_line, sel, side, side_fg, tab, tab_on, tab_fg,
@@ -175,7 +176,7 @@ typedef struct { int ins; int r, c; char *txt; int len; int group; } undo_t;
 static const char *LANG_NAME[] = { "Plain Text", "C", "Python", "Assembly", "JSON", "Markdown", "Makefile", "H" };
 
 typedef struct {
-    char    path[160];
+    char    path[FM_PATH];
     char    name[48];
     int     lang;
     line_t *L; int nl, capl;
@@ -504,7 +505,7 @@ static void toast_msg(const char *s);
 /* 1 it has a path now, 0 cancelled or refused */
 static int doc_name_it(doc_t *d)
 {
-    char nm[48] = "", p[160];
+    char nm[48] = "", p[FM_PATH];
     for (;;) {
         if (!pxui_prompt("Save", "A name for this page, in your home folder", nm, sizeof nm, 0)) return 0;
         if (!nm[0]) return 0;
@@ -1390,7 +1391,7 @@ static void run_current(void)
     python_set_output(out_hook);
     {   /* from the top of the disk: Python resolves a bare path against the
            Terminal's folder (make_path), and "/" means the top */
-        char abs[170]; abs[0] = 0;
+        char abs[FM_PATH + 4]; abs[0] = 0;
         if (d->path[0] != '/') strcpy(abs, "/");
         strncat(abs, d->path, sizeof abs - 2);
         python_main(abs);
@@ -1486,7 +1487,7 @@ static void home_dir(char *out)
 /* v0.9.20: the same file as bytes, and back */
 static void hex_toggle(doc_t *d)
 {
-    char p[160];
+    char p[FM_PATH];
     if (!d->path[0] || d->dirty) { say("save it first: the bytes are the file's"); return; }
     strcpy(p, d->path);
     int hex = !d->hex;
@@ -1744,7 +1745,7 @@ static int overlay_key(int key, int mods)
             g_mode = MODE_EDIT;
         } else if (g_mode == MODE_NEWFILE) {
             if (g_q[0]) {
-                char p[160]; strcpy(p, g_root);
+                char p[FM_PATH]; strcpy(p, g_root);
                 if (p[0] && p[strlen(p) - 1] != '/') strcat(p, "/");
                 strncat(p, g_q, 100);
                 if (!vfs_exists(p)) vfs_write(p, "", 0);
@@ -1907,7 +1908,7 @@ static void mouse(const pxui_in_t *in, int mods)
 
 /* ═══ the app ══════════════════════════════════════════════════════ */
 
-static char g_open_arg[160];
+static char g_open_arg[FM_PATH];
 void hcode_open_hex(void) { g_open_hex = 1; }        /* the next file, as bytes */
 void hcode_set_open(const char *path) { strncpy(g_open_arg, path ? path : "", sizeof g_open_arg - 1); }
 

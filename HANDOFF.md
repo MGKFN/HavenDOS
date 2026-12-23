@@ -1,9 +1,24 @@
 # HavenDOS — handoff, 23 December 2026
 
-Current release: **v0.9.20.1** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.20.2** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.20.1 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.20.2 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
+
+## v0.9.20.2, games and the SDK (23 Dec 2026)
+
+- apps/castle3d: Wolf4SDL (GPL) in C++ on a small stand-in for SDL
+  (src/haven_sdl.cpp). Our own game data, *.hvn, is made by
+  src/art/make_data.py (models.py draws the robots, floors.py the maps and
+  checks that each can be finished). haven_data.cpp takes the original's
+  files from a .w3d (a .zip). WL1's files are NOT in it: no proof was found
+  that they may be shared. Edits to the engine are marked HAVENDOS.
+- apps/gbplayer: Peanut-GB and minigb_apu, four free games (credits.txt).
+- SDK: C++ (hvbuild.py for_cxx(), include/cxx, lib/cxx.c, constructors in
+  crt0.c), lib/posix.c. HAVEN_ABI 2: hvbuild.py stamps an app with the lowest
+  table it needs (HV_NEEDS in sdk/lib). The pointer: shell/appptr.c.
+- Tests: harness/pointer_09202.py, castle3d_09202.py, gbplayer_09202.py.
+- Next (0.9.20.3): ClassiCube on kernel/gl.c.
 
 ## v0.9.20.2, Bluetooth mice and keyboards (23 Dec 2026)
 

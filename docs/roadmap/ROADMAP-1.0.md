@@ -107,7 +107,7 @@ same file.
 
 ## 0.9.21: Haven Office and apps
 
-*2 Feb 2027 – 14 Feb 2027.* An office suite for daily work, a video player, and the small apps a laptop is expected to have.
+*2 Feb 2027 – 14 Feb 2027.* An office suite for daily work, a video player, and the small apps a laptop is expected to have. Writer and Sheets came early, as downloads in 0.9.20.2.
 
 - **Haven Write.** Documents with headings, bold/italic/underline, lists, alignment, images; save as .hdoc, export .txt, .html and .pdf.
 - **Haven Sheets.** A grid with formulas (SUM, AVERAGE, MIN, MAX, IF, COUNT, cell ranges), number formats, sort; open and save .csv.

@@ -8,9 +8,11 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. Since 14 December 2026 every release is published as Stable, so the newest one is always "Latest" on the releases page.
 
-## Current version: 0.9.20.1 "Dionysus": real downloads, an SDK and DOOM
+## Current version: 0.9.20.2 "Dionysus": the big one
 
-The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitaire, Sudoku and more, installed with one click or with `app install <name>`. Package Manager is gone, and what it "installed" is a real download now. The Start menu went from more than 50 apps to 36, the taskbar has a search box and separate Bluetooth, Wi-Fi, sound and battery panels, and every icon is new. The release ISO starts the 64-bit kernel on a PC that can run it. See [the changelog](changelogs/CHANGELOG-v0.9.20.md).
+Updates, app downloads, Wi-Fi and Bluetooth run in the background, so you can do something else meanwhile. HavenDOS draws 3D by itself, pairs with Bluetooth mice and keyboards, snaps windows like Windows does, and has new glass icons. New downloads: Writer and Sheets, which open and save Word and Excel files, Castle 3D (Wolfenstein 3D's engine) and GB Player for Game Boy games. See [the changelog](changelogs/CHANGELOG-v0.9.20.2.md).
+
+The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitaire, Sudoku and more, installed with one click or with `app install <name>`. Package Manager is gone, and what it "installed" is a real download now. The Start menu went from more than 50 apps to 36, the taskbar has a search box and separate Bluetooth, Wi-Fi, sound and battery panels, and every icon is new. The release ISO starts the 64-bit kernel on a PC that can run it. See [the changelog of 0.9.20](changelogs/CHANGELOG-v0.9.20.md).
 
 **Make your own app.** In Python, or in C with [the HavenDOS SDK](sdk/README.md) on Windows, Linux or macOS. Send it in as a pull request to [`apps/`](apps/README.md); the catalogue is signed like updates.
 
@@ -19,6 +21,7 @@ The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitair
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
 
+- **0.9.20.2.** The big one, see above. [Changelog](changelogs/CHANGELOG-v0.9.20.2.md).
 - **0.9.20.1.** Repairs: a missed disk read at the start no longer brings up first-time setup, degree signs in Convert, the installer opened from the desktop, and the 64-bit crash screen. [Changelog](changelogs/CHANGELOG-v0.9.20.1.md).
 
 The 0.9.19 line, most recent first:
@@ -88,7 +91,7 @@ Every release has its full changelog in [`changelogs/`](changelogs/).
 - **Input:** PS/2 and USB keyboards and mice with the scroll wheel; an I2C-HID trackpad driver. The mouse works in every app.
 - **Network:** Wi-Fi with WPA2 on the MediaTek MT7902 and the Realtek RTL8821CU, RTL8139, e1000 and iPhone USB tethering; DHCP, DNS, TCP with retransmission, HTTP, WebSocket, TLS 1.2.
 - **Sound:** Intel HD Audio and USB headsets, a mixer, MP3 and WAV, audio CDs, internet radio.
-- **Bluetooth:** the MT7902's Bluetooth: firmware, start and scan. Pairing, mice, keyboards and headphones are next.
+- **Bluetooth:** the MT7902's Bluetooth: firmware, scan, and pairing with mice and keyboards (new in 0.9.20.2, not tested on the HP yet). Headphones are next.
 - **Cryptography, in-kernel:** big-number arithmetic with Montgomery reduction, RSA-2048 key generation, SHA-256, AES-128-CBC, X.509 v3 and DER, PKCS#1 v1.5.
 - **Desktop:** a pixel desktop with windows, a Start menu, and a taskbar with search, Bluetooth, Wi-Fi, sound and battery; a file manager, editor, Haven Code, calculator, calendar, clock, Music with internet radio, Discord, Python, Settings, a System app, games (Minefield, Tetris, 2048, Breakout and more), Retro PC, a manual and a guide. User accounts and twenty themes.
 
@@ -123,7 +126,7 @@ Tested on an HP laptop with an Intel Alder Lake CPU, NVMe SSD and xHCI USB, and 
 | iPhone USB tethering | **Working** since 0.8.9.9; stopped getting an address on 20 Dec, and 0.9.18.9's fix is to be confirmed |
 | iPhone pairing | Stages 1 and 2 working; stage 3 pairs, and the TLS session after it is refused by the phone (not needed for tethering) |
 | Battery, charger and lid | Battery shown since 0.9.18.3; sleep and wake to be confirmed |
-| Bluetooth | Firmware and scan (step 1 of 4) |
+| Bluetooth | Firmware and scan work; mice and keyboards new in 0.9.20.2, not tested on it yet |
 | 64-bit | Installed on the HP and in daily use, with Wi-Fi and sound |
 
 | On a friend's desktop | Status |
@@ -220,7 +223,7 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 | 0.9.18 | released 15 Dec, now 0.9.18.11 | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
 | 0.9.19 | released 21 Dec | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
 | 0.9.20 | released 23 Dec | **SDK, Store, games and a cleaner desktop.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball; a shorter Start menu, a new taskbar and icons; 64-bit on Stable |
-| 0.9.21 | 2–14 Feb | **Haven Office and apps.** Write, Sheets, Slides, PDF, .docx/.xlsx; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
+| 0.9.21 | 2–14 Feb | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
 | 0.9.22 | 15–27 Feb | **Online and everywhere.** Five languages and keyboards, C on HavenDOS, Mail, a lite browser, Files and Settings finished. Feature freeze |
 | RC1–RC3 | 28 Feb – 10 Mar | Bug fixing only, with a week of daily use on the HP |
 | **1.0** | **13 Mar 2027** | **HavenDOS 1, 27H1 "Brandaris"**, Stable |

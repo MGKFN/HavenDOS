@@ -1,6 +1,6 @@
 # HavenDOS v0.9.20.2 "Dionysus" — the big one
 
-Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
+Released 23 December 2026. Stable. Tested in QEMU, **not tested on a real machine**.
 
 ## Do something else meanwhile
 

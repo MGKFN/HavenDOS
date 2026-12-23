@@ -428,6 +428,14 @@ static const char *reg_alias(const char *id)
     return m && m->app ? m->app : id;
 }
 
+/* The Settings page an app became ("updates", "themes"), or 0: for `open`. */
+const char *desktop_moved_page(const char *id)
+{
+    if (boot_is_classic()) return 0;
+    const reg_moved_t *m = reg_moved(id);
+    return m && !m->app ? m->sect : 0;
+}
+
 /* v0.9.19: shell/applib.c calls this after installing or removing an app
    (and once at boot): its apps become the registry's last rows, so Start,
    search, pins and the taskbar find them like any other. */

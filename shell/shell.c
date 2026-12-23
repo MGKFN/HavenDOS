@@ -3776,7 +3776,11 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
             /* the whole rest of the line: "open text editor" */
             char want[64]; strncpy(want,arg1,63); want[63]=0;
             if(arg2[0]){ int l=(int)strlen(want); if(l<62){ want[l]=' '; strncpy(want+l+1,arg2,62-l); want[63]=0; } }
-            if(desktop_open_by_name(want)<0){
+            extern const char *desktop_moved_page(const char*);
+            extern void settings_open(const char*);
+            const char *page=desktop_moved_page(want);
+            if(page){ settings_open(page); toast_clear(); }
+            else if(desktop_open_by_name(want)<0){
                 vga_set_color(VGA_LIGHT_RED,VGA_BLACK);
                 vga_printf("open: no app called '%s' -- 'open' lists them\n",want);
                 vga_set_color(VGA_WHITE,VGA_BLACK);

@@ -34,7 +34,7 @@
 
 #define HAVENDOS_VER_MAJOR  0
 #define HAVENDOS_VER_MINOR  9
-#define HAVENDOS_VER_PATCH  19
+#define HAVENDOS_VER_PATCH  20
 /* A fourth number, for a patch release that fixes the release before it
    without adding a feature.  ver_cmp() in fs/update.c already parses four
    components, so 0.8.5.1 compares as newer than 0.8.5 and `update`
@@ -229,14 +229,15 @@
 /* v0.9.19.7: Classic look is the v0.9.4.1 desktop again; a write to address 0 is caught. */
 /* v0.9.19.5: the whole OS in the new style -- sign-in, lock, setup, the installer, Python, Package Manager, Manual, User Guide, screensavers, Retro PC and the rest on pixels; Haven Code runs H programs and replaces BOOT IDE. */
 /* v0.9.19.4: fixes from the HP -- the kernel panic screen shows over the desktop, the installer copes with another system's boot file, shows the real reason and is not drawn over, uninstall cleans up, the boot menu's automatic choice is Windows again; `bootmenu`. */
-#define HAVENDOS_VER_BUILD  7
+/* v0.9.20: the SDK and real downloads -- programs in C, DOOM, Chess, Pinball; no more packages inside the kernel; fewer apps, a new taskbar and icons; 64-bit is Stable. */
+#define HAVENDOS_VER_BUILD  0
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.19.7"
+#define HAVENDOS_VER_NUM    "0.9.20"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"
@@ -276,7 +277,9 @@
    running HavenDOS can sleep, and wake up again. */
 /* "Aphrodite", v0.9.19: beauty -- the release that makes the desktop
    look the way Kyan wants it: premium, every app in the new style. */
-#define HAVENDOS_CODENAME   "Aphrodite"
+/* "Dionysus", v0.9.20: the god of revels and of the stage -- the release
+   that brings the games, and lets anyone put on a show of their own. */
+#define HAVENDOS_CODENAME   "Dionysus"
 #define HAVENDOS_FULL       HAVENDOS_NAME " " HAVENDOS_VER " " HAVENDOS_CHANNEL \
                             " \"" HAVENDOS_CODENAME "\""
 

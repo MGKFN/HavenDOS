@@ -1,6 +1,6 @@
 # HavenDOS
 
-HavenDOS is an operating system written from scratch in C and x86 assembly by Tech Haven Studios: its own 32-bit kernel (with a 64-bit beta), drivers, filesystems, TCP/IP and TLS stack, a shell, and a pixel desktop with windows, on modern UEFI hardware.
+HavenDOS is an operating system written from scratch in C and x86 assembly by Tech Haven Studios: its own kernel, 32-bit and 64-bit, drivers, filesystems, TCP/IP and TLS stack, a shell, and a pixel desktop with windows, on modern UEFI hardware.
 
 It boots on a 2022 HP laptop from its own partition beside Windows 11, drives that laptop's external HDMI monitor, reads USB sticks, and reaches the internet over its own Wi-Fi card (a MediaTek MT7902, with WPA2) or through an iPhone over USB.
 
@@ -8,11 +8,11 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. Since 14 December 2026 every release is published as Stable, so the newest one is always "Latest" on the releases page.
 
-## Current version: 0.9.19.7 "Aphrodite": the desktop, premium
+## Current version: 0.9.20 "Dionysus": real downloads, an SDK and DOOM
 
-Settings, Files, Calculator, Text Editor, System, the games, Clock, Calendar, Converter and Notes are drawn in pixels, every app has an Apple-like icon, there is a new Alt+Tab, Light mode, new wallpapers, a size setting for big screens and search in Start. See [the changelog](changelogs/CHANGELOG-v0.9.19.md).
+The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitaire, Sudoku and more, installed with one click or with `app install <name>`. Package Manager is gone, and what it "installed" is a real download now. The Start menu went from more than 50 apps to 36, the taskbar has a search box and separate Bluetooth, Wi-Fi, sound and battery panels, and every icon is new. The release ISO starts the 64-bit kernel on a PC that can run it. See [the changelog](changelogs/CHANGELOG-v0.9.20.md).
 
-**New: the App Library.** Browse and install apps made by the community, over the internet. Apps are written in Python with the `haven` module and sent in as a pull request to [`apps/`](apps/README.md); the catalogue is signed like updates.
+**Make your own app.** In Python, or in C with [the HavenDOS SDK](sdk/README.md) on Windows, Linux or macOS. Send it in as a pull request to [`apps/`](apps/README.md); the catalogue is signed like updates.
 
 **HavenDOS 1.0 ships on 13 March 2027.** [The plan](docs/roadmap/ROADMAP-1.0.md)
 
@@ -28,7 +28,7 @@ The 0.9.19 line, most recent first:
 - **0.9.19.3.** The rest made over: Reminders, Minefield, Quiz, Paint, Hex Viewer and the hardware and log apps in the new style, a Crash Tester for forcing app crashes and kernel panics, Power and Notifications as part of the desktop, and a Classic look and Shell only entry in every boot menu. [Changelog](changelogs/CHANGELOG-v0.9.19.3.md).
 - **0.9.19.2.** 0.9.19 complete: the games (2048, Tetris, Snake, Memory, Tic-Tac-Toe, Breakout, Pong) and Clock/Stopwatch/Timer, Calendar, Converter and Notes in the new style, night light, Windows+L locks, and fixes. [Changelog](changelogs/CHANGELOG-v0.9.19.2.md).
 - **0.9.19.1.** The App Library: community Python apps from the internet, installed in one click, each in its own folder. Several Python programs can be open at once. [Changelog](changelogs/CHANGELOG-v0.9.19.1.md).
-- **0.9.19.** The desktop, premium (above).
+- **0.9.19.** The desktop, premium: apps drawn in pixels, a new Alt+Tab, Light mode, new wallpapers, a size setting for big screens and search in Start. [Changelog](changelogs/CHANGELOG-v0.9.19.md).
 
 The 0.9.18 line, most recent first:
 
@@ -42,7 +42,7 @@ The 0.9.18 line, most recent first:
 - **0.9.18.5 and 0.9.18.6.** `>` captures everything a command prints and `save` writes it to a USB stick; the trackpad and Bluetooth use less CPU.
 - **0.9.18.1 to 0.9.18.4.** Fixes from the HP: the APIC timer takes over when ACPI stops the old PC timer, the embedded controller can no longer eat the CPU, deep idle and Speed Shift.
 
-**64-bit beta.** Every release is also built for x86-64 and published as an `x64-<version>` pre-release (`HavenDOS-<version>-x64-beta.iso`) for systems on the Beta channel. It uses RAM above 4 GB and doesn't hold up 1.0.
+**64-bit.** Every release is built for 32-bit and 64-bit PCs from the same source. The ISO holds both kernels and starts the right one. A 32-bit system stays 32-bit until you choose Settings > Updates > Switch to 64-bit. The 64-bit update is published as `x64-<version>`.
 
 Every release is tested in QEMU first, and most of them also on the HP. [All changelogs](changelogs/).
 
@@ -77,7 +77,7 @@ Every release has its full changelog in [`changelogs/`](changelogs/).
 - **Boot:** one hybrid ISO for BIOS and UEFI through GRUB. Framebuffer console at any resolution the firmware offers, with the character grid chosen by the user.
 - **Install:** beside an existing Windows installation in free space, or on an empty disk with its own EFI System Partition. `uninstall` removes it again and never touches a boot loader it did not put there. `migrate` moves a FAT16 install to FAT32.
 - **Update:** `update` downloads a signed release from GitHub, or takes a newer kernel from a USB stick, the EFI partition or CD. If the new kernel fails to start twice, the previous one boots again.
-- **64-bit:** the same source also builds for x86-64 (`make x64`), published as a beta.
+- **64-bit:** the same source also builds for x86-64 (`make x64`), and is Stable since 0.9.20.
 - **Power:** battery, charger, lid and power key through ACPI (uACPI), sleep and wake, deep idle and Speed Shift.
 - **Tasks:** several apps open at once, Alt+Tab, background jobs. Apps are windows with minimize, full screen and close, under a taskbar.
 - **Display:** the Iris Xe's HDMI port driven by HavenDOS itself: the monitor read over DDC, lit, scaled, and lit again when plugged back in.
@@ -97,7 +97,7 @@ HavenDOS is built from these systems, each with its own folder or files. [docs/A
 | Group | Systems |
 | --- | --- |
 | What you see | Desktop & windows (`shell/desktop.c`), Apps (`shell/`), Terminal & shell (`shell/shell.c`) |
-| Kernel core | Boot, 32-bit (`boot/boot.S`), **64-bit beta** (`boot/boot64.S`, `Makefile.x64`), Memory (`kernel/pmm.c`, `hmem.c`), Tasks & timers (`kernel/task.c`, `kpoll.c`, `msi.c`), Power & ACPI (`kernel/acpi.c`, uACPI), Kernel log (`kernel/klog.c`), Install & updates (`fs/install.c`, `fs/update.c`, `fs/safeboot.c`) |
+| Kernel core | Boot, 32-bit (`boot/boot.S`), **64-bit** (`boot/boot64.S`, `Makefile.x64`), Memory (`kernel/pmm.c`, `hmem.c`), Tasks & timers (`kernel/task.c`, `kpoll.c`, `msi.c`), Power & ACPI (`kernel/acpi.c`, uACPI), Kernel log (`kernel/klog.c`), Install & updates (`fs/install.c`, `fs/update.c`, `fs/safeboot.c`) |
 | Devices and files | Graphics (`drivers/xedisp.c`, `vga.c`), Input (`drivers/keyboard.c`, `i2c_hid.c`), Sound (`drivers/hda.c`, `usb/uaudio.c`), Storage (`drivers/nvme.c`, `ahci.c`), Filesystems (`fs/fat32.c`, `exfat.c`, `iso9660.c`), Bluetooth (`usb/btusb.c`) |
 | Buses | PCI Express (`drivers/pci.c`), USB (`usb/xhci_hc.c`) |
 | Networking | Network stack (`net/`), Wi-Fi layer (`drivers/wlan.c`), **MediaTek MT7902 Wi-Fi** (`drivers/mt7902.c`), **Realtek RTL8821CU Wi-Fi** (`drivers/rtw8821cu.c`), iPhone tethering (`usb/usbmux.c`, `lockdown.c`), Wired Ethernet (`drivers/e1000.c`) |
@@ -122,7 +122,7 @@ Tested on an HP laptop with an Intel Alder Lake CPU, NVMe SSD and xHCI USB, and 
 | iPhone pairing | Stages 1 and 2 working; stage 3 pairs, and the TLS session after it is refused by the phone (not needed for tethering) |
 | Battery, charger and lid | Battery shown since 0.9.18.3; sleep and wake to be confirmed |
 | Bluetooth | Firmware and scan (step 1 of 4) |
-| 64-bit beta | Desktop, Terminal and sound working from a live USB; networking not tested yet |
+| 64-bit | Installed on the HP and in daily use, with Wi-Fi and sound |
 
 | On a friend's desktop | Status |
 | --- | --- |
@@ -136,15 +136,15 @@ Download `HavenDOS-<version>.iso` from the [latest release](https://github.com/M
 
 ```sh
 # BIOS
-qemu-system-i386 -m 512 -cdrom HavenDOS-0.9.18.11.iso -boot d
+qemu-system-i386 -m 512 -cdrom HavenDOS-0.9.20.iso -boot d
 
 # UEFI (needs OVMF firmware), with a disk to install to and a USB controller
 qemu-img create -f raw disk.img 4G
-qemu-system-x86_64 -m 1G -bios OVMF.fd -cdrom HavenDOS-0.9.18.11.iso \
+qemu-system-x86_64 -m 1G -bios OVMF.fd -cdrom HavenDOS-0.9.20.iso \
   -drive file=disk.img,if=virtio,format=raw -device qemu-xhci -boot d
 
-# the 64-bit beta
-qemu-system-x86_64 -m 2G -cdrom HavenDOS-0.9.18.11-x64-beta.iso -boot d
+# the same ISO on a 32-bit PC: the 32-bit kernel
+qemu-system-i386 -m 1G -cdrom HavenDOS-0.9.20.iso -boot d
 ```
 
 The GRUB loader is unsigned, so **Secure Boot must be off** on real hardware.
@@ -155,7 +155,7 @@ Default accounts after installation: `admin` / `Admin@123`, `bootos` / `BootOS20
 
 ### Updating an installed system
 
-Run `update` in HavenDOS: it downloads the newest release from GitHub and checks its signature. `update channel beta` switches a 64-bit machine to the 64-bit beta. Without a network, download `HavenDOS-<version>-bundle.zip` and read `update/README-UPDATE.md` inside it. On Windows, `Update-HavenDOS.cmd` puts the new kernel on a USB stick or the EFI partition; on Linux, `stage-havendos-update.sh` does the same. Then run `update` in HavenDOS.
+Run `update` in HavenDOS: it downloads the newest release from GitHub and checks its signature. `update arch 64` moves a 32-bit system on a 64-bit PC to the 64-bit kernel, and `rollback` goes back. Without a network, download `HavenDOS-<version>-bundle.zip` and read `update/README-UPDATE.md` inside it. On Windows, `Update-HavenDOS.cmd` puts the new kernel on a USB stick or the EFI partition; on Linux, `stage-havendos-update.sh` does the same. Then run `update` in HavenDOS.
 
 ## Build it
 
@@ -216,13 +216,13 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 | 0.9.16 | released 13 Dec | **Wi-Fi for everyone.** Settings page, saved networks, auto-join, faster |
 | 0.9.17 | released 14 Dec | **Sound.** Intel HD Audio, volume, system sounds, MP3, the Music app, CDs, USB headsets |
 | 0.9.18 | released 15 Dec, now 0.9.18.11 | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
-| 0.9.19 | 14–22 Jan | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
-| 0.9.20 | 23 Jan – 1 Feb | **SDK, Store, games and a cleaner desktop.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball; a shorter Start menu, a new taskbar and icons; 64-bit on Stable |
+| 0.9.19 | released 21 Dec | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
+| 0.9.20 | released 23 Dec | **SDK, Store, games and a cleaner desktop.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball; a shorter Start menu, a new taskbar and icons; 64-bit on Stable |
 | 0.9.21 | 2–14 Feb | **Haven Office and apps.** Write, Sheets, Slides, PDF, .docx/.xlsx; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
 | 0.9.22 | 15–27 Feb | **Online and everywhere.** Five languages and keyboards, C on HavenDOS, Mail, a lite browser, Files and Settings finished. Feature freeze |
 | RC1–RC3 | 28 Feb – 10 Mar | Bug fixing only, with a week of daily use on the HP |
 | **1.0** | **13 Mar 2027** | **HavenDOS 1, 27H1 "Brandaris"**, Stable |
-| 64-bit | from 15 Dec, alongside | A 64-bit beta (`make x64`), published as `x64-<version>` pre-releases on the Beta channel. It doesn't hold up 1.0 |
+| 64-bit | from 15 Dec, alongside | Started as a beta on 15 Dec (`make x64`), Stable since 0.9.20 |
 
 If time runs out, the date stays the same and the scope shrinks. The cut order is in the plan.
 

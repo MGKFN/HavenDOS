@@ -63,6 +63,7 @@ typedef uint32_t task_sp_t;
 typedef struct {
     int         state;
     int         policy;
+    int         stay;          /* task_set_stay()                        */
     int         opener;
     uint32_t    id;
     char        name[TASK_NAME];
@@ -375,6 +376,7 @@ static int spawn_in(int from, int to, const char *name,
     t->cells = cel;
     t->state = TS_READY;
     t->policy = (policy == TP_RUN) ? TP_RUN : TP_PAUSE;
+    t->stay = 0;
     t->opener = g_cur;
     t->id = g_next_id++;
     {
@@ -423,6 +425,7 @@ int task_wait_front(void)
     if(!g_init) return 1;
     int me = g_cur;
     if(g_front == me) return 1;
+    if(g_t[me].stay) return 0;          /* v0.9.20.2: task_set_stay()      */
 
     g_t[me].state = TS_WAIT;
     while(g_front != me){
@@ -541,6 +544,7 @@ void task_unlock(void) { if(g_lock > 0) g_lock--; }
 int  task_locked(void) { return g_lock; }
 
 void task_set_policy(int p){ if(g_init) g_t[g_cur].policy = (p == TP_RUN) ? TP_RUN : TP_PAUSE; }
+void task_set_stay(int on){ if(g_init) g_t[g_cur].stay = on != 0; }
 int  task_policy(void)     { return g_init ? g_t[g_cur].policy : TP_PAUSE; }
 void task_set_cleanup(void (*fn)(void)){ if(g_init) g_t[g_cur].cleanup = fn; }
 void task_set_name(const char *name)

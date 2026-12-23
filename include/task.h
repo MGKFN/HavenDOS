@@ -173,6 +173,10 @@ void task_unlock(void);
 int  task_locked(void);
 
 /* Per-task settings for the CURRENT task. */
+/* v0.9.20.2: with stay on, task_wait_front() does not wait: a command that
+   follows a background job opened an app with the Windows key, and goes on
+   behind it (bg_follow() in kernel/bgjob.c). */
+void task_set_stay(int on);
 void task_set_policy(int policy);
 int  task_policy(void);
 void task_set_cleanup(void (*fn)(void));   /* run if it is killed */

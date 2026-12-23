@@ -245,7 +245,7 @@ static int run_fn(void *arg) {
         strcpy(g_status, rollback ? "The previous version is back." : "Update complete.");
         strcpy(g_detail, "Restart to run it. The old kernel is kept for Roll back.");
         g_checked = 1;
-        if (g_yes) notif_push(rollback ? "The previous version is back: restart to run it" : "HavenDOS is updated: restart to run it");
+        notif_push(rollback ? "The previous version is back: restart to run it" : "HavenDOS is updated: restart to run it");
     } else if (!rollback && g_chk.state == UPDC_NEWER) {
         /* v0.9.14: Kyan, 7 Dec: "I can't press update again without
            rebooting". A failed download re-checked straight away, and on

@@ -225,20 +225,26 @@ extern int  chrome_take_close(void) __attribute__((weak));
 extern void chrome_close_again(void) __attribute__((weak));
 int bg_follow(bg_follow_t *f)
 {
-    int c;
+    int c, out = 0;
     kpoll_sleep_ms(10);
-    /* behind another window it goes on by itself: reading the keyboard
-       there would put it to sleep until it is in front again */
+    /* behind another window it goes on by itself. Reading the keyboard
+       there puts a task to sleep until it is in front again, and so does
+       opening an app from here (the Windows key), without these two */
     if (task_ready() && task_front() != task_current()) return 0;
-    while (keyboard_getchar && (c = keyboard_getchar()) != -1) {
+    int was = task_policy();
+    task_set_policy(TP_RUN);
+    task_set_stay(1);
+    while (!out && keyboard_getchar && (c = keyboard_getchar()) != -1) {
         if (c == 27 && chrome_take_close && chrome_take_close()) {
             if (chrome_close_again) chrome_close_again();      /* the prompt closes the window */
-            return 1;
+            out = 1;
         }
-        if (c == 3) return 1;
-        if (f->n < 32) f->key[f->n++] = c;
+        else if (c == 3) out = 1;
+        else if (f->n < 32) f->key[f->n++] = c;
     }
-    return 0;
+    task_set_stay(0);
+    task_set_policy(was);
+    return out;
 }
 void bg_follow_end(bg_follow_t *f)
 {

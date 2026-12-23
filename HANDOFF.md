@@ -5,6 +5,21 @@ on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 update x64-0.9.20.3 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
+## v0.9.20.3, ring 3 (23 Dec 2026)
+
+- Started by JSplashh (#70: the first VMM, TSS and int 0x80), finished in
+  #71. docs/RING3.md is the guide: kernel/vmm.c, userland.c, userelf.c,
+  usertest.c, the `ring3` command, sdk/ring3.
+- shell/ring3demo.c, app id `ring3`: the same bytes called as kernel code and
+  given to userland_run_code(). They go for g_r3demo, eight bytes nothing
+  else uses. The endless one is never run in ring 0.
+- drivers/uhci.c: a finished TD under the element pointer is not the end of
+  a transfer (td_stops_queue()). Older than ring 3; seen on a loaded PC.
+- NOT done: desktop and App Library apps in ring 3, windows or sound for ring
+  3 programs. A 32-bit PC without page tables has no ring 3.
+- Tests: harness/ring3_09203.py, harness/ring3demo_09203.py, test_vmm,
+  test_uhci. NOT tested on a real machine.
+
 ## v0.9.20.3, clicks (24 Dec 2026)
 
 - shell/uimouse.c turns clicks into keys for the text apps. Its hook runs

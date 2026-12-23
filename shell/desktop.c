@@ -88,6 +88,7 @@ extern int app_snake_px(void), app_pong_px(void), app_tetris_px(void), app_2048_
 static void app_tetris_wrap(void);
 static void app_screensaver(void);
 static void app_power(void);
+extern void app_ring3demo(void);   /* shell/ring3demo.c, v0.9.20.3 */
 extern void app_crashtest(void);   /* shell/crashcmd.c, v0.9.19.3 */
 extern void app_events(void), app_diskutil(void);   /* v0.9.20 */
 static void notif_center(void);
@@ -296,6 +297,7 @@ static appreg_t appreg[]={
     {"install",   "Install HavenDOS", "In", app_install,        CAT_SYSTEM, 0, TK_SOLO},
     {"selftest",  "Self Test",        "Se", appx_selftest,      CAT_SYSTEM},
     {"crashtest", "Crash Tester",     "Ct", app_crashtest,      CAT_SYSTEM, 1},   /* v0.9.19.3 */
+    {"ring3",     "Ring 3 Demo",      "R3", app_ring3demo,      CAT_SYSTEM, 1},   /* v0.9.20.3 */
 
     /* ---- Hardware --------------------------------------------- */
     {"disk",      "Disk Info",        "Dk", app_diskinfo,       CAT_HARDWARE},
@@ -4704,7 +4706,7 @@ extern void classic_stage_end(void);
 /* no text version at all: v0.9.10, v0.9.11, and v0.9.19.1's App Library */
 static int app_only_px(void (*fn)(void)){
     return fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord ||
-           fn == app_applib || fn == app_events || fn == app_diskutil || applib_is_fn(fn);
+           fn == app_applib || fn == app_ring3demo || fn == app_events || fn == app_diskutil || applib_is_fn(fn);
 }
 static int app_made_over(void (*fn)(void)){
     return fn == app_settings_v2 || fn == app_filemanager || fn == app_texteditor || fn == app_calculator || fn == app_system ||

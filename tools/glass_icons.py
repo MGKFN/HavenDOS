@@ -662,6 +662,14 @@ def d_crash(i):
     i.flat(plus(line([(128, 98), (128, 134)], 17), disc(128, 158, 10)), "#ffffff")
 
 
+@icon("ring3")
+def d_ring3(i):
+    """the kernel in the middle, a ring around it, a program outside"""
+    i.glass(ring(120, 136, 78, 24), "#7fe0ff", "#1f7bf0")
+    i.glass(disc(120, 136, 34), "#ffd05a", "#ff7a1f")
+    i.glass(rr(150, 46, 210, 106, 18), "#8dffa8", "#0fae52")
+
+
 @icon("python")
 def d_python(i):
     i.glass(plus(rr(84, 44, 156, 122, 26), rr(46, 88, 138, 156, 26)), "#7fc0ff", "#1f55c8")

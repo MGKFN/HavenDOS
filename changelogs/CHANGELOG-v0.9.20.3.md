@@ -2,6 +2,24 @@
 
 Released 24 December 2026. Stable. Tested in QEMU, **not tested on a real machine**.
 
+## Ring 3: programs that cannot reach HavenDOS
+
+**With thanks to JSplashh, who wrote the first memory manager and ring 3
+code for HavenDOS** ([#70](https://github.com/MGKFN/HavenDOS/pull/70)) and
+tests HavenDOS in VMware.
+
+- HavenDOS can run a program in ring 3, the processor's own way to wall it
+  off. Such a program can't read or change HavenDOS, the hardware or another
+  program. If it tries, the program ends and HavenDOS goes on.
+- **New app: Ring 3 Demo** (Start > System). It runs the same small program
+  twice, without ring 3 and in ring 3, and shows what happens: changing
+  memory, stealing a PIN, stopping the clock, and never stopping. Nothing in
+  it harms your PC or your files.
+- In the Terminal, `ring3 <file.elf>` runs a ring 3 program of your own and
+  `ring3 test` checks the protection. `docs/RING3.md` says how to make one.
+- This is the start. The other built-in apps and the apps of the App Library
+  don't run in ring 3 yet, so they are not walled off.
+
 ## Installing
 
 - **HavenDOS now starts with UEFI after an install on an empty disk**, such
@@ -12,6 +30,9 @@ Released 24 December 2026. Stable. Tested in QEMU, **not tested on a real machin
 
 ## Fixed
 
+- **Reading a USB stick could fail on a busy PC with older USB ports**
+  (UHCI): `/USB` then said a file wasn't there. It waits for the whole
+  answer now.
 - **Short clicks got lost in apps that take long to draw**: a button in 3D
   Tour often did nothing on a slow PC. Every click arrives now, where you
   made it, also when the pointer has moved on.

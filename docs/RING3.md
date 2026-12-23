@@ -9,7 +9,12 @@ App Library, do **not** run this way yet: they are still part of the kernel's
 world. A ring 3 program has text output, keys, memory and files. It has no
 windows, no sound and no network.
 
+The first memory manager and ring 3 code are by JSplashh (#70).
+
 ## Try it
+
+The app **Ring 3 Demo** (Start > System) runs the same small program without
+ring 3 and in ring 3, and shows the difference. In the Terminal:
 
     ring3 test
 

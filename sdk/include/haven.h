@@ -55,6 +55,9 @@ static inline int  hv_has(int n)            { return hv_sys->abi >= (uint32_t)n;
 /* Shows what was drawn, waits for something to happen (a key, the mouse,
    or about half a second), and starts a new frame. */
 static inline int  hv_frame(hv_input *in)   { return hv_sys->frame(in, 1); }
+/* The same, but goes on after ms even if nothing happened: a caret that
+   blinks, a clock. From 0.9.20.2. */
+static inline int  hv_frame_ms(hv_input *in, int ms) { HV_NEEDS(2); return hv_sys->frame(in, ms < 2 ? 2 : ms); }
 /* The same without waiting, 60 times a second: for games. */
 static inline int  hv_tick(hv_input *in)    { return hv_sys->frame(in, 0); }
 /* The same without any pause, for a program that keeps its own time. */
@@ -144,6 +147,27 @@ void *hv_load(const char *name, int *size);         /* the whole file, malloc()e
 static inline int  hv_opened(char *name, int cap) { return hv_sys->opened_name(name, cap); }
 static inline int  hv_opened_size(void)     { return hv_sys->opened_read(0, 0); }
 static inline int  hv_opened_read(void *buf, uint32_t cap) { return hv_sys->opened_read(buf, cap); }
+
+/* ── the person's documents, from 0.9.20.2 ("min_havendos": "0.9.20.2") ──
+      hv_pick_open and hv_pick_save show HavenDOS's own window, with Home,
+      this computer and the USB stick. exts: "txt md"; hv_pick_save adds
+      the first of them to a name without one, and asks before it replaces
+      a file. path: where to begin ("" for the last folder; a name alone is
+      the one to suggest), and the answer. Only a path picked there, or the
+      document the app was opened with, can be read and written, for as
+      long as this run of the app lasts. ── */
+#define HV_PATH_MAX 256
+static inline int  hv_pick_open(const char *title, const char *exts, char *path, int cap) { HV_NEEDS(2); return hv_sys->pick_file(0, title, exts, path, cap); }
+static inline int  hv_pick_save(const char *title, const char *exts, char *path, int cap) { HV_NEEDS(2); return hv_sys->pick_file(1, title, exts, path, cap); }
+static inline int  hv_path_size(const char *path) { HV_NEEDS(2); return hv_sys->path_size(path); }                       /* -1: none, or not picked */
+static inline int  hv_path_read(const char *path, void *buf, uint32_t cap) { HV_NEEDS(2); return hv_sys->path_read(path, buf, cap); }
+static inline int  hv_path_write(const char *path, const void *buf, uint32_t n) { HV_NEEDS(2); return hv_sys->path_write(path, buf, n); }   /* n, or -1 */
+/* 1 with the path of the document the app was opened with; and again when
+   another one is opened from Files while the app runs: ask every frame. */
+static inline int  hv_opened_path(char *path, int cap) { HV_NEEDS(2); return hv_sys->opened_path(path, cap); }
+/* Shift, Ctrl and Alt held now: HV_MOD_... ; and the window's title */
+static inline int  hv_mods(void)            { HV_NEEDS(2); return hv_sys->mods(); }
+static inline void hv_title(const char *s)  { HV_NEEDS(2); hv_sys->title(s); }
 
 /* ── the rest ── */
 static inline int  hv_copy(const char *s, int n)  { return hv_sys->copy(s, n); }

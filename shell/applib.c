@@ -149,7 +149,7 @@ typedef struct {
 static inst_t g_in[MAXI];
 static int g_nin;            /* all of them; the firmware packages are last */
 static int g_nrun;           /* the ones that can be opened: Start has these */
-static char g_opened[MAXI][96];   /* the document the next run of a slot starts with */
+static char g_opened[MAXI][256];   /* the document the next run of a slot starts with */
 
 static void app_dir(char *d, const char *id) { cat2(d, "APPS/", id, 32); }
 
@@ -271,6 +271,15 @@ int applib_open_with(int slot, const char *path)
     cpyn(g_opened[slot], path, sizeof g_opened[slot]);
     return desktop_open_app(g_in[slot].regid);
 }
+static int inst_find(const char *id);
+/* v0.9.20.2: the document for an app that is running already */
+int applib_take_opened(const char *id, char *out, int cap)
+{
+    int k = inst_find(id);
+    if (k < 0 || !g_opened[k][0]) return 0;
+    cpyn(out, g_opened[k], (size_t)cap); g_opened[k][0] = 0;
+    return 1;
+}
 static int inst_find(const char *id) { for (int i = 0; i < g_nin; i++) if (!strcmp(g_in[i].id, id)) return i; return -1; }
 
 /* ── running one ────────────────────────────────────────────────── */
@@ -315,7 +324,7 @@ static void applib_run(int slot)
     char root[32]; app_dir(root, a.id);
     klog(KLOG_INFO, "applib: run %s %s (%s%s)", a.id, a.version, a.main, a.net ? ", net" : "");
     if (a.kind == K_NATIVE) {
-        char opened[96], why[96];
+        char opened[256], why[96];
         strcpy(opened, g_opened[slot]); g_opened[slot][0] = 0;
         if (nativeapp_run(a.id, root, HX_FILE, a.net, opened, why, sizeof why) < 0) {
             static const char *const ok[] = { "Close" };

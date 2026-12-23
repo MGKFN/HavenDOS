@@ -175,14 +175,15 @@ int usbv_is_dir(const char *rest){
    collected first and handed on after the stick is let go -- a caller
    that reads a file from inside its callback (Files does) must not find
    the driver mid-walk. */
-#define LIST_MAX 128
-static char     l_name[LIST_MAX][64];
+#define LIST_MAX 256
+#define LIST_NAME 128                 /* v0.9.20.2: a document's name was cut at 63 */
+static char     l_name[LIST_MAX][LIST_NAME];
 static int      l_dir[LIST_MAX];
 static uint32_t l_size[LIST_MAX];
 static int      l_n;
 static void collect(const char *n, int d, uint32_t sz){
     if(l_n >= LIST_MAX) return;
-    strncpy(l_name[l_n], n, 63); l_name[l_n][63] = 0;
+    strncpy(l_name[l_n], n, LIST_NAME - 1); l_name[l_n][LIST_NAME - 1] = 0;
     l_dir[l_n] = d; l_size[l_n] = sz; l_n++;
 }
 void usbv_list_dir(const char *rest, void (*cb)(const char *, int, uint32_t)){

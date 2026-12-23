@@ -27,6 +27,7 @@
 #include "../include/apploader.h"
 #include "../include/appptr.h"
 #include "../include/gl3d.h"
+#include "../include/filepick.h"
 #include "../sdk/include/haven_abi.h"
 
 extern void *kmalloc(size_t size);
@@ -41,6 +42,7 @@ extern int   vfs_delete(const char *name);
 extern int   vfs_mkdir(const char *name);
 extern void  vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t));
 extern uint32_t *vga_wm_canvas(int *w, int *h);
+extern void  vga_wm_title(int slot, const char *title);
 extern int   vga_phys_cols(void), vga_phys_rows(void);
 extern void  vga_cell_px(int *w, int *h);
 extern int   chrome_take_close(void) __attribute__((weak));
@@ -66,6 +68,8 @@ extern void  haven_round(int x, int y, int w, int h, int r, uint32_t c);
 #define NINST   6
 #define NBLK    24
 #define NGL     4                    /* 3D drawings of one app; the SDK uses one */
+#define PATHCAP 256
+#define NPICK   16
 #define STACK_MIN (64u * 1024)
 #define STACK_MAX (4u * 1024 * 1024)
 
@@ -73,7 +77,9 @@ typedef struct { void *p; uint32_t pages; } blk_t;
 typedef struct {
     int       used;
     uint32_t  task;                  /* the task it runs on, by number */
-    char      id[12], root[32], opened[96];
+    char      id[12], root[32], opened[PATHCAP];
+    char      picked[NPICK][PATHCAP]; /* the files the person let it have */
+    int       npick;
     int       net;
     appimg_t  img;
     void     *stack; uint32_t stack_pages;
@@ -82,7 +88,7 @@ typedef struct {
     int       open, again, shown;    /* a canvas is on; draw at once; it was presented */
     uint32_t  last;
     uint8_t   held[32];              /* raw keys it was told are down */
-    int       raw, audio;
+    int       raw, audio, told;
     hv_glctx *gl[NGL];
     int       code;
     void     *jb[5];
@@ -102,7 +108,7 @@ static int32_t a_frame(haven_input_t *out, int32_t wait)
 {
     inst_t *m = me();
     if (m->open) { if (!m->shown) pxui_present(); pxui_end(); m->open = 0; }   /* what was drawn */
-    if (wait == 1 && !m->again) pxui_wait(&m->in);
+    if (wait > 0 && !m->again) { if (wait == 1) pxui_wait(&m->in); else pxui_wait_max(&m->in, (uint32_t)wait); }
     else {
         if (wait == 0) {                                 /* about 60 a second */
             uint32_t el = boot_ms() - m->last;
@@ -259,7 +265,7 @@ static int path_in(char *p, int cap, const char *name, int data)
     return 1;
 }
 /* A file's size comes from its folder's listing: vfs has no call for one */
-static char     g_want[48];
+static char     g_want[128];
 static int32_t  g_found;
 static char lc(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
 static void size_cb(const char *name, int is_dir, uint32_t size)
@@ -275,6 +281,14 @@ static int32_t size_of(const char *dir, const char *name)
     strcpy(g_want, name); g_found = -1;
     vfs_list_dir(dir, size_cb);
     return g_found;
+}
+/* the same for a whole path */
+static int32_t size_at(const char *path)
+{
+    char d[PATHCAP]; strcpy(d, path);
+    int k = (int)strlen(d); while (k > 0 && d[k] != '/') k--;
+    d[k ? k : 1] = 0;
+    return size_of(path[0] == '/' || k ? d : ".", path + (k ? k + 1 : path[0] == '/'));
 }
 static int32_t a_fsize(const char *name)
 {
@@ -330,11 +344,67 @@ static int32_t a_oread(void *buf, uint32_t cap)
     inst_t *m = me();
     if (!m->opened[0]) return -1;
     if (buf) return vfs_read(m->opened, (char *)buf, cap);
-    char d[96]; strcpy(d, m->opened);
-    int k = (int)strlen(d); while (k > 0 && d[k] != '/') k--;
-    d[k ? k : 1] = 0;
-    return size_of(k ? d : m->opened[0] == '/' ? "/" : ".",     /* v0.9.20.2: File Manager opens HOME/..., with no / in front */
-                   m->opened + (k ? k + 1 : m->opened[0] == '/'));
+    return size_at(m->opened);
+}
+
+/* v0.9.20.2: documents. An app has no way to name a file outside its own
+   folder; it asks for a window, the person picks, and that path works in
+   the calls below, for this run of this app. What it was opened with does
+   too. Everything else is refused. */
+static void allow(inst_t *m, const char *path)
+{
+    for (int i = 0; i < NPICK; i++) if (!strcmp(m->picked[i], path)) return;
+    strcpy(m->picked[m->npick++ % NPICK], path);        /* the oldest makes room */
+}
+static int allowed(const char *path)
+{
+    inst_t *m = me();
+    if (!path || !path[0] || strlen(path) >= PATHCAP) return 0;
+    for (int i = 0; i < NPICK; i++) if (!strcmp(m->picked[i], path)) return 1;
+    return 0;
+}
+static int32_t a_pick(int32_t save, const char *title, const char *exts, char *path, int32_t cap)
+{
+    inst_t *m = me();
+    if (!path || cap < 8) return 0;
+    if (cap > PATHCAP) cap = PATHCAP;
+    path[cap - 1] = 0;
+    if (!file_pick(save, title ? title : save ? "Save as" : "Open", exts ? exts : "", path, cap)) return 0;
+    allow(m, path);
+    return 1;
+}
+static int32_t a_psize(const char *path) { return allowed(path) ? size_at(path) : -1; }
+static int32_t a_pread(const char *path, void *buf, uint32_t cap) { return allowed(path) && vfs_exists(path) && !vfs_is_dir(path) ? vfs_read(path, (char *)buf, cap) : -1; }
+static int32_t a_pwrite(const char *path, const void *buf, uint32_t n)
+{
+    if (!allowed(path) || vfs_is_dir(path)) return -1;
+    int r = vfs_write(path, (const char *)buf, n);
+    klog(r == (int)n ? KLOG_INFO : KLOG_WARN, "app %s: %s, %u bytes%s", me()->id, path, n, r == (int)n ? "" : ": not written");
+    return r == (int)n ? r : -1;
+}
+/* the document it was started with, or one opened since (Files, with the
+   app already running: applib_open_with() leaves it there); each is told
+   once */
+static int32_t a_opath(char *path, int32_t cap)
+{
+    inst_t *m = me();
+    extern int applib_take_opened(const char *id, char *out, int cap);
+    char p[PATHCAP];
+    if (!path || cap < 2) return 0;
+    if (!m->told && m->opened[0]) strcpy(p, m->opened);
+    else if (applib_take_opened(m->id, p, sizeof p)) { strcpy(m->opened, p); allow(m, p); }
+    else return 0;
+    m->told = 1;
+    if ((int)strlen(p) >= cap) return 0;
+    strcpy(path, p);
+    return 1;
+}
+static int32_t a_mods(void) { return task_is_front() ? keyboard_mods() : 0; }
+static void a_title(const char *s)
+{
+    char b[64] = "";
+    if (s) { strncpy(b, s, sizeof b - 1); b[sizeof b - 1] = 0; }
+    vga_wm_title(task_current(), b);
 }
 
 /* ── the clipboard, sound, the internet ──────────────────────────── */
@@ -447,6 +517,7 @@ static const haven_abi_t g_abi = {
     a_http, a_log, a_exit,
     a_pointer,
     a_gl,
+    a_mods, a_title, a_pick, a_psize, a_pread, a_pwrite, a_opath,
 };
 
 /* ── running one ─────────────────────────────────────────────────── */
@@ -521,7 +592,7 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
 
     strncpy(m->id, id, sizeof m->id - 1);
     strncpy(m->root, root, sizeof m->root - 1);
-    if (opened) strncpy(m->opened, opened, sizeof m->opened - 1);
+    if (opened) { strncpy(m->opened, opened, sizeof m->opened - 1); if (opened[0]) allow(m, m->opened); }
     m->net = net; m->again = 1; m->in.key = -1;
     m->task = task_id(task_current());
     m->used = 1;

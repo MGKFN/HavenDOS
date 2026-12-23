@@ -391,7 +391,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -no-pie -Wno-unused-function -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tuhci tests/test_uhci.c drivers/pci_bar.c \
 	           && \
-	  python3 tools/run_suite.py --name test_uhci --min 110 -- /tmp/hd_tuhci
+	  python3 tools/run_suite.py --name test_uhci --min 115 -- /tmp/hd_tuhci
 	@echo "── test_pmm ───────────────────────────────"
 	@$(TESTCC) -Wno-builtin-declaration-mismatch -Wno-int-to-pointer-cast \
 	           -Wno-pointer-to-int-cast \

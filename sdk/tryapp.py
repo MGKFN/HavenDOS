@@ -37,6 +37,10 @@ def lint(path):
         for n in ast.walk(ast.parse(text, f)):
             if isinstance(n, ast.JoinedStr):
                 print("warning: %s:%d: f-strings do not work on HavenDOS, use %%" % (f, n.lineno))
+            if isinstance(n, (ast.Assign, ast.AugAssign)):
+                for t in n.targets if isinstance(n, ast.Assign) else [n.target]:
+                    if isinstance(t, ast.Subscript) and isinstance(t.slice, ast.Slice):
+                        print("warning: %s:%d: a[x:y] = ... works on lists; on a bytearray HavenDOS 0.9.20 stops with a TypeError" % (f, n.lineno))
         for n, line in enumerate(text.split("\n"), 1):
             m = re.match(r"\s*(?:import|from)\s+(\w+)", line)
             if m and m.group(1) not in ("haven", "math", "random", "time", "sys", "gc", "array", "struct", "collections", "micropython") \

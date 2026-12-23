@@ -5,7 +5,7 @@ W, H = 192, 120                  # the picture, in its own pixels
 PAL = (0x000000, 0x4A4A4A, 0x9B9B9B, 0xFFFFFF, 0x7A1F1F, 0xE5484D, 0xF5862E, 0xF7C948,
        0x2E7D32, 0x6CC24A, 0x1C8C8C, 0x5BC8F5, 0x2F62C9, 0x6E56CF, 0xE05FA8, 0x8B5A2B)
 TOOLS = ("Pen", "Line", "Box", "Oval", "Fill", "Pick")
-pic = bytearray(W * H)           # a palette index a pixel
+pic = [bytes(W)] * H             # a row each, a palette index a pixel
 undo = []
 tool = 0
 ink = 0
@@ -18,22 +18,22 @@ dirty = set()
 
 
 def blank():
-    for i in range(W * H):
-        pic[i] = 3
+    pic[:] = [b"\x03" * W] * H
 
 
 def keep():
-    undo.append(bytes(pic))
+    undo.append(list(pic))       # rows are never changed, only replaced
     if len(undo) > 12:
         undo.pop(0)
 
 
 def dot(x, y, r):
     o = r // 2
-    for yy in range(max(0, y - o), min(H, y - o + r)):
-        a, b = max(0, x - o), min(W, x - o + r)
-        if a < b:
-            pic[yy * W + a:yy * W + b] = bytes([ink]) * (b - a)
+    a, b = max(0, x - o), min(W, x - o + r)
+    if a < b:
+        run = bytes([ink]) * (b - a)
+        for yy in range(max(0, y - o), min(H, y - o + r)):
+            pic[yy] = pic[yy][:a] + run + pic[yy][b:]
             dirty.add(yy)
 
 
@@ -62,31 +62,31 @@ def shape(t, a, b):
 
 
 def flood(x, y):
-    old = pic[y * W + x]
+    old = pic[y][x]
     if old == ink:
         return
     st = [(x, y)]
     while st:
         x, y = st.pop()
-        r = y * W
-        if pic[r + x] != old:
+        r = pic[y]
+        if r[x] != old:
             continue
         a = x
-        while a > 0 and pic[r + a - 1] == old:
+        while a > 0 and r[a - 1] == old:
             a -= 1
         b = x
-        while b < W - 1 and pic[r + b + 1] == old:
+        while b < W - 1 and r[b + 1] == old:
             b += 1
-        pic[r + a:r + b + 1] = bytes([ink]) * (b + 1 - a)
+        pic[y] = r[:a] + bytes([ink]) * (b + 1 - a) + r[b + 1:]
         dirty.add(y)
         for yy in (y - 1, y + 1):
             if 0 <= yy < H:
-                q = yy * W
+                q = pic[yy]
                 i = a
                 while i <= b:
-                    if pic[q + i] == old:
+                    if q[i] == old:
                         st.append((i, yy))
-                        while i <= b and pic[q + i] == old:
+                        while i <= b and q[i] == old:
                             i += 1
                     i += 1
 
@@ -95,7 +95,7 @@ def rows(x, y):
     # one line of pixels is kept for each row of the picture, and drawn
     # scale times: a whole big picture would not fit in the memory
     for r in dirty:
-        line[r] = b"".join([QUAD[v] for v in pic[r * W:r * W + W]])
+        line[r] = b"".join([QUAD[v] for v in pic[r]])
     dirty.clear()
     n = W * scale
     for r in range(H):
@@ -111,16 +111,16 @@ def bmp():
     head = b"BM" + (54 + n).to_bytes(4, "little") + bytes(4) + (54).to_bytes(4, "little") + (40).to_bytes(4, "little")
     head += W.to_bytes(4, "little") + H.to_bytes(4, "little") + b"\x01\x00\x18\x00" + bytes(4) + n.to_bytes(4, "little") + bytes(16)
     t = [bytes([c & 255, c >> 8 & 255, c >> 16]) for c in PAL]
-    return head + b"".join([b"".join([t[v] for v in pic[y * W:y * W + W]]) for y in range(H - 1, -1, -1)])
+    return head + b"".join([b"".join([t[v] for v in pic[y]]) for y in range(H - 1, -1, -1)])
 
 
 def save():
-    haven.write("picture.pic", bytes(pic))
+    haven.write("picture.pic", b"".join(pic))
 
 
 old = haven.read("picture.pic")
 if old and len(old) == W * H and max(old) < 16:
-    pic = bytearray(old)
+    pic = [old[y * W:y * W + W] for y in range(H)]
 else:
     blank()
 QUAD = []
@@ -139,15 +139,16 @@ while haven.frame():
     px, py = (mx - x0) // scale, (my - y0) // scale
     on = 0 <= px < W and 0 <= py < H
     if k in (ord('u'), 26) and undo:
-        pic = bytearray(undo.pop())
+        pic = undo.pop()
         dirty.update(range(H))
+        save()
     if k == ord('['):
         brush = max(1, brush - 1)
     if k == ord(']'):
         brush = min(16, brush + 1)
     if pressed and on:
         if tool == 5:
-            ink = pic[py * W + px]
+            ink = pic[py][px]
         else:
             keep()
             if tool == 4:
@@ -162,7 +163,7 @@ while haven.frame():
             seg(last[0], last[1], cx, cy)
             last = (cx, cy)
         elif 1 <= tool <= 3:
-            pic[:] = undo[-1]
+            pic = list(undo[-1])
             dirty.update(range(H))
             shape(tool, start, (cx, cy))
         if released:
@@ -183,12 +184,14 @@ while haven.frame():
     if haven.button(58, y + 24, 42, 30, "+"):
         brush = min(16, brush + 1)
     if haven.button(w - 296, 12, 84, 32, "Undo", False, len(undo) > 0):
-        pic = bytearray(undo.pop())
+        pic = undo.pop()
         dirty.update(range(H))
+        save()
     if haven.button(w - 204, 12, 84, 32, "Clear"):
         keep()
         blank()
         dirty.update(range(H))
+        save()
     if haven.button(w - 112, 12, 96, 32, "Save BMP", True):
         n = 1
         while haven.exists("paint%d.bmp" % n):

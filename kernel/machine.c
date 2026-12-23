@@ -117,8 +117,10 @@ static int kbc_input_clear(void)
 /* ════════════════════════════════════════════════════════════════════
    machine_reset
    ════════════════════════════════════════════════════════════════════ */
+extern void bg_settle(void) __attribute__((weak));
 void machine_reset(void)
 {
+    if(bg_settle) bg_settle();       /* v0.9.20.2: not in the middle of writing a kernel */
     /* 1. PCI reset control: a platform reset. */
     outb(RST_CNT, RST_ARM);
     io_wait();
@@ -159,6 +161,7 @@ void machine_reset(void)
 extern void acpi_poweroff(void) __attribute__((weak));
 void machine_poweroff(void)
 {
+    if(bg_settle) bg_settle();
     /* v0.9.15: the real way first -- ACPI S5 from the firmware's own
        tables (kernel/acpi.c). Returns only if the machine is still on. */
     if(acpi_poweroff) acpi_poweroff();

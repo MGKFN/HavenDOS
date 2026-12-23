@@ -259,7 +259,16 @@ uint32_t cpu_idle_us(void){ return g_idle_us; }
 uint32_t kpoll_clock_us(void){ return pit_us(); }   /* v0.9.18.4: kernel/kpoll.c */
 
 extern void cpu_rest(void);
+/* v0.9.20.2: in a background job a wait is the other tasks' turn
+   (include/bgjob.h). Everywhere else, and wherever a switch is not safe,
+   it is the wait below, as before. */
+extern int bg_sleep(uint32_t ms) __attribute__((weak));
+void sleep_ms_here(uint32_t ms);
 void sleep_ms(uint32_t ms){
+    if(ms && bg_sleep && bg_sleep(ms)) return;
+    sleep_ms_here(ms);
+}
+void sleep_ms_here(uint32_t ms){
     vga_present();
     if(ms == 0) return;
     uint32_t start = pit_us();

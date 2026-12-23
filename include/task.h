@@ -98,6 +98,7 @@
    ════════════════════════════════════════════════════════════════════ */
 
 #define TASK_MAX        8          /* slot 0 included                   */
+#define TASK_JOBS       4          /* v0.9.20.2: more slots, for background jobs */
 #define TASK_STACK      (96u*1024u)
 #define TASK_NAME       24
 #define TASK_CANARY     0x7A5CA9E5u
@@ -133,6 +134,12 @@ int  task_ready(void);
    caller must then run the work some other way: the desktop falls
    back to calling the app directly, exactly as before 0.9.6. */
 int  task_spawn(const char *name, void (*entry)(void *), void *arg, int policy);
+
+/* v0.9.20.2: a task for a background job (include/bgjob.h): it always
+   runs behind, has no window, and is in none of the lists of open apps
+   -- its slot is TASK_MAX or higher. task_in_job(): are we one? */
+int  task_spawn_job(const char *name, void (*entry)(void *), void *arg);
+int  task_in_job(void);
 
 /* Give the other runnable tasks a turn. Returns a TY_* code. */
 int  task_yield(void);

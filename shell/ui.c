@@ -687,7 +687,9 @@ void ui_idle(uint32_t ms)
     if(!mouse_is_ready()){ kpoll_sleep_ms(ms); return; }
     mouse_get(&x0, &y0, &b0);
     while(done < ms){
-        uint32_t step = (ms - done) < 4u ? (ms - done) : 4u;
+        extern int bg_any(void) __attribute__((weak));
+        uint32_t most = bg_any && bg_any() ? 1u : 4u;      /* v0.9.20.2: a job's turns come sooner */
+        uint32_t step = (ms - done) < most ? (ms - done) : most;
         /* v0.9.6: the desktop's idle wait gives an app running behind
            it -- a song, a timer -- its turn between slices. A pointer
            set by kernel/task.c, so ui.c does not need the task layer

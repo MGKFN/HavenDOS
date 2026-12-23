@@ -79,7 +79,12 @@ typedef struct {
     uint32_t    front_seq;
 } task_t;
 
-static task_t   g_t[TASK_MAX];
+/* v0.9.20.2: TASK_MAX slots for apps, then TASK_JOBS more for background
+   jobs (kernel/bgjob.c). A job has no window and can never be in front, so
+   everything that lists or switches apps goes on looking at the first
+   TASK_MAX only and does not see it. */
+#define TASK_SLOTS (TASK_MAX + TASK_JOBS)
+static task_t   g_t[TASK_SLOTS];
 static int      g_init;
 static int      g_cur;
 static int      g_front;
@@ -143,7 +148,7 @@ extern void task_switch_stack(task_sp_t *save, task_sp_t load);
 
 static int alive(int s)
 {
-    return s >= 0 && s < TASK_MAX &&
+    return s >= 0 && s < TASK_SLOTS &&
            (g_t[s].state == TS_READY || g_t[s].state == TS_WAIT);
 }
 
@@ -158,7 +163,7 @@ static int runnable(int s)
    standing on its stack. */
 static void reap(void)
 {
-    for(int s = 1; s < TASK_MAX; s++){
+    for(int s = 1; s < TASK_SLOTS; s++){
         if(g_t[s].state != TS_DEAD || s == g_cur) continue;
         if(g_t[s].cells){
             vga_forget_cells(g_t[s].cells);
@@ -181,8 +186,8 @@ static int canary_ok(int s)
 
 static int pick_next(void)
 {
-    for(int k = 1; k <= TASK_MAX; k++){
-        int s = (g_cur + k) % TASK_MAX;
+    for(int k = 1; k <= TASK_SLOTS; k++){
+        int s = (g_cur + k) % TASK_SLOTS;
         if(runnable(s)) return s;
     }
     return g_cur;
@@ -294,7 +299,7 @@ static int front_check(void){ return !g_init || g_cur == g_front; }
 
 void task_init(void)
 {
-    for(int s = 0; s < TASK_MAX; s++){
+    for(int s = 0; s < TASK_SLOTS; s++){
         g_t[s].state = TS_FREE;
         g_t[s].stack = 0;
         g_t[s].cells = 0;
@@ -338,16 +343,17 @@ void task_init(void)
 
 int task_ready(void){ return g_init; }
 
-int task_spawn(const char *name, void (*entry)(void *), void *arg, int policy)
+static int spawn_in(int from, int to, const char *name,
+                    void (*entry)(void *), void *arg, int policy)
 {
     if(!g_init || !entry) return -1;
     reap();
 
     int s;
-    for(s = 1; s < TASK_MAX; s++) if(g_t[s].state == TS_FREE) break;
-    if(s >= TASK_MAX){
+    for(s = from; s < to; s++) if(g_t[s].state == TS_FREE) break;
+    if(s >= to){
         klog(KLOG_WARN, "task: no free slot for %s (%d tasks open)",
-             name ? name : "?", TASK_MAX);
+             name ? name : "?", to - from + (from == 1));
         return -1;
     }
 
@@ -388,6 +394,14 @@ int task_spawn(const char *name, void (*entry)(void *), void *arg, int policy)
     return s;
 }
 
+int task_spawn(const char *name, void (*entry)(void *), void *arg, int policy)
+{ return spawn_in(1, TASK_MAX, name, entry, arg, policy); }
+
+/* v0.9.20.2: a background job's task. See TASK_SLOTS above. */
+int task_spawn_job(const char *name, void (*entry)(void *), void *arg)
+{ return spawn_in(TASK_MAX, TASK_SLOTS, name, entry, arg, TP_RUN); }
+int task_in_job(void){ return g_init && g_cur >= TASK_MAX; }
+
 static int refuse(int why){ g_refused[why]++; return why; }
 
 int task_yield(void)
@@ -424,7 +438,7 @@ int task_wait_front(void)
 
 int task_set_front(int s)
 {
-    if(!g_init || !alive(s)) return -1;
+    if(!g_init || !alive(s) || s >= TASK_MAX) return -1;   /* a job has no window */
     if(g_pin && s != g_front) return -1;
     int old = g_front;
     if(old == s) return 0;
@@ -447,7 +461,7 @@ int task_set_front(int s)
 static void front_from(int s)
 {
     if(g_front != s) return;
-    int to = alive(g_t[s].opener) ? g_t[s].opener : 0;
+    int to = alive(g_t[s].opener) && g_t[s].opener < TASK_MAX ? g_t[s].opener : 0;
     if(to == s) to = 0;
     if(s == g_cur) vga_set_visible(0);
     else           g_t[s].vga.visible = 0;
@@ -460,7 +474,7 @@ static void front_from(int s)
 
 static void reparent(int s)
 {
-    for(int k = 0; k < TASK_MAX; k++)
+    for(int k = 0; k < TASK_SLOTS; k++)
         if(k != s && alive(k) && g_t[k].opener == s)
             g_t[k].opener = g_t[s].opener;
 }
@@ -568,7 +582,7 @@ uint32_t task_stack_used(int s)
 
 int task_find_id(uint32_t id)
 {
-    for(int s = 0; s < TASK_MAX; s++) if(alive(s) && g_t[s].id == id) return s;
+    for(int s = 0; s < TASK_SLOTS; s++) if(alive(s) && g_t[s].id == id) return s;
     return -1;
 }
 

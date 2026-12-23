@@ -176,6 +176,7 @@ int kernel_poll(void)
    gets wrong, a name is something a grep can refuse. */
 extern void     sleep_ms(uint32_t ms);
 extern uint32_t get_ticks(void);
+extern int      bg_any(void) __attribute__((weak));   /* include/bgjob.h */
 
 void kpoll_sleep_ms(uint32_t ms)
 {
@@ -199,7 +200,9 @@ void kpoll_sleep_ms(uint32_t ms)
            holding the app in front up for a whole frame. */
         if(g_yield) g_yield();
         if((get_ticks() - start) >= want) return;
-        sleep_ms(10);
+        /* v0.9.20.2: with a background job going, a short rest: the job's
+           next step (a packet to take in) is due in a millisecond or two */
+        sleep_ms(bg_any && bg_any() ? 1 : 10);
     }
 }
 

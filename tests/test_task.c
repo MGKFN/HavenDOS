@@ -41,6 +41,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+#include <stdarg.h>
 
 static int total = 0, fails = 0;
 static void head(const char *s){ printf("\n  %s\n", s); }
@@ -126,6 +127,23 @@ void appguard_ctx_clear(appguard_ctx_t *c){ memset(c, 0, sizeof *c); c->name = "
    the way tests/test_kpoll.c reads kpoll's. */
 #include "wm_stubs.inc"          /* v0.9.8: the window manager, off */
 #include "../kernel/task.c"
+
+/* ── v0.9.20.2: and the background jobs on top of it ────────────────── */
+static uint32_t g_us;                    /* the clock bgjob.c reads    */
+static int      g_raw_sleeps;
+int g_ip_send_depth;
+static char g_note[64];
+uint32_t kpoll_clock_us(void){ return g_us += 50; }
+void sleep_ms_here(uint32_t ms){ g_raw_sleeps++; g_us += ms * 1000u; }
+void notif_push(const char *m){ strncpy(g_note, m, sizeof g_note - 1); }
+int klog_snprintf(char *b, int n, const char *f, ...){
+    va_list a; va_start(a, f); int r = vsnprintf(b, n, f, a); va_end(a); return r;
+}
+static int g_arm_ok = 1, g_fault;        /* g_fault: "it crashed"      */
+int  appguard_arm(const char *n){ g_guard_live.name = n; return g_arm_ok; }
+int  appguard_setjmp(void){ return g_fault; }
+void appguard_leave(void){ g_guard_live.name = "(none)"; }
+#include "../kernel/bgjob.c"
 
 /* ════════════════════════════════════════════════════════════════════
    the tasks the suite runs
@@ -217,8 +235,41 @@ static void t_opener(void *arg){
     trace(300);
 }
 
+/* ── jobs ───────────────────────────────────────────────────────────── */
+static int g_job_slot, g_job_in;
+/* a driver's wait, 20 ms long, then an answer */
+static int j_wait(void *a){
+    g_job_slot = task_current(); g_job_in = bg_in_job() && bg_slot() == task_current() - TASK_MAX + 1;
+    bg_say("waiting"); bg_progress(40);
+    trace(1);
+    if(!bg_sleep(20)) trace(-3);
+    trace(2);
+    return (int)(intptr_t)a;
+}
+static int j_lock(void *a){
+    (void)a;
+    bg_lock(BGL_WLAN); bg_lock(BGL_WLAN);
+    bg_sleep(5);
+    bg_unlock(BGL_WLAN);
+    bg_sleep(5);
+    trace(3);
+    bg_unlock(BGL_WLAN);
+    return 0;
+}
+static int j_lock2(void *a){ (void)a; trace(4); int r = bg_lock(BGL_WLAN); trace(5); bg_unlock(BGL_WLAN); return r; }
+static int j_keeps(void *a){ (void)a; bg_lock(BGL_UDP); return 0; }
+static int j_crit(void *a){ (void)a; bg_critical(1); bg_sleep(30); trace(6); bg_critical(0); return 0; }
+static int j_refused(void *a){
+    (void)a;
+    g_depth = 1;          int r = bg_sleep(5); g_depth = 0;
+    g_in_poll = 1;        r |= bg_sleep(5);    g_in_poll = 0;
+    g_ip_send_depth = 1;  r |= bg_sleep(5);    g_ip_send_depth = 0;
+    task_lock();          r |= bg_sleep(5);    task_unlock();
+    return r;
+}
+
 static void reset_world(void){
-    for(int s = 0; s < TASK_MAX; s++){
+    for(int s = 0; s < TASK_SLOTS; s++){
         if(g_t[s].stack) free(g_t[s].stack);
         if(g_t[s].cells) free(g_t[s].cells);
         g_t[s].stack = 0; g_t[s].cells = 0;
@@ -538,6 +589,70 @@ int main(void)
     ck("refusal names are distinct words",
        strcmp(task_reason_name(TY_EBUSY), task_reason_name(TY_EPOLL)) &&
        strcmp(task_reason_name(TY_ELOCKED), task_reason_name(TY_ENOINIT)), 0);
+
+    /* ── background jobs (kernel/bgjob.c) ─────────────────────────── */
+    reset_world();
+    head("a background job: a wait in it is everyone else's turn");
+    uint32_t q0 = bg_seq();
+    ck("bg_start() says yes", bg_start(BG_WIFI, "Scan", j_wait, (void *)7) == 1, 0);
+    ck("  ... and it has not run yet", g_ntrace == 0 && bg_busy(BG_WIFI) && bg_any() == 1, g_ntrace);
+    ck("a second of the same kind is refused", bg_start(BG_WIFI, "Scan", j_wait, 0) == 0, 0);
+    ck("it is in no list: one task, and its slot reads free",
+       task_count() == 1 && task_state(TASK_MAX) == TS_FREE, task_count());
+    ck("  ... it cannot come to the front, nor be ended from a list",
+       task_set_front(TASK_MAX) == -1 && task_kill(TASK_MAX) == -1, 0);
+    task_yield();
+    ck("it runs until its wait, and we are back", g_ntrace == 1 && g_trace[0] == 1 && task_current() == 0, g_ntrace);
+    ck("  ... in a slot past the apps'", g_job_slot >= TASK_MAX && g_job_in, g_job_slot);
+    ck("what it says can be read, and bg_seq() moved",
+       !strcmp(bg_status(BG_WIFI), "waiting") && bg_pct(BG_WIFI) == 40 && bg_seq() != q0, bg_pct(BG_WIFI));
+    { int turns = 0; while(bg_busy(BG_WIFI) && turns < 5000){ task_yield(); g_us += 1000; turns++; }
+      ck("the 20 ms wait gave us about 20 turns of 1 ms", turns >= 15 && turns <= 25, turns); }
+    ck("it ended with its answer", g_trace[1] == 2 && bg_result(BG_WIFI) == 7 && bg_runs(BG_WIFI) == 1, bg_result(BG_WIFI));
+    ck("the front's own wait is not a switch", bg_sleep(5) == 0, 0);
+    task_yield();
+    ck("its memory is given back", g_live_allocs == 0, g_live_allocs);
+
+    head("where a switch is not safe, the wait stays a wait");
+    bg_start(BG_BT, "x", j_refused, 0);
+    while(bg_busy(BG_BT)) task_yield();
+    ck("a shared buffer, the poll, half a packet, a lock: refused, all four", bg_result(BG_BT) == 0, bg_result(BG_BT));
+
+    head("locks");
+    reset_world(); g_ntrace = 0;
+    bg_start(BG_WIFI, "a", j_lock, 0);
+    bg_start(BG_NET, "b", j_lock2, 0);
+    task_yield();                          /* a takes it, b tries        */
+    ck("another task has it: the front sees that", bg_lock_other(BGL_WLAN) == 1, 0);
+    g_depth = 1;
+    ck("  ... and is told no where it cannot switch", bg_lock(BGL_WLAN) == 0, 0);
+    g_depth = 0;
+    while(bg_any()) task_yield();
+    ck("the second job waited for the last give of the first",
+       g_ntrace == 3 && g_trace[0] == 4 && g_trace[1] == 3 && g_trace[2] == 5, g_ntrace);
+    ck("  ... and got it", bg_result(BG_NET) == 1, 0);
+    bg_start(BG_NET, "c", j_keeps, 0);
+    while(bg_any()) task_yield();
+    ck("a job that ends holding a lock does not keep it", bg_lock_other(BGL_UDP) == 0, 0);
+
+    head("restarts wait, crashes do not spread, and without tasks it still works");
+    bg_start(BG_UPDATE, "Update", j_crit, 0);
+    task_yield();
+    ck("a kernel is being written", bg_critical_now() == 1, 0);
+    g_ntrace = 0;
+    bg_settle();
+    ck("bg_settle() came back only after it was", g_ntrace == 1 && g_trace[0] == 6 && !bg_critical_now(), g_ntrace);
+    while(bg_any()) task_yield();
+    g_fault = 1; g_note[0] = 0;
+    bg_start(BG_APPS, "Install", j_wait, 0);
+    while(bg_any()) task_yield();
+    g_fault = 0;
+    ck("a crash ends the job, with a note", bg_result(BG_APPS) == -1 && strstr(g_note, "Install") != 0, bg_result(BG_APPS));
+    task_yield();
+    g_alloc_fail_after = 0; g_ntrace = 0;
+    ck("no memory for a task: it runs here and now",
+       bg_start(BG_APPS, "Install", j_keeps, 0) == 1 && !bg_busy(BG_APPS) && bg_result(BG_APPS) == 0, 0);
+    g_alloc_fail_after = -1;
 
     printf("\n%d/%d passed\n", total - fails, total);
     return fails ? 1 : 0;

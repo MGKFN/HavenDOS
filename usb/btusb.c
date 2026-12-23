@@ -37,9 +37,15 @@
      3         mice and keyboards: HID over L2CAP, and HID over GATT
      4         headphones: A2DP, an SBC encoder, AVDTP streaming
 
-   Nothing here runs in interrupt context or from a kpoll client: every
-   transfer is made from the command that asked for it. */
+   Nothing here runs in interrupt context. Until 0.9.20.2 every transfer
+   was made from the command that asked for it; since then, once the
+   radio is on, a kpoll client ("bt", bt_pump below) also reads what the
+   controller sends by itself -- a mouse moving, a keyboard asking to
+   reconnect -- and hands it to usb/bthost.c. It never waits, and while a
+   command here is waiting for its answer (g_busy) it leaves the event
+   endpoint to that command. */
 #include <stdint.h>
+#include "../include/bthost.h"
 #include "../include/usb.h"
 #include "../include/klog.h"
 #include "../include/string.h"
@@ -96,6 +102,19 @@ static bt_found_t g_found[BT_MAXDEV];
 static int        g_nfound;
 static int        g_inquiry_done;
 static char       g_say[160];
+static uint16_t   g_bmps = 64;
+/* v0.9.20.2: >0 while a command here is reading events itself (a
+   counter: they nest, and the background thread's tasks can call in) */
+static volatile int g_busy;
+
+/* usb/bthost.c, the host above this driver. Weak, so the driver's own
+   tests (tests/test_bt.c) build without it. */
+extern void bthost_up(void)                         __attribute__((weak));
+extern void bthost_down(void)                       __attribute__((weak));
+extern void bthost_event(const uint8_t *e, int n)   __attribute__((weak));
+extern void bthost_acl(const uint8_t *p, int n)     __attribute__((weak));
+extern void bthost_tick(void)                       __attribute__((weak));
+static void cq_answered(const uint8_t *e, int n);
 
 #define SAY(...) do { klog_snprintf(g_say, sizeof g_say, __VA_ARGS__); line(g_say); } while (0)
 
@@ -183,9 +202,16 @@ static bt_found_t *found(const uint8_t *addr, int le)
 
 /* One complete HCI event: [code, length, parameters...]. Results of a
    scan go into the table; the caller looks at command answers itself. */
+static void bt_event_(const uint8_t *e, int n);
 void bt_event(const uint8_t *e, int n)
 {
     if (n < 2) return;
+    bt_event_(e, n);
+    if (bthost_event) bthost_event(e, n);
+    cq_answered(e, n);
+}
+static void bt_event_(const uint8_t *e, int n)
+{
     uint8_t code = e[0];
     const uint8_t *p = e + 2;
     int pl = e[1];
@@ -284,6 +310,7 @@ static int find_card(void)
         if (!ie) { klog(KLOG_WARN, "bt: no event endpoint"); continue; }
         g_iep = ie->addr; g_imps = ie->mps ? ie->mps : 16;
         g_bin = bi ? bi->addr : 0; g_bout = bo ? bo->addr : 0;
+        g_bmps = bi && bi->mps ? bi->mps : 64;
         g_idx = i; g_gen = d->gen;
         klog(KLOG_INFO, "bt: MediaTek Bluetooth %4x:%4x, events on %2x, data %2x/%2x",
              d->vendor, d->product, g_iep, g_bin, g_bout);
@@ -355,7 +382,15 @@ static int hci_send(uint16_t op, const uint8_t *par, int plen)
    parameters, status first, into `ret`) or Command Status. Any other
    event that arrives meanwhile is handled as usual. Returns the status
    byte (0 good), or -1 for no answer. */
+static int hci_cmd_(uint16_t op, const uint8_t *par, int plen, uint8_t *ret, int retcap, uint32_t ms);
 static int hci_cmd(uint16_t op, const uint8_t *par, int plen, uint8_t *ret, int retcap, uint32_t ms)
+{
+    g_busy++;
+    int r = hci_cmd_(op, par, plen, ret, retcap, ms);
+    g_busy--;
+    return r;
+}
+static int hci_cmd_(uint16_t op, const uint8_t *par, int plen, uint8_t *ret, int retcap, uint32_t ms)
 {
     if (hci_send(op, par, plen) < 0) return -1;
     uint8_t e[260];
@@ -518,6 +553,112 @@ static int fw_download(const uint8_t *fw, uint32_t len, bt_line_fn line)
 
 int bt_present(void) { return find_card(); }
 int bt_up(void) { return g_up && dev() != 0; }
+
+/* ── v0.9.20.2: the host's way out, and the pump ────────────────────
+   usb/bthost.c never waits for an answer: a command it sends goes in
+   this queue and out when the controller has room (one at a time, the
+   next when the last one's Command Complete or Command Status came, or
+   after 2 s without either); an ACL packet goes straight out. */
+#define CQ 16
+static struct { uint16_t op; uint8_t n; uint8_t p[32]; } g_cq[CQ];
+static int      g_cqh, g_cqt;
+static uint16_t g_cq_wait;
+static uint32_t g_cq_t0;
+
+int bt_hci_queue(uint16_t op, const uint8_t *par, int plen)
+{
+    if (plen < 0 || plen > (int)sizeof g_cq[0].p) return -1;
+    if ((g_cqt + 1) % CQ == g_cqh) { klog(KLOG_WARN, "bt: command queue full, %4x dropped", op); return -1; }
+    g_cq[g_cqt].op = op; g_cq[g_cqt].n = (uint8_t)plen;
+    if (plen) memcpy(g_cq[g_cqt].p, par, (uint32_t)plen);
+    g_cqt = (g_cqt + 1) % CQ;
+    return 0;
+}
+static void cq_answered(const uint8_t *e, int n)
+{
+    if (!g_cq_wait) return;
+    if ((e[0] == 0x0E && n >= 5 && rd16(e + 3) == g_cq_wait) ||
+        (e[0] == 0x0F && n >= 6 && rd16(e + 4) == g_cq_wait)) g_cq_wait = 0;
+}
+static void cq_kick(void)
+{
+    if (g_busy || g_cqh == g_cqt) return;
+    if (g_cq_wait && (get_ticks() - g_cq_t0) < 200u) return;
+    if (g_cq_wait) klog(KLOG_WARN, "bt: no answer to %4x: going on", g_cq_wait);
+    g_cq_wait = 0;
+    uint16_t op = g_cq[g_cqh].op;
+    int r = hci_send(op, g_cq[g_cqh].p, g_cq[g_cqh].n);
+    g_cqh = (g_cqh + 1) % CQ;
+    if (r < 0) { klog(KLOG_WARN, "bt: command %4x not sent (%d)", op, r); return; }
+    g_cq_wait = op; g_cq_t0 = get_ticks();
+}
+
+int bt_acl_send(const uint8_t *p, int n)
+{
+    const usb_dev_t *d = dev();
+    if (!d || !g_bout || !g_up) return -1;
+    int r = usb_bulk(d, g_bout, 0, (void *)p, n, 64);
+    return r < 0 ? r : 0;
+}
+
+/* ACL comes in on bulk IN, a packet over one or more transfers:
+   reassembled here by the ACL header's length */
+static uint8_t g_acl[1100];
+static int     g_acln;
+static void acl_in(const uint8_t *b, int n)
+{
+    if (g_acln + n > (int)sizeof g_acl) g_acln = 0;
+    memcpy(g_acl + g_acln, b, (uint32_t)n);
+    g_acln += n;
+    while (g_acln >= 4) {
+        int len = 4 + rd16(g_acl + 2);
+        if (len > (int)sizeof g_acl) { g_acln = 0; return; }
+        if (g_acln < len) return;
+        if (bthost_acl) bthost_acl(g_acl, len);
+        memmove(g_acl, g_acl + len, (uint32_t)(g_acln - len));
+        g_acln -= len;
+    }
+}
+
+static uint32_t g_pumps;
+void bt_pump(void)
+{
+    if (!g_up) return;
+    if (!dev()) {                                   /* the card went away (or was reset) */
+        g_up = 0;
+        if (bthost_down) bthost_down();
+        return;
+    }
+    g_pumps++;
+    /* data first: mouse and keyboard reports. Bulk IN is never read by a
+       command here, so it is drained even while one is waiting. */
+    if (g_bin) for (int k = 0; k < 8; k++) {
+        uint8_t b[512];
+        int r = usb_bulk_poll(dev(), g_bin, 1, b, sizeof b, g_bmps);
+        if (r <= 0) break;
+        acl_in(b, r);
+    }
+    if (!g_busy) for (int k = 0; k < 8; k++) {
+        uint8_t e[260];
+        int n = ev_read(e, sizeof e, 0);
+        if (n <= 0) break;
+        bt_event(e, n);
+    }
+    cq_kick();
+    if (bthost_tick) bthost_tick();
+}
+
+#ifndef BT_HOST_TEST
+#include "../include/kpoll.h"
+static void bt_kpoll_on(void)
+{
+    static int on;
+    if (on) return;
+    if (kpoll_register("bt", 5, bt_pump) >= 0) on = 1;   /* kpoll-site-ok: once, when Bluetooth first comes on */
+}
+#else
+static void bt_kpoll_on(void) { }
+#endif
 /* v0.9.20: is the card on the bus? For the taskbar, many times a second:
    looks only, claims nothing. */
 int bt_seen(void)
@@ -528,7 +669,22 @@ int bt_seen(void)
 }
 
 /* Firmware in hand (from /FIRMWARE): bring the controller up. */
+static int bt_start_with_(const uint8_t *fw, uint32_t len, bt_line_fn line);
+static void bt_kpoll_on(void);
 int bt_start_with(const uint8_t *fw, uint32_t len, bt_line_fn line)
+{
+    g_busy++;
+    if (g_up && bthost_down) bthost_down();
+    g_cqh = g_cqt = 0; g_cq_wait = 0; g_acln = 0;
+    int r = bt_start_with_(fw, len, line);
+    g_busy--;
+    if (r == 0) {
+        if (bthost_up) bthost_up();     /* queues its set-up commands: page scan, pairing mode */
+        bt_kpoll_on();
+    }
+    return r;
+}
+static int bt_start_with_(const uint8_t *fw, uint32_t len, bt_line_fn line)
 {
     if (!find_card()) { line("No MediaTek Bluetooth (0E8D:1EDE) on USB."); return -1; }
     g_up = 0; g_evn = 0;
@@ -576,7 +732,15 @@ int bt_start_with(const uint8_t *fw, uint32_t len, bt_line_fn line)
 
 /* Classic inquiry and an LE scan together for `secs` seconds, then the
    names of the classic devices that did not send one. */
+static int bt_scan_(int secs, bt_line_fn line);
 int bt_scan(int secs, bt_line_fn line)
+{
+    g_busy++;
+    int r = bt_scan_(secs, line);
+    g_busy--;
+    return r;
+}
+static int bt_scan_(int secs, bt_line_fn line)
 {
     if (!bt_up()) { line("Bluetooth is not on: `bt start` first."); return -1; }
     uint8_t r[64];
@@ -645,6 +809,7 @@ void bt_status(bt_line_fn line)
     if (!g_up) { line("state         off (`bt firmware`, then `bt start`)"); return; }
     SAY("state         on, address %s, chip %4x, HCI version %u", bt_addr_str(g_bdaddr), g_chip & 0xFFFF, g_hci_ver);
     SAY("found         %d device(s) in the last scan", g_nfound);
+    SAY("pump          %u runs, commands waiting %d", g_pumps, (g_cqt - g_cqh + CQ) % CQ);
 }
 
 #ifndef BT_HOST_TEST
@@ -713,6 +878,29 @@ static int bt_fetch(bt_line_fn line)
 
 static void out(const char *s) { vga_puts(s); vga_puts("\n"); }
 
+/* v0.9.20.2: what pairing should expect of a device in the last scan */
+int bt_found_pair_kind(int i)
+{
+    const bt_found_t *f = bt_found_at(i);
+    if (!f) return -1;
+    const char *k = bt_kind(f->cod, f->appearance);
+    if (!strncmp(k, "keyboard", 8)) return BTK_KEYBOARD;
+    if (!strcmp(k, "mouse")) return BTK_MOUSE;
+    return BTK_OTHER;
+}
+
+/* Start pairing with device i of the last scan (0-based). Returns at
+   once; bthost_pair_state() and bthost_message() follow it. */
+int bt_pair_found(int i)
+{
+    const bt_found_t *f = bt_found_at(i);
+    if (!f || !bt_up()) return -1;
+    const char *k = bt_kind(f->cod, f->appearance);
+    if (!strcmp(k, "headphones") || !strcmp(k, "headset") || !strcmp(k, "speaker") || !strcmp(k, "audio")) return -4;
+    return bthost_pair(f->addr, f->le, f->addr_type, bt_found_pair_kind(i), f->name);
+}
+
+
 /* v0.9.20: the taskbar's Bluetooth panel. Fetches the firmware the first
    time; 0 when the radio is on. */
 int bt_turn_on(bt_line_fn line)
@@ -736,6 +924,62 @@ int bt_found_text(int i, char *name, int cap, const char **kind, int *rssi)
     return 1;
 }
 
+static int num(const char *a)
+{
+    int n = 0;
+    if (!a || !a[0]) return -1;
+    for (; *a >= '0' && *a <= '9'; a++) n = n * 10 + (*a - '0');
+    return *a ? -1 : n;
+}
+
+/* Print what the host says, pumping by hand (a shell command holds the
+   machine: the kpoll client does not run meanwhile), until `ms` pass or,
+   with pairing set, the pairing ends. */
+static void follow(uint32_t ms, int pairing)
+{
+    uint32_t seq0; bthost_message(&seq0);
+    uint32_t t0 = get_ticks();
+    while ((get_ticks() - t0) * 10u < ms) {
+        bt_pump();
+        uint32_t seq; const char *m = bthost_message(&seq);
+        if (seq != seq0) { out(m); seq0 = seq; }
+        if (pairing && bthost_pair_state() != 0) break;
+        sleep_ms(5);
+    }
+}
+
+static void bt_pair_cmd(const char *a2)
+{
+    if (!bt_up()) { out("Bluetooth is not on: `bt start` first."); return; }
+    int n = num(a2);
+    if (n < 1 || n > bt_found_count()) {
+        out("Which one? `bt scan` first, put the device in pairing mode, then `bt pair <number>`.");
+        return;
+    }
+    int r = bt_pair_found(n - 1);
+    if (r == -4) { out("Bluetooth headphones come in the next update (0.9.20.3). Mice and keyboards work now."); return; }
+    if (r == -2) { out("Another pairing is still going."); return; }
+    if (r == -3) { uint32_t s; out(bthost_message(&s)); return; }
+    if (r < 0) { out("Could not start pairing."); return; }
+    { uint32_t s; out(bthost_message(&s)); }
+    follow(50000, 1);
+    if (bthost_pair_state() == 1) out("Done. It connects by itself from now on when it is switched on (`bt devices`).");
+}
+
+static void bt_devices(void)
+{
+    bt_line_fn line = out;
+    int n = bthost_count();
+    if (!n) { out("Nothing paired yet. `bt scan`, then `bt pair <number>`."); return; }
+    for (int i = 0; i < n; i++) {
+        char nm[40]; int kind = 0, conn = 0, le = 0; const uint8_t *a = 0;
+        bthost_device(i, nm, sizeof nm, &kind, &conn, &a, &le);
+        SAY("%d  %s  %s  %s  %s", i + 1, bt_addr_str(a),
+            kind == BTK_KEYBOARD ? "keyboard" : kind == BTK_MOUSE ? "mouse   " : "device  ",
+            conn ? "connected" : "-        ", nm);
+    }
+}
+
 void bt_cmd(const char *a1, const char *a2)
 {
     if (!strcmp(a1, "firmware")) { bt_fetch(out); return; }
@@ -757,7 +1001,24 @@ void bt_cmd(const char *a1, const char *a2)
         return;
     }
     if (!strcmp(a1, "list")) { bt_list(out); return; }
+    if (!strcmp(a1, "pair")) { bt_pair_cmd(a2); return; }
+    if (!strcmp(a1, "devices") || !strcmp(a1, "paired")) { bt_devices(); return; }
+    if (!strcmp(a1, "forget") || !strcmp(a1, "connect") || !strcmp(a1, "disconnect")) {
+        int n = num(a2);
+        if (n < 1 || n > bthost_count()) { out("Which one? The number from `bt devices`."); return; }
+        if (a1[0] == 'f') bthost_forget(n - 1);
+        else if (!bt_up()) { out("Bluetooth is not on: `bt start` first."); return; }
+        else if (a1[0] == 'c') { if (bthost_connect(n - 1) < 0) out("Could not call it."); else follow(10000, 0); }
+        else if (bthost_disconnect(n - 1) < 0) out("It is not connected.");
+        else follow(3000, 0);
+        uint32_t seq; const char *m = bthost_message(&seq);
+        if (a1[0] == 'f' && m[0]) out(m);
+        return;
+    }
     bt_status(out);
-    if (!a1[0]) out("bt firmware | bt start | bt scan [seconds] | bt list");
+    if (!a1[0]) {
+        out("bt firmware | bt start | bt scan [seconds] | bt list");
+        out("bt pair <number from the list> | bt devices | bt connect|disconnect|forget <number>");
+    }
 }
 #endif

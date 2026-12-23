@@ -215,6 +215,36 @@ int usb_intr_poll(const usb_dev_t *d, uint8_t ep, int in, void *data, int len, i
     return n;
 }
 
+/* v0.9.20.2: bulk, for ACL data -- what comes in is a list of transfers */
+static uint8_t sim_bin[8][600]; static int sim_binn[8], sim_binh, sim_bint;
+static uint8_t sim_bout[2048]; static int sim_boutn, sim_bouts;
+static void bin_put(const uint8_t *b, int n) { memcpy(sim_bin[sim_bint], b, n); sim_binn[sim_bint] = n; sim_bint = (sim_bint + 1) % 8; }
+int usb_bulk_poll(const usb_dev_t *d, uint8_t ep, int in, void *data, int len, int mps)
+{
+    (void)d; (void)in; (void)mps;
+    if (ep != 0x82) return USB_EPARAM;
+    if (sim_binh == sim_bint) return 0;
+    int n = sim_binn[sim_binh]; if (n > len) n = len;
+    memcpy(data, sim_bin[sim_binh], n); sim_binh = (sim_binh + 1) % 8;
+    return n;
+}
+int usb_bulk(const usb_dev_t *d, uint8_t ep, int in, void *data, int len, int mps)
+{
+    (void)d; (void)mps;
+    if (ep != 0x02 || in) return USB_EPARAM;
+    memcpy(sim_bout + sim_boutn, data, len); sim_boutn += len; sim_bouts++;
+    return len;
+}
+
+/* the host above the driver, as the driver sees it */
+static int host_ups, host_downs, host_events, host_ticks;
+static uint8_t host_acl[4][1100]; static int host_acln[4], host_nacl;
+void bthost_up(void) { host_ups++; }
+void bthost_down(void) { host_downs++; }
+void bthost_event(const uint8_t *e, int n) { (void)e; (void)n; host_events++; }
+void bthost_acl(const uint8_t *p, int n) { if (host_nacl < 4) { memcpy(host_acl[host_nacl], p, n); host_acln[host_nacl] = n; } host_nacl++; }
+void bthost_tick(void) { host_ticks++; }
+
 #include "../usb/btusb.c"
 
 /* ── a firmware file of two sections ── */
@@ -252,6 +282,7 @@ static void reset_sim(void)
     sim_reset = 0; sim_queries = 0; sim_iqh = sim_iqt = 0; sim_wmt_pending = 0; sim_last_flag = 0;
     sim_lescan = sim_inquiry = sim_rnr = 0; sim_mute_wmt = 0; sim_have_section2 = 0;
     g_idx = -1; g_up = 0; g_evn = 0; g_nfound = 0; nlines = 0;
+    sim_binh = sim_bint = 0; sim_boutn = sim_bouts = 0;
 }
 
 int main(void)
@@ -314,6 +345,61 @@ int main(void)
     CHECK(ms && ms->le && ms->addr_type == 1 && !strcmp(ms->name, "MX Master 3S") && ms->rssi == -58 &&
           !strcmp(bt_kind(ms->cod, ms->appearance), "mouse"), "LE mouse: name, random address, RSSI, appearance");
     CHECK(said("keyboard") && said("mouse") && said("headphones"), "the list says what each is");
+
+    /* ── v0.9.20.2: the pump, for the host above ── */
+    CHECK(host_ups == 1, "the host was told the controller is up (%d)", host_ups);
+    {
+        /* commands go out one at a time: the next only after the last
+           one's Command Complete */
+        int r0 = sim_reset;
+        bt_hci_queue(0x0C03, 0, 0);
+        bt_hci_queue(0x0C03, 0, 0);
+        bt_pump();
+        CHECK(sim_reset == r0 + 1, "the pump sent the first queued command (%d)", sim_reset - r0);
+        int ev0 = host_events;
+        bt_pump();
+        CHECK(host_events > ev0, "its answer went up to the host");
+        CHECK(sim_reset == r0 + 2, "... and then the second went out (%d)", sim_reset - r0);
+        bt_pump();
+        CHECK(g_cq_wait == 0 && g_cqh == g_cqt, "queue empty and nothing waiting");
+
+        /* ACL: one packet over two transfers, then two packets in one */
+        uint8_t a[70]; a[0] = 0x0B; a[1] = 0x20; a[2] = 66; a[3] = 0;
+        for (int i = 4; i < 70; i++) a[i] = (uint8_t)i;
+        bin_put(a, 64); bin_put(a + 64, 6);
+        uint8_t two[16] = { 0x0B, 0x20, 4, 0, 1, 2, 3, 4,  0x0B, 0x20, 4, 0, 5, 6, 7, 8 };
+        bin_put(two, 16);
+        host_nacl = 0;
+        bt_pump();
+        CHECK(host_nacl == 3, "three ACL packets handed up (%d)", host_nacl);
+        CHECK(host_acln[0] == 70 && !memcmp(host_acl[0], a, 70), "the split one arrived whole");
+        CHECK(host_acln[1] == 8 && host_acl[1][4] == 1 && host_acln[2] == 8 && host_acl[2][4] == 5, "the two in one transfer came apart");
+
+        /* while a command waits for its answer, events are its own; data still flows */
+        g_busy++;
+        bt_hci_queue(0x0C03, 0, 0);
+        uint8_t st = 0; ev(0x01, &st, 1);
+        bin_put(two, 8);
+        host_nacl = 0; ev0 = host_events; r0 = sim_reset;
+        bt_pump();
+        CHECK(host_nacl == 1, "busy: data still handed up");
+        CHECK(host_events == ev0 && sim_iqh != sim_iqt, "busy: the event left for the waiting command");
+        CHECK(sim_reset == r0, "busy: no queued command sent in between");
+        g_busy--;
+        bt_pump(); bt_pump();
+        CHECK(host_events > ev0 && sim_reset == r0 + 1, "not busy: the event read, the command sent");
+
+        /* ACL out */
+        int b0 = sim_bouts;
+        CHECK(bt_acl_send(two, 8) == 0 && sim_bouts == b0 + 1, "an ACL packet goes out on bulk OUT");
+
+        /* the card unplugged: the host is told */
+        sim_present = 0; sim_dev.valid = 0;
+        int d0 = host_downs;
+        bt_pump();
+        CHECK(host_downs == d0 + 1 && !bt_up(), "card gone: the host told, Bluetooth off");
+        sim_present = 1;
+    }
 
     /* a section the card already holds is not sent again */
     reset_sim(); sim_wait_polls = 0; sim_have_section2 = 1;

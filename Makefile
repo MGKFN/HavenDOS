@@ -724,9 +724,14 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	  python3 tools/run_suite.py --name test_rtw8821cu --min 100 -- /tmp/hd_trtw
 	@echo "── test_bt ────────────────────────────────"
 	@echo "  v0.9.18: Bluetooth step 1 -- MediaTek's firmware over WMT, HCI up, a scan, against a pretend MT7902"
-	@$(TESTCC) -m32 -Wall -Wno-unused-function -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
+	@$(TESTCC) -m32 -Wall -Wno-unused-function -Wno-address -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -no-pie -o /tmp/hd_tbt tests/test_bt.c && \
-	  python3 tools/run_suite.py --name test_bt --min 38 -- /tmp/hd_tbt
+	  python3 tools/run_suite.py --name test_bt --min 52 -- /tmp/hd_tbt
+	@echo "── test_bthost ────────────────────────────"
+	@echo "  v0.9.20.2: Bluetooth pairing, keys, L2CAP and HID -- against a pretend controller and mouse/keyboard"
+	@$(TESTCC) -m32 -Wall -Wno-unused-function -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
+	           -no-pie -o /tmp/hd_tbth tests/test_bthost.c && \
+	  python3 tools/run_suite.py --name test_bthost --min 68 -- /tmp/hd_tbth
 	@echo "── test_png ───────────────────────────────"
 	@echo "  v0.9.10: PNG and BMP -- PIL's files, and our own round trips"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \

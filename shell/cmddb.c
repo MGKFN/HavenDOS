@@ -240,16 +240,21 @@ const cmddoc_t cmddb[] = {
       "usb wifi" },
 
     { "bt", NULL, CDB_HW,
-      "bt\nbt firmware\nbt start\nbt scan [seconds]\nbt list",
-      "Bluetooth (step 1: on and scanning)",
+      "bt\nbt firmware\nbt start\nbt scan [seconds]\nbt list\nbt pair <n>\nbt devices\n"
+      "bt connect <n>\nbt disconnect <n>\nbt forget <n>",
+      "Bluetooth: scan, pair mice and keyboards",
       "The Bluetooth half of the MediaTek MT7902 card, on USB. `bt firmware` "
       "downloads MediaTek's Bluetooth firmware from this release (checked "
       "against its SHA-256) into /FIRMWARE, `bt start` loads it into the "
       "card and turns Bluetooth on, and `bt scan` lists what is in range for "
       "10 seconds (or the number given): classic devices and Bluetooth LE, "
-      "with their names and what kind of device each is. Put a mouse, "
-      "keyboard or headphones in pairing mode first. Pairing and connecting "
-      "come in the next steps.",
+      "with their names and what kind of device each is. Put the device in "
+      "pairing mode first. `bt pair <n>` pairs number n of that list: a "
+      "mouse just connects, a keyboard shows six digits to type on it and "
+      "press Enter. Paired devices are kept (`bt devices`) and connect by "
+      "themselves when switched on; `bt forget <n>` removes one. Classic "
+      "Bluetooth mice and keyboards work now; Bluetooth LE ones and "
+      "headphones come in the next updates.",
       NULL,
       "wifi usb" },
 

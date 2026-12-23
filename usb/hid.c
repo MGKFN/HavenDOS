@@ -538,3 +538,37 @@ void usb_hid_poll(void)
 }
 
 int usb_hid_count(void) { return g_nhid; }
+
+/* ── v0.9.20.2: Bluetooth keyboards and mice ───────────────────────
+   usb/bthost.c receives the same boot reports over the air (HID over
+   L2CAP, or HID over GATT) and hands them in here, so a Bluetooth
+   keyboard goes through the very key table, Windows-key and Alt+Tab
+   handling as a USB one, and a mouse through drivers/mouse.c's one copy
+   of the acceleration. Each Bluetooth keyboard keeps its own "last
+   report", because key-up is found by comparing with it. */
+static hid_t g_bt_kbd[4];
+void hid_feed_keyboard(int slot, const uint8_t r[8])
+{
+    if (slot < 0 || slot >= 4) return;
+    keyboard_report(&g_bt_kbd[slot], r);
+}
+void hid_feed_keyboard_reset(int slot)
+{
+    static const uint8_t none[8];
+    if (slot < 0 || slot >= 4) return;
+    keyboard_report(&g_bt_kbd[slot], none);     /* every key up */
+    memset(&g_bt_kbd[slot], 0, sizeof g_bt_kbd[slot]);
+}
+void hid_feed_mouse(const uint8_t *r, int len)
+{
+    uint8_t b[4] = { 0, 0, 0, 0 };
+    if (len < 3) return;
+    memcpy(b, r, len > 4 ? 4 : (uint32_t)len);
+    mouse_report(b, len > 4 ? 4 : len);
+}
+/* the pointer counts as there (a USB rescan clears the count) */
+void hid_feed_mouse_attach(void)
+{
+    extern int mouse_usb_count(void) __attribute__((weak));   /* weak: tests/test_usbhid.c */
+    if (!mouse_usb_count || mouse_usb_count() <= 0) mouse_usb_attach();
+}

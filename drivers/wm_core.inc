@@ -123,6 +123,7 @@ static wm_win_t  wm_w[WM_SLOTS];
 static uint16_t  wm_painted[WM_SLOTS][VGA_CELLS_MAX];
 static int       wm_z[WM_SLOTS], wm_nz;       /* window slots, bottom to top */
 static int       wm_front;
+static int       wm_quiet;       /* v0.9.20.2: vga_wm_quiet() */
 static uint16_t *wm_solo_cells;               /* a console that has the whole screen */
 static uint16_t  wm_solo_painted[VGA_CELLS_MAX];
 static int       wm_solo_depth;
@@ -1271,7 +1272,7 @@ static void wm_btn_rect(const wm_win_t *w, int part, int *x0, int *y0, int *x1, 
 static void wm_paint_title(int i, const wm_win_t *w, int slot)
 {
     int cx0, cy0, cx1, cy1, tx0, ty0, tx1, ty1, b = win_border(w);
-    int focus = slot == wm_front, th = vga_wm_title_h();
+    int focus = slot == vga_wm_front_slot(), th = vga_wm_title_h();
     int sx0 = wm_cx0, sy0 = wm_cy0, sx1 = wm_cx1, sy1 = wm_cy1;
     win_content(w, &cx0, &cy0, &cx1, &cy1);
     win_title(w, &tx0, &ty0, &tx1, &ty1);
@@ -2068,7 +2069,7 @@ void vga_wm_front(int slot)
 {
     int old = wm_front, was = front_full();
     wm_front = slot;
-    if (!wm_is_on) return;
+    if (!wm_is_on || wm_quiet) return;
     if (was || front_full()) {       /* a whole-screen window came or went */
         if (vga_wm_is_open(slot)) {
             int k = 0;
@@ -2082,7 +2083,10 @@ void vga_wm_front(int slot)
     if (vga_wm_is_open(old) && old != slot) vga_wm_repaint_title(old);
     if (vga_wm_is_open(slot)) vga_wm_repaint_title(slot);
 }
-int vga_wm_front_slot(void){ return wm_front; }
+int vga_wm_front_slot(void){ return wm_quiet ? wm_quiet : wm_front; }
+/* v0.9.20.2: a window behind comes forward for a moment only to draw itself
+   (shell/snap.inc): `slot` goes on looking like the one in front. 0 ends it. */
+void vga_wm_quiet(int slot){ wm_quiet = vga_wm_is_open(slot) ? slot : 0; }
 
 void vga_wm_title(int slot, const char *title)
 {

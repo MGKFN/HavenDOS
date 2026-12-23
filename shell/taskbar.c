@@ -233,7 +233,7 @@ static void open_mark(int x0, int x1, int y, int bh, int slot, uint32_t ib)
 {
     int w = x1 - x0;
     if (slot < 0) return;
-    if (slot == task_front() && !vga_wm_is_min(slot))
+    if (slot == vga_wm_front_slot() && !vga_wm_is_min(slot))
         px_round(x0 + w / 2 - bh / 5, y + bh - 5, bh * 2 / 5, 3, 1, wm_rgb(WMC_ACCENT), ib);
     else
         px_round(x0 + w / 2 - 3, y + bh - 5, 6, 3, 1, wm_rgb(WMC_TEXT_OFF), ib);
@@ -276,7 +276,7 @@ void taskbar_paint(int x0, int y0, int x1, int y1)
         tb_item_t *it = &g_it[k];
         int w = it->x1 - it->x0, hov = k == g_hover;
         int slot = it->kind == TI_WIN ? it->idx : it->kind == TI_PIN ? desktop_tbpin_slot(it->idx) : -1;
-        int front = slot > 0 && slot == task_front() && !vga_wm_is_min(slot);
+        int front = slot > 0 && slot == vga_wm_front_slot() && !vga_wm_is_min(slot);
         uint32_t ib = bg;
         if (it->kind == TI_START || (it->kind == TI_SEARCH && w > tb_cell())) ib = bg;
         else if (front) ib = mixc(0xffffffu, bg, 30);
@@ -398,7 +398,7 @@ uint32_t taskbar_sig(void)
     rtc_get_date(&d, &mo, &yr);
     sig = (uint32_t)h * 60u + m;
     sig = sig * 31u + d;
-    sig = sig * 31u + (uint32_t)task_front();
+    sig = sig * 31u + (uint32_t)vga_wm_front_slot();
     sig = sig * 31u + (uint32_t)notif_get_unread();
     sig = sig * 31u + (uint32_t)desktop_tbpin_count();
     sig = sig * 31u + (uint32_t)(power_battery_percent() + 2) * 4u + (uint32_t)power_charging() * 2u

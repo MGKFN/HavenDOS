@@ -80,6 +80,7 @@ void vga_wm_minimize(int slot, int on);
 void vga_wm_raise(int slot);
 void vga_wm_front(int slot);
 int  vga_wm_front_slot(void);
+void vga_wm_quiet(int slot);
 void vga_wm_title(int slot, const char *title);
 const char *vga_wm_title_of(int slot);
 int  vga_wm_icon_of(int slot);

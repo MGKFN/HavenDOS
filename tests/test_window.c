@@ -64,6 +64,7 @@ void toast_info(const char *m){ (void)m; }
 /* v0.9.20.2: what shell/snap.inc draws with; only its rules are tested */
 #include "../include/wm.h"
 void vga_wm_ghost(int s, int x, int y, int w, int h){ (void)s;(void)x;(void)y;(void)w;(void)h; }
+void vga_wm_quiet(int s){ (void)s; }
 void vga_wm_tile_edges(int s, int m){ (void)s;(void)m; }
 void vga_wm_thumb(int s, int x, int y, int w, int h, uint32_t c){ (void)s;(void)x;(void)y;(void)w;(void)h;(void)c; }
 int  vga_wm_btn_at(int s, int p, int *a, int *b, int *c, int *d){ (void)s;(void)p;(void)a;(void)b;(void)c;(void)d; return 0; }

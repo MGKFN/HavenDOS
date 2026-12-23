@@ -519,16 +519,18 @@ static void visit_go(void)
         g_vis_mask &= ~(1u << s);
         if(!ct(s) || vga_wm_is_min(s)) continue;
         g_after = 1;
+        vga_wm_quiet(g_vis_home);      /* nothing of this shows: no title bar or button changes colour */
         wm_bring(s);
         return;
     }
+    vga_wm_quiet(0);
     if(g_vis_home){ int h = g_vis_home; g_vis_home = 0; if(ct(h)) wm_bring(h); }
 }
 /* In the hook of the window in front, when it has nothing to read: its new
    place, and one turn of its own to draw itself there. */
 static int snap_step(ch_task_t *t)
 {
-    if(!t || !t->on) { g_after = 0; return 0; }
+    if(!t || !t->on){ g_after = 0; vga_wm_quiet(0); return 0; }
     if(t->resync){ t->resync = 0; wm_sync(t); vga_wm_repaint_bar(); return 1; }
     if(!g_after) return 0;
     int what = g_after; g_after = 0;

@@ -30,6 +30,35 @@ Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
 - Tetris, Snake, Breakout and Pong hide it while you play. It is there on
   title bars, the taskbar, in menus, and when a game is paused or over.
 
+## Windows
+
+- **Snapping works the way it does in Windows.** Drag a window to a side for
+  half the screen, to a corner for a quarter, to the top for all of it; a pane
+  of glass shows where it will land. Esc while dragging puts it back.
+- **Windows key + arrows** does the same from the keyboard: left and right for
+  the halves, up and down for the corners, the whole screen and away.
+- Hold the pointer over the maximise button, or press **Windows + Z**, and
+  pick a layout. Then the windows you have open are offered, in small, for the
+  space that is left.
+- Drag the line between two snapped windows and one grows as the other
+  shrinks. Pull a snapped window off and it is the size it was.
+- **No more flicker** when typing in Start, on the taskbar, in menus and on
+  title bars: they reach the screen finished. A window also keeps its picture
+  while you resize it, where it went black until the app drew again.
+
+## Icons
+
+- **All 61 icons are new**: white glass tiles with a few big see-through
+  shapes that mix where they cross. Drawn by tools/glass_icons.py, which can
+  draw them for other apps too.
+
+## File Manager
+
+- **A USB stick shows up in This computer by itself** and leaves when you take
+  it out. Sticks without a partition table work too.
+- **Long names**: 127 characters of a name (it was 31), also in the Trash,
+  Start's search and the apps a file opens in.
+
 ## App Library
 
 - **The list scrolls smoothly** instead of jumping a card at a time, and has a

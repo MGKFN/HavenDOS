@@ -31,6 +31,24 @@ chat, with the bundle zip, to pick up where this left off.
   list), report protocol (non-boot devices), A2DP headphones (0.9.20.3).
   On the HP, if pairing fails: `save dmesg` after `bt pair` has every step.
 
+## v0.9.20.2, the desktop part (23 Dec 2026)
+
+- Painting: everything the window manager paints goes to wm_mir (RAM) and
+  reaches the screen finished in wm_show() (drivers/wm_core.inc), which also
+  mixes in the pointer and the snap preview (vga_wm_ghost). Never write
+  fbc_addr from a painter: that was the flicker. tests/test_wm.c checks it.
+- Snapping: shell/snap.inc, included by shell/chrome.c. A snapped window has
+  t->snap and a zone t->z in thousandths of the space above the taskbar.
+  Only the task in front runs, so a window behind gets t->resync and is
+  brought forward: for good when picked, for one redraw when its neighbour
+  was resized (visit_go, with vga_wm_quiet so nothing blinks).
+- A pixel app's surface is kept over a resize (surf_keep) until it draws.
+- Icons: tools/glass_icons.py draws all 61; its docstring says how to draw
+  one for another app. `python3 tools/glass_icons.py`, then make.
+- File Manager: include/fmpath.h has the lengths (name 128, path 224).
+  usb_hotplug_settled() counts finished rescans, blk_scanned() says whether
+  the disks were looked for at all.
+
 ## v0.9.20.2, the built-in 3D (23 Dec 2026)
 
 - kernel/gl.c and gl_raster.inc: OpenGL 1.x, drawn by the processor. Our own

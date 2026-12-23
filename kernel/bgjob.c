@@ -227,6 +227,9 @@ int bg_follow(bg_follow_t *f)
 {
     int c;
     kpoll_sleep_ms(10);
+    /* behind another window it goes on by itself: reading the keyboard
+       there would put it to sleep until it is in front again */
+    if (task_ready() && task_front() != task_current()) return 0;
     while (keyboard_getchar && (c = keyboard_getchar()) != -1) {
         if (c == 27 && chrome_take_close && chrome_take_close()) {
             if (chrome_close_again) chrome_close_again();      /* the prompt closes the window */

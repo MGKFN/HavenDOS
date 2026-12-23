@@ -147,8 +147,8 @@ BUGS = [
 
     ("the staged file's length is not checked against the manifest",
      "a truncated copy is read as though it were whole",
-     "    if(fat32_file_size(path) != m->size) return 0;  /* before a byte is read */",
-     "    ;"),
+     "fat32_exists(path) && fat32_file_size(path) == m->size",
+     "fat32_exists(path)"),
 
     ("the image is read into a buffer without checking it fits",
      "m->size comes out of a text file somebody typed",
@@ -169,11 +169,11 @@ BUGS = [
      "    int i = 0, j;\n"
      "    (void)d;"),
 
-    ("release does not unmount the volume it borrowed",
-     "fs/fat32.c holds one volume at a time, and that one is the system's",
-     "    fat32_vol_release();\n"
-     "    g_f32_open = 0;",
-     "    g_f32_open = 0;"),
+    ("a read does not give back the volume it borrowed",
+     "fs/fat32.c holds one volume at a time, and other tasks use it "
+     "between two pieces of a background update",
+     "    if(g_xf_open) exfat_unmount(); else fat32_vol_release();",
+     "    if(g_xf_open) exfat_unmount();"),
 
     ("a probe that fails leaves the volume mounted",
      "an ESP with no update on it costs the machine its own FAT32 "
@@ -260,8 +260,8 @@ BUGS = [
      "and the tail of the buffer is whatever was there -- which the "
      "checksum then runs over. The FAT32 arm is injection 18; this is "
      "the same rule on the arm added in v0.8.8.2",
-     """    if(st.size != m->size) return 0;            /* before a byte is read */""",
-     """    if(0) return 0;"""),
+     """                     && st.size == m->size);    /* before a byte is read */""",
+     """                     );"""),
 
     # ── NOT A DEFECT ON ANY FIXTURE THIS CAN BUILD, and recorded ────
     #
@@ -291,12 +291,11 @@ BUGS = [
 
 
     ("a stick is released on the wrong driver",
-     "usb_src_release() has to unmount whichever of the two is open. "
+     "src_close() has to unmount whichever of the two is open. "
      "Releasing fat32 while exfat holds the volume leaves the stick "
-     "mounted for the rest of the session, and the next probe short-"
-     "circuits on it",
-     """    if(g_xf_open){ exfat_unmount(); g_xf_open = 0; return; }""",
-     """    if(0){ exfat_unmount(); g_xf_open = 0; return; }"""),
+     "mounted for the rest of the session",
+     """    if(g_xf_open) exfat_unmount(); else fat32_vol_release();""",
+     """    fat32_vol_release();"""),
 
     ("the exFAT volumes are counted into the FAT32 tally",
      "'no FAT32 volume on it' and 'an exFAT volume that would not "

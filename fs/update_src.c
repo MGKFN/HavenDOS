@@ -312,11 +312,14 @@ const char *upd_manifest_strerror(int code)
    2. The EFI System Partition source
    ════════════════════════════════════════════════════════════════════
 
-   probe() leaves the volume MOUNTED when it succeeds, and release()
-   unmounts it.  That is stated here because fs/fat32.c holds one volume
-   at a time, so this borrows the system's own mount for the duration of
-   an update and fat32_vol_release() puts it back.  fs/update.c calls
-   release() on every path out, including every failure. */
+   fs/fat32.c holds one volume at a time, so this borrows the system's own
+   mount.  Until v0.9.20.2 probe() left the volume mounted and release()
+   put the system's back, after the whole update.  Now an update runs in
+   the background: opening /USB in Files took the mount away from it
+   halfway ("Read error while fetching the new kernel").  So probe() keeps
+   the ADDRESS of the volume, and it is mounted only while something is
+   read from it (src_open, src_close) -- never while another task may
+   run.  fs/update.c still calls release() on every path out. */
 
 /* ── ONE MOUNTED FAT32 VOLUME, TWO WAYS OF FINDING IT ────────────────
    v0.8.6.3. The USB source and the ESP source differ ONLY in which
@@ -331,6 +334,19 @@ const char *upd_manifest_strerror(int code)
    Two copies of that read loop is the shape v0.8.6 spent its release
    deleting three of. */
 static int g_f32_open = 0;
+static fat32_vol_t g_src_vol;                  /* which one, for either driver */
+static int g_xf_open = 0;                      /* the exFAT one, see below     */
+
+static int src_open(void)
+{
+    return g_xf_open ? exfat_vol_mount_ro(&g_src_vol) : fat32_vol_mount_ro(&g_src_vol);
+}
+static void src_close(void)
+{
+    if(g_xf_open) exfat_unmount(); else fat32_vol_release();
+}
+/* What is read in one go, between two turns of the other tasks */
+#define SRC_PIECE 65536u
 
 static int esp_src_probe(void)
 {
@@ -343,7 +359,8 @@ static int esp_src_probe(void)
         if(!v[i].is_esp) continue;              /* found by type GUID    */
         if(!fat32_vol_mount_ro(&v[i])) continue;
         if(fat32_exists(UPD_ESP_MANIFEST)){
-            g_f32_open = 1;
+            g_f32_open = 1; g_src_vol = v[i];
+            src_close();
             return 1;
         }
         /* An ESP with no update staged on it is not an error and not a
@@ -357,22 +374,23 @@ static int esp_src_probe(void)
 
 static void f32_src_release(void)
 {
-    if(!g_f32_open) return;
-    fat32_vol_release();
-    g_f32_open = 0;
+    g_f32_open = 0;                            /* mounted only while read */
 }
 
 static int f32_src_manifest(upd_manifest_t *m)
 {
     char buf[1024];
     uint32_t sz;
-    int r;
+    int r = -1;
 
     if(!g_f32_open) return UPDM_E_NONE;
+    if(!src_open()) return UPDM_E_READ;
     sz = fat32_file_size(UPD_ESP_MANIFEST);
+    if(sz > 0 && sz <= sizeof buf - 1)
+        r = fat32_read_at(UPD_ESP_MANIFEST, 0, buf, sz);
+    src_close();
     if(sz == 0) return UPDM_E_NONE;
     if(sz > sizeof buf - 1) return UPDM_E_MAGIC;   /* far too big to be one */
-    r = fat32_read_at(UPD_ESP_MANIFEST, 0, buf, sz);
     if(r != (int)sz) return UPDM_E_READ;
     return upd_manifest_parse(buf, sz, m);
 }
@@ -418,14 +436,15 @@ static int f32_src_read(const upd_manifest_t *m, uint8_t *buf, uint32_t bufsz,
        the directory is not something a manifest can choose. */
     if(!staged_kernel_path(m, path, (int)sizeof path)) return 0;
 
-    if(!fat32_exists(path)) return 0;
-    if(fat32_file_size(path) != m->size) return 0;  /* before a byte is read */
-
     while(off < m->size){
         uint32_t chunk = m->size - off;
-        if(chunk > 32768u) chunk = 32768u;
-        if(fat32_read_at(path, off, (char *)(buf + off), chunk) != (int)chunk)
-            return 0;
+        int ok;
+        if(chunk > SRC_PIECE) chunk = SRC_PIECE;
+        if(!src_open()) return 0;                   /* the stick is gone    */
+        ok = off || (fat32_exists(path) && fat32_file_size(path) == m->size);  /* before a byte is read */
+        ok = ok && fat32_read_at(path, off, (char *)(buf + off), chunk) == (int)chunk;
+        src_close();
+        if(!ok) return 0;
         off += chunk;
         if(progress) progress(off, m->size);
     }
@@ -515,9 +534,8 @@ static upd_usb_why_t g_usb_why;
 
 void upd_usb_why(upd_usb_why_t *out){ if(out) *out = g_usb_why; }
 
-/* Which driver the USB source is open on. g_f32_open is shared with
-   the ESP source; this one is the stick's alone. */
-static int g_xf_open = 0;
+/* Which driver the USB source is open on: g_f32_open is shared with
+   the ESP source, g_xf_open (above) is the stick's alone. */
 
 static int usb_src_probe(void)
 {
@@ -551,7 +569,8 @@ static int usb_src_probe(void)
         if(!fat32_vol_mount_ro(&v[i])) continue;
         g_usb_why.mounted++;
         if(fat32_exists(UPD_ESP_MANIFEST)){
-            g_f32_open = 1;
+            g_f32_open = 1; g_src_vol = v[i];
+            src_close();
             return 1;
         }
         g_usb_why.nomanifest++;
@@ -577,7 +596,8 @@ static int usb_src_probe(void)
         if(!exfat_vol_mount_ro(&v[i])) continue;
         g_usb_why.xmounted++;
         if(exfat_stat(UPD_ESP_MANIFEST, &st) == EXFAT_OK && !st.is_dir){
-            g_xf_open = 1;
+            g_xf_open = 1; g_src_vol = v[i];
+            src_close();
             return 1;
         }
         g_usb_why.nomanifest++;
@@ -596,13 +616,16 @@ static int usb_src_manifest(upd_manifest_t *m)
 {
     char buf[1024];
     exfat_dirent_t st;
-    int r;
+    int r = -1, there;
 
     if(!g_xf_open) return f32_src_manifest(m);
-    if(exfat_stat(UPD_ESP_MANIFEST, &st) != EXFAT_OK) return UPDM_E_NONE;
-    if(st.size == 0) return UPDM_E_NONE;
+    if(!src_open()) return UPDM_E_READ;
+    there = exfat_stat(UPD_ESP_MANIFEST, &st) == EXFAT_OK && st.size;
+    if(there && st.size <= sizeof buf - 1)
+        r = exfat_read(UPD_ESP_MANIFEST, 0, buf, (uint32_t)st.size);
+    src_close();
+    if(!there) return UPDM_E_NONE;
     if(st.size > sizeof buf - 1) return UPDM_E_MAGIC;  /* not a manifest */
-    r = exfat_read(UPD_ESP_MANIFEST, 0, buf, (uint32_t)st.size);
     if(r != (int)st.size) return UPDM_E_READ;
     return upd_manifest_parse(buf, (uint32_t)st.size, m);
 }
@@ -624,15 +647,16 @@ static int usb_src_read(const upd_manifest_t *m, uint8_t *buf, uint32_t bufsz,
        shape -- if one of these ever grows a check the other must. */
     if(!staged_kernel_path(m, path, (int)sizeof path)) return 0;
 
-    if(exfat_stat(path, &st) != EXFAT_OK) return 0;
-    if(st.is_dir) return 0;
-    if(st.size != m->size) return 0;            /* before a byte is read */
-
     while(off < m->size){
         uint32_t chunk = m->size - off;
-        if(chunk > 32768u) chunk = 32768u;
-        if(exfat_read(path, (uint64_t)off, buf + off, chunk) != (int)chunk)
-            return 0;
+        int ok;
+        if(chunk > SRC_PIECE) chunk = SRC_PIECE;
+        if(!src_open()) return 0;               /* the stick is gone     */
+        ok = off || (exfat_stat(path, &st) == EXFAT_OK && !st.is_dir
+                     && st.size == m->size);    /* before a byte is read */
+        ok = ok && exfat_read(path, (uint64_t)off, buf + off, chunk) == (int)chunk;
+        src_close();
+        if(!ok) return 0;
         off += chunk;
         if(progress) progress(off, m->size);
     }
@@ -641,7 +665,7 @@ static int usb_src_read(const upd_manifest_t *m, uint8_t *buf, uint32_t bufsz,
 
 static void usb_src_release(void)
 {
-    if(g_xf_open){ exfat_unmount(); g_xf_open = 0; return; }
+    g_xf_open = 0;
     f32_src_release();
 }
 

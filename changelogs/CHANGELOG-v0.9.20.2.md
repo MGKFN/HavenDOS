@@ -2,6 +2,24 @@
 
 Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
 
+## Do something else meanwhile
+
+- **Updates, app downloads, Wi-Fi and Bluetooth no longer stop everything
+  else.** Turning them on, scanning, joining a network, checking for an
+  update and installing one all run in the background now. Open an app, type,
+  play, or close the window it was started from: it goes on, and a
+  notification says when an update or an app is done.
+- **Several apps at once in the App Library**: press Get on one after the
+  other and they install in turn. The button shows how far each one is.
+- In a Terminal, `update`, `app install`, `wifi` and `bt` still show what
+  happens, and the other windows work while they run. Ctrl+C gives you the
+  prompt back and leaves the job running.
+- While an update or an app is being written to the disk, a restart, power
+  off or sleep waits until that is done.
+- An update on a FAT32 system keeps the old version whole until the new one is
+  written completely.
+- App icons in the App Library's detail page are no longer cut off at the top.
+
 ## Games and the pointer
 
 - **The mouse pointer is gone in games that don't use it.** DOOM takes the

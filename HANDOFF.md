@@ -52,6 +52,29 @@ chat, with the bundle zip, to pick up where this left off.
 - Python's port/lib.c sincosf() called itself (gcc joins sinf and cosf of one
   number): haven3d.ball() restarted the PC. Fixed; it was there before 0.9.20.2.
 - Next: ClassiCube (0.9.20.3) can use its OpenGL 1 backend on this.
+## v0.9.20.2, background jobs (23 Dec 2026)
+
+- include/bgjob.h says all of it; kernel/bgjob.c is the code. A job is a task
+  without a window (task_spawn_job). In a job, sleep_ms() is everyone else's
+  turn, so the drivers' own waits did not have to change. One job of a kind at
+  a time: BG_UPDATE, BG_APPS, BG_WIFI, BG_BT, BG_NET.
+- A job never draws. It calls bg_say(), bg_progress(), bg_ask(); pages show
+  bg_status() and so on, and pxui_watch_jobs(1) makes pxui_wait() return when
+  there is news. A Terminal command uses bg_run(), or bg_follow() in a loop of
+  its own: that one reads the keyboard, because the Windows key and all clicks
+  on windows are handled in keyboard_getchar().
+- Locks: BGL_UDP (DNS, DHCP), BGL_WLAN (the Wi-Fi card; drivers/wlan.c takes
+  it). net/http.c has its buffers per task (cx()).
+- shell/netjobs.c: Wi-Fi, Bluetooth and DHCP as jobs, for Settings, the
+  taskbar panels and the commands. shell/updates.c: check_fn, run_fn.
+  shell/applib.c: one job does the catalogue, the icons and the installs, from
+  a queue (g_q); only it changes g_c.
+- fs/fat32.c fat32_sys_write_file(): a big file goes down in 64 KB pieces and
+  gets its name at the end.
+- Long work without a wait: call bg_breathe(). `wget` and Python programs in a
+  Terminal still hold everything while they load.
+- Tests: tests/test_task.c, test_fat32sys.c; harness/background_09202.py.
+  Wi-Fi and Bluetooth jobs cannot be tried in QEMU: not tried on the HP yet.
 
 ## v0.9.20, the App Library part (23 Dec 2026)
 

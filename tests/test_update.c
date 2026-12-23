@@ -297,7 +297,13 @@ static int parse(const char *text, upd_manifest_t *m){
 }
 
 static unsigned g_prog_calls, g_prog_last, g_prog_total;
+static int g_prog_mounted;
 static void prog(uint32_t done, uint32_t total_){
+    /* v0.9.20.2: where other tasks get their turn. One of them opens a
+       volume of its own in the slot and lets it go, as Files does. */
+    g_prog_mounted += g_mounted;
+    if(fat32_vol_mount_ro(0)) fat32_vol_release();
+
     g_prog_calls++; g_prog_last = done; g_prog_total = total_;
 }
 
@@ -489,7 +495,7 @@ int main(void){
 
     head("an update staged on the ESP, as if copied there from Windows");
     ck("the source probes", esp_src_probe() == 1, 0);
-    ck("and it left the volume mounted", g_mounted == 1, 0);
+    ck("and it left nothing mounted: other tasks run now", g_mounted == 0, 0);
     r = f32_src_manifest(&m);
     ck("the manifest reads off FAT32", r == UPDM_OK, r);
     ck("and agrees with the copy the fixture emitted",
@@ -497,10 +503,12 @@ int main(void){
        && m.crc == UPD_FX_CRC, 0);
 
     head("the volume is mounted READ ONLY, and the driver enforces it");
+    ck("it mounts for a read", src_open() == 1 && g_mounted == 1, 0);
     ck("a write to it is refused",
        fat32_write("/EFI/HAVENDOS/update/x.bin","x",1) <= 0, 0);
     ck("so is a delete", !fat32_delete(UPD_FX_MANIFEST), 0);
     ck("and the manifest is still there", fat32_exists(UPD_FX_MANIFEST), 0);
+    src_close();
 
     head("reading the staged kernel back");
     {
@@ -515,6 +523,7 @@ int main(void){
         ck("it looks like a kernel",
            got[0]==0x7F && got[1]=='E' && got[2]=='L' && got[3]=='F', 0);
         ck("progress was reported", g_prog_calls > 0, (long)g_prog_calls);
+        ck("nothing was mounted while others could run", g_prog_mounted == 0, (long)g_prog_mounted);
         ck("and it ended at the real size",
            g_prog_last == UPD_FX_SIZE && g_prog_total == UPD_FX_SIZE,
            (long)g_prog_last);
@@ -764,6 +773,7 @@ int main(void){
         ck("  ...no FAT32 volume was counted", w.volumes == 0, w.volumes);
         ck("  ...the exFAT volume was",       w.xvolumes == 1, w.xvolumes);
         ck("  ...and it mounted",             w.xmounted == 1, w.xmounted);
+        ck("  ...and was let go again",       exfat_mounted() == 0, exfat_mounted());
 
         ck("its manifest parses", usb_src_manifest(&m) == UPDM_OK, 0);
         ck("  ...to the same version",  streq(m.version, UPD_FX_VERSION), 0);
@@ -852,7 +862,7 @@ int main(void){
         g_have_vol = 1; g_have_xvol = 1;
         ck("with both, the source probes", usb_src_probe() == 1, 0);
         ck("  ...and it is the FAT32 one, not the exFAT one",
-           g_mounted == 1 && exfat_mounted() == 0, exfat_mounted());
+           g_f32_open == 1 && g_xf_open == 0, g_xf_open);
         usb_src_release();
 
         g_have_xvol = 0;

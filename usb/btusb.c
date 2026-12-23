@@ -114,6 +114,7 @@ extern void bthost_down(void)                       __attribute__((weak));
 extern void bthost_event(const uint8_t *e, int n)   __attribute__((weak));
 extern void bthost_acl(const uint8_t *p, int n)     __attribute__((weak));
 extern void bthost_tick(void)                       __attribute__((weak));
+extern int  bthost_le_initiating(void)              __attribute__((weak));
 static void cq_answered(const uint8_t *e, int n);
 
 #define SAY(...) do { klog_snprintf(g_say, sizeof g_say, __VA_ARGS__); line(g_say); } while (0)
@@ -554,6 +555,7 @@ static int fw_download(const uint8_t *fw, uint32_t len, bt_line_fn line)
 
 int bt_present(void) { return find_card(); }
 int bt_up(void) { return g_up && dev() != 0; }
+const uint8_t *bt_local_addr(void) { return g_bdaddr; }
 
 /* ── v0.9.20.2: the host's way out, and the pump ────────────────────
    usb/bthost.c never waits for an answer: a command it sends goes in
@@ -746,6 +748,10 @@ static int bt_scan_(int secs, bt_line_fn line)
     if (!bt_up()) { line("Bluetooth is not on: `bt start` first."); return -1; }
     uint8_t r[64];
     g_nfound = 0; g_inquiry_done = 0;
+    /* v0.9.20.2: the controller may be listening for paired LE devices
+       (LE Create Connection with its accept list): stopped for the scan,
+       usb/bthost.c starts it again when the cancel's answer comes */
+    if (bthost_le_initiating && bthost_le_initiating()) hci_cmd(0x200E, 0, 0, r, sizeof r, 1000);
     uint8_t sp[7] = { 0x01, 0x60, 0x00, 0x30, 0x00, 0x00, 0x00 };   /* active, 60 ms / 30 ms */
     hci_cmd(0x200B, sp, 7, r, sizeof r, 1000);
     uint8_t on[2] = { 1, 0 };                    /* every report: the RSSI and names change */

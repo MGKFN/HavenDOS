@@ -71,6 +71,11 @@ int bt_acl_send(const uint8_t *p, int n)
     return 0;
 }
 
+static uint32_t ent = 0x12345678;
+uint32_t entropy_u32(void) { ent = ent * 1103515245u + 12345u; return ent; }
+static const uint8_t LOCAL[6] = { 0x89, 0x02, 0x66, 0x89, 0x2E, 0x28 };
+const uint8_t *bt_local_addr(void) { return LOCAL; }
+
 #include "../usb/bthost.c"
 
 /* ── helpers to play the controller and the device ── */
@@ -198,6 +203,257 @@ static uint16_t dev_open_channel(uint16_t h, uint16_t psm, uint16_t my_cid)
 }
 
 static int msg_has(const char *needle) { uint32_t s; return strstr(bthost_message(&s), needle) != 0; }
+
+
+/* ── Bluetooth LE ── */
+static const uint8_t LEMOUSE[6] = { 0x61, 0x62, 0x63, 0x64, 0x65, 0xC6 };   /* random static */
+static const uint8_t LEKBD[6]   = { 0x71, 0x72, 0x73, 0x74, 0x75, 0xD7 };
+static void le_conn(const uint8_t *a, uint8_t atype, uint16_t h, uint8_t st)
+{
+    uint8_t p[19]; memset(p, 0, sizeof p);
+    p[0] = 0x01; p[1] = st; p[2] = (uint8_t)h; p[3] = (uint8_t)(h >> 8); p[4] = 0; p[5] = atype;
+    if (a) memcpy(p + 6, a, 6);
+    p[12] = 0x0C; p[16] = 0xC8;
+    ev(0x3E, p, 19);
+}
+/* the next frame on an LE channel */
+static const uint8_t *le_next(uint16_t want, int *len)
+{
+    uint16_t cid; const uint8_t *d;
+    while ((d = l2_next(&cid, len, 0))) if (cid == want) return d;
+    return 0;
+}
+static void dev_le(uint16_t h, uint16_t cid, const uint8_t *d, int n) { dev_l2(h, cid, d, n); }
+
+/* play the LE device's side of legacy pairing; returns the STK the host must use */
+static int le_device_pairs(uint16_t h, const uint8_t *addr, uint8_t io, uint8_t auth, uint32_t passkey, uint8_t stk[16])
+{
+    int n; const uint8_t *d = le_next(6, &n);
+    if (!d || n != 7 || d[0] != 0x01) { printf("    (no pairing request)\n"); return 0; }
+    uint8_t preq[7]; memcpy(preq, d, 7);
+    uint8_t pres[7] = { 0x02, io, 0, auth, 16, 0x00, 0x01 };
+    dev_le(h, 6, pres, 7);
+    uint8_t tk[16]; memset(tk, 0, 16); tk[0] = (uint8_t)passkey; tk[1] = (uint8_t)(passkey >> 8); tk[2] = (uint8_t)(passkey >> 16);
+    d = le_next(6, &n);
+    if (!d || n != 17 || d[0] != 0x03) { printf("    (no confirm)\n"); return 0; }
+    uint8_t mconf[16]; memcpy(mconf, d + 1, 16);
+    uint8_t srand[16]; for (int i = 0; i < 16; i++) srand[i] = (uint8_t)(0xA0 + i);
+    uint8_t sc[17]; sc[0] = 0x03; smp_c1(tk, srand, preq, pres, 0, LOCAL, 1, addr, sc + 1);
+    dev_le(h, 6, sc, 17);
+    d = le_next(6, &n);
+    if (!d || n != 17 || d[0] != 0x04) { printf("    (no random)\n"); return 0; }
+    uint8_t mrand[16]; memcpy(mrand, d + 1, 16);
+    uint8_t chk[16]; smp_c1(tk, mrand, preq, pres, 0, LOCAL, 1, addr, chk);
+    if (memcmp(chk, mconf, 16)) { printf("    (the host's confirm does not match its random)\n"); return 0; }
+    uint8_t sr[17]; sr[0] = 0x04; memcpy(sr + 1, srand, 16);
+    dev_le(h, 6, sr, 17);
+    smp_s1(tk, srand, mrand, stk);
+    return 1;
+}
+static const uint8_t LTK[16] = { 0x10, 0x20, 0x30, 0x40, 0x50, 0x60, 0x70, 0x80, 0x90, 0xA0, 0xB0, 0xC0, 0xD0, 0xE0, 0xF0, 0x01 };
+static void le_device_keys(uint16_t h)
+{
+    uint8_t e[17]; e[0] = 0x06; memcpy(e + 1, LTK, 16); dev_le(h, 6, e, 17);
+    uint8_t m[11] = { 0x07, 0x34, 0x12, 1, 2, 3, 4, 5, 6, 7, 8 }; dev_le(h, 6, m, 11);
+}
+/* the device's GATT server: HID service 0x10-0x30, protocol mode at 0x12,
+   boot mouse input at 0x14 (its CCCD 0x15), boot keyboard input at 0x19 (CCCD 0x1A) */
+static int le_device_gatt(uint16_t h, int keyboard)
+{
+    int n; const uint8_t *d = le_next(4, &n);
+    if (!d || d[0] != 0x06 || g16(d + 5) != 0x2800 || g16(d + 7) != 0x1812) { printf("    (no HID service search)\n"); return 0; }
+    uint8_t r[5] = { 0x07, 0x10, 0x00, 0x30, 0x00 }; dev_le(h, 4, r, 5);
+    d = le_next(4, &n);
+    if (!d || d[0] != 0x08 || g16(d + 1) != 0x10 || g16(d + 5) != 0x2803) { printf("    (no characteristic search)\n"); return 0; }
+    uint8_t c[2 + 4 * 7]; int o = 2; c[0] = 0x09; c[1] = 7;
+    #define CH(decl, val, uuid) do { c[o] = decl; c[o+1] = 0; c[o+2] = 0x12; c[o+3] = val; c[o+4] = 0; c[o+5] = (uint8_t)(uuid); c[o+6] = (uint8_t)((uuid) >> 8); o += 7; } while (0)
+    CH(0x11, 0x12, 0x2A4E); CH(0x13, 0x14, 0x2A33); CH(0x16, 0x17, 0x2A4B); CH(0x18, 0x19, 0x2A22);
+    dev_le(h, 4, c, o);
+    d = le_next(4, &n);
+    if (!d || d[0] != 0x08 || g16(d + 1) != 0x19) { printf("    (search not continued after 0x18)\n"); return 0; }
+    uint8_t er[5] = { 0x01, 0x08, 0x19, 0x00, 0x0A }; dev_le(h, 4, er, 5);
+    d = le_next(4, &n);
+    if (!d || d[0] != 0x52 || g16(d + 1) != 0x12 || d[3] != 0) { printf("    (protocol mode not set to boot)\n"); return 0; }
+    uint16_t val = keyboard ? 0x19 : 0x14, cccd = keyboard ? 0x1A : 0x15;
+    d = le_next(4, &n);
+    if (!d || d[0] != 0x04 || g16(d + 1) != val + 1) { printf("    (no descriptor search after %x)\n", val); return 0; }
+    uint8_t fi[6] = { 0x05, 0x01, (uint8_t)cccd, 0x00, 0x02, 0x29 }; dev_le(h, 4, fi, 6);
+    d = le_next(4, &n);
+    if (!d || d[0] != 0x12 || g16(d + 1) != cccd || d[3] != 1 || d[4] != 0) { printf("    (notifications not switched on)\n"); return 0; }
+    uint8_t wr = 0x13; dev_le(h, 4, &wr, 1);
+    return 1;
+}
+
+static void le_tests(void)
+{
+    /* known answers from the Core specification (vol 3 part H, 2.2.3 and 2.2.4) */
+    {
+        uint8_t k[16] = { 0 };
+        uint8_t r[16] = { 0xE0,0x2E,0x70,0xC6,0x4E,0x27,0x88,0x63,0x0E,0x6F,0xAD,0x56,0x21,0xD5,0x83,0x57 };
+        uint8_t preq[7] = { 0x01,0x01,0x00,0x00,0x10,0x07,0x07 }, pres[7] = { 0x02,0x03,0x00,0x00,0x08,0x00,0x05 };
+        uint8_t ia[6] = { 0xA6,0xA5,0xA4,0xA3,0xA2,0xA1 }, ra[6] = { 0xB6,0xB5,0xB4,0xB3,0xB2,0xB1 };
+        uint8_t want[16] = { 0x86,0x3B,0xF1,0xBE,0xC5,0x4D,0xA7,0xD2,0xEA,0x88,0x89,0x87,0xEF,0x3F,0x1E,0x1E };
+        uint8_t out[16]; smp_c1(k, r, preq, pres, 1, ia, 0, ra, out);
+        CHECK(!memcmp(out, want, 16), "c1 gives the specification's answer");
+        uint8_t r1[16] = { 0x88,0x77,0x66,0x55,0x44,0x33,0x22,0x11,0x09,0x0A,0x0B,0x0C,0x0D,0x0E,0x0F,0x00 };
+        uint8_t r2[16] = { 0x00,0xFF,0xEE,0xDD,0xCC,0xBB,0xAA,0x99,0x08,0x07,0x06,0x05,0x04,0x03,0x02,0x01 };
+        uint8_t ws[16] = { 0x62,0xA0,0x6D,0x79,0xAE,0x16,0x42,0x5B,0x9B,0xF4,0xB0,0xE8,0xF0,0xE1,0x1F,0x9A };
+        smp_s1(k, r1, r2, out);
+        CHECK(!memcmp(out, ws, 16), "s1 gives the specification's answer");
+    }
+
+    memset(g_dev, 0, sizeof g_dev); storen = -1;
+    memset(g_conn, 0, sizeof g_conn);
+    ncmd = cmd_seen = 0; nacl = acl_seen = acl_done = 0;
+    bthost_up();
+    CHECK(!sent_any(OP_LE_CREATE_CONN), "nothing LE paired: the controller is not left listening");
+
+    /* ── an LE mouse ── */
+    CHECK(bthost_pair(LEMOUSE, 1, 1, BTK_MOUSE, "MX Master 3S") == 0, "LE pairing starts");
+    const cmd_t *c = sent(OP_LE_CREATE_CONN);
+    CHECK(c && c->p[4] == 0 && c->p[5] == 1 && !memcmp(c->p + 6, LEMOUSE, 6), "LE Create Connection to its random address");
+    uint16_t H = 0x0040;
+    le_conn(LEMOUSE, 1, H, 0);
+    { int n; const uint8_t *d = le_next(6, &n); acl_seen--;
+      CHECK(d && n == 7 && d[1] == IO_DISPLAY_YESNO && d[3] == 0x01 && d[4] == 16 && d[6] == 0x01, "Pairing Request: display + yes/no, bonding, its LTK asked for"); }
+    uint8_t stk[16];
+    CHECK(le_device_pairs(H, LEMOUSE, 0x03, 0x01, 0, stk), "legacy Just Works: confirm and random check out both ways");
+    c = sent(OP_LE_START_ENC);
+    CHECK(c && g16(c->p) == H && !memcmp(c->p + 12, stk, 16), "encryption started with the short-term key");
+    le_device_keys(H);
+    handle_ev(0x08, H, 0, 1);
+    CHECK(le_device_gatt(H, 0), "HID over GATT: service, characteristics, boot protocol, notifications");
+    CHECK(bthost_pair_state() == 1 && msg_has("Paired and connected: MX Master 3S"), "paired and connected (%d)", bthost_pair_state());
+    { int i = bthost_find(LEMOUSE);
+      CHECK(i >= 0 && g_dev[i].le && g_dev[i].addr_type == 1 && g_dev[i].have_key && !memcmp(g_dev[i].key, LTK, 16) &&
+            g_dev[i].ediv[0] == 0x34 && g_dev[i].rand[7] == 8, "its long-term key, EDIV and Rand saved"); }
+    int m0 = mouse_reports;
+    { uint8_t nt[6] = { 0x1B, 0x14, 0x00, 0x01, 0x0A, 0xF6 }; dev_le(H, 4, nt, 6); }
+    CHECK(mouse_reports == m0 + 1 && mouse_last[0] == 1 && (int8_t)mouse_last[1] == 10 && (int8_t)mouse_last[2] == -10, "a notification moves the pointer");
+    /* it asks for other timings */
+    { uint8_t u[12] = { 0x12, 0x05, 8, 0, 0x06, 0, 0x09, 0, 0x00, 0, 0x2C, 0x01 }; dev_le(H, 5, u, 12);
+      int n; const uint8_t *d = le_next(5, &n);
+      CHECK(d && d[0] == 0x13 && d[1] == 0x05 && d[4] == 0, "connection timings: said yes");
+      c = sent(OP_LE_CONN_UPDATE);
+      CHECK(c && g16(c->p) == H && g16(c->p + 2) == 6 && g16(c->p + 4) == 9 && g16(c->p + 8) == 0x12C, "... and the controller asked to use them"); }
+    /* it asks what we serve */
+    { uint8_t q[7] = { 0x10, 0x01, 0x00, 0xFF, 0xFF, 0x00, 0x28 }; dev_le(H, 4, q, 7);
+      int n; const uint8_t *d = le_next(4, &n);
+      CHECK(d && d[0] == 0x01 && d[1] == 0x10 && d[4] == 0x0A, "its question about our services: attribute not found"); }
+    /* it sleeps */
+    handle_ev(0x05, H, 0, 0x08);
+    CHECK(sent(OP_LE_CLEAR_ACCEPT) && (c = sent(OP_LE_ADD_ACCEPT)) && c->p[0] == 1 && !memcmp(c->p + 1, LEMOUSE, 6),
+          "gone: put on the controller's accept list");
+    c = sent(OP_LE_CREATE_CONN);
+    CHECK(c && c->p[4] == 1, "... and the controller left listening for it");
+    CHECK(bthost_le_initiating(), "listening");
+
+    /* ── after a restart it wakes up ── */
+    memset(g_dev, 0, sizeof g_dev);
+    ncmd = cmd_seen = 0; nacl = acl_seen = acl_done = 0;
+    bthost_up();
+    c = sent(OP_LE_CREATE_CONN);
+    CHECK(c && c->p[4] == 1, "after a restart: listening for the paired LE mouse straight away");
+    H = 0x0041;
+    le_conn(LEMOUSE, 1, H, 0);
+    c = sent(OP_LE_START_ENC);
+    CHECK(c && g16(c->p) == H && c->p[2] == 1 && c->p[9] == 8 && c->p[10] == 0x34 && c->p[11] == 0x12 && !memcmp(c->p + 12, LTK, 16),
+          "it connected: encrypted with the saved key (Rand, EDIV, LTK), nothing asked");
+    { int n; CHECK(!le_next(6, &n), "no pairing messages on a reconnect"); acl_seen = 0; }
+    handle_ev(0x08, H, 0, 1);
+    CHECK(le_device_gatt(H, 0), "GATT set up again");
+    CHECK(msg_has("Connected: MX Master 3S"), "connected, by name");
+
+    /* ── pairing while the controller listens: it is stopped first ── */
+    handle_ev(0x05, H, 0, 0x08);
+    CHECK(bthost_le_initiating(), "listening again");
+    cmd_seen = ncmd;
+    CHECK(bthost_pair(LEKBD, 1, 1, BTK_KEYBOARD, "K380s") == 0, "LE keyboard pairing starts");
+    CHECK(sent(OP_LE_CREATE_CANCEL) != 0, "the listening stopped first");
+    le_conn(0, 0, 0, 0x02);
+    c = sent(OP_LE_CREATE_CONN);
+    CHECK(c && c->p[4] == 0 && !memcmp(c->p + 6, LEKBD, 6), "then the keyboard called directly");
+    uint16_t K = 0x0042;
+    le_conn(LEKBD, 1, K, 0);
+    { int n; const uint8_t *d = le_next(6, &n); acl_seen--;
+      CHECK(d && d[3] == 0x05, "keyboard: bonding with protection against a listener (MITM)"); }
+    /* the passkey the host shows is what the device must use */
+    {
+        int n; const uint8_t *d = le_next(6, &n);
+        uint8_t preq[7]; memcpy(preq, d, 7);
+        uint8_t pres[7] = { 0x02, 0x02, 0, 0x05, 16, 0x00, 0x01 };
+        dev_le(K, 6, pres, 7);
+        uint32_t sq; const char *m = bthost_message(&sq);
+        const char *t = strstr(m, "Type ");
+        uint32_t pk = t ? (uint32_t)atoi(t + 5) : 0xFFFFFFFF;
+        CHECK(t && strlen(t) > 11, "a passkey shown: %s", m);
+        uint8_t tk[16]; memset(tk, 0, 16); tk[0] = (uint8_t)pk; tk[1] = (uint8_t)(pk >> 8); tk[2] = (uint8_t)(pk >> 16);
+        d = le_next(6, &n);
+        uint8_t mconf[16]; memcpy(mconf, d + 1, 16);
+        uint8_t srand[16]; for (int i = 0; i < 16; i++) srand[i] = (uint8_t)(0x30 + i);
+        uint8_t sc[17]; sc[0] = 0x03; smp_c1(tk, srand, preq, pres, 0, LOCAL, 1, LEKBD, sc + 1);
+        dev_le(K, 6, sc, 17);
+        d = le_next(6, &n);
+        uint8_t chk[16]; smp_c1(tk, d + 1, preq, pres, 0, LOCAL, 1, LEKBD, chk);
+        CHECK(!memcmp(chk, mconf, 16), "the host's confirm used the passkey it showed");
+        uint8_t sr[17]; sr[0] = 0x04; memcpy(sr + 1, srand, 16); dev_le(K, 6, sr, 17);
+        CHECK(sent(OP_LE_START_ENC) != 0, "passkey right: encryption started");
+    }
+    le_device_keys(K);
+    handle_ev(0x08, K, 0, 1);
+    CHECK(le_device_gatt(K, 1), "keyboard: boot keyboard input switched on");
+    CHECK(bthost_pair_state() == 1, "LE keyboard paired");
+    int k0 = kbd_reports;
+    { uint8_t nt[11] = { 0x1B, 0x19, 0x00, 0x00, 0x00, 0x0B, 0, 0, 0, 0, 0 }; dev_le(K, 4, nt, 11); }
+    CHECK(kbd_reports == k0 + 1 && kbd_last[2] == 0x0B, "a key notification: H");
+
+    /* ── a wrong passkey ── */
+    handle_ev(0x05, K, 0, 0x13);
+    cmd_seen = ncmd;
+    CHECK(bthost_pair(LEKBD, 1, 1, BTK_KEYBOARD, "K380s") == 0, "pairing again");
+    if (sent(OP_LE_CREATE_CANCEL)) le_conn(0, 0, 0, 0x02);
+    K = 0x0043; le_conn(LEKBD, 1, K, 0);
+    { int n; le_next(6, &n);
+      uint8_t pres[7] = { 0x02, 0x02, 0, 0x05, 16, 0x00, 0x01 }; dev_le(K, 6, pres, 7);
+      le_next(6, &n);
+      uint8_t sc[17]; memset(sc, 0x55, 17); sc[0] = 0x03; dev_le(K, 6, sc, 17);
+      le_next(6, &n);
+      uint8_t sr[17]; memset(sr, 0x66, 17); sr[0] = 0x04; dev_le(K, 6, sr, 17); }
+    CHECK(bthost_pair_state() < 0 && msg_has("passkey was not right"), "a confirm that does not match: fails, says the passkey was wrong");
+    { int n; const uint8_t *d = le_next(6, &n); CHECK(d && d[0] == 0x05 && d[1] == 0x04, "... and tells the device (confirm value failed)"); }
+    handle_ev(0x05, K, 0, 0x13);
+
+    /* ── a device that insists on LE Secure Connections ── */
+    cmd_seen = ncmd;
+    CHECK(bthost_pair(LEKBD, 1, 1, BTK_KEYBOARD, "K380s") == 0, "pairing a Secure-Connections-only keyboard");
+    if (sent(OP_LE_CREATE_CANCEL)) le_conn(0, 0, 0, 0x02);
+    K = 0x0044; le_conn(LEKBD, 1, K, 0);
+    { int n; le_next(6, &n); uint8_t f[2] = { 0x05, 0x03 }; dev_le(K, 6, f, 2); }
+    CHECK(bthost_pair_state() < 0 && msg_has("Secure Connections"), "it says what is missing");
+
+    /* ── nobody answers ── */
+    handle_ev(0x05, K, 0, 0x13);
+    cmd_seen = ncmd;
+    CHECK(bthost_pair(LEKBD, 1, 1, BTK_KEYBOARD, "K380s") == 0, "pairing a keyboard that is off");
+    if (sent(OP_LE_CREATE_CANCEL)) le_conn(0, 0, 0, 0x02);
+    g_ms += 50000; bthost_tick();
+    CHECK(bthost_pair_state() < 0 && sent(OP_LE_CREATE_CANCEL), "too long: fails and stops the controller calling");
+    le_conn(0, 0, 0, 0x02);
+    CHECK(bthost_le_initiating(), "then back to listening for the paired ones");
+
+    /* ── a device without HID ── */
+    {
+        cmd_seen = ncmd;
+        CHECK(bthost_pair(LEMOUSE, 1, 1, BTK_MOUSE, "Watch") == 0, "pairing something that is not HID");
+        if (sent(OP_LE_CREATE_CANCEL)) le_conn(0, 0, 0, 0x02);
+        H = 0x0045; le_conn(LEMOUSE, 1, H, 0);
+        uint8_t s2[16]; le_device_pairs(H, LEMOUSE, 0x03, 0x01, 0, s2); le_device_keys(H);
+        handle_ev(0x08, H, 0, 1);
+        int n; le_next(4, &n);
+        uint8_t er[5] = { 0x01, 0x06, 0x01, 0x00, 0x0A }; dev_le(H, 4, er, 5);
+        CHECK(bthost_pair_state() < 0 && msg_has("no HID service"), "no HID service: fails, says so");
+    }
+}
 
 int main(void)
 {
@@ -380,8 +636,6 @@ int main(void)
     { int used = 0; for (int i = 0; i < MAXCONN; i++) used += g_conn[i].used;
       CHECK(used == 1, "no connection slots left behind by the failed calls (%d in use, the mouse)", used); }
 
-    /* ── LE not yet ── */
-    CHECK(bthost_pair(MOUSE, 1, 1, BTK_MOUSE, "LE mouse") < 0 && msg_has("next update"), "an LE device: says it comes in the next update");
 
     /* ── forget ── */
     int before = store_writes;
@@ -391,6 +645,8 @@ int main(void)
     memset(g_dev, 0, sizeof g_dev);
     store_load();
     CHECK(bthost_count() == 0, "nothing comes back after a restart");
+
+    le_tests();
 
     printf("%d/%d passed\n", pass, pass + fail);
     return fail ? 1 : 0;

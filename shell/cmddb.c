@@ -253,8 +253,8 @@ const cmddoc_t cmddb[] = {
       "mouse just connects, a keyboard shows six digits to type on it and "
       "press Enter. Paired devices are kept (`bt devices`) and connect by "
       "themselves when switched on; `bt forget <n>` removes one. Classic "
-      "Bluetooth mice and keyboards work now; Bluetooth LE ones and "
-      "headphones come in the next updates.",
+      "and Bluetooth LE mice and keyboards work; headphones come in the "
+      "next update.",
       NULL,
       "wifi usb" },
 

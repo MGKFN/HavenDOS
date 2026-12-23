@@ -728,10 +728,10 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -no-pie -o /tmp/hd_tbt tests/test_bt.c && \
 	  python3 tools/run_suite.py --name test_bt --min 52 -- /tmp/hd_tbt
 	@echo "── test_bthost ────────────────────────────"
-	@echo "  v0.9.20.2: Bluetooth pairing, keys, L2CAP and HID -- against a pretend controller and mouse/keyboard"
+	@echo "  v0.9.20.2: Bluetooth pairing, keys, L2CAP, HID and LE (SMP, GATT) -- against a pretend controller, mice and keyboards"
 	@$(TESTCC) -m32 -Wall -Wno-unused-function -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
-	           -no-pie -o /tmp/hd_tbth tests/test_bthost.c && \
-	  python3 tools/run_suite.py --name test_bthost --min 68 -- /tmp/hd_tbth
+	           -no-pie -o /tmp/hd_tbth tests/test_bthost.c third_party/bearssl/build/libbearssl.a && \
+	  python3 tools/run_suite.py --name test_bthost --min 111 -- /tmp/hd_tbth
 	@echo "── test_png ───────────────────────────────"
 	@echo "  v0.9.10: PNG and BMP -- PIL's files, and our own round trips"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \

@@ -102,9 +102,23 @@ typedef struct {
 } l2ch_t;
 enum { CH_NONE, CH_ASKED, CH_CONFIG, CH_OPEN };
 
+/* LE: what GATT discovery found (bthost_le.inc) */
+#define GCH 24
+typedef struct {
+    uint8_t  st;
+    uint16_t s, e, cur;                  /* the HID service; where the search is */
+    struct { uint16_t decl, val, uuid, cccd; } ch[GCH];
+    int      nch, ci;
+} gatt_t;
+
 #define MAXCONN 4
 typedef struct {
     uint8_t  used, le, addr_type, encrypted, ours, auth_asked;
+    /* LE pairing (Security Manager) and HID over GATT */
+    uint8_t  sm, keys;
+    uint8_t  preq[7], pres[7], tk[16], mrand[16], sconfirm[16];
+    uint8_t  ltk[16], ediv[2], rnd[8];
+    gatt_t   g;
     uint16_t handle;
     uint8_t  addr[6];
     int      dev;            /* index into g_dev, -1 while not paired */
@@ -257,11 +271,13 @@ static const char *six(uint32_t v)
 
 static int pairing_this(const uint8_t *a) { return g_pj.stage != PJ_IDLE && g_pj.stage != PJ_DONE && !memcmp(a, g_pj.addr, 6); }
 
+static void le_pj_failed(void);
 static void pj_fail(const char *why)
 {
     if (g_pj.stage == PJ_IDLE || g_pj.stage == PJ_DONE) return;
     g_pj.stage = PJ_DONE; g_pj.result = -1;
     say("Pairing with %s failed: %s", g_pj.name[0] ? g_pj.name : bt_addr_str(g_pj.addr), why);
+    if (g_pj.le) le_pj_failed();
     conn_t *c = by_addr(g_pj.addr);
     if (c && c->handle == 0xFFFF) {                      /* still calling: stop that */
         bt_hci_queue(0x0408, g_pj.addr, 6);              /* Create Connection Cancel */
@@ -330,6 +346,12 @@ static l2ch_t *ch_by_lcid(conn_t *c, uint16_t cid)
 }
 
 static void hid_ready(conn_t *c);
+static void le_frame(conn_t *c, uint16_t cid, const uint8_t *d, int len);
+static void le_encrypted(conn_t *c);
+static void le_meta(const uint8_t *p, int pl);
+static void le_rearm(void);
+static int  le_pair_begin(void);
+static int  g_li, g_li_cancelling;
 static void ch_maybe_open(conn_t *c, l2ch_t *ch)
 {
     if (ch->st != CH_CONFIG || !ch->cfg_in || !ch->cfg_out) return;
@@ -482,7 +504,8 @@ static void l2_frame(conn_t *c, const uint8_t *f, int n)
     uint16_t cid = r16(f + 2);
     if (len > n - 4) return;
     const uint8_t *d = f + 4;
-    if (!c->le && cid == 0x0001) { l2_signal(c, d, len); return; }
+    if (c->le) { le_frame(c, cid, d, len); return; }
+    if (cid == 0x0001) { l2_signal(c, d, len); return; }
     if (c->intr.st == CH_OPEN && cid == c->intr.lcid) { hid_data(c, d, len); return; }
     if (c->ctrl.st == CH_OPEN && cid == c->ctrl.lcid) {
         if (len >= 1 && (d[0] >> 4) == 0) {             /* HANDSHAKE */
@@ -602,7 +625,9 @@ void bthost_event(const uint8_t *e, int n)
         klog(KLOG_INFO, "bt: %s disconnected (reason %2x)", bt_addr_str(c->addr), p[3]);
         if (pairing_this(c->addr)) pj_fail("it disconnected.");
         else if (c->hid_up) say("Disconnected: %s.", dev_name(c->dev, c->addr));
+        int was_le = c->le;
         conn_free(c);
+        if (was_le) le_rearm();                          /* listen for it coming back */
         break;
     }
     case 0x06: {                                         /* Authentication Complete */
@@ -627,10 +652,27 @@ void bthost_event(const uint8_t *e, int n)
         if (pl < 4) break;
         conn_t *c = by_handle(r16(p + 1));
         if (!c) break;
-        if (p[0] != 0 || !p[3]) { if (pairing_this(c->addr)) pj_fail("encryption could not be switched on."); break; }
-        link_up(c);
+        if (p[0] != 0 || !p[3]) {
+            if (pairing_this(c->addr)) { pj_fail("encryption could not be switched on."); break; }
+            if (c->le && c->dev >= 0 && p[0] == 0x06) {   /* it lost our key */
+                g_dev[c->dev].have_key = 0; store_save();
+                say("%s does not know this laptop any more. Pair it again.", dev_name(c->dev, c->addr));
+                uint8_t q[3]; w16(q, c->handle); q[2] = 0x05; bt_hci_queue(OP_DISCONNECT, q, 3);
+            }
+            break;
+        }
+        if (c->le) le_encrypted(c); else link_up(c);
         break;
     }
+    case 0x30: {                                         /* Encryption Key Refresh Complete */
+        if (pl < 3 || p[0] != 0) break;
+        conn_t *c = by_handle(r16(p + 1));
+        if (c && c->le && !c->encrypted) le_encrypted(c);
+        break;
+    }
+    case 0x3E:                                           /* LE meta event */
+        le_meta(p, pl);
+        break;
     case 0x13: {                                         /* Number Of Completed Packets */
         if (pl < 1) break;
         for (int i = 0; i < p[0] && 1 + i * 4 + 4 <= pl; i++) g_acl_free += r16(p + 1 + i * 4 + 2);
@@ -722,12 +764,15 @@ void bthost_up(void)
     bt_hci_queue(OP_SSP_MODE, &one, 1);                  /* Secure Simple Pairing on */
     bt_hci_queue(OP_SCAN_ENABLE, &page, 1);              /* paired devices may call us; we are not discoverable */
     (void)mask2;
+    g_li = 0;
+    le_rearm();                                          /* paired LE devices: listen for them */
 }
 
 void bthost_down(void)
 {
     for (int i = 0; i < MAXCONN; i++) if (g_conn[i].used) conn_free(&g_conn[i]);
     g_up = 0;
+    g_li = 0;
     if (g_pj.stage != PJ_IDLE && g_pj.stage != PJ_DONE) { g_pj.stage = PJ_DONE; g_pj.result = -1; say("Bluetooth went off."); }
 }
 
@@ -762,9 +807,14 @@ int bthost_pair(const uint8_t addr[6], int le, int addr_type, int kind, const ch
     g_pj.le = (uint8_t)le; g_pj.addr_type = (uint8_t)addr_type; g_pj.kind = (uint8_t)kind;
     if (name) { strncpy(g_pj.name, name, sizeof g_pj.name - 1); g_pj.name[sizeof g_pj.name - 1] = 0; }
     g_pj.t0 = boot_ms();
-    if (le) { g_pj.stage = PJ_DONE; g_pj.result = -1; say("Bluetooth LE devices can't be paired yet: that comes in the next update."); return -3; }
     g_pj.stage = PJ_CONNECTING;
     say("Connecting to %s ...", g_pj.name[0] ? g_pj.name : bt_addr_str(addr));
+    if (le) {
+        conn_t *c = by_addr(addr);
+        if (c) { uint8_t q[3]; w16(q, c->handle); q[2] = 0x13; bt_hci_queue(OP_DISCONNECT, q, 3); }   /* pair afresh */
+        if (le_pair_begin() < 0) { pj_fail("another LE connection is being made."); return -2; }
+        return 0;
+    }
     conn_t *c = by_addr(addr);
     if (c && c->handle != 0xFFFF) {                     /* already linked: pair on it */
         g_pj.stage = PJ_SECURING; c->ours = 1; c->auth_asked = 0;
@@ -806,6 +856,11 @@ int bthost_connect(int k)
     int i = nth(k);
     if (i < 0 || !g_up) return -1;
     if (by_addr(g_dev[i].addr)) return 0;
+    if (g_dev[i].le) {                                   /* LE devices are not called: they are listened for */
+        le_rearm();
+        say("Move %s or press a key on it: it connects when it wakes up.", dev_name(i, g_dev[i].addr));
+        return 0;
+    }
     say("Calling %s ...", dev_name(i, g_dev[i].addr));
     return call(g_dev[i].addr);
 }
@@ -829,8 +884,10 @@ int bthost_forget(int k)
         bt_hci_queue(OP_DISCONNECT, q, 3);
     }
     say("Forgot %s.", dev_name(i, g_dev[i].addr));
+    int was_le = g_dev[i].le;
     memset(&g_dev[i], 0, sizeof g_dev[i]);
     store_save();
+    if (was_le && g_li == 2) { g_li_cancelling = 1; bt_hci_queue(0x200E, 0, 0); }   /* listen again without it */
     return 0;
 }
 int bthost_connected_count(void)
@@ -838,4 +895,12 @@ int bthost_connected_count(void)
     int n = 0;
     for (int i = 0; i < MAXCONN; i++) if (g_conn[i].used && g_conn[i].hid_up) n++;
     return n;
+}
+
+#include "bthost_le.inc"
+
+/* a failed LE pairing that was still connecting: stop the controller trying */
+static void le_pj_failed(void)
+{
+    if (g_li == LI_DIRECT && !g_li_cancelling) { g_li_cancelling = 1; g_li_want_direct = 0; bt_hci_queue(OP_LE_CREATE_CANCEL, 0, 0); }
 }

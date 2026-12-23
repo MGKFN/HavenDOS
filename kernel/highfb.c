@@ -295,6 +295,12 @@ HIGHFB_STATIC int g_pae_built = 1;
 HIGHFB_STATIC int g_pae_built = 0;
 #endif
 
+#ifndef HIGHFB_LONG_MODE
+/* The 32-bit kernel's page directory, for kernel/vmm.c. NULL while paging
+   is off, and with PAE tables (a CPU without PSE-36), which it does not do. */
+uint32_t *highfb_pse_dir(void){ return g_pse_built ? pse_pd : NULL; }
+#endif
+
 HIGHFB_STATIC int map_pse36(uint32_t hi, uint32_t lo, uint32_t bytes,
                      uint32_t *virt_out, uint32_t extra)
 {

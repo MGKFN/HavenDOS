@@ -280,6 +280,15 @@ static int td_actual(const uhci_td_t *t) {
     return (a == TD_ACTLEN) ? 0 : (int)(a + 1);
 }
 
+/* Is this TD one the controller stops at?  It failed, or it asked for short
+   packet detection and got less than it asked for. */
+static int td_stops_queue(const uhci_td_t *t) {
+    uint32_t c = t->ctrl, want = (t->token >> 21) & 0x7FF;
+    if (c & TD_ACTIVE)  return 0;
+    if (c & TD_ERRMASK) return 1;
+    return (c & TD_SPD) && ((c + 1) & 0x7FF) < ((want + 1) & 0x7FF);
+}
+
 static void td_build(uhci_td_t *t, int ls, int toggle, uint8_t pid,
                      uint8_t addr, uint8_t ep, void *buf, int len, int spd)
 {
@@ -314,6 +323,13 @@ static void td_chain(int n) {
  * TD means the controller stopped there -- an error, or a short packet with
  * SPD set.  Either way the transfer is over.
  *
+ * An inactive TD alone does not say that.  The controller writes a finished
+ * TD's status first and moves the element pointer after it, so for a moment
+ * the pointer still names a TD that went perfectly well.  Taking that moment
+ * for the end cut a 4 KB stick read short, and /USB answered "no such file"
+ * on a busy machine.  Only a TD that failed or came up short stops a queue
+ * (td_stops_queue); after any other, wait for the pointer to move.
+ *
  * Returns the index of the TD the controller stopped on, or n if the chain
  * drained, or -1 on timeout.
  */
@@ -332,7 +348,7 @@ static int run_chain(uhci_qh_t *qh, int n, uint32_t timeout_ms)
         uhci_td_t *cur = td_from_link(el);
         if (!cur) { stopped = n; break; }     /* can't happen; don't hang */
 
-        if (!(cur->ctrl & TD_ACTIVE)) {
+        if (td_stops_queue(cur)) {
             stopped = (int)(cur - &td_pool[0]);
             break;
         }

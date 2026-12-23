@@ -419,7 +419,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -no-pie -Wno-unused-function -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tuhci tests/test_uhci.c drivers/pci_bar.c \
 	           && \
-	  python3 tools/run_suite.py --name test_uhci --min 110 -- /tmp/hd_tuhci
+	  python3 tools/run_suite.py --name test_uhci --min 115 -- /tmp/hd_tuhci
 	@echo "── test_pmm ───────────────────────────────"
 	@$(TESTCC) -Wno-builtin-declaration-mismatch -Wno-int-to-pointer-cast \
 	           -Wno-pointer-to-int-cast \
@@ -461,6 +461,11 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -Wno-pointer-to-int-cast -Iinclude \
 	           -o /tmp/hd_thf tests/test_highfb.c && \
 	  python3 tools/run_suite.py --name test_highfb --min 150 -- /tmp/hd_thf
+	@echo "── test_vmm ───────────────────────────────"
+	@echo "  ring 3: page tables, what a program may hand over, and its loader"
+	@$(TESTCC) -Wall -Iinclude -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tvmm tests/test_vmm.c && \
+	  python3 tools/run_suite.py --name test_vmm --min 80 -- /tmp/hd_tvmm
 	@echo "── test_mbinfo ────────────────────────────"
 	@echo "  the Multiboot structs against the spec -- fbdiag reads its answer here"
 	@$(TESTCC) -o /tmp/hd_tmb tests/test_mbinfo.c && \

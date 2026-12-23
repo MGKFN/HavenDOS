@@ -928,6 +928,17 @@ const cmddoc_t cmddb[] = {
       NULL,
       "selftest" },
 
+    { "ring3", NULL, CDB_SYSTEM,
+      "ring3 <file.elf>\nring3 test",
+      "Run a program that cannot reach the kernel",
+      "Runs an ELF program in ring 3: in memory of its own, with no way to "
+      "touch HavenDOS, the hardware or another program. If it crashes, only "
+      "the program ends. Ctrl+C stops it. Its files are in the folder RING3. "
+      "test runs small programs that try to break out, and says whether "
+      "each was stopped. docs/RING3.md in the source says how to make one.",
+      "ring3 /USB/HELLO64.ELF\trun a program from the USB stick\nring3 test\tcheck the protection",
+      "crash run" },
+
     { "reboot", NULL, CDB_SYSTEM,
       "reboot",
       "Restart the machine",

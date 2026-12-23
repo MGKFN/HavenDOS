@@ -95,8 +95,13 @@ mb2_end:
 .align 8
 gdt_start:
     .quad  0x0000000000000000   /* null */
-    .quad  0x00CF9A000000FFFF   /* code: base=0 limit=4G ring0 32bit */
-    .quad  0x00CF92000000FFFF   /* data: base=0 limit=4G ring0 32bit */
+    .quad  0x00CF9A000000FFFF   /* 0x08 code: base=0 limit=4G ring0 32bit */
+    .quad  0x00CF92000000FFFF   /* 0x10 data: base=0 limit=4G ring0 32bit */
+    .quad  0x00CFFA000000FFFF   /* 0x18 user code: base=0 limit=4G ring3 32bit */
+    .quad  0x00CFF2000000FFFF   /* 0x20 user data: base=0 limit=4G ring3 32bit */
+.global tss32_desc
+tss32_desc:
+    .quad  0x0000000000000000   /* 0x28 32-bit TSS */
 gdt_end:
 
 gdt_ptr:

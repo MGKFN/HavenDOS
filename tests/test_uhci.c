@@ -415,8 +415,19 @@ static int exec_td(int hc, uint32_t td)
     return 0;
 }
 
+/* The controller writes a TD's status and only then moves the element
+   pointer.  With sim_gap set, one frame passes between the two, so the
+   driver gets to look at the queue in that state. */
+static int      sim_gap;
+static uint32_t gap_qh, gap_td;
+
 static void run_queue(int hc, uint32_t qh)
 {
+    if (gap_qh == qh) {
+        gap_qh = 0;
+        if ((rd32(qh + QH_ELEM) & ~0xFu) == gap_td)
+            wr32(qh + QH_ELEM, rd32(gap_td + TD_LINK));
+    }
     for (int guard = 0; guard < 256; guard++) {
         uint32_t el = rd32(qh + QH_ELEM);
         if (el & 1) return;                       /* queue empty */
@@ -424,6 +435,7 @@ static void run_queue(int hc, uint32_t qh)
         uint32_t td = el & ~0xFu;
         int r = exec_td(hc, td);
         if (r != 0) return;                       /* stopped, or still busy */
+        if (sim_gap) { gap_qh = qh; gap_td = td; return; }
         uint32_t link = rd32(td + TD_LINK);
         wr32(qh + QH_ELEM, link);                 /* advance the queue */
         if (link & 1) return;                     /* chain drained */
@@ -1191,6 +1203,41 @@ int main(void)
         uhci_dev_t d;
         ck("probing an empty port says so",
            uhci_probe_port(0, 0, &d) == UHCI_ENODEV, "");
+    }
+
+    head("a finished TD is not the end while the queue has yet to move on");
+    {
+        build_bus(1, 0, 1);
+        detach_all();
+        sim_attach(0, 0, 0, 0x0781, 0x5567, 8, 0);
+        sim_power_on();
+        pci_init();
+        uhci_init();
+        uhci_dev_t d;
+        static uint8_t big[1024];
+        ck("the stick is found", uhci_probe_port(0, 0, &d) == UHCI_OK, "");
+        uhci_bulk_reset_toggle(&d, EP_BULK_IN, 1);
+        sim_dev_t *s = &sim[0];
+        dev_reset_eps(s);
+        s->tog_errors = 0;
+        for (int i = 0; i < 1024; i++) s->in_data[i] = (uint8_t)(i * 5 + 1);
+        s->in_len = 1024; s->in_pos = 0;
+        sim_gap = 1;
+        int r = uhci_bulk(&d, EP_BULK_IN, 1, big, 1024, 64);
+        int same = 1;
+        for (int i = 0; i < 1024; i++) if (big[i] != (uint8_t)(i * 5 + 1)) same = 0;
+        ck("all 1024 bytes arrive", r == 1024 && same,
+           "reading the queue between the status and the pointer update "
+           "ended the transfer early: /USB then said 'no such file'");
+        s->in_len = 100; s->in_pos = 0;
+        r = uhci_bulk(&d, EP_BULK_IN, 1, big, 192, 64);
+        ck("a short packet still ends it, with what came", r == 100, "");
+        s->in_len = 64; s->in_pos = 0;
+        r = uhci_bulk(&d, EP_BULK_IN, 1, big, 64, 64);
+        ck("and the next transfer works", r == 64 && s->tog_errors == 0, "");
+        r = uhci_control(&d, USB_DIR_IN, USB_REQ_GET_DESCRIPTOR, 0x0100, 0, big, 18);
+        ck("a control transfer is complete too", r == 18 && big[17] == 1, "");
+        sim_gap = 0;
     }
 
     /* ── the machine the music player may actually run on ─────────────── */

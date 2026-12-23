@@ -34,6 +34,7 @@ static int wifi_fn(void *arg)
     int r = -1;
     g_wtext[0] = 0;
     switch (g_w.what) {
+    case WJ_FIRMWARE: r = wlan_fetch(bg_say); break;
     case WJ_START:    r = wlan_start(bg_say); break;
     case WJ_SCAN:     r = wlan_scan(bg_say); break;
     case WJ_ON:       r = wifimgr_connect_saved(bg_say); break;

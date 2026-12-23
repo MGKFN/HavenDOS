@@ -8,7 +8,7 @@
    that kind is still going. While it runs, bg_status(kind) is what to
    show; when bg_runs(kind) has gone up it is over, bg_result(kind) is the
    answer and *_job_text() says it in words. */
-enum { WJ_START, WJ_SCAN, WJ_ON, WJ_OFF, WJ_JOIN, WJ_SAVED, WJ_SECURITY };
+enum { WJ_START, WJ_SCAN, WJ_ON, WJ_OFF, WJ_JOIN, WJ_SAVED, WJ_SECURITY, WJ_FIRMWARE };
 int  wifi_job(int what, const char *ssid, const char *pass);
 /* the same for a command: line by line, and back when it is done */
 int  wifi_job_run(int what, const char *ssid, const char *pass, void (*line)(const char *s));

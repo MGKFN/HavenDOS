@@ -987,6 +987,9 @@ static void wm_taskbar_click(int x, int y)
 
 static int g_close_slot;               /* v0.9.18.8: see WMP_CLOSE below */
 static uint32_t g_close_t;
+/* v0.9.20.2: the X of this window was taken by a command that is not the
+   one that closes it (kernel/bgjob.c): it comes again at the next wait */
+void chrome_close_again(void){ g_close_slot = task_current(); g_close_t = get_ticks(); g_close_req = 0; }
 static int wm_hook(ch_task_t *t, int key)
 {
     int x, y, s, part, c;

@@ -2875,7 +2875,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
             memset(pw, 0, sizeof pw);
         }
         else if(!strcmp(arg1,"scan")) wifi_job_run(WJ_SCAN,0,0,acpi_line_out);
-        else if(!strcmp(arg1,"firmware")) wlan_fetch(acpi_line_out);
+        else if(!strcmp(arg1,"firmware")) wifi_job_run(WJ_FIRMWARE,0,0,acpi_line_out);
         else if(!strcmp(arg1,"sizes")){ extern int wlan_sizes(void (*line)(const char *s));
             wlan_sizes(acpi_line_out); }
         else if(!strcmp(arg1,"status")){ extern int wlan_status(void (*line)(const char *s));

@@ -1076,6 +1076,7 @@ void app_applib(void)
         const pxui_theme_t *t = pxui_theme();
         int W = pxui_w(), H = pxui_h(), lh = pxui_line_h(), pad = 20;
         px_fill(0, 0, W, H, t->bg);
+        g_blit_top = 0;
 
         int nupd = 0;
         for (int i = 0; i < g_nc; i++) if (has_update(&g_c[i])) nupd++;
@@ -1361,11 +1362,13 @@ static int cmd_get(const ce_t *c, int update)
     uint32_t no = q->no;
     char name[28]; strcpy(name, q->name);
     vga_puts(update ? "Updating " : "Installing "); vga_puts(name); vga_puts(" ");
+    bg_follow_t f = { 0, { 0 } };
     for (int dots = 0; q->no == no && q->state != Q_DONE; ) {
         for (; dots < q->pct * 40 / 100; dots++) vga_puts(".");
-        kpoll_sleep_ms(10);
+        if (bg_follow(&f)) { vga_puts("\nIt goes on in the background.\n"); return -1; }
         apps_kick();
     }
+    bg_follow_end(&f);
     vga_puts("\n");
     if (q->no == no && q->bad) { vga_puts(q->err); vga_puts("\n"); q->told = 1; return -1; }
     vga_puts(name); vga_puts(update ? " is up to date.\n" : " is installed.\n");
@@ -1376,10 +1379,12 @@ static int cmd_catalog(void)
     /* during a download the list that is there will do */
     if (g_loaded && g_now) return 0;
     uint32_t n = cat_ask();
+    bg_follow_t f = { 0, { 0 } };
     while ((int32_t)(g_cat_done - n) < 0) {
-        kpoll_sleep_ms(10);
+        if (bg_follow(&f)) return -1;
         apps_kick();
     }
+    bg_follow_end(&f);
     if (g_cat_bad) { vga_puts(g_cat_err); vga_puts("\n"); }
     return g_cat_bad;
 }

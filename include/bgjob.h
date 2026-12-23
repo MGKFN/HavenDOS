@@ -84,9 +84,21 @@ void bg_answer(int kind, int yes);
 uint32_t bg_lines(int kind);
 int      bg_next_line(int kind, uint32_t *at, char *out, int cap);
 /* A command: the job runs behind, its lines go to `line` here, and every
-   other window works meanwhile. What fn returned, or BG_BUSY. */
+   other window works meanwhile. What fn returned, or BG_BUSY, or BG_LEFT:
+   Ctrl+C, or the Terminal's X -- the job goes on without the command. */
 #define BG_BUSY (-99)
+#define BG_LEFT (-98)
 int  bg_run(int kind, const char *title, int (*fn)(void *arg), void *arg, void (*line)(const char *s));
+
+/* For a command that follows a job in a way of its own: one short wait,
+   again and again. It reads the keyboard as a prompt does, because the
+   Windows key, Alt+Tab and every click on a window are handled there: a
+   command that only slept would keep the person from all of it. What was
+   typed ahead is kept, and given back by bg_follow_end(). 1: the person
+   wants the prompt back, the job goes on. */
+typedef struct { int n; int key[32]; } bg_follow_t;
+int  bg_follow(bg_follow_t *f);
+void bg_follow_end(bg_follow_t *f);
 
 /* Another task has it: wait for it (1), or, where nothing can switch, 0.
    The same task may take a lock again; every take needs its give. */

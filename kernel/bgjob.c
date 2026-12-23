@@ -219,10 +219,34 @@ int bg_next_line(int k, uint32_t *at, char *out, int cap)
     (*at)++;
     return 1;
 }
+extern int  keyboard_getchar(void) __attribute__((weak));
+extern void keyboard_inject(int c) __attribute__((weak));
+extern int  chrome_take_close(void) __attribute__((weak));
+extern void chrome_close_again(void) __attribute__((weak));
+int bg_follow(bg_follow_t *f)
+{
+    int c;
+    kpoll_sleep_ms(10);
+    while (keyboard_getchar && (c = keyboard_getchar()) != -1) {
+        if (c == 27 && chrome_take_close && chrome_take_close()) {
+            if (chrome_close_again) chrome_close_again();      /* the prompt closes the window */
+            return 1;
+        }
+        if (c == 3) return 1;
+        if (f->n < 32) f->key[f->n++] = c;
+    }
+    return 0;
+}
+void bg_follow_end(bg_follow_t *f)
+{
+    for (int i = 0; i < f->n && keyboard_inject; i++) keyboard_inject(f->key[i]);
+    f->n = 0;
+}
 int bg_run(int kind, const char *title, int (*fn)(void *), void *arg, void (*line)(const char *))
 {
     char l[BG_LINE];
     uint32_t at = bg_lines(kind);
+    bg_follow_t f = { 0, { 0 } };
     if (!bg_start(kind, title, fn, arg)) {
         klog_snprintf(l, sizeof l, "Busy with something else: %s. Try again when it is done.", bg_title(kind));
         if (line) line(l);
@@ -231,8 +255,11 @@ int bg_run(int kind, const char *title, int (*fn)(void *), void *arg, void (*lin
     for (;;) {
         int busy = g_j[kind].busy;
         while (bg_next_line(kind, &at, l, sizeof l)) if (line) line(l);
-        if (!busy) return g_j[kind].result;
-        kpoll_sleep_ms(10);
+        if (!busy) { bg_follow_end(&f); return g_j[kind].result; }
+        if (bg_follow(&f)) {
+            if (line) line("It goes on in the background.");
+            return BG_LEFT;
+        }
     }
 }
 

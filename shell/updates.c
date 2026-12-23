@@ -301,6 +301,7 @@ static void term_follow(int rollback) {
     char l[160];
     uint32_t at = bg_lines(BG_UPDATE);
     int shown = -1;
+    bg_follow_t f = { 0, { 0 } };
     if (!task_ready()) { upd_run_ui(0, rollback); return; }    /* safe mode: here, as it always was */
     if (!start_run(rollback, 0)) {
         vga_printf("Busy: %s. Settings > Updates shows how far it is.\n", bg_title(BG_UPDATE));
@@ -330,8 +331,12 @@ static void term_follow(int rollback) {
             vga_puts(yes == 1 ? "Y\n" : "N\n");
             if (yes >= 0) bg_answer(BG_UPDATE, yes);
         }
-        kpoll_sleep_ms(10);
+        if (bg_follow(&f)) {
+            vga_puts("\n  The update goes on in the background: Settings > Updates shows how far it is.\n");
+            return;
+        }
     }
+    bg_follow_end(&f);
     if (shown >= 0) vga_putchar('\n');
 }
 void cmd_update(void)   { term_follow(0); }

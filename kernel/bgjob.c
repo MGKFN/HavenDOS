@@ -11,6 +11,7 @@
 #include "../include/string.h"
 #include "../include/appguard.h"
 
+extern void     sleep_ms(uint32_t ms);
 extern void     sleep_ms_here(uint32_t ms);      /* kernel/pit.c: never switches */
 extern uint32_t kpoll_clock_us(void);
 extern void     notif_push(const char *msg);
@@ -18,19 +19,25 @@ extern int      g_ip_send_depth;                 /* net/ipv4.c: a packet half bu
 
 #define SLICE_US 4000u          /* how long a job works before bg_breathe() switches */
 
+#define BG_RING 32
+#define BG_LINE 160
+
 typedef struct {
     volatile int busy;
     const char  *title;
     int        (*fn)(void *);
     void        *arg;
-    char         say[120];
+    char         ring[BG_RING][BG_LINE];
+    uint32_t     nline;
     int          pct, result, critical;
-    uint32_t     runs;
+    uint32_t     runs, from;                     /* from: its first line */
 } job_t;
 
 static job_t    g_j[BG_KINDS];
+static struct { const char *q; int yes; } g_ask[BG_KINDS];
 static int      g_kind_of[TASK_JOBS];            /* by slot: kind + 1 */
 static uint32_t g_chg, g_slice;
+static int      g_front_kind;                    /* kind + 1 of a job that had to run in front */
 static struct { uint32_t owner; int depth; } g_l[BGL_N];    /* owner: task id + 1 */
 
 /* which job this is, or -1 */
@@ -116,6 +123,7 @@ static void entry(void *a)
     for (int l = 0; l < BGL_N; l++)
         if (g_l[l].owner == my_id()) { g_l[l].owner = 0; g_l[l].depth = 0; }
     j->result = rc; j->pct = -1; j->critical = 0;
+    g_ask[k].q = 0;
     j->runs++;
     g_kind_of[s] = 0;
     j->busy = 0;
@@ -127,13 +135,15 @@ int bg_start(int kind, const char *title, int (*fn)(void *), void *arg)
     if (kind < 0 || kind >= BG_KINDS || g_j[kind].busy) return 0;
     job_t *j = &g_j[kind];
     j->title = title; j->fn = fn; j->arg = arg;
-    j->say[0] = 0; j->pct = -1; j->critical = 0;
+    j->from = j->nline; j->pct = -1; j->critical = 0;
     j->busy = 1;
     g_chg++;
     /* from a job, a job of another kind is a second task all the same */
     if (task_ready() && task_spawn_job(title, entry, (void *)(uintptr_t)kind) >= 0) return 1;
     klog(KLOG_WARN, "bg: no task for %s, so it runs in front", title);
+    int was = g_front_kind; g_front_kind = kind + 1;
     j->result = fn(arg);
+    g_front_kind = was;
     j->pct = -1; j->critical = 0; j->busy = 0;
     j->runs++;
     g_chg++;
@@ -143,15 +153,17 @@ int bg_start(int kind, const char *title, int (*fn)(void *), void *arg)
 static job_t *mine(void)
 {
     int k = me();
-    if (k >= 0) return &g_j[k];
-    return 0;
+    if (k < 0 && !task_in_job()) k = g_front_kind - 1;
+    return k >= 0 ? &g_j[k] : 0;
 }
 void bg_say(const char *s)
 {
     job_t *j = mine();
-    if (!j || !strcmp(j->say, s)) return;
-    strncpy(j->say, s, sizeof j->say - 1);
-    j->say[sizeof j->say - 1] = 0;
+    if (!j) return;
+    char *l = j->ring[j->nline % BG_RING];
+    strncpy(l, s, BG_LINE - 1);
+    l[BG_LINE - 1] = 0;
+    j->nline++;
     g_chg++;
 }
 void bg_progress(int pct)
@@ -168,14 +180,61 @@ void bg_critical(int on)
     if (j) j->critical = on;
 }
 
+int bg_ask(const char *q)
+{
+    int k = me();
+    if (k < 0) return 0;
+    uint32_t t0 = kpoll_clock_us() / 1000u, waited = 0, last = t0;
+    g_ask[k].yes = 0; g_ask[k].q = q;
+    g_chg++;
+    while (g_ask[k].q && waited < 600000u) {
+        sleep_ms(20);
+        t0 = kpoll_clock_us() / 1000u;
+        if (t0 >= last) waited += t0 - last;               /* the clock goes round */
+        last = t0;
+    }
+    g_ask[k].q = 0;
+    g_chg++;
+    return g_ask[k].yes;
+}
+const char *bg_question(int k) { return g_j[k].busy ? g_ask[k].q : 0; }
+void bg_answer(int k, int yes) { g_ask[k].yes = yes; g_ask[k].q = 0; g_chg++; }
+
 int         bg_busy(int k)   { return k >= 0 && k < BG_KINDS && g_j[k].busy; }
 const char *bg_title(int k)  { return g_j[k].title ? g_j[k].title : ""; }
-const char *bg_status(int k) { return g_j[k].say; }
+const char *bg_status(int k) { job_t *j = &g_j[k]; return j->nline == j->from ? "" : j->ring[(j->nline - 1) % BG_RING]; }
+uint32_t    bg_lines(int k)  { return g_j[k].nline; }
 int         bg_pct(int k)    { return g_j[k].busy ? g_j[k].pct : -1; }
 int         bg_result(int k) { return g_j[k].result; }
 uint32_t    bg_runs(int k)   { return g_j[k].runs; }
 uint32_t    bg_seq(void)     { return g_chg; }
 int bg_any(void) { int n = 0; for (int k = 0; k < BG_KINDS; k++) n += g_j[k].busy != 0; return n; }
+
+int bg_next_line(int k, uint32_t *at, char *out, int cap)
+{
+    job_t *j = &g_j[k];
+    if (j->nline - *at > BG_RING) *at = j->nline - BG_RING;        /* too late for the oldest */
+    if (*at == j->nline) return 0;
+    strncpy(out, j->ring[*at % BG_RING], (size_t)cap - 1); out[cap - 1] = 0;
+    (*at)++;
+    return 1;
+}
+int bg_run(int kind, const char *title, int (*fn)(void *), void *arg, void (*line)(const char *))
+{
+    char l[BG_LINE];
+    uint32_t at = bg_lines(kind);
+    if (!bg_start(kind, title, fn, arg)) {
+        klog_snprintf(l, sizeof l, "Busy with something else: %s. Try again when it is done.", bg_title(kind));
+        if (line) line(l);
+        return BG_BUSY;
+    }
+    for (;;) {
+        int busy = g_j[kind].busy;
+        while (bg_next_line(kind, &at, l, sizeof l)) if (line) line(l);
+        if (!busy) return g_j[kind].result;
+        kpoll_sleep_ms(10);
+    }
+}
 
 int bg_critical_now(void)
 {

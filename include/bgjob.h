@@ -69,8 +69,24 @@ int  bg_in_job(void);
 int  bg_slot(void);                    /* 1..TASK_JOBS in a job, else 0    */
 void bg_say(const char *s);
 void bg_progress(int pct);
+/* A yes or no from the person: the job waits, the page or command that
+   follows it asks (bg_question) and passes the answer on (bg_answer). No
+   answer in ten minutes is a no. */
+int  bg_ask(const char *question);
 void bg_breathe(void);                 /* a turn for the others, if it is time */
 void bg_critical(int on);
+
+const char *bg_question(int kind);     /* 0: it asks nothing */
+void bg_answer(int kind, int yes);
+
+/* What a job says, line by line, for a Terminal: *at starts at bg_lines()
+   (or 0), and counts up. The last BG_RING lines are kept. */
+uint32_t bg_lines(int kind);
+int      bg_next_line(int kind, uint32_t *at, char *out, int cap);
+/* A command: the job runs behind, its lines go to `line` here, and every
+   other window works meanwhile. What fn returned, or BG_BUSY. */
+#define BG_BUSY (-99)
+int  bg_run(int kind, const char *title, int (*fn)(void *arg), void *arg, void (*line)(const char *s));
 
 /* Another task has it: wait for it (1), or, where nothing can switch, 0.
    The same task may take a lock again; every take needs its give. */

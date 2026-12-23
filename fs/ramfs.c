@@ -6,7 +6,7 @@
 #include "../include/string.h"
 
 #define MAX_FILES 64
-#define MAX_NAME  48
+#define MAX_NAME  224         /* v0.9.20.2: was 48; a whole path (include/fmpath.h FM_PATH) */
 #define MAX_DATA  2048
 /* v0.9.7.1: a file in a live session could hold 2 KB, and anything
    longer was cut there without a word -- `cp` of a floppy image, a log

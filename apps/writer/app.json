@@ -1,0 +1,12 @@
+{
+  "name": "Writer",
+  "version": "1.0.0",
+  "author": "Tech Haven",
+  "category": "Apps",
+  "summary": "Letters and reports, also for Word",
+  "description": "Write on real pages: headings, lists, tables, pictures, colours, headers and page numbers.\nOpens and saves Word documents (.docx) and plain text, also straight from a USB stick, and keeps what it doesn't know in a document instead of throwing it away.\nSave as PDF to print it or hand it in. Undo goes back as far as you like, and an unsaved document is there again if the computer goes off.",
+  "kind": "native",
+  "permissions": [],
+  "min_havendos": "0.9.20.2",
+  "opens": ["docx", "txt"]
+}

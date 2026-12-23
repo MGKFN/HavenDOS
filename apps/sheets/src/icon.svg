@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+<!-- Drawn for HavenDOS. icon.png is this picture at 256x256. -->
+<defs>
+<linearGradient id="tile" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".5" stop-color="#fbfbfd"/><stop offset="1" stop-color="#e6e7ec"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity=".55"/></linearGradient>
+<filter id="ts" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="3" stdDeviation="3.2" flood-color="#1b2140" flood-opacity=".30"/></filter>
+<filter id="s" x="-40%" y="-40%" width="180%" height="190%"><feDropShadow dx="0" dy="5" stdDeviation="5" flood-color="#0a4a22" flood-opacity=".38"/></filter>
+<filter id="ss" x="-40%" y="-40%" width="180%" height="190%"><feDropShadow dx="0" dy="2.5" stdDeviation="2.6" flood-color="#0a4a22" flood-opacity=".42"/></filter>
+<linearGradient id="g" x1="0" y1="0" x2="0.5" y2="1"><stop offset="0" stop-color="#5fdc7c" stop-opacity="1"/><stop offset="1" stop-color="#0f8f45" stop-opacity="1"/></linearGradient><linearGradient id="c" x1="0" y1="0" x2="1" y2="0.4"><stop offset="0" stop-color="#d9ff8f" stop-opacity="0.92"/><stop offset="1" stop-color="#6fe07a" stop-opacity="0.8"/></linearGradient><linearGradient id="r" x1="0" y1="0" x2="1" y2="0.2"><stop offset="0" stop-color="#d9ffd9" stop-opacity="0.72"/><stop offset="1" stop-color="#4fd07e" stop-opacity="0.55"/></linearGradient><linearGradient id="k" x1="0" y1="0" x2="0.5" y2="1"><stop offset="0" stop-color="#f6ffd0" stop-opacity="0.92"/><stop offset="1" stop-color="#a8ee5e" stop-opacity="0.88"/></linearGradient><linearGradient id="e" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity="0.85"/><stop offset="1" stop-color="#ffffff" stop-opacity="0.12"/></linearGradient>
+</defs>
+<path filter="url(#ts)" fill="url(#tile)" d="M128 12C206 12 244 22 244 128S206 244 128 244 12 234 12 128 50 12 128 12Z"/>
+<path fill="none" stroke="#fff" stroke-width="3" d="M128 14C204 14 242 24 242 128S204 242 128 242 14 232 14 128 52 14 128 14Z"/>
+<g filter="url(#s)"><rect x="54" y="58" width="148" height="150" rx="28" fill="url(#g)"/></g>
+<rect x="55" y="59" width="146" height="148" rx="27" fill="none" stroke="url(#e)" stroke-width="1.8"/>
+<g fill="#fff" fill-opacity=".34"><rect x="66" y="106" width="36" height="26" rx="8"/><rect x="110" y="106" width="36" height="26" rx="8"/><rect x="154" y="106" width="36" height="26" rx="8"/><rect x="66" y="138" width="36" height="26" rx="8"/><rect x="110" y="138" width="36" height="26" rx="8"/><rect x="66" y="170" width="36" height="26" rx="8"/><rect x="110" y="170" width="36" height="26" rx="8"/></g>
+<g filter="url(#ss)"><rect x="44" y="48" width="168" height="46" rx="20" fill="url(#c)"/></g>
+<rect x="44.800" y="48.800" width="166.400" height="44.400" rx="19.200" fill="none" stroke="#fff" stroke-opacity=".7" stroke-width="1.600"/>
+<g filter="url(#ss)"><rect x="142" y="132" width="74" height="72" rx="22" fill="url(#k)"/></g>
+<rect x="143" y="133" width="72" height="70" rx="21" fill="none" stroke="#fff" stroke-opacity=".8" stroke-width="1.800"/>
+<g fill="#0d7a3c"><rect x="160" y="155" width="38" height="9.500" rx="4.700"/><rect x="160" y="172" width="38" height="9.500" rx="4.700"/></g>
+</svg>

@@ -15,6 +15,7 @@
 #include "pxgx.h"
 #include "pxstage.h"
 #include "klog.h"
+#include "gl3d.h"
 
 extern uint32_t get_ticks(void);
 extern uint32_t boot_ms(void);
@@ -154,10 +155,146 @@ static void pipes(prect_t r, uint32_t f, int start)
     }
 }
 
+/* ── Pipes in 3D (v0.9.20.2) ── kernel/gl.c draws them, with light and
+   perspective. The camera stands still, so the picture and its depth stay
+   and every frame adds only what grew: a full screen costs as little as a
+   small one. The flat ones above are for a PC without the memory. */
+#define G3 (gl3d_table())
+#define Q_X 26
+#define Q_Y 12
+#define Q_Z 14
+#define Q_GROW 4                       /* frames for one piece */
+static hv_glctx *q_gl;
+static struct { int8_t x, y, z, d; int16_t life; uint8_t fat; float c[3]; } qp[4];
+static uint8_t  q_used[Q_X][Q_Y][Q_Z];
+static int      q_x, q_n, q_left, q_wait, q_w, q_h, q_c;
+static const int8_t q_d[6][3] = { {1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1} };
+
+static float q_cos(int i)              /* of i / 24 turn */
+{
+    static const float t[7] = { 1, 0.9659258f, 0.8660254f, 0.7071068f, 0.5f, 0.2588190f, 0 };
+    i %= 24; if (i < 0) i += 24;
+    if (i > 12) i = 24 - i;
+    return i > 6 ? -t[12 - i] : t[i];
+}
+static void q_ball(hv_glctx *c, const int8_t *at, float r)
+{
+    for (int j = 0; j < 12; j += 2) {
+        G3->Begin(c, GL_TRIANGLE_STRIP);
+        for (int i = 0; i <= 24; i += 2)
+            for (int e = 2; e >= 0; e -= 2) {
+                float y = q_cos(j + e), s = q_cos(j + e - 6), x = s * q_cos(i - 6), z = s * q_cos(i);
+                G3->Normal3f(c, x, y, z);
+                G3->Vertex4f(c, (float)at[0] + x * r, (float)at[1] + y * r, (float)at[2] + z * r, 1);
+            }
+        G3->End(c);
+    }
+}
+/* a piece of pipe from `at` towards d, from a to b of a cell; the front closed */
+static void q_tube(hv_glctx *c, const int8_t *at, int d, float a, float b, float r)
+{
+    int ax = d / 2, u = (ax + 1) % 3, v = (ax + 2) % 3;
+    float s = d & 1 ? -1.0f : 1.0f;
+    for (int cap = 0; cap < 2; cap++) {
+        G3->Begin(c, cap ? GL_TRIANGLE_FAN : GL_TRIANGLE_STRIP);
+        for (int i = 0; i <= 24; i += 2)
+            for (int e = cap; e < 2; e++) {
+                float p[3], n[3] = { 0, 0, 0 };
+                n[u] = q_cos(i); n[v] = q_cos(i - 6);
+                p[ax] = (float)at[ax] + s * (e ? b : a); p[u] = (float)at[u] + n[u] * r; p[v] = (float)at[v] + n[v] * r;
+                if (cap) { n[ax] = s; n[u] = n[v] = 0; }
+                G3->Normal3f(c, n[0], n[1], n[2]);
+                G3->Vertex4f(c, p[0], p[1], p[2], 1);
+            }
+        G3->End(c);
+    }
+}
+static int q_free(int x, int y, int z) { return x >= 0 && y >= 0 && z >= 0 && x < q_x && y < Q_Y && z < Q_Z && !q_used[x][y][z]; }
+static void q_new(int i)
+{
+    static const uint32_t col[8] = { 0x30d158, 0x0a84ff, 0xff9f0a, 0xff453a, 0xbf5af2, 0x64d2ff, 0xffd60a, 0xe5e5ea };
+    qp[i].life = 0;
+    if (q_left <= 0) return;
+    for (int k = 0; k < 60; k++) {
+        int x = rn(q_x), y = rn(Q_Y), z = rn(Q_Z);
+        if (!q_free(x, y, z)) continue;
+        uint32_t c = col[q_c = (q_c + 1 + rn(3)) % 8];
+        qp[i].x = (int8_t)x; qp[i].y = (int8_t)y; qp[i].z = (int8_t)z; qp[i].d = -1;
+        qp[i].life = (int16_t)(40 + rn(80)); qp[i].fat = (uint8_t)rn(2);
+        qp[i].c[0] = (float)(c >> 16 & 255) / 255; qp[i].c[1] = (float)(c >> 8 & 255) / 255; qp[i].c[2] = (float)(c & 255) / 255;
+        q_used[x][y][z] = 1; q_left--;
+        return;
+    }
+}
+static void pipes_free(void) { if (q_gl) G3->destroy(q_gl); q_gl = 0; }
+
+/* 0: no memory for the depth of it */
+static int pipes3(prect_t r, int start)
+{
+    int w, h;
+    uint32_t *px = vga_wm_canvas(&w, &h);
+    if (!px || r.x < 0 || r.y < 0 || r.w < 16 || r.h < 16 || r.x + r.w > w || r.y + r.h > h) return 0;
+    if (!q_gl) { if (!(q_gl = G3->create())) return 0; start = 1; }
+    hv_glctx *c = q_gl;
+    if (!G3->target(c, px + (size_t)r.y * (size_t)w + r.x, r.w, r.h, w)) { pipes_free(); return 0; }
+    if (r.w != q_w || r.h != q_h) start = 1;
+    if (!start && q_left <= 0 && q_wait > 0 && !--q_wait) start = 1;           /* full: looked at for a while */
+    if (start) {
+        static const float sun[4] = { -0.5f, 0.8f, 1.0f, 0 }, amb[4] = { 0.22f, 0.22f, 0.26f, 1 }, white[4] = { 0.75f, 0.75f, 0.75f, 1 }, shine = 48;
+        q_w = r.w; q_h = r.h;
+        q_x = Q_Y * r.w / r.h + 2; if (q_x > Q_X) q_x = Q_X;
+        memset(q_used, 0, sizeof q_used);
+        q_left = q_x * Q_Y * Q_Z / 5; q_wait = 90; q_n = 0;
+        const float cot = 2.1445f, zn = 1, zf = 80;                            /* 50 degrees high */
+        float m[16] = { cot * (float)r.h / (float)r.w, 0, 0, 0,  0, cot, 0, 0,  0, 0, (zf + zn) / (zn - zf), -1,  0, 0, 2 * zf * zn / (zn - zf), 0 };
+        G3->Viewport(c, 0, 0, r.w, r.h);
+        G3->ClearColor(c, 5 / 255.0f, 6 / 255.0f, 10 / 255.0f, 1);
+        G3->Clear(c, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        G3->MatrixMode(c, GL_PROJECTION); G3->LoadMatrixf(c, m);
+        G3->MatrixMode(c, GL_MODELVIEW); G3->LoadIdentity(c);
+        G3->Lightfv(c, GL_LIGHT0, GL_POSITION, sun); G3->Lightfv(c, GL_LIGHT0, GL_SPECULAR, white);
+        G3->LightModelfv(c, GL_LIGHT_MODEL_AMBIENT, amb);
+        G3->ColorMaterial(c, GL_FRONT_AND_BACK, GL_AMBIENT_AND_DIFFUSE); G3->Enable(c, GL_COLOR_MATERIAL);
+        G3->Materialfv(c, GL_FRONT_AND_BACK, GL_SPECULAR, white); G3->Materialfv(c, GL_FRONT_AND_BACK, GL_SHININESS, &shine);
+        G3->Enable(c, GL_LIGHT0); G3->Enable(c, GL_LIGHTING); G3->Enable(c, GL_DEPTH_TEST);
+        G3->Translatef(c, 0, 0, -((float)Q_Y / 2 * cot + (float)Q_Z * 0.42f));
+        G3->Rotatef(c, (float)(rn(41) - 20), 0, 1, 0); G3->Rotatef(c, (float)(rn(21) - 6), 1, 0, 0);
+        G3->Translatef(c, -(float)(q_x - 1) / 2, -(float)(Q_Y - 1) / 2, -(float)(Q_Z - 1) / 2);
+        for (int i = 0; i < 4; i++) q_new(i);
+    }
+    const float R = 0.24f;
+    for (int i = 0; i < 4; i++) {
+        if (qp[i].life <= 0 && q_n % Q_GROW == 0) q_new(i);
+        if (qp[i].life <= 0) continue;
+        int8_t at[3] = { qp[i].x, qp[i].y, qp[i].z };
+        G3->Color4f(c, qp[i].c[0], qp[i].c[1], qp[i].c[2], 1);
+        if (q_n % Q_GROW == 0) {                                               /* where to now? */
+            int d = qp[i].d, from = d;
+            if (d < 0 || !rn(4) || !q_free(at[0] + q_d[d][0], at[1] + q_d[d][1], at[2] + q_d[d][2])) {
+                int k = rn(6), n = 0;
+                for (; n < 6; n++, k = (k + 1) % 6)
+                    if (k != d && q_free(at[0] + q_d[k][0], at[1] + q_d[k][1], at[2] + q_d[k][2])) break;
+                if (n < 6) d = k;
+                else if (d < 0 || !q_free(at[0] + q_d[d][0], at[1] + q_d[d][1], at[2] + q_d[d][2])) d = -1;
+            }
+            if (d < 0 || --qp[i].life <= 0 || q_left <= 0) { q_ball(c, at, R * 1.5f); qp[i].life = 0; continue; }
+            if (from < 0) q_ball(c, at, R * 1.5f);
+            else if (from != d) q_ball(c, at, qp[i].fat ? R * 1.4f : R);       /* a joint, or a bend */
+            qp[i].d = (int8_t)d;
+            q_used[at[0] + q_d[d][0]][at[1] + q_d[d][1]][at[2] + q_d[d][2]] = 1; q_left--;
+        }
+        int k = q_n % Q_GROW;
+        q_tube(c, at, qp[i].d, (float)k / Q_GROW, (float)(k + 1) / Q_GROW, R);
+        if (k == Q_GROW - 1) { const int8_t *d = q_d[qp[i].d]; qp[i].x = (int8_t)(at[0] + d[0]); qp[i].y = (int8_t)(at[1] + d[1]); qp[i].z = (int8_t)(at[2] + d[2]); }
+    }
+    q_n++;
+    return 1;
+}
+
 static void step(int kind, prect_t r, uint32_t f, int start)
 {
     px_canvas_clip(r.x, r.y, r.x + r.w, r.y + r.h);
-    if (kind == 0) matrix(r, f, start); else if (kind == 1) stars(r, f, start); else pipes(r, f, start);
+    if (kind == 0) matrix(r, f, start); else if (kind == 1) stars(r, f, start); else if (!pipes3(r, start)) pipes(r, f, start || !p_w);
     px_canvas_clip(0, 0, pxui_w(), pxui_h());
 }
 
@@ -179,12 +316,13 @@ int saver_stage(int kind)
             pxui_poll(&in);
             if (x0 < 0) { x0 = in.mx; y0 = in.my; }
             int dx = in.mx - x0, dy = in.my - y0;
-            if (in.key >= 0 || in.pressed || in.right || dx > 8 || dx < -8 || dy > 8 || dy < -8) { vga_pointer_block(0); stage_close(); return 1; }
+            if (in.key >= 0 || in.pressed || in.right || dx > 8 || dx < -8 || dy > 8 || dy < -8) { vga_pointer_block(0); stage_close(); pipes_free(); return 1; }
             kpoll_sleep_ms(5);
         } while (boot_ms() - t < 33u);
     }
     vga_pointer_block(0);
     stage_close();
+    pipes_free();
     return 1;
 }
 
@@ -206,12 +344,13 @@ int saver_window(int kind)
         pxui_present(); pxui_end();
         do {
             pxui_poll(&in);
-            if (in.key == 27 || in.key == 'q') { if (in.key == 27) chrome_take_close(); return 1; }
+            if (in.key == 27 || in.key == 'q') { if (in.key == 27) chrome_take_close(); pipes_free(); return 1; }
             if (in.key == KEY_RESIZE) w = 0;
             if (in.dbl) { saver_stage(kind); w = 0; }
             kpoll_sleep_ms(5);
         } while (boot_ms() - t < 33u);
     }
+    pipes_free();
     return 1;
 }
 
@@ -265,7 +404,7 @@ int saver_app(void)
         fresh(&in);
         do {
             pxui_in_t p; pxui_poll(&p);
-            if (p.key == 27) { chrome_take_close(); return 1; }
+            if (p.key == 27) { chrome_take_close(); pipes_free(); return 1; }
             if (p.key == KEY_RESIZE) w = 0;
             if (p.key == KEY_RIGHT) cur = (cur + 1) % 3;
             if (p.key == KEY_LEFT) cur = (cur + 2) % 3;
@@ -274,5 +413,6 @@ int saver_app(void)
             kpoll_sleep_ms(5);
         } while (boot_ms() - t < 33u);
     }
+    pipes_free();
     return 1;
 }

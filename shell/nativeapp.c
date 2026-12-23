@@ -26,6 +26,7 @@
 #include "../include/keys.h"
 #include "../include/apploader.h"
 #include "../include/appptr.h"
+#include "../include/gl3d.h"
 #include "../sdk/include/haven_abi.h"
 
 extern void *kmalloc(size_t size);
@@ -64,6 +65,7 @@ extern void  haven_round(int x, int y, int w, int h, int r, uint32_t c);
 
 #define NINST   6
 #define NBLK    24
+#define NGL     4                    /* 3D drawings of one app; the SDK uses one */
 #define STACK_MIN (64u * 1024)
 #define STACK_MAX (4u * 1024 * 1024)
 
@@ -81,6 +83,7 @@ typedef struct {
     uint32_t  last;
     uint8_t   held[32];              /* raw keys it was told are down */
     int       raw, audio;
+    hv_glctx *gl[NGL];
     int       code;
     void     *jb[5];
 } inst_t;
@@ -409,6 +412,27 @@ static void __attribute__((noreturn)) a_exit(int32_t code)
     __builtin_longjmp(m->jb, 1);
 }
 
+/* 3D (kernel/gl.c): its table, except that what an app makes is written
+   down here, so that release() can give it back whatever happens to it */
+static hv_glctx *a_glnew(void)
+{
+    inst_t *m = me();
+    for (int i = 0; i < NGL; i++) if (!m->gl[i]) return m->gl[i] = gl3d_table()->create();
+    return 0;
+}
+static void a_glfree(hv_glctx *c)
+{
+    inst_t *m = me();
+    for (int i = 0; c && i < NGL; i++) if (m->gl[i] == c) { gl3d_table()->destroy(c); m->gl[i] = 0; }
+}
+static const void *a_gl(uint32_t version)
+{
+    static haven_gl_t t;
+    if (version > HV_GL_VERSION) return 0;
+    if (!t.version) { t = *gl3d_table(); t.create = a_glnew; t.destroy = a_glfree; }
+    return &t;
+}
+
 static const haven_abi_t g_abi = {
     HAVEN_ABI, sizeof(haven_abi_t),
     a_frame, a_canvas, a_present, a_fullscreen, a_key_event, a_motion,
@@ -421,6 +445,7 @@ static const haven_abi_t g_abi = {
     a_aopen, a_awrite, a_aqueued, a_aclose,
     a_http, a_log, a_exit,
     a_pointer,
+    a_gl,
 };
 
 /* ── running one ─────────────────────────────────────────────────── */
@@ -429,6 +454,7 @@ static void release(inst_t *m)
 {
     if (m->audio && g_atask == m->task) snd_stream_stop();
     if (m->raw) kbd_raw_stop();
+    for (int i = 0; i < NGL; i++) if (m->gl[i]) gl3d_table()->destroy(m->gl[i]);
     for (int i = 0; i < NBLK; i++) if (m->blk[i].p) pmm_free_contig(m->blk[i].p, m->blk[i].pages);
     if (m->stack) pmm_free_contig(m->stack, m->stack_pages);
     appload_free(&m->img);

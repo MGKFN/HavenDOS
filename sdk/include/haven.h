@@ -102,6 +102,17 @@ void hv_draw(const hv_image *im, int x, int y);
 void hv_draw_part(const hv_image *im, int sx, int sy, int sw, int sh, int x, int y);
 void hv_draw_scaled(const hv_image *im, int x, int y, int w, int h);
 
+/* ── 3D: <GL/gl.h> and <GL/glu.h>, drawn by the processor. Between these two
+      every gl... call works on this frame's window; what hv_text() and the
+      others draw after hv_gl_end() goes on top. HavenDOS 0.9.20.2. ── */
+int  hv_gl_begin(void);                                 /* 0: no memory for it */
+void hv_gl_end(void);
+/* Draw at this size and stretch it over the window: faster, and coarser.
+   0, 0 is the window's own size. Takes effect at the next hv_gl_begin(). */
+void hv_gl_resolution(int w, int h);
+int  hv_gl_width(void);                                 /* of the 3D picture */
+int  hv_gl_height(void);
+
 /* ── controls: 1 when used this frame ── */
 static inline int  hv_button(int x, int y, int w, int h, const char *label, int primary) { return hv_sys->button(x, y, w, h, label, primary, 1); }
 static inline int  hv_button_off(int x, int y, int w, int h, const char *label) { return hv_sys->button(x, y, w, h, label, 0, 0); }

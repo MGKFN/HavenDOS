@@ -103,6 +103,8 @@ typedef struct {
 
     /* ── table 2: HavenDOS 0.9.20.2 ── */
     void    (*pointer)(int32_t shape);                              /* HV_PTR_... over the app's content */
+    /* 3D: a haven_gl_t (haven_gl.h), or 0 when the system's is older than version */
+    const void *(*gl)(uint32_t version);
 } haven_abi_t;
 
 /* pointer(): the arrow comes back by itself on the title bar, over menus and

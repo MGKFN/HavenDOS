@@ -80,6 +80,7 @@ reference: every function is there, with a line about what it does.
 | keys held down, and let go | `hv_key_event()` with `HV_SC_...` codes |
 | the mouse to look around with | `hv_mouse_motion()`: how far it moved. From 0.9.20.2 the pointer is hidden meanwhile; Esc or the Windows key gives it back |
 | no mouse pointer over the app | `hv_pointer(HV_PTR_HIDDEN)`; does nothing before 0.9.20.2 |
+| 3D | `<GL/gl.h>` between `hv_gl_begin()` and `hv_gl_end()`: see [3D](#3d) |
 | sound | `hv_audio_open()`, `hv_audio_write()`: 16-bit stereo |
 | to keep something | `fopen("score.txt", "w")`, or `hv_write()` |
 | the internet | `hv_http_get()`, and `"permissions": ["net"]` in app.json |
@@ -90,7 +91,60 @@ reference: every function is there, with a line about what it does.
 threads, no sockets and no folders: a file name is just `"save.dat"`. What
 the app writes goes to its own `DATA` folder; removing the app removes it.
 
-Things to know:
+## 3D
+
+HavenDOS 0.9.20.2 and later draw 3D themselves, with the processor: OpenGL 1,
+the calls that older games and most tutorials use. It needs no graphics driver
+and works on every PC.
+
+```c
+#include <haven.h>
+#include <GL/gl.h>
+#include <GL/glu.h>
+
+int main(void)
+{
+    hv_input in;
+    while (hv_tick(&in)) {
+        if (!hv_gl_begin()) return 1;       /* no memory for it */
+        glClearColor(0.1f, 0.12f, 0.2f, 1);
+        glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+        glEnable(GL_DEPTH_TEST);
+        glMatrixMode(GL_PROJECTION); glLoadIdentity();
+        gluPerspective(60, (double)hv_width() / hv_height(), 0.1, 100);
+        glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+        glTranslatef(0, 0, -3); glRotatef(hv_ms() * 0.05f, 0, 1, 0);
+        glBegin(GL_TRIANGLES);
+        glColor3f(1, 0, 0); glVertex3f(-1, -1, 0);
+        glColor3f(0, 1, 0); glVertex3f(1, -1, 0);
+        glColor3f(0, 0, 1); glVertex3f(0, 1, 0);
+        glEnd();
+        hv_gl_end();
+        hv_text(10, 10, "on top of it", 0, 0, 0xffffff, 0x1a1f33);
+    }
+    return 0;
+}
+```
+
+- **What is there:** textures of any size up to 4096 with mipmaps, up to eight
+  lights, fog, blending, alpha test, stencil, vertex arrays, vertex buffers,
+  display lists, and from GLU the camera, the projections, spheres, cylinders
+  and discs. [`include/GL/gl.h`](include/GL/gl.h) has all of it.
+- **What is not:** shaders, more than one texture at a time, and drawing into
+  a texture other than with `glCopyTexSubImage2D()`. A texture is as smooth
+  as its nearest mipmap (no trilinear filter), and there is no antialiasing.
+- **What it costs:** pixels, mostly. `hv_gl_resolution(w / 2, h / 2)` draws a
+  quarter of them and stretches the picture. Draw what is near first, switch
+  `GL_CULL_FACE` on, and use display lists or buffers for what does not change.
+- One app gets 256 MB at most for textures, buffers and its depth buffer; then
+  `glGetError()` says `GL_OUT_OF_MEMORY`. Everything is given back when the app
+  ends.
+- An app that uses it needs `"min_havendos": "0.9.20.2"`.
+
+[`apps/tour3d`](../apps/tour3d) shows most of it: a landscape, chrome, a
+mirror, and planets with rings.
+
+## Things to know
 
 - **Tasks take turns.** `hv_frame()`, `hv_tick()` and `hv_sleep()` let the
   rest of HavenDOS run. A program that calculates for long should call one of
@@ -146,3 +200,5 @@ that build made, never a program somebody sent in. The rest is in
   HavenDOS's side of it.
 - `lib/` is what is linked into the app: the start-up code, the small C
   library, lines, circles and PNG pictures.
+- 3D: [`include/haven_gl.h`](include/haven_gl.h) is a second table like the
+  first, `lib/gl.c` passes the `gl...` calls on to it, and `kernel/gl.c` draws.

@@ -14,6 +14,8 @@
 #define MICROPY_ERROR_REPORTING           (MICROPY_ERROR_REPORTING_NORMAL)
 #define MICROPY_LONGINT_IMPL              (MICROPY_LONGINT_IMPL_MPZ)
 #define MICROPY_FLOAT_IMPL                (MICROPY_FLOAT_IMPL_FLOAT)
+/* bytearray[a:b] = ...: Paint 1.0.0 stopped at its first stroke without it */
+#define MICROPY_PY_ARRAY_SLICE_ASSIGN     (1)
 #define MICROPY_PY_MATH                   (1)
 #define MICROPY_PY_BUILTINS_FLOAT         (1)
 #define MICROPY_PY_BUILTINS_INPUT         (1)

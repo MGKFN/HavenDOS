@@ -1,6 +1,6 @@
 {
   "name": "Lights Out",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Tech Haven Studios",
   "category": "Games",
   "summary": "A press flips a light and its neighbours. Turn them all off",

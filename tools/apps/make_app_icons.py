@@ -3,252 +3,234 @@
 
     python3 tools/apps/make_app_icons.py [id ...]     -> apps/<id>/icon.png
 
-The same rounded square, shade and shadow as the system's own icons
-(tools/make_apple_icons.py), with a small drawing in several layers. Only
-the ids listed in ICONS; other apps bring their own icon.png.
+Glass, like the system's own icons (tools/glass_icons.py, which explains how
+to draw one for an app of your own). Only the ids drawn here; other apps
+bring their own icon.png.
 """
-import math
 import os
 import sys
-from PIL import Image, ImageChops, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-import make_apple_icons as M  # noqa: E402
+from glass_icons import Icon, both, disc, line, minus, plus, poly, ring, rr, soften, text, turn, wedge  # noqa: E402
 
-S, SS = M.S, M.SS
-
-
-class Pen:
-    """Shapes in 0..256 units; every call is one layer with its shadow."""
-
-    def __init__(self, img):
-        self.img = img
-
-    def layer(self, draw, colour, alpha=255, shadow=True, rot=0):
-        cv = Image.new("L", (S * SS, S * SS), 0)
-        k = S * SS / 256.0
-        draw(ImageDraw.Draw(cv), k)
-        if rot:
-            cv = cv.rotate(rot, Image.BICUBIC, center=(128 * k, 128 * k))
-        cv = cv.resize((S, S), Image.LANCZOS)
-        if alpha != 255:
-            cv = cv.point(lambda v: v * alpha // 255)
-        M.put(self.img, cv, colour, shadow)
-
-    def rr(self, x, y, w, h, r, colour, **kw):
-        self.layer(lambda d, k: d.rounded_rectangle([x * k, y * k, (x + w) * k, (y + h) * k], r * k, fill=255), colour, **kw)
-
-    def dot(self, x, y, r, colour, **kw):
-        self.layer(lambda d, k: d.ellipse([(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k], fill=255), colour, **kw)
-
-    def poly(self, pts, colour, **kw):
-        self.layer(lambda d, k: d.polygon([(a * k, b * k) for a, b in pts], fill=255), colour, **kw)
-
-    def line(self, pts, w, colour, **kw):
-        def f(d, k):
-            d.line([(a * k, b * k) for a, b in pts], fill=255, width=int(w * k), joint="curve")
-            for a, b in (pts[0], pts[-1]):
-                d.ellipse([(a - w / 2) * k, (b - w / 2) * k, (a + w / 2) * k, (b + w / 2) * k], fill=255)
-        self.layer(f, colour, **kw)
-
-    def text(self, s, x, y, size, colour, **kw):
-        from PIL import ImageFont
-
-        def f(d, k):
-            d.text((x * k, y * k), s, fill=255, anchor="mm",
-                   font=ImageFont.truetype(os.path.join(ROOT, "tools", "assets", "plexsans-600.ttf"), int(size * k)))
-        self.layer(f, colour, **kw)
+DRAW = {}
 
 
-def heart(d, k, x, y, u):
-    d.ellipse([(x - 23 * u) * k, (y - 22 * u) * k, (x + 1 * u) * k, (y + 3 * u) * k], fill=255)
-    d.ellipse([(x - 1 * u) * k, (y - 22 * u) * k, (x + 23 * u) * k, (y + 3 * u) * k], fill=255)
-    d.polygon([((x + a * u) * k, (y + b * u) * k) for a, b in ((-21.5, -4), (0, 24), (21.5, -4), (0, -10))], fill=255)
-
-
-def chess(p):
-    for i in range(4):
-        for j in range(4):
-            if (i + j) & 1:
-                p.rr(44 + i * 42, 44 + j * 42, 42, 42, 0, "#e9d4ae", shadow=False)
-    p.layer(lambda d, k: d.polygon([(a * k * 1.9 + 33 * k, b * k * 1.9 + 28 * k) for a, b in KNIGHT], fill=255), "#ffffff")
-    p.rr(82, 180, 112, 20, 8, "#ffffff")
-    p.dot(111, 91, 5, "#5a3c28", shadow=False)
-
-
-def pinball(p):
-    p.line([(58, 170), (112, 196)], 26, "#f4f1ea"); p.line([(60, 171), (110, 195)], 12, "#e5483c", shadow=False)
-    p.line([(198, 170), (144, 196)], 26, "#f4f1ea"); p.line([(196, 171), (146, 195)], 12, "#e5483c", shadow=False)
-    p.dot(84, 88, 34, "#ffffff"); p.dot(84, 88, 26, "#f0b23c", shadow=False); p.dot(84, 88, 13, "#ffffff", shadow=False)
-    p.dot(156, 124, 25, "#aab4c6"); p.dot(153, 120, 19, "#d3dae6", shadow=False); p.dot(146, 112, 7, "#ffffff", shadow=False)
-
-
-def chip(p, colour):
-    for i in range(4):
-        for x, y, w, h in ((76 + i * 30, 48, 12, 160), (48, 76 + i * 30, 160, 12)):
-            p.rr(x, y, w, h, 5, "#dfe6f2", shadow=False)
-    p.rr(64, 64, 128, 128, 18, "#ffffff")
-    p.rr(76, 76, 104, 104, 10, colour, shadow=False)
-
-
-def mtwifi(p):
-    chip(p, "#1c7a8c")
-    for r, w in ((46, 11), (28, 11)):
-        p.layer(lambda d, k: d.arc([(128 - r) * k, (152 - r) * k, (128 + r) * k, (152 + r) * k], 222, 318, fill=255, width=int(w * k)), "#ffffff", shadow=False)
-    p.dot(128, 150, 8, "#ffffff", shadow=False)
-
-
-def mtbt(p):
-    chip(p, "#2456c4")
-    p.line([(110, 110), (146, 146), (128, 164), (128, 92), (146, 110), (110, 146)], 8, "#ffffff", shadow=False)
-
-
-def doom(p):
-    """a gate full of fire, and a skull in it"""
-    p.poly([(52, 208), (52, 104), (88, 58), (168, 58), (204, 104), (204, 208)], "#2a0d0a")
-    p.poly([(68, 208), (68, 110), (96, 74), (160, 74), (188, 110), (188, 208)], "#ff5a1f", shadow=False)
-    p.poly([(84, 208), (84, 120), (106, 92), (150, 92), (172, 120), (172, 208)], "#ffb431", shadow=False)
-    p.dot(128, 134, 38, "#fff6e6"); p.rr(106, 154, 44, 36, 8, "#fff6e6", shadow=False)
-    p.poly([(100, 128), (122, 136), (118, 150), (102, 148)], "#2a0d0a", shadow=False)
-    p.poly([(156, 128), (134, 136), (138, 150), (154, 148)], "#2a0d0a", shadow=False)
-    p.poly([(128, 150), (122, 163), (134, 163)], "#2a0d0a", shadow=False)
-    for x in (116, 126, 136):
-        p.rr(x, 172, 4, 18, 1, "#2a0d0a", shadow=False)
-
-
-def solitair(p):
-    p.rr(92, 62, 84, 118, 12, "#2f62c9", rot=16)
-    p.rr(82, 68, 84, 118, 12, "#dfe7f5", rot=4)
-    p.rr(76, 72, 84, 118, 12, "#ffffff", rot=-9)
-    p.layer(lambda d, k: heart(d, k, 118, 134, 1.25), "#e5383f", rot=-9, shadow=False)
-
-
-def sudoku(p):
-    p.rr(56, 56, 144, 144, 16, "#ffffff")
-    for i in range(1, 3):
-        p.rr(56 + 48 * i - 2, 62, 4, 132, 2, "#c3cad6", shadow=False)
-        p.rr(62, 56 + 48 * i - 2, 132, 4, 2, "#c3cad6", shadow=False)
-    p.rr(106, 106, 44, 44, 8, "#3d7bf0", shadow=False)
-    for s, x, y, c in (("5", 80, 80, "#20242b"), ("9", 176, 80, "#20242b"), ("7", 128, 128, "#ffffff"), ("2", 80, 176, "#20242b"), ("4", 176, 176, "#3d7bf0")):
-        p.text(s, x, y, 38, c, shadow=False)
-
-
-def four(p):
-    p.rr(46, 52, 164, 152, 20, "#ffffff", alpha=60)
-    for r in range(3):
-        for c in range(4):
-            col = {(2, 0): "#ffcc33", (2, 1): "#ff5a52", (1, 1): "#ffcc33", (0, 2): "#ffcc33", (1, 2): "#ff5a52", (2, 2): "#ff5a52", (2, 3): "#ffcc33"}.get((r, c), "#1b4597")
-            p.dot(71 + c * 38, 82 + r * 46, 16, col, shadow=col != "#1b4597")
-
-
-def lights(p):
-    for r in range(3):
-        for c in range(3):
-            on = (r, c) in ((1, 1), (0, 1), (1, 0), (1, 2), (2, 1))
-            p.rr(54 + c * 51, 54 + r * 51, 46, 46, 13, "#ffd25a" if on else "#4a4f5c")
-            if on:
-                p.dot(77 + c * 51, 77 + r * 51, 10, "#fff6d8", shadow=False)
-
-
-def hangman(p):
-    for x, y, c in ((96, 84, "#ff5a52"), (160, 84, "#5bc8f5"), (128, 68, "#ffcc33")):
-        p.line([(x, y + 20), (128, 172)], 3, "#ffffff", alpha=200, shadow=False)
-        p.dot(x, y, 27, c)
-        p.dot(x - 9, y - 9, 6, "#ffffff", alpha=200, shadow=False)
-    p.rr(106, 164, 44, 34, 9, "#a8733f")
-    p.rr(110, 174, 36, 4, 2, "#7a4f29", shadow=False)
-    p.rr(110, 184, 36, 4, 2, "#7a4f29", shadow=False)
-
-
-def comets(p):
-    for x, y, r in ((62, 70, 3), (190, 60, 4), (206, 150, 3), (84, 196, 3), (150, 44, 2)):
-        p.dot(x, y, r, "#ffffff", alpha=200, shadow=False)
-    p.dot(168, 96, 36, "#a08e7b")
-    p.dot(156, 86, 9, "#7d6d5c", shadow=False)
-    p.dot(182, 108, 7, "#7d6d5c", shadow=False)
-    p.poly([(96, 118), (122, 190), (96, 172), (70, 190)], "#ffffff", rot=-38)
-    p.poly([(96, 178), (106, 186), (96, 212), (86, 186)], "#ff9f0a", rot=-38, shadow=False)
-
-
-def paint(p):
-    p.layer(lambda d, k: (d.ellipse([44 * k, 58 * k, 206 * k, 200 * k], fill=255), d.ellipse([146 * k, 146 * k, 184 * k, 180 * k], fill=0)), "#fdf6e9")
-    for x, y, c in ((84, 104, "#ff5a52"), (122, 86, "#ffcc33"), (162, 100, "#34c759"), (76, 144, "#3d7bf0"), (108, 170, "#af52de")):
-        p.dot(x, y, 14, c, shadow=False)
-    p.line([(206, 58), (146, 138)], 13, "#b9793d")
-    p.line([(152, 130), (136, 152)], 17, "#30343d")
-
-
-def quiz(p):
-    p.rr(48, 60, 160, 108, 26, "#ffffff")
-    p.poly([(88, 160), (128, 160), (92, 200)], "#ffffff", shadow=False)
-    p.text("?", 128, 113, 96, "#8e2fd0", shadow=False)
-
-
-def fortune(p):
-    p.layer(lambda d, k: d.pieslice([44 * k, 74 * k, 212 * k, 230 * k], 180, 360, fill=255), "#e7a955")
-    p.layer(lambda d, k: d.pieslice([92 * k, 118 * k, 164 * k, 188 * k], 180, 360, fill=255), "#c27f2e", shadow=False)
-    p.rr(66, 146, 134, 40, 5, "#ffffff", rot=6)
-    for i, w in enumerate((104, 78)):
-        p.rr(80, 158 + i * 11, w, 5, 2, "#c9a77a", rot=6, shadow=False)
-
-
-def hacker(p):
-    p.rr(48, 60, 160, 128, 16, "#0f2417")
-    for i, (x, w) in enumerate(((64, 70), (76, 96), (76, 58), (64, 40))):
-        p.rr(x, 78 + i * 22, w, 9, 4, "#32d74b", shadow=False)
-    p.rr(110, 144, 12, 11, 2, "#b7ffc6", shadow=False)
-    p.rr(98, 188, 60, 10, 4, "#2b3a31")
-
-
-def asciiart(p):
-    g = (" ### ", "#   #", "#####", "#   #", "#   #")
-    for r, row in enumerate(g):
-        for c, v in enumerate(row):
-            if v == "#":
-                p.rr(56 + c * 30, 56 + r * 30, 25, 25, 6, "#ffffff" if (r + c) % 2 else "#ffe3b8")
+def icon(name, tile="white", zoom=1.1):
+    def deco(fn):
+        DRAW[name] = (fn, tile, zoom)
+        return fn
+    return deco
 
 
 KNIGHT = [(33, 80), (34, 68), (42, 57), (47, 48), (40, 51), (32, 55), (25, 56), (21, 50), (24, 43), (30, 35), (34, 27), (39, 21), (41, 10),
           (48, 17), (58, 21), (68, 32), (73, 48), (74, 64), (73, 80)]
 
-def tour3d(p):
-    """a cube of glass on its shadow"""
-    p.poly([(128, 44), (202, 86), (128, 128), (54, 86)], "#ffffff", alpha=240)
-    p.poly([(54, 92), (124, 132), (124, 214), (54, 174)], "#bfe3ff", alpha=235)
-    p.poly([(202, 92), (132, 132), (132, 214), (202, 174)], "#6fb4ff", alpha=235)
-    p.poly([(128, 62), (170, 86), (128, 110), (86, 86)], "#58d6a6", shadow=False)
+
+def heart(x, y, u):
+    return soften(plus(disc(x - 17 * u, y - 10 * u, 20 * u), disc(x + 17 * u, y - 10 * u, 20 * u),
+                       poly([(x - 35 * u, y - 1 * u), (x, y + 38 * u), (x + 35 * u, y - 1 * u), (x, y - 16 * u)])), 3)
 
 
-ICONS = {
-    "tour3d": ("#5b6cff", "#2a1f9c", tour3d),
-    "chess": ("#b98257", "#7a4a2c", chess),
-    "pinball": ("#2b5aa8", "#10214f", pinball),
-    "mtwifi": ("#3fb6c9", "#17667a", mtwifi),
-    "mtbt": ("#5b8dff", "#1f45a8", mtbt),
-    "doom": ("#c2261b", "#5a0c0a", doom),
-    "solitair": ("#2fae74", "#12704a", solitair),
-    "sudoku": ("#6ea8ff", "#2f62c9", sudoku),
-    "four": ("#4b8bff", "#1f56c4", four),
-    "lights": ("#3a3f4b", "#16181e", lights),
-    "hangman": ("#6cc7f2", "#2a7fc0", hangman),
-    "comets": ("#27305c", "#080b1c", comets),
-    "paint": ("#ff9d5c", "#e8546b", paint),
-    "quiz": ("#c77bff", "#8e2fd0", quiz),
-    "fortune": ("#ffe08a", "#f2a93b", fortune),
-    "hacker": ("#2c2f33", "#0c0d0f", hacker),
-    "asciiart": ("#ff8a4c", "#d9481e", asciiart),
-}
+@icon("castle3d")
+def castle3d(i):
+    """two towers and a wall between them, and a way in"""
+    def tower(x, y0, w, y1, n):
+        s = w / (2 * n - 1)
+        return plus(rr(x, y0 + 14, x + w, y1, 5), *[rr(x + 2 * k * s, y0, x + (2 * k + 1) * s, y0 + 24, 3) for k in range(n)])
+    i.glass(tower(82, 96, 92, 206, 4), "#a9c4ff", "#4a63d8")
+    i.glass(tower(46, 62, 56, 206, 3), "#7fd0ff", "#1f5dff")
+    i.glass(tower(154, 62, 56, 206, 3), "#b79bff", "#6a3bff")
+    i.glass(plus(disc(128, 164, 21), rr(107, 164, 149, 206, 3)), "#ffd05a", "#ff7a1f", shadow=.15)
+    for x in (74, 182):
+        i.flat(plus(disc(x, 106, 7), rr(x - 7, 106, x + 7, 122, 2)), "#fff2c0")
+
+
+@icon("gbplayer")
+def gbplayer(i):
+    i.glass(rr(72, 40, 184, 216, 22), "#c3cde0", "#7d8cab")
+    i.glass(rr(86, 56, 170, 122, 10), "#c6f06a", "#4fa92a", shadow=.15)
+    i.glass(plus(line([(104, 142), (104, 178)], 14), line([(86, 160), (122, 160)], 14)), "#59647a", "#262d3a", shadow=.2)
+    i.glass(disc(161, 148, 12), "#ff8fb4", "#e5206a", shadow=.2)
+    i.glass(disc(140, 168, 12), "#ff8fb4", "#e5206a", shadow=.2)
+    i.flat(line([(100, 200), (118, 200)], 5), "#ffffff", .8); i.flat(line([(136, 200), (154, 200)], 5), "#ffffff", .8)
+
+
+@icon("tour3d")
+def tour3d(i):
+    i.glass(poly([(56, 88), (126, 128), (126, 212), (56, 172)], 5), "#7fd8ff", "#1f6bff")
+    i.glass(poly([(200, 88), (130, 128), (130, 212), (200, 172)], 5), "#b79bff", "#5a2fff")
+    i.glass(poly([(128, 42), (202, 84), (128, 126), (54, 84)], 5), "#a5f59a", "#14b86a", a=.88)
+
+
+@icon("chess")
+def chess(i):
+    i.glass(rr(48, 48, 128, 128, 14), "#ffd59a", "#f09a3f"); i.glass(rr(128, 128, 208, 208, 14), "#ffd59a", "#f09a3f")
+    i.glass(plus(poly([(a * 2.05 + 24, b * 2.05 + 18) for a, b in KNIGHT], 4), rr(76, 180, 192, 206, 10)), "#8f7a6a", "#3a2a22", a=.9)
+    i.flat(disc(108, 87, 5), "#ffffff", .9)
+
+
+@icon("pinball")
+def pinball(i):
+    i.glass(ring(92, 88, 27, 20), "#ffd05a", "#ff8a1f")
+    i.glass(disc(164, 116, 25), "#e6edf8", "#8194b4")
+    i.glass(line([(54, 164), (116, 198)], 27), "#ff9f8a", "#f5204f")
+    i.glass(line([(202, 164), (140, 198)], 27), "#7fd0ff", "#1f5dff")
+
+
+def chip(i, c0, c1):
+    for k in range(4):
+        i.glass(plus(rr(74 + k * 32, 44, 86 + k * 32, 212, 5), rr(44, 74 + k * 32, 212, 86 + k * 32, 5)), "#c5cedd", "#8c99b0", shadow=.1)
+    i.glass(rr(62, 62, 194, 194, 24), c0, c1, a=.97, mixing=.2)
+
+
+@icon("mtwifi")
+def mtwifi(i):
+    chip(i, "#5fe0e6", "#0a8aa8")
+    for r in (56, 32):
+        i.flat(both(ring(128, 158, r, 14), poly([(128, 158), (58, 80), (198, 80)])), "#ffffff", .95)
+    i.flat(disc(128, 156, 10), "#ffffff")
+
+
+@icon("mtbt")
+def mtbt(i):
+    chip(i, "#7fb4ff", "#1f4fe0")
+    i.flat(line([(104, 106), (150, 148), (128, 170), (128, 86), (150, 108), (104, 150)], 11), "#ffffff")
+
+
+@icon("doom", tile="ink")
+def doom(i):
+    """a gate full of fire, and a skull in it"""
+    i.glass(poly([(52, 208), (52, 104), (90, 50), (166, 50), (204, 104), (204, 208)], 6), "#ff7a4a", "#b3101a")
+    i.glass(poly([(78, 208), (78, 118), (104, 80), (152, 80), (178, 118), (178, 208)], 6), "#ffe07a", "#ff7a1f", mixing=.3)
+    i.glass(plus(disc(128, 138, 38), rr(106, 160, 150, 194, 8)), "#ffffff", "#f3dcc4", mixing=0)
+    for s in (1, -1):
+        i.flat(poly([(128 - 29 * s, 131), (128 - 6 * s, 140), (128 - 10 * s, 156), (128 - 27 * s, 152)], 2), "#4a0d10")
+    i.flat(poly([(128, 154), (121, 168), (135, 168)], 1), "#4a0d10")
+    for x in (118, 128, 138):
+        i.flat(rr(x - 2, 176, x + 2, 194, 1), "#4a0d10")
+
+
+@icon("solitair")
+def solitair(i):
+    i.glass(turn(rr(98, 58, 184, 180, 18), 16, 120, 200), "#7fb4ff", "#1f55f0")
+    i.glass(turn(rr(72, 62, 158, 184, 18), -9, 120, 200), "#ffffff", "#dfe5f2", mixing=.35)
+    i.glass(turn(heart(115, 122, 1.0), -9, 120, 200), "#ff8a8a", "#e8103f", shadow=.15)
+
+
+@icon("sudoku")
+def sudoku(i):
+    cs = {(1, 1): ("#7fb4ff", "#1f55f0"), (0, 2): ("#ffc06a", "#ff7a1f"), (2, 0): ("#8df0a6", "#0fa95a")}
+    for r in range(3):
+        for c in range(3):
+            i.glass(rr(48 + c * 55, 48 + r * 55, 98 + c * 55, 98 + r * 55, 13), *cs.get((r, c), ("#d3dbe9", "#a3b0c8")), shadow=.2)
+    for s, r, c in (("5", 0, 0), ("9", 0, 2), ("7", 1, 1), ("3", 2, 0), ("4", 2, 2)):
+        i.flat(text(s, 40, 73 + c * 55, 73 + r * 55), "#ffffff")
+
+
+@icon("four", tile="blue")
+def four(i):
+    red, gold = ("#ff9f8a", "#f5203f"), ("#ffe37a", "#ffa51f")
+    board = {(2, 0): gold, (2, 1): red, (1, 1): red, (0, 2): red, (1, 2): gold, (2, 2): gold}
+    for r in range(3):
+        for c in range(3):
+            m = disc(74 + c * 54, 74 + r * 54, 23)
+            if (r, c) in board: i.glass(m, *board[r, c])
+            else: i.flat(m, "#0c2f9c", .45)
+
+
+@icon("lights", tile="ink")
+def lights(i):
+    for r in range(3):
+        for c in range(3):
+            m = rr(49 + c * 55, 49 + r * 55, 97 + c * 55, 97 + r * 55, 14)
+            if r == 1 or c == 1: i.glass(m, "#fff0a8", "#ffae1f")
+            else: i.flat(m, "#ffffff", .13)
+
+
+@icon("hangman")
+def hangman(i):
+    for x, y in ((92, 88), (164, 88), (128, 74)):
+        i.flat(line([(x, y + 24), (128, 184)], 3), "#8c99b0")
+    i.glass(disc(92, 88, 34, 39), "#ff9f8a", "#f5204f")
+    i.glass(disc(164, 88, 34, 39), "#7fd0ff", "#1f5dff")
+    i.glass(disc(128, 78, 34, 39), "#ffe07a", "#ff9a1f", a=.85)
+    i.glass(rr(102, 176, 154, 212, 11), "#d9a066", "#96602c")
+
+
+@icon("comets", tile="night")
+def comets(i):
+    for x, y, r in ((60, 66, 4), (112, 48, 3), (204, 172, 4), (72, 122, 3)):
+        i.flat(disc(x, y, r), "#ffffff", .85)
+    i.glass(disc(162, 92, 40), "#ffd59a", "#c9702f")
+    i.flat(disc(150, 80, 9), "#8a4517", .5); i.flat(disc(178, 104, 7), "#8a4517", .5)
+    i.glass(turn(poly([(96, 172), (110, 190), (96, 222), (82, 190)], 3), 42, 96, 160), "#ffe07a", "#ff6a1f")
+    i.glass(turn(poly([(96, 104), (128, 190), (96, 174), (64, 190)], 5), 42, 96, 160), "#d9f1ff", "#5aa8ff")
+
+
+@icon("paint")
+def paint(i):
+    i.glass(minus(disc(120, 132, 78, 72), disc(154, 164, 17)), "#ffe3bd", "#f0a65f")
+    for x, y, c in ((78, 116, ("#ff9f8a", "#f5203f")), (114, 88, ("#ffe37a", "#ffa51f")), (152, 98, ("#8df0a6", "#0fa95a")), (84, 156, ("#7fb4ff", "#1f55f0")), (116, 176, ("#d3a3ff", "#8a2fff"))):
+        i.glass(disc(x, y, 16), *c, shadow=.15, mixing=.1)
+    i.glass(line([(210, 48), (150, 132)], 15), "#7fd8ff", "#1f6bff", ang=130)
+
+
+@icon("quiz")
+def quiz(i):
+    i.glass(plus(rr(86, 92, 210, 180, 28), poly([(150, 170), (190, 170), (190, 208)], 5)), "#ffc06a", "#ff6a2f")
+    i.glass(plus(rr(46, 50, 170, 146, 30), poly([(68, 136), (108, 136), (68, 178)], 5)), "#d3a3ff", "#7a2fff")
+    i.flat(text("?", 78, 108, 98), "#ffffff")
+
+
+@icon("fortune")
+def fortune(i):
+    i.glass(soften(minus(wedge(118, 158, 78, -90, 90, 0), disc(118, 164, 30)), 9), "#ffd98a", "#f08f2f")
+    i.glass(turn(rr(84, 140, 212, 184, 9), -9, 148, 162), "#ffffff", "#dfe5f2", mixing=.5)
+    for k, w in enumerate((96, 66)):
+        i.flat(turn(rr(98, 153 + k * 13, 98 + w, 159 + k * 13, 3), -9, 148, 162), "#ff5a4a" if not k else "#9aa6bb")
+
+
+@icon("hacker", tile="ink")
+def hacker(i):
+    for k, (x, w) in enumerate(((52, 104), (76, 126), (76, 78), (52, 56))):
+        i.glass(rr(x, 58 + k * 38, x + w, 82 + k * 38, 12), "#a5f56a", "#0fa94f", ang=0)
+    i.glass(rr(122, 172, 146, 196, 6), "#ffffff", "#c8ffd6")
+
+
+@icon("asciiart")
+def asciiart(i):
+    for r, row in enumerate((".##.", "#..#", "####", "#..#")):
+        for c, v in enumerate(row):
+            if v == "#":
+                i.glass(disc(68 + c * 40, 68 + r * 40, 21), *(("#ff9f8a", "#f5204f"), ("#ffd05a", "#ff8a1f"), ("#d3a3ff", "#8a2fff"), ("#7fb4ff", "#1f55f0"))[r], shadow=.2)
+
+
+@icon("dice")
+def dice(i):
+    i.glass(turn(rr(98, 44, 202, 148, 24), 14, 150, 96), "#7fb4ff", "#1f55f0")
+    i.glass(turn(rr(50, 92, 166, 208, 27), -8, 108, 150), "#ff9f8a", "#f0203f")
+    for x, y in ((80, 122), (136, 122), (108, 150), (80, 178), (136, 178)):
+        i.flat(turn(disc(x, y, 10), -8, 108, 150), "#ffffff")
+
+
+@icon("hello")
+def hello(i):
+    i.glass(plus(rr(46, 58, 210, 170, 36), poly([(80, 156), (130, 156), (80, 208)], 6)), "#8df0a6", "#0fa95a")
+    for x in (92, 128, 164):
+        i.flat(disc(x, 114, 11), "#ffffff")
 
 
 def make(aid):
-    top, bot, fn = ICONS[aid]
-    M.DRAW["@app"] = lambda body, col: fn(Pen(body))
-    return M.draw_icon((top, bot, "@app", "#ffffff"))
+    fn, tile, zoom = DRAW[aid]
+    i = Icon(tile, zoom)
+    fn(i)
+    return i.image()
 
 
 if __name__ == "__main__":
-    for aid in sys.argv[1:] or ICONS:
+    for aid in sys.argv[1:] or DRAW:
         make(aid).save(os.path.join(ROOT, "apps", aid, "icon.png"))
         print("icon", aid)

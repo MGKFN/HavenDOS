@@ -8,7 +8,7 @@
   "kind": "native",
   "permissions": [],
   "opens": ["w3d", "wl1", "wl6", "sod"],
-  "min_havendos": "0.9.20",
+  "min_havendos": "0.9.20.2",
   "build": {
     "cflags": ["-DPROJECT_NAME=\"Castle 3D\"", "-DPROJECT_LOWERNAME=\"castle3d\"", "-DPROJECT_VERSION=\"1.0.0\"", "-DPROJECT_STRING=\"Castle 3D\""]
   }

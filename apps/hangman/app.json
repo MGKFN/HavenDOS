@@ -1,6 +1,6 @@
 {
   "name": "Hangman",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": "Tech Haven Studios",
   "category": "Games",
   "summary": "Guess the word before the last balloon pops",

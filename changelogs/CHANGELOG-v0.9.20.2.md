@@ -50,7 +50,8 @@ Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
 
 - **All 61 icons are new**: white glass tiles with a few big see-through
   shapes that mix where they cross. Drawn by tools/glass_icons.py, which can
-  draw them for other apps too.
+  draw them for other apps too. The apps in the App Library got new ones in
+  the same style; an update there brings them to the apps you have.
 
 ## File Manager
 

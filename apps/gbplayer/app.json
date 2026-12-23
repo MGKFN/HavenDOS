@@ -8,7 +8,7 @@
   "kind": "native",
   "permissions": [],
   "opens": ["gb"],
-  "min_havendos": "0.9.20",
+  "min_havendos": "0.9.20.2",
   "build": {
     "cflags": ["-DAUDIO_SAMPLE_RATE=44100", "-DMINIGB_APU_AUDIO_FORMAT_S16SYS", "-DPEANUT_GB_12_COLOUR=1", "-DPEANUT_GB_HIGH_LCD_ACCURACY=1"]
   }

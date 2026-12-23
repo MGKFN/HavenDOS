@@ -39,15 +39,7 @@
  *
  * There is now exactly ONE definition and every caller includes this header.
  * --------------------------------------------------------------------- */
-typedef struct {
-    uint8_t    *body;            /* NULL = do not keep the body in memory   */
-    int         body_max;        /* capacity of body[]                      */
-    const char *file_path;       /* NULL/"" = do not stream to disk         */
-    int         follow_redirect; /* 1 = follow 301/302/303/307/308          */
-    void      (*progress)(int cur, int total);
-    int         status;          /* out: HTTP status code                   */
-    int         body_len;        /* out: bytes actually stored              */
-} http_resp_t;
+#include "http_types.h"
 
 int http_get(const char *url, http_resp_t *resp);
 

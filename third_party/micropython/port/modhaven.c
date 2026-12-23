@@ -29,16 +29,10 @@
 #include "py/objstr.h"
 #include "py/mperrno.h"
 
-/* ── the kernel (include/pxui.h, written out: this library has its own
-      include path) ── */
-typedef struct { int x, y, w, h; } prect_t;
-typedef struct {
-    uint32_t bg, panel, raised, field, text, muted, border, accent, on_accent, sel, sel_text, danger;
-    int hc, px, rad;
-} pxui_theme_t;
-typedef struct {
-    int key, mx, my, in, down, pressed, released, dbl, focus_next, wheel, right;
-} pxui_in_t;
+/* ── the kernel (the functions of include/pxui.h, written out: this library
+      has its own include path. The records are the kernel's own.) ── */
+#include "../../../include/pxui_types.h"
+#include "../../../include/http_types.h"
 
 extern const pxui_theme_t *pxui_theme(void);
 extern void pxui_take_wheel(int on);
@@ -85,10 +79,6 @@ extern uint32_t *image_decode_argb(const uint8_t *f, uint32_t n, int *w, int *h)
 extern uint32_t boot_ms(void);
 extern void  kpoll_sleep_ms(uint32_t ms);
 
-typedef struct {
-    uint8_t *body; int body_max; const char *file_path; int follow_redirect;
-    void (*progress)(int cur, int total); int status; int body_len;
-} http_resp_t;
 extern int http_get(const char *url, http_resp_t *resp);
 extern const char *http_strerror(int err);
 

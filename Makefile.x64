@@ -100,7 +100,7 @@ $(B)/mpy/%.o: third_party/micropython/%.c
 # The generated headers decide which modules exist (moduledefs.h names
 # `haven`): without this a tree built before 0.9.19.1 kept a MicroPython
 # that had no `haven`, and every App Library app stopped at its import.
-$(MPY_OBJS): $(wildcard third_party/micropython/genhdr/*.h third_party/micropython/port/*.h)
+$(MPY_OBJS): $(wildcard third_party/micropython/genhdr/*.h third_party/micropython/port/*.h) include/pxui_types.h include/http_types.h
 $(LIBMPY): $(MPY_OBJS)
 	@rm -f $@
 	ar rcs $@ $^

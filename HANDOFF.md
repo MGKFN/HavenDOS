@@ -31,6 +31,15 @@ chat, with the bundle zip, to pick up where this left off.
 - fs/ramfs.c grows by 64 files at a time (up to 2048).
 - Test: harness/clicks_09203.py.
 
+## v0.9.20.3, Python apps on 64-bit (23 Dec 2026)
+
+- modhaven.c had its own copy of pxui_in_t. 0.9.20.2 added a field to the
+  kernel's, so pxui_poll() wrote four bytes past the end of the module's: over
+  a saved register on 64-bit, over something harmless on 32-bit. The records
+  are in include/pxui_types.h and include/http_types.h now, included by both.
+- Test: harness/pyapps_09203.py opens every Python app. Run it on BOTH kernels
+  before a release that touches pxui, the port or shell/pythoncmd.c.
+
 ## v0.9.20.3, UEFI on an empty disk (23 Dec 2026)
 
 - A tester's VMware machine set to UEFI did not start after an install: on a

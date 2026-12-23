@@ -10,7 +10,7 @@ HavenDOS is heading for **1.0 on 13 March 2027**. Since 14 December 2026 every r
 
 ## Current version: 0.9.20.3 "Dionysus"
 
-An install on an empty disk, such as a new virtual machine's, now starts with UEFI as well as with a BIOS, and the ISO starts on 32-bit UEFI too. Clicks no longer get lost in apps that draw slowly, and a live session has room for more apps. HavenDOS can also run programs in ring 3, walled off from the system by the processor; Ring 3 Demo (Start > System) shows what that means. Built-in and App Library apps don't run in it yet. JSplashh wrote the first memory manager and ring 3 code. See [the changelog](changelogs/CHANGELOG-v0.9.20.3.md).
+An install on an empty disk, such as a new virtual machine's, now starts with UEFI as well as with a BIOS, and the ISO starts on 32-bit UEFI too. Python apps from the App Library work again on 64-bit, clicks no longer get lost in apps that draw slowly, and a live session has room for more apps. HavenDOS can also run programs in ring 3, walled off from the system by the processor; Ring 3 Demo (Start > System) shows what that means. Built-in and App Library apps don't run in it yet. JSplashh wrote the first memory manager and ring 3 code. See [the changelog](changelogs/CHANGELOG-v0.9.20.3.md).
 
 Updates, app downloads, Wi-Fi and Bluetooth run in the background, so you can do something else meanwhile. HavenDOS draws 3D by itself, pairs with Bluetooth mice and keyboards, snaps windows like Windows does, and has new glass icons. New downloads: Writer and Sheets, which open and save Word and Excel files, Castle 3D (Wolfenstein 3D's engine) and GB Player for Game Boy games. That was 0.9.20.2, the big one: [its changelog](changelogs/CHANGELOG-v0.9.20.2.md).
 

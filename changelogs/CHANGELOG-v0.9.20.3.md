@@ -30,6 +30,9 @@ tests HavenDOS in VMware.
 
 ## Fixed
 
+- **Python apps from the App Library work again on 64-bit.** Dice, Comets,
+  Solitaire, Sudoku and the others stopped with "page fault" as they opened,
+  in 0.9.20.2 and only on 64-bit. You don't have to install them again.
 - **Reading a USB stick could fail on a busy PC with older USB ports**
   (UHCI): `/USB` then said a file wasn't there. It waits for the whole
   answer now.

@@ -195,7 +195,7 @@ $(UACPILIB): $(UACPI_OBJS)
 $(BEARLIB): third_party/bearssl/Makefile
 	$(MAKE) -C third_party/bearssl
 
-$(MPYLIB): third_party/micropython/SOURCES third_party/micropython/Makefile $(wildcard third_party/micropython/port/*.c third_party/micropython/port/*.h third_party/micropython/genhdr/*.h)
+$(MPYLIB): third_party/micropython/SOURCES third_party/micropython/Makefile include/pxui_types.h include/http_types.h $(wildcard third_party/micropython/port/*.c third_party/micropython/port/*.h third_party/micropython/genhdr/*.h)
 	$(MAKE) -C third_party/micropython
 
 MONOFLAGS := -m32 -ffreestanding -fbuiltin -Os -ffunction-sections -fdata-sections -fno-pie -fno-pic -fno-stack-protector -fno-asynchronous-unwind-tables

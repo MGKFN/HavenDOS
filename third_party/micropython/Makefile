@@ -24,6 +24,8 @@ build/lib/libm/%.o: lib/libm/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -U__FLT_EVAL_METHOD__ -D__FLT_EVAL_METHOD__=0 -c $< -o $@
 
+# its records are the kernel's own
+build/port/modhaven.o: ../../include/pxui_types.h ../../include/http_types.h
 build/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c $< -o $@

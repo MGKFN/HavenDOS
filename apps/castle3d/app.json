@@ -1,0 +1,15 @@
+{
+  "name": "Castle 3D",
+  "version": "1.0.0",
+  "author": "id Software and Tech Haven",
+  "category": "Games",
+  "summary": "Wolfenstein 3D's engine, with a castle of our own",
+  "description": "Five floors of a castle where the robots stopped listening, made for HavenDOS and played on the real engine of Wolfenstein 3D. Find the key, find the lift, and look for walls that move.\nHave the original Wolfenstein 3D or Spear of Destiny? Put its files in a .zip, change the end of its name to .w3d and open it in File Manager. Then this app plays that too.\nArrows or WASD walk, the mouse turns, Ctrl or the mouse button shoots, Space opens doors, Shift runs, 1 to 4 choose a weapon, Esc is the menu, F1 the help, F11 the full screen.\nThe engine is free software (GPL 2, Wolf4SDL): its source is in apps/castle3d/src of the HavenDOS repository. The robots, walls, floors and music are ours, under the same licence.",
+  "kind": "native",
+  "permissions": [],
+  "opens": ["w3d", "wl1", "wl6", "sod"],
+  "min_havendos": "0.9.20",
+  "build": {
+    "cflags": ["-DPROJECT_NAME=\"Castle 3D\"", "-DPROJECT_LOWERNAME=\"castle3d\"", "-DPROJECT_VERSION=\"1.0.0\"", "-DPROJECT_STRING=\"Castle 3D\""]
+  }
+}

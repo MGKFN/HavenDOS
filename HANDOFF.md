@@ -5,6 +5,28 @@ on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 update x64-0.9.20.1 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
+## v0.9.20.2, the built-in 3D (23 Dec 2026)
+
+- kernel/gl.c and gl_raster.inc: OpenGL 1.x, drawn by the processor. Our own
+  code, no library. No graphics driver, no shaders, one texture at a time.
+  The only way in is the table gl3d_table() (include/gl3d.h). Its functions
+  are listed once, in sdk/include/haven_gl.h (HV_GL_LIST); add at the END.
+- Every app has its own context (hv_glctx); all its memory hangs on a list, at
+  most 256 MB, and goes with it (release() in shell/nativeapp.c).
+- Programs in C: sdk/lib/gl.c and glu.c, `gl` is a field of table 2. Python:
+  the haven3d module, port/modhaven3d.c. It checks every size and number and
+  asks for the canvas again at each call, because a window can be resized
+  while a menu waits. After changing its names: tools/vendor_micropython.py.
+- 64-bit uses SSE2; 32-bit the x87, about a third of the speed in QEMU. No
+  SSE in the 32-bit kernel: its interrupts do not save it.
+- Pipes (shell/pxsaver.c pipes3()) keeps the picture and the depth from frame
+  to frame and draws only what grew. pipes() is for a PC without the memory.
+- Tests: tests/test_gl.c; tools/gl_compare.py compares nine scenes with Mesa
+  (needs libosmesa6-dev; not part of make test). apps/tour3d is the example.
+- Python's port/lib.c sincosf() called itself (gcc joins sinf and cosf of one
+  number): haven3d.ball() restarted the PC. Fixed; it was there before 0.9.20.2.
+- Next: ClassiCube (0.9.20.3) can use its OpenGL 1 backend on this.
+
 ## v0.9.20, the App Library part (23 Dec 2026)
 
 See changelogs/CHANGELOG-v0.9.20.md. Where things are:

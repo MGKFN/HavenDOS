@@ -17,8 +17,19 @@ Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
 - **The list scrolls smoothly** instead of jumping a card at a time, and has a
   scrollbar you can drag. Page Up and Page Down work too.
 
+## 3D
+
+- **HavenDOS draws 3D by itself now**, with the processor, so it works on
+  every PC and needs no graphics driver. Any app can use it.
+- **3D Tour**, new in the App Library: walk over an island, turn chrome shapes
+  around above a mirror, or fly past planets. It shows how many pictures a
+  second your PC draws; R halves the detail if that is too few.
+- **The Pipes screensaver is real 3D**, with light, depth and joints.
+
 ## For people who make apps
 
 - C: `hv_pointer(HV_PTR_HIDDEN)`; Python: `haven.pointer("hidden")`.
+- 3D: OpenGL 1 in C (`<GL/gl.h>` between `hv_gl_begin()` and `hv_gl_end()`,
+  see sdk/README.md) and the `haven3d` module in Python (apps/README.md).
 - An app is now stamped with the oldest HavenDOS it can run on, not with the
   one it was built for, so rebuilding it no longer shuts out older versions.

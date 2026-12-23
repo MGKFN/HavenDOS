@@ -105,7 +105,7 @@ typedef struct {
     void    (*pointer)(int32_t shape);                              /* HV_PTR_... over the app's content */
     /* 3D: a haven_gl_t (haven_gl.h), or 0 when the system's is older than version */
     const void *(*gl)(uint32_t version);
-    int32_t (*mods)(void);                                          /* HV_MOD_... held now */
+    int32_t (*mods)(void);                                          /* HV_MOD_... with this key, or held now */
     void    (*title)(const char *text);                             /* the window's title: a document's name */
     /* A document anywhere on the computer or a USB stick. The system asks
        for it in a window of its own, and only the paths picked there (and

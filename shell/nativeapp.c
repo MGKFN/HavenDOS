@@ -89,9 +89,9 @@ typedef struct {
     uint32_t  last;
     uint8_t   held[32];              /* raw keys it was told are down */
     int       raw, audio, told;
-    int       raw, audio, told;
     hv_glctx *gl[NGL];
     char      title[64]; int retitle;
+    int       kmods;                 /* Shift and so on, as they were when in.key was pressed */
     int       code;
     void     *jb[5];
 } inst_t;
@@ -111,7 +111,7 @@ static int32_t a_frame(haven_input_t *out, int32_t wait)
     inst_t *m = me();
     if (m->open) { if (!m->shown) pxui_present(); pxui_end(); m->open = 0; }   /* what was drawn */
     if (m->retitle) { m->retitle = 0; vga_wm_title(task_current(), m->title); }
-    if (wait > 0 && !m->again) pxui_wait_ms(&m->in, wait == 1 ? 0 : (uint32_t)wait);
+    if (wait > 0 && !m->again) { if (wait == 1) pxui_wait(&m->in); else pxui_wait_max(&m->in, (uint32_t)wait); }
     else {
         if (wait == 0) {                                 /* about 60 a second */
             uint32_t el = boot_ms() - m->last;
@@ -121,6 +121,7 @@ static int32_t a_frame(haven_input_t *out, int32_t wait)
         pxui_poll(&m->in);
     }
     pxui_in_t *in = &m->in;
+    m->kmods = in->key >= 0 ? keyboard_key_mods() : -1;
     m->again = in->key >= 0 || in->pressed || in->released || in->wheel || in->right;
     if (out) {
         out->key = in->key; out->mx = in->mx; out->my = in->my; out->inside = in->in;
@@ -402,7 +403,7 @@ static int32_t a_opath(char *path, int32_t cap)
     strcpy(path, p);
     return 1;
 }
-static int32_t a_mods(void) { return task_is_front() ? keyboard_mods() : 0; }
+static int32_t a_mods(void) { inst_t *m = me(); return !task_is_front() ? 0 : m->kmods >= 0 ? m->kmods : keyboard_mods(); }
 static void a_title(const char *s)                      /* shown by the next frame: a title bar can't be painted while a canvas is on */
 {
     inst_t *m = me();

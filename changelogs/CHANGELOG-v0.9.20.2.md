@@ -93,6 +93,25 @@ Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
   Connections" (HavenDOS says so when one does), and devices that keep
   changing their address for privacy.
 
+## Writer and Sheets
+
+Two new apps in the App Library, for school and letters. They are free, made
+for HavenDOS, and work without internet once installed.
+
+- **Writer** opens and saves Word documents (.docx) and plain text. Real pages
+  with headings, fonts, colours, lists, tables, pictures, headers, footers and
+  page numbers; find and replace; undo as far as you like.
+- **Sheets** opens and saves Excel workbooks (.xlsx) and .csv. 190 functions,
+  with help while you type and a click on a cell to put it in the formula; more
+  sheets, number formats, colours and lines, merged cells, sorting, filling,
+  freezing rows and columns. Dutch function names, decimal commas and dates
+  like 23-12 work too.
+- **Both save as PDF**, straight to a USB stick if you like, and keep what
+  they can't show (charts, comments, colour rules) in the file instead of
+  losing it. If the computer goes off, what you were working on is offered
+  again the next time.
+- Not yet: showing charts, .doc and .xls files from before 2007, and Slides.
+
 ## 3D
 
 - **HavenDOS draws 3D by itself now**, with the processor, so it works on
@@ -116,5 +135,9 @@ Not released yet. Stable. Tested in QEMU, **not tested on a real machine**.
 - C: `hv_pointer(HV_PTR_HIDDEN)`; Python: `haven.pointer("hidden")`.
 - 3D: OpenGL 1 in C (`<GL/gl.h>` between `hv_gl_begin()` and `hv_gl_end()`,
   see sdk/README.md) and the `haven3d` module in Python (apps/README.md).
+- Open and Save As windows for apps in C: `hv_pick_open()`, `hv_pick_save()`
+  and `hv_path_read()`/`hv_path_write()` for what the person picked there.
+  Also `hv_mods()`, `hv_title()` and `hv_frame_ms()` (sdk/README.md).
+- `strtod()` in the SDK gives the exact nearest number.
 - An app is now stamped with the oldest HavenDOS it can run on, not with the
   one it was built for, so rebuilding it no longer shuts out older versions.

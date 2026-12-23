@@ -41,7 +41,14 @@ static const char sc_hi[128]={
     0,'7','8','9','-','4','5','6','+','1','2','3','0','.',0,0,0,0,0
 };
 
+/* v0.9.20.2: Shift, Ctrl and Alt as they were when each key went in: an
+   app that is busy reads Ctrl+End after Ctrl has been let go. */
+static uint8_t kbd_mod[KBD_BUF], g_key_mods;
+int keyboard_mods(void);
+int keyboard_key_mods(void){ return g_key_mods; }     /* of the key read last */
+
 static void push_key(int c){
+    kbd_mod[kbd_head]=(uint8_t)keyboard_mods();
     /* v0.9.7.8: Ctrl+A IS 0x01, and 0x01 is this ring's marker for an
        extended key. Pushed bare, the read side took it for a marker and
        ate the next key as its payload -- or, with nothing after it, sat
@@ -555,6 +562,7 @@ static int kbd_getchar_raw(void){
     usb_hid_poll();   /* USB keyboards and mice, same queues */
     if(kbd_head==kbd_tail)return -1;
     unsigned char c=(unsigned char)kbd_buf[kbd_tail];
+    g_key_mods=kbd_mod[kbd_tail];
     if(c==0x01){
         /* v0.7.12 FIX - the read side of the extended-key tear.  The old code
            advanced kbd_tail PAST the 0x01 marker and only then checked whether

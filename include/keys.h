@@ -100,3 +100,4 @@
 #define KMOD_CTRL  2
 #define KMOD_ALT   4
 int keyboard_mods(void);
+int keyboard_key_mods(void);        /* v0.9.20.2: ... and what was held when the key read last was pressed */

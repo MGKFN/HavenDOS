@@ -66,6 +66,9 @@ at most, a native one 40 MB.
 
 `category` is one of `Apps`, `Games`, `Media`, `System` (where Start lists
 it). `"opens": ["txt", "csv"]` names file types the app opens (from 0.9.20).
+A native app can also show HavenDOS's own Open and Save As windows (from
+0.9.20.2); it gets the files the person picks there and no others:
+[sdk/README.md](../sdk/README.md#documents).
 `permissions` is `[]` or `["net"]`; HavenDOS asks the user before
 installing an app that uses the internet.
 

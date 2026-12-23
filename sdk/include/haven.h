@@ -165,7 +165,8 @@ static inline int  hv_path_write(const char *path, const void *buf, uint32_t n) 
 /* 1 with the path of the document the app was opened with; and again when
    another one is opened from Files while the app runs: ask every frame. */
 static inline int  hv_opened_path(char *path, int cap) { HV_NEEDS(2); return hv_sys->opened_path(path, cap); }
-/* Shift, Ctrl and Alt held now: HV_MOD_... ; and the window's title */
+/* Shift, Ctrl and Alt: HV_MOD_... In a frame with a key, those held when it
+   was pressed; otherwise those held now. And the window's title */
 static inline int  hv_mods(void)            { HV_NEEDS(2); return hv_sys->mods(); }
 static inline void hv_title(const char *s)  { HV_NEEDS(2); hv_sys->title(s); }
 

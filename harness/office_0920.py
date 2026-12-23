@@ -113,6 +113,9 @@ STEPS = {
 }
 
 
+SAVED = {"writer": ("Document.docx", "report.docx", "report.pdf"), "sheets": ("marks.xlsx", "marks.pdf")}
+
+
 def check(ids):
     """What came off the stick, read by somebody else's programs."""
     import openpyxl, docx
@@ -132,38 +135,41 @@ def check(ids):
         A.check("the workbook is a PDF", open(os.path.join(OUT, "marks.pdf"), "rb").read(5) == b"%PDF-")
 
 
-def main():
-    ids = [i for i in opt("only", "writer,sheets").split(",") if i]
-    os.makedirs(OUT, exist_ok=True); os.makedirs(SHOTS, exist_ok=True)
-    haps = [os.path.join(ROOT, "apps", i, "build", i + ".hap") for i in ids]
-    docs = [os.path.join(ROOT, "tests", "office", f) for f in ("report.docx", "marks.xlsx", "photo.png") if os.path.exists(os.path.join(ROOT, "tests", "office", f))]
+def run(i):
+    """One app, in a HavenDOS of its own: a live one keeps its files in memory, and there isn't room for two."""
+    hap = os.path.join(ROOT, "apps", i, "build", i + ".hap")
+    docs = [os.path.join(ROOT, "tests", "office", f) for f in ("report.docx", "marks.xlsx", "photo.png")]
     disk = os.path.join(OUT, "stick.img")
-    img = stick(disk, haps + docs)
+    img = stick(disk, [hap] + docs)
     with Q.Qemu(iso=A.ISO, mem=512, sock="/tmp/hd_qmp_%d.sock" % A.PORT, extra=[
             "-device", "qemu-xhci,id=xhci", "-device", "usb-mouse,bus=xhci.0",
             "-drive", "if=none,id=stick,format=raw,file=" + disk, "-device", "usb-storage,drive=stick,bus=xhci.0"]) as q:
         P.demo_desktop(q)
-        d = Desk(q, "desk")
         W9.open_app(q, "terminal", settle=3.0)
-        for i in ids:
-            q.line("app add /USB/%s.HAP" % i.upper()); time.sleep(4); q.key("y"); time.sleep(0.3); q.key("ret"); time.sleep(5)
-        d.shot("installed")
+        q.line("app add /USB/%s.HAP" % i.upper()); time.sleep(4); q.key("y"); time.sleep(0.3); q.key("ret"); time.sleep(5)
         log = P.klog(q)
-        for i in ids:
-            A.check("%s installs from the stick" % i, "installed %s " % i in log, log[-500:])
-        for i in ids:
-            d = Desk(q, i)
-            W9.open_app(q, "terminal", settle=2.0)
-            q.line("cls"); q.line("app open " + i); time.sleep(4)
-            d.shot("open")
-            if "-i" in sys.argv:
-                talk(d)
-            d.play(STEPS.get(i, []))
-            d.shot("end")
-            log = P.klog(q)
-            A.check("%s runs" % i, "applib: run %s " % i in log and "faulted" not in log and "%s stopped" % i not in log, log[-800:])
+        A.check("%s installs from the stick" % i, "installed %s " % i in log, log[-500:])
+        d = Desk(q, i)
+        W9.open_app(q, "terminal", settle=2.0)
+        q.line("cls"); q.line("app open " + i); time.sleep(4)
+        d.shot("open")
+        if "-i" in sys.argv:
+            talk(d)
+        else:
+            d.play(STEPS[i])
+        d.shot("end")
+        log = P.klog(q)
+        A.check("%s runs" % i, "applib: run %s " % i in log and "faulted" not in log and "%s stopped" % i not in log, log[-800:])
         time.sleep(3)
-    subprocess.run(["mcopy", "-n", "-o", "-i", img, "::*.docx", "::*.xlsx", "::*.pdf", "::*.csv", OUT], stderr=subprocess.DEVNULL)
+    for f in SAVED[i]:                                     # only what this app wrote: the other one's stick has the documents as they were
+        subprocess.run(["mcopy", "-n", "-o", "-i", img, "::" + f, OUT])
+
+
+def main():
+    ids = [i for i in opt("only", "writer,sheets").split(",") if i]
+    os.makedirs(OUT, exist_ok=True); os.makedirs(SHOTS, exist_ok=True)
+    for i in ids:
+        run(i)
     if "-i" not in sys.argv:
         check(ids)
     print("%d/%d passed; files and pictures in %s" % (sum(A.results), len(A.results), OUT))

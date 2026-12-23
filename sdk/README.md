@@ -83,6 +83,9 @@ reference: every function is there, with a line about what it does.
 | 3D | `<GL/gl.h>` between `hv_gl_begin()` and `hv_gl_end()`: see [3D](#3d) |
 | sound | `hv_audio_open()`, `hv_audio_write()`: 16-bit stereo |
 | to keep something | `fopen("score.txt", "w")`, or `hv_write()` |
+| the person's documents | `hv_pick_open()`, `hv_pick_save()`: see [Documents](#documents) |
+| Shift, Ctrl and Alt | `hv_mods()`, from 0.9.20.2 |
+| a caret that blinks | `hv_frame_ms(&in, 500)`: goes on after half a second by itself. From 0.9.20.2 |
 | the internet | `hv_http_get()`, and `"permissions": ["net"]` in app.json |
 | the clipboard | `hv_copy()`, `hv_paste()` |
 
@@ -144,6 +147,41 @@ int main(void)
 [`apps/tour3d`](../apps/tour3d) shows most of it: a landscape, chrome, a
 mirror, and planets with rings.
 
+## Documents
+
+From 0.9.20.2 an app can open and save files anywhere: in the person's own
+folder, on the computer, on a USB stick. The person picks them, in a window
+that HavenDOS shows:
+
+```c
+char path[HV_PATH_MAX] = "";
+if (hv_pick_open("Open a list", "txt csv", path, sizeof path)) {
+    int n = hv_path_size(path);
+    char *text = malloc(n + 1);
+    if (hv_path_read(path, text, n) == n) { text[n] = 0; /* ... */ }
+}
+strcpy(path, "List.txt");                       /* the name to suggest */
+if (hv_pick_save("Save the list", "txt", path, sizeof path))
+    if (hv_path_write(path, text, n) != n) hv_message("Not saved", "The disk is full.");
+```
+
+- **Only what was picked.** `hv_path_size()`, `hv_path_read()` and
+  `hv_path_write()` take a path that came out of one of those two windows, or
+  the document the app was opened with, for as long as this run of the app
+  lasts. Every other path gives -1. So a path the app remembered from last time
+  has to be picked again. The app's own files (`hv_read()`, `fopen()`) need no
+  picking.
+- `hv_pick_save()` asks before it replaces a file, and puts the first ending
+  of the list behind a name that has none.
+- `hv_opened_path()` says where the document is that the app was opened with
+  (`opens` in app.json), and again when another one is opened from File
+  Manager while the app runs: ask it every frame.
+- `hv_title("list.txt - My App")` sets the window's title.
+- Set `"min_havendos": "0.9.20.2"`.
+
+[Writer](../apps/writer/src/main.c) and [Sheets](../apps/sheets/src/main.c)
+do all of this.
+
 ## Porting a program that exists
 
 - **C or C++.** Put the `.c` and `.cpp` files in `src/`; `"cflags"` in
@@ -192,7 +230,10 @@ mirror, and planets with rings.
 
 `opens` (file types the app can open) and `build` can be left out: without
 `sources` every `.c` file in `src/` is built. A file somebody opened the app
-with comes from `hv_opened()` and `hv_opened_read()`.
+with comes from `hv_opened()` and `hv_opened_read()`, or from
+`hv_opened_path()` if the app also saves it (see [Documents](#documents)).
+A source may be another app's (`"../writer/src/zip.c"`), so two apps can share
+code.
 
 Files beside `app.json` (pictures, levels) go into the package; names are 8.3
 and lower case. `src/` and `build/` do not. `icon.png` is square, 256x256,

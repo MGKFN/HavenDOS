@@ -126,6 +126,7 @@ int fseek(FILE *f, long off, int whence)
 }
 long ftell(FILE *f) { return (long)f->pos - (f->unget >= 0); }
 void rewind(FILE *f) { fseek(f, 0, SEEK_SET); f->err = 0; }
+int  fileno(FILE *f) { return f == stdin ? 0 : f == stdout ? 1 : f == stderr ? 2 : -1; }
 int  feof(FILE *f) { return f->eof; }
 int  ferror(FILE *f) { return f->err; }
 void clearerr(FILE *f) { f->err = f->eof = 0; }

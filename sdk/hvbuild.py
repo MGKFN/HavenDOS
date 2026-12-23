@@ -22,7 +22,8 @@ code for bare x86, nothing about HavenDOS:
     gcc with 32-bit support, and ld       Linux only (gcc-multilib)
 
 In app.json, "build" can hold {"cflags": ["-DX=1"], "sources": ["src/a.c"]};
-without "sources" every .c in src/ is built.
+without "sources" every .c in src/ is built. C++ works too (.cpp), as ports
+of games need it: no exceptions, no RTTI and no std:: library.
 """
 import concurrent.futures
 import hashlib
@@ -104,12 +105,20 @@ def cflags(kind, arch):
     return f
 
 
+def for_cxx(flags):
+    """The same flags for a .cpp file."""
+    # not freestanding: there main() would get a C++ name
+    f = ["-std=gnu++17" if x == "-std=gnu11" else x for x in flags if x != "-ffreestanding"]
+    return ["-x", "c++", "-I" + os.path.join(SDK, "include", "cxx")] + f + [
+        "-fno-exceptions", "-fno-rtti", "-fno-threadsafe-statics", "-nostdinc++"]
+
+
 def compile_all(srcs, out, extra, quiet=False):
-    """.c and .S to .o, in parallel, only what changed. The .o files."""
+    """.c, .cpp and .S to .o, in parallel, only what changed. The .o files."""
     kind, cc, _ = toolchain()
     jobs, objs = [], []
     for src, flags in srcs:
-        cmd = cc + flags + extra + ["-c", src]
+        cmd = cc + (for_cxx(flags) if src.endswith(".cpp") else flags) + extra + ["-c", src]
         key = hashlib.sha1("\0".join(cmd).encode()).hexdigest()[:10]
         o = os.path.join(out, os.path.splitext(os.path.basename(src))[0] + "-" + key + ".o")
         objs.append(o)
@@ -180,9 +189,9 @@ def build(app, out, quiet=False):
         srcs = [os.path.join(app, s) for s in srcs]
     else:
         d = os.path.join(app, "src")
-        srcs = sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith((".c", ".S")))
+        srcs = sorted(os.path.join(d, f) for f in os.listdir(d) if f.endswith((".c", ".cpp", ".S")))
     if not srcs:
-        raise BuildError("no .c files in %s/src" % app)
+        raise BuildError("no .c or .cpp files in %s/src" % app)
     kind = toolchain()[0]
     res = {}
     for arch in ARCHS:

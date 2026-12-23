@@ -23,6 +23,7 @@ size_t fwrite(const void *p, size_t each, size_t n, FILE *f);
 int    fseek(FILE *f, long off, int whence);
 long   ftell(FILE *f);
 void   rewind(FILE *f);
+int    fileno(FILE *f);                      /* 0, 1, 2, or -1 */
 int    feof(FILE *f);
 int    ferror(FILE *f);
 void   clearerr(FILE *f);

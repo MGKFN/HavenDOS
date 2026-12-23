@@ -1,11 +1,22 @@
-# HavenDOS — handoff, 23 December 2026
+# HavenDOS — handoff, 24 December 2026
 
-Current release: **v0.9.20.2** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.20.3** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.20.2 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.20.3 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
-## For 0.9.20.3: UEFI on an empty disk (23 Dec 2026)
+## v0.9.20.3, clicks (24 Dec 2026)
+
+- shell/uimouse.c turns clicks into keys for the text apps. Its hook runs
+  inside keyboard_getchar() and emptied the press latch (mouse_btn_edge)
+  before pxui_poll() read it, so a click shorter than one frame was lost in
+  every pixel app. pxui_poll() switches that layer off for its own read.
+- pxui's button state is per task (g_p[] in shell/pxui.c).
+- vga_wm_owner(): whose window is drawn at a pixel, resize bands aside.
+- fs/ramfs.c grows by 64 files at a time (up to 2048).
+- Test: harness/clicks_09203.py.
+
+## v0.9.20.3, UEFI on an empty disk (23 Dec 2026)
 
 - A tester's VMware machine set to UEFI did not start after an install: on a
   disk without a GPT the installer wrote an MBR and a BIOS GRUB, whatever had
@@ -30,14 +41,6 @@ chat, with the bundle zip, to pick up where this left off.
   disk. Both need work before they say anything again.
 - NOT tested in VMware or on a real machine.
 
-Changelog text:
-
-> - **HavenDOS now starts with UEFI after an install on an empty disk**, such
->   as a new virtual machine's. The same disk also starts with a BIOS. Disks
->   that already hold something are treated as before.
-> - The boot menu no longer picks Windows on a computer without Windows.
-> - The ISO starts on 32-bit UEFI too.
-
 ## v0.9.20.2, games and the SDK (23 Dec 2026)
 
 - apps/castle3d: Wolf4SDL (GPL) in C++ on a small stand-in for SDL
@@ -51,7 +54,7 @@ Changelog text:
   crt0.c), lib/posix.c. HAVEN_ABI 2: hvbuild.py stamps an app with the lowest
   table it needs (HV_NEEDS in sdk/lib). The pointer: shell/appptr.c.
 - Tests: harness/pointer_09202.py, castle3d_09202.py, gbplayer_09202.py.
-- Next (0.9.20.3): ClassiCube on kernel/gl.c.
+- Next: ClassiCube on kernel/gl.c.
 
 ## v0.9.20.2, Bluetooth mice and keyboards (23 Dec 2026)
 

@@ -8,9 +8,11 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. Since 14 December 2026 every release is published as Stable, so the newest one is always "Latest" on the releases page.
 
-## Current version: 0.9.20.2 "Dionysus": the big one
+## Current version: 0.9.20.3 "Dionysus"
 
-Updates, app downloads, Wi-Fi and Bluetooth run in the background, so you can do something else meanwhile. HavenDOS draws 3D by itself, pairs with Bluetooth mice and keyboards, snaps windows like Windows does, and has new glass icons. New downloads: Writer and Sheets, which open and save Word and Excel files, Castle 3D (Wolfenstein 3D's engine) and GB Player for Game Boy games. See [the changelog](changelogs/CHANGELOG-v0.9.20.2.md).
+An install on an empty disk, such as a new virtual machine's, now starts with UEFI as well as with a BIOS, and the ISO starts on 32-bit UEFI too. Clicks no longer get lost in apps that draw slowly, and a live session has room for more apps. See [the changelog](changelogs/CHANGELOG-v0.9.20.3.md).
+
+Updates, app downloads, Wi-Fi and Bluetooth run in the background, so you can do something else meanwhile. HavenDOS draws 3D by itself, pairs with Bluetooth mice and keyboards, snaps windows like Windows does, and has new glass icons. New downloads: Writer and Sheets, which open and save Word and Excel files, Castle 3D (Wolfenstein 3D's engine) and GB Player for Game Boy games. That was 0.9.20.2, the big one: [its changelog](changelogs/CHANGELOG-v0.9.20.2.md).
 
 The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitaire, Sudoku and more, installed with one click or with `app install <name>`. Package Manager is gone, and what it "installed" is a real download now. The Start menu went from more than 50 apps to 36, the taskbar has a search box and separate Bluetooth, Wi-Fi, sound and battery panels, and every icon is new. The release ISO starts the 64-bit kernel on a PC that can run it. See [the changelog of 0.9.20](changelogs/CHANGELOG-v0.9.20.md).
 
@@ -21,6 +23,7 @@ The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitair
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
 
+- **0.9.20.3.** UEFI on an empty disk, clicks that got lost, room in a live session. [Changelog](changelogs/CHANGELOG-v0.9.20.3.md).
 - **0.9.20.2.** The big one, see above. [Changelog](changelogs/CHANGELOG-v0.9.20.2.md).
 - **0.9.20.1.** Repairs: a missed disk read at the start no longer brings up first-time setup, degree signs in Convert, the installer opened from the desktop, and the 64-bit crash screen. [Changelog](changelogs/CHANGELOG-v0.9.20.1.md).
 

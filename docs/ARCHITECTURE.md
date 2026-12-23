@@ -1,6 +1,6 @@
 # HavenDOS architecture
 
-Every system in HavenDOS, each in its own box, as of 0.9.20.2. Arrows point from the system that asks to the system that answers. GitHub draws the diagram below from its Mermaid source.
+Every system in HavenDOS, each in its own box, as of 0.9.20.3. Arrows point from the system that asks to the system that answers. GitHub draws the diagram below from its Mermaid source.
 
 ```mermaid
 flowchart TB

@@ -266,6 +266,13 @@ int main(void)
         vga_wm_hit(100, H - 3, &s, &p);
         ck("the taskbar", s == -1 && p == WMP_BAR, s * 10 + p);
     }
+    head("whose window is drawn there (vga_wm_owner)");
+    {
+        extern int vga_wm_owner(int, int);
+        ck("window 1, on its title bar", vga_wm_owner(800, 300 - th / 2) == 1, vga_wm_owner(800, 300 - th / 2));
+        ck("window 2, below and right of it", vga_wm_owner(1500, 850) == 2, vga_wm_owner(1500, 850));
+        ck("none, on the desktop and the taskbar", vga_wm_owner(100, 900) == -1 && vga_wm_owner(100, H - 3) == -1, 0);
+    }
     head("whose click it is (vga_wm_click_is_app)");
     ck("a click on the front window's content is the app's", vga_wm_click_is_app(750, 450) == 1, 0);
     ck("its title bar is the window manager's", vga_wm_click_is_app(800, 300 - th / 2) == 0, 0);

@@ -232,14 +232,15 @@
 /* v0.9.20: the SDK and real downloads -- programs in C, DOOM, Chess, Pinball; no more packages inside the kernel; fewer apps, a new taskbar and icons; 64-bit is Stable. */
 /* v0.9.20.1: a missed read of the settings or accounts at boot no longer starts first-time setup; degree signs in Convert, the installer from the desktop stays inside its window, a clearer 64-bit panic screen. */
 /* v0.9.20.2: the big one -- updates, downloads, Wi-Fi and Bluetooth in the background; 3D drawn by the processor; Bluetooth mice and keyboards; windows snap like Windows does; glass icons; Writer and Sheets, Castle 3D and GB Player as downloads. */
-#define HAVENDOS_VER_BUILD  2
+/* v0.9.20.3: an install on an empty disk starts with UEFI too; clicks no longer get lost; a live session has room for more than 64 files. */
+#define HAVENDOS_VER_BUILD  3
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.20.2"
+#define HAVENDOS_VER_NUM    "0.9.20.3"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

@@ -95,12 +95,20 @@ BUGS = [
     # ── the geometry of the new partition ───────────────────────────
     ("the read callback's return convention is inverted",
      "THE BUG THIS SUITE CAUGHT: 0 means success to gpt.c, 1 to the installer",
+     "static int add_disk_rd(void *ctx, uint64_t lba, void *buf)\n"
+     "{\n"
      "    return inst_disk_read((int)(long)ctx, lba, (uint8_t *)buf) ? 0 : -1;",
+     "static int add_disk_rd(void *ctx, uint64_t lba, void *buf)\n"
+     "{\n"
      "    return inst_disk_read((int)(long)ctx, lba, (uint8_t *)buf);"),
 
     ("the write callback's convention is inverted too",
      "every successful write reported as a failure, halfway through a table",
+     "static int add_disk_wr(void *ctx, uint64_t lba, const void *buf)\n"
+     "{\n"
      "    return inst_disk_write((int)(long)ctx, lba, (const uint8_t *)buf) ? 0 : -1;",
+     "static int add_disk_wr(void *ctx, uint64_t lba, const void *buf)\n"
+     "{\n"
      "    return inst_disk_write((int)(long)ctx, lba, (const uint8_t *)buf);"),
 
     ("the partition is not aligned to a megabyte",
@@ -186,6 +194,7 @@ BUGS = [
     ("the boot files are never put on the ESP",
      "a complete installation that nothing on the machine points at",
      "    rep->esp_rc = esp_install(disk, &rep->esp, entry, 0);\n"
+     "    esp_set_ia32(0);\n"
      "    if(rep->esp_rc != ESP_OK)                   return INSTADD_E_ESP;\n"
      "\n"
      "    /* ── read it back ─",
@@ -250,8 +259,8 @@ BUGS = [
 
     ("a /boot/havendos.elf without ELF magic is installed anyway",
      "the copy is a disk that GRUB loads and multiboot rejects",
-     "    if(n <= 0 || (uint32_t)n >= IMG_MAX || !elf_magic(s_img_heap, (uint32_t)n)){",
-     "    if(n <= 0 || (uint32_t)n >= IMG_MAX){"),
+     "    if(n <= 0 || (uint32_t)n >= s_img_cap || !elf_magic(s_img_heap, (uint32_t)n)){",
+     "    if(n <= 0 || (uint32_t)n >= s_img_cap){"),
 
     ("the embedded image wins even when there is none",
      "a pass-1 kernel installs a 0-byte kernel instead of its own",
@@ -262,6 +271,29 @@ BUGS = [
      "GRUB's multiboot /boot/havendos.elf finds nothing",
      "        if(!v32_put(\"/BOOT/HAVENDOS.ELF\", s_img, s_img_size)",
      "        if(!v32_put(\"/HAVENDOS.ELF\", s_img, s_img_size)"),
+
+    # v0.9.20.3: the layout for a disk with nothing on it, and the rule that
+    # keeps every other disk away from it.
+    ("an empty disk gets the old MBR layout again",
+     "a new virtual machine set to UEFI installs and then cannot start",
+     "    if(havendos_install_blank(disk_idx)) return install_blank(disk_idx,cb);",
+     "    ;"),
+
+    ("every disk is taken for an empty one",
+     "a disk with somebody's data on it leaves the path it always took",
+     "    return gpt_disk_blank(blank_rd, (void *)(long)disk, n);",
+     "    return 1;"),
+
+    ("the MBR does not say where the rest of GRUB is",
+     "UEFI starts the disk and a BIOS hangs on it",
+     "    s[0x5C] = GPT_FIRST_USABLE;",
+     "    s[0x5C] = 1;"),
+
+    ("a failed install leaves half a table on the empty disk",
+     "the next try finds a disk that is no longer empty",
+     "        gpt_unmake_blank(blank_wr, (void *)(long)disk, n);\n"
+     "        return -18;",
+     "        return -18;"),
 ]
 
 

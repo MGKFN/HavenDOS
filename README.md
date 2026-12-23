@@ -168,14 +168,14 @@ On Debian or Ubuntu:
 
 ```sh
 sudo apt install gcc-multilib make python3 python3-pip grub-common grub-pc-bin \
-  grub-efi-amd64-bin xorriso mtools dosfstools exfatprogs exfat-fuse gdisk openssl zip
+  grub-efi-amd64-bin grub-efi-ia32-bin xorriso mtools dosfstools exfatprogs exfat-fuse gdisk openssl zip
 pip install hid-parser
 
 make havendos_pass1.elf && make havendos.elf && make   # the ISO
 sudo make test                                          # the native test suites
 ```
 
-`grub-pc-bin` and `grub-efi-amd64-bin` are both needed: without the first the ISO has no BIOS boot image. The build is two-pass — the kernel embeds a copy of itself for the installer — so build the two kernels before `make`. `make test` runs as root because the exFAT fixture is made with a loop device.
+`grub-pc-bin` and `grub-efi-amd64-bin` are both needed: without the first the ISO has no BIOS boot image. `grub-efi-ia32-bin` adds the loader for 32-bit UEFI. The build is two-pass — the kernel embeds a copy of itself for the installer — so build the two kernels before `make`. `make test` runs as root because the exFAT fixture is made with a loop device.
 
 `HANDOFF.md` describes the state of the tree in detail and is the place to start reading the code.
 

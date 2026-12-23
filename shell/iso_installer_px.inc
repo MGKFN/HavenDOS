@@ -314,9 +314,10 @@ static int pi_confirm(int drive, int wipe)
         static const char *const keep[4] = { "Nothing is deleted.", "No partition is moved, resized or formatted.",
                                              "No file on the EFI partition is replaced without a checked copy.", "This is still a write to a disk with your data: have a backup." };
         char w3[96];
-        uint32_t ps = havendos_wholedisk_sectors(disk_sectors(drive));
+        uint32_t ps = g_dblank[drive] ? havendos_blankdisk_sectors(disk_sectors(drive)) : havendos_wholedisk_sectors(disk_sectors(drive));
         mb_or_gb(ps, sz);
-        klog_snprintf(w3, sizeof w3, "One FAT%d partition of %s with HavenDOS, and its boot loader.", instadd_fs_for(ps) == 32 ? 32 : 16, sz);
+        klog_snprintf(w3, sizeof w3, "One FAT%d partition of %s with HavenDOS, and %s.", instadd_fs_for(ps) == 32 ? 32 : 16, sz,
+                      g_dblank[drive] ? "boot loaders for UEFI and BIOS" : "its boot loader");
         const char *wl[4] = { "EVERYTHING on this disk is erased, for good.", "Every partition and every file on it is gone afterwards.", w3, "Is this the right disk? Check its size above." };
         for (int i = 0; i < 4; i++) {
             uint32_t col = wipe ? (i < 2 ? pi_bad() : t->text) : (i < 3 ? pi_good() : pi_warn());

@@ -43,7 +43,7 @@ all: havendos.iso
 
 # The 64-bit beta (Makefile.x64), separate from the release build.
 .PHONY: x64
-x64: include/font8x8_ext.h include/retro_images.h include/grub_embed.h include/grub_disk_embed.h include/grub_efi_embed.h
+x64: include/font8x8_ext.h include/retro_images.h include/grub_embed.h include/grub_disk_embed.h include/grub_efi_embed.h include/grub_efi32_embed.h include/grub_gpt_embed.h
 	$(MAKE) -f Makefile.x64
 
 # ── grub_embed.h: pre-generated, rebuild manually if GRUB changes ──────────
@@ -92,6 +92,34 @@ include/grub_efi_embed.h:
 	  gfxmenu png
 	python3 tools/make_grub_efi_embed.py \
 	  /tmp/havendos_bootx64.efi include/grub_efi_embed.h
+
+# v0.9.20.3: the same loader for a 32-bit UEFI (some tablets, and virtual
+# machines set up as 32-bit). Written to \EFI\BOOT\BOOTIA32.EFI on a disk
+# that had nothing on it. The modules are grub_efi_embed.h's.
+include/grub_efi32_embed.h:
+	grub-mkimage -O i386-efi -o /tmp/havendos_bootia32.efi \
+	  -p '/EFI/HAVENDOS' \
+	  part_gpt part_msdos fat normal multiboot multiboot2 chain \
+	  configfile echo ls test search search_fs_uuid search_fs_file \
+	  search_label all_video gfxterm font efifwsetup reboot halt \
+	  gfxmenu png
+	python3 tools/make_grub_efi_embed.py \
+	  /tmp/havendos_bootia32.efi include/grub_efi32_embed.h ia32
+
+# v0.9.20.3: core.img for the BIOS boot partition of a GPT disk HavenDOS set
+# up itself (fs/install.c, install_blank()). "(,gpt3)" is partition 3 of the
+# disk the BIOS started from, whatever number GRUB gives that disk.
+include/grub_gpt_embed.h:
+	grub-mkimage -O i386-pc -o /tmp/havendos_core_gpt.img \
+	  -p '(,gpt3)/boot/grub' \
+	  biosdisk part_gpt part_msdos fat multiboot search search_fs_file \
+	  search_label normal test echo ls reboot halt
+	python3 tools/make_grub_embed.py \
+	  /usr/lib/grub/i386-pc/boot.img /tmp/havendos_core_gpt.img \
+	  include/grub_gpt_embed.h grub_gpt_core_img
+
+fs/esp.o fs/esp.pass1.o: include/grub_efi32_embed.h
+fs/install.o fs/install.pass1.o: include/grub_gpt_embed.h
 
 # ── Two-pass build for kernel ELF embedding ─────────────────────────────────
 #
@@ -495,7 +523,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tesp tests/test_esp.c && \
-	  python3 tools/run_suite.py --name test_esp --min 120 -- /tmp/hd_tesp
+	  python3 tools/run_suite.py --name test_esp --min 130 -- /tmp/hd_tesp
 	@echo "── test_fat16borrow ───────────────────────"
 	@echo "  the writable borrow, and whose disk the writes land on"
 	@# fs/gpt.c is LINKED, not stubbed: fs/fat16.c asks it whether a
@@ -555,7 +583,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tia tests/test_installadd.c && \
-	  python3 tools/run_suite.py --name test_installadd --min 220 -- /tmp/hd_tia
+	  python3 tools/run_suite.py --name test_installadd --min 340 -- /tmp/hd_tia
 	@echo "── test_xhci ──────────────────────────────"
 	@echo "  xHCI against a controller that executes its commands"
 	@# -no-pie so a static ring's address still fits the uint32_t a

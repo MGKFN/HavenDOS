@@ -208,6 +208,17 @@ int      instadd_fs_for(uint64_t sectors);
    the function the installer calls instead of a copy of it. */
 uint32_t havendos_wholedisk_sectors(uint64_t disk_sectors);
 
+/* v0.9.20.3: a disk with NOTHING on it gets a GPT instead: a BIOS boot
+   partition, an EFI partition and HavenDOS, so it starts both ways
+   (fs/install.c, install_blank()). This is the size HavenDOS gets there,
+   and 0 for a disk under INSTADD_BLANK_MIN, which is installed the old way.
+   Any disk with something on it is installed exactly as before. */
+#define INSTADD_BLANK_MIN  (512ull * 2048ull)
+uint32_t havendos_blankdisk_sectors(uint64_t disk_sectors);
+/* 1 when havendos_install_to_drive() would do that. Reads the first and the
+   last megabyte, so ask once, not on every redraw. */
+int      havendos_install_blank(int disk);
+
 int havendos_install_additive(int disk, int dry_run, inst_add_t *rep,
                               void (*cb)(int,int,const char*));
 

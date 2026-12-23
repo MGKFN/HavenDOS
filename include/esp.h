@@ -121,3 +121,9 @@ const char *esp_strerror(int code);
 /* v0.9.6: the next esp_install() writes this as grub.cfg instead of the
    standard menu. NULL restores the standard one. */
 void esp_set_menu(const char *text);
+
+/* v0.9.20.3: 1 makes the next esp_install() write \EFI\BOOT\BOOTIA32.EFI
+   too, for a machine whose UEFI is 32-bit. fs/install.c sets it only for an
+   EFI partition it has just made itself. A file by that name that is
+   already there is never written over. */
+void esp_set_ia32(int on);

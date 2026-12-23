@@ -67,6 +67,7 @@ extern uint64_t inst_disk_sectors(int idx);
    fixed without the other. */
 #include "fat16fmt.h"
 #include "gpt_write.h"
+#include "gpt_new.h"
 #include "esp.h"
 #include "espmake.h"
 #include "install_add.h"
@@ -86,8 +87,12 @@ extern uint64_t inst_disk_sectors(int idx);
    as (cd) and lacks biosdisk — it cannot boot from a hard disk.      */
 #ifdef HAVE_GRUB_EMBED
 #include "../include/grub_disk_embed.h"
+/* v0.9.20.3: the same for a GPT disk, prefix (,gpt3) -- see install_blank() */
+#include "../include/grub_gpt_embed.h"
 #define GRUB_AVAILABLE 1
 #else
+static const uint8_t  grub_gpt_core_img[]    = {0};
+static const uint32_t grub_gpt_core_img_size = 0;
 #define GRUB_AVAILABLE 0
 static const uint8_t  grub_boot_img[]    = {0};
 static const uint32_t grub_boot_img_size = 0;
@@ -594,6 +599,140 @@ static const char s_wd_cfg[]=
     "    boot\n"
     "}\n";
 
+/* ── v0.9.20.3: A DISK WITH NOTHING ON IT ────────────────────────────────
+   Everything below this used to put an MBR and a BIOS GRUB on it. In a new
+   virtual machine set to UEFI that installs, restarts, and is answered with
+   "No compatible bootloader found".
+
+   So an empty disk gets a GPT, and then the additive installer -- which has
+   made its own EFI partition on a GPT disk without one since 0.8.8.8 --
+   does the rest. GRUB for a BIOS goes in a BIOS boot partition, so the same
+   disk starts both ways:
+
+       1  BIOS boot   sectors 34 to 2047, core.img
+       2  EFI         100 MB, the UEFI loaders
+       3  HavenDOS    the rest, up to 32 GB
+
+   ONLY an empty disk. gpt_disk_blank() decides, and gpt_create_blank() asks
+   it again right before it writes. A disk with a partition, a filesystem or
+   a table of any kind goes down the path it always went down. */
+static int blank_rd(void *ctx, uint64_t lba, void *buf){
+    return inst_disk_read((int)(long)ctx, lba, (uint8_t *)buf) ? 0 : -1;
+}
+static int blank_wr(void *ctx, uint64_t lba, const void *buf){
+    return inst_disk_write((int)(long)ctx, lba, (const uint8_t *)buf) ? 0 : -1;
+}
+
+int havendos_install_blank(int disk)
+{
+    uint64_t n;
+    if(disk < 0 || disk >= inst_disk_count()) return 0;
+    if(!GRUB_AVAILABLE || grub_boot_img_size != 512
+       || grub_gpt_core_img_size <= 512
+       || grub_gpt_core_img_size > (GPT_BIOSBOOT_LAST + 1 - GPT_FIRST_USABLE) * 512u)
+        return 0;
+    n = inst_disk_sectors(disk);
+    if(!havendos_blankdisk_sectors(n)) return 0;
+    return gpt_disk_blank(blank_rd, (void *)(long)disk, n);
+}
+
+/* The menu a BIOS shows on such a disk; UEFI has its own on the EFI
+   partition. The first entry has the safe-update logic of fs/esp.c. There
+   is no "reinstall": the installer never installs over itself on a GPT. */
+static const char s_gpt_cfg[] =
+    "set timeout=5\n"
+    "set default=0\n"
+    "set menu_color_normal=light-gray/black\n"
+    "set menu_color_highlight=white/red\n"
+    "set color_normal=light-gray/black\n"
+    "\n"
+    "menuentry \"HavenDOS\" {\n"
+    "    search --no-floppy --set=root --label HAVENDOS\n"
+    "    if [ -f /boot/try3 -a -f /boot/havendos.bak ]; then\n"
+    "        multiboot /boot/havendos.bak mode=desktop gfx=text rollback=auto\n"
+    "    else\n"
+    "        multiboot /boot/havendos.elf mode=desktop gfx=text\n"
+    "    fi\n"
+    "    boot\n"
+    "}\n"
+    "\n"
+    "menuentry \"HavenDOS (previous version)\" {\n"
+    "    search --no-floppy --set=root --label HAVENDOS\n"
+    "    multiboot /boot/havendos.bak mode=desktop gfx=text\n"
+    "    boot\n"
+    "}\n"
+    "\n"
+    "menuentry \"HavenDOS (Classic look)\" {\n"
+    "    search --no-floppy --set=root --label HAVENDOS\n"
+    "    multiboot /boot/havendos.elf mode=desktop gfx=text style=classic\n"
+    "    boot\n"
+    "}\n"
+    "\n"
+    "menuentry \"HavenDOS (Shell only)\" {\n"
+    "    search --no-floppy --set=root --label HAVENDOS\n"
+    "    multiboot /boot/havendos.elf mode=shell gfx=text\n"
+    "    boot\n"
+    "}\n";
+static int s_blank;       /* the additive install runs for install_blank() */
+
+/* boot.img in the MBR and core.img in the BIOS boot partition. The two
+   places GRUB has to be told where the rest of it is are explained at
+   steps 2 and 3 below; here core.img starts at GPT_FIRST_USABLE. */
+static int blank_bios_grub(int disk)
+{
+    uint8_t s[512];
+    uint32_t off;
+    for(off = 0; off < grub_gpt_core_img_size; off += 512){
+        uint32_t n = grub_gpt_core_img_size - off;
+        memset(s, 0, 512);
+        memcpy(s, grub_gpt_core_img + off, n > 512 ? 512 : n);
+        if(off == 0){
+            memset(s + 0x1F4, 0, 8);
+            s[0x1F4] = GPT_FIRST_USABLE + 1;
+        }
+        if(!inst_disk_write(disk, GPT_FIRST_USABLE + off / 512u, s)) return 0;
+    }
+    /* the table part of sector 0 is the protective MBR just written */
+    if(!inst_disk_read(disk, 0, s) || s[446 + 4] != 0xEE) return 0;
+    memcpy(s, grub_boot_img, 440);
+    memset(s + 0x5C, 0, 8);
+    s[0x5C] = GPT_FIRST_USABLE;
+    return inst_disk_write(disk, 0, s);
+}
+
+static int install_blank(int disk, void (*cb)(int,int,const char*))
+{
+    extern uint32_t entropy_u32(void);
+    uint64_t n = inst_disk_sectors(disk);
+    uint8_t  guid[16];
+    inst_add_t rep;
+    int r;
+
+    if(cb) cb(0, 8, "Making the partition table...");
+    for(int i = 0; i < 4; i++){ uint32_t v = entropy_u32(); memcpy(guid + i * 4, &v, 4); }
+    r = gpt_create_blank(blank_rd, blank_wr, (void *)(long)disk, n, guid);
+    if(r == GPTW_E_PARAM) return -17;          /* not blank after all: nothing written */
+    if(r == GPTW_OK)
+        r = gpt_add_partition(blank_rd, blank_wr, (void *)(long)disk,
+                              GPT_FIRST_USABLE, GPT_BIOSBOOT_LAST,
+                              GPT_TYPE_BIOSBOOT, "BIOS boot", 0, 0, 0);
+    if(r == GPTW_OK && !blank_bios_grub(disk)) r = GPTW_E_WRITE;
+    if(r != GPTW_OK){
+        gpt_unmake_blank(blank_wr, (void *)(long)disk, n);
+        return -17;
+    }
+
+    havendos_install_set_gap(0);
+    s_blank = 1;
+    r = havendos_install_additive(disk, 0, &rep, cb);
+    s_blank = 0;
+    if(r != INSTADD_OK){
+        gpt_unmake_blank(blank_wr, (void *)(long)disk, n);
+        return -18;
+    }
+    return 0;
+}
+
 /* ── Public install entry ────────────────────────────────────────── */
 int havendos_install_to_drive(int disk_idx,
                                void (*cb)(int,int,const char*))
@@ -629,6 +768,8 @@ int havendos_install_to_drive(int disk_idx,
       if(inst_disk_has_gpt(disk_idx)) return -14; }
     uint64_t dsects=inst_disk_sectors(disk_idx);
     if(dsects<30720) return -2;   /* < 15 MB */
+    /* v0.9.20.3: nothing on it at all -- a layout UEFI starts too. */
+    if(havendos_install_blank(disk_idx)) return install_blank(disk_idx,cb);
 
 
     s_disk=disk_idx;
@@ -1129,6 +1270,7 @@ int havendos_install_additive(int disk, int dry_run, inst_add_t *rep,
     int      r, entry = -1, nw = 0;
     uint64_t written[8];
     uint64_t need_bytes;
+    const char *part_cfg = s_blank ? s_gpt_cfg : s_add_cfg;
 
     if(!rep) return INSTADD_E_DISK;
     memset(rep, 0, sizeof *rep);
@@ -1365,8 +1507,8 @@ int havendos_install_additive(int disk, int dry_run, inst_add_t *rep,
             return INSTADD_E_FORMAT;
         if(!v32_open())                         return INSTADD_E_FILES;
         if(!fat32_mkdir("/BOOT") || !fat32_mkdir("/BOOT/GRUB")
-           || !v32_put("/BOOT/GRUB/GRUB.CFG", s_add_cfg,
-                       (uint32_t)strlen(s_add_cfg))){
+           || !v32_put("/BOOT/GRUB/GRUB.CFG", part_cfg,
+                       (uint32_t)strlen(part_cfg))){
             v32_close();                        return INSTADD_E_FILES;
         }
         if(cb) cb(step, total, "Copying HavenDOS kernel (please wait)...");
@@ -1391,7 +1533,7 @@ int havendos_install_additive(int disk, int dry_run, inst_add_t *rep,
            where it expects one, and so the partition is self-describing
            if someone goes looking with another tool. */
         if(!write_file(grub_clust, "GRUB    ", "CFG",
-                       (const uint8_t *)s_add_cfg, (uint32_t)strlen(s_add_cfg)))
+                       (const uint8_t *)part_cfg, (uint32_t)strlen(part_cfg)))
             return INSTADD_E_FILES;
 
         if(cb) cb(step, total, "Copying HavenDOS kernel (please wait)...");
@@ -1416,7 +1558,11 @@ int havendos_install_additive(int disk, int dry_run, inst_add_t *rep,
        has been added to the boot path, and the disk still boots Windows
        the way it always did. */
     if(cb) cb(step, total, "Installing boot files on the EFI partition...");
+    /* v0.9.20.3: on a disk that had nothing on it, a loader for 32-bit
+       UEFI as well. On every other disk: what it always wrote. */
+    esp_set_ia32(s_blank);
     rep->esp_rc = esp_install(disk, &rep->esp, entry, 0);
+    esp_set_ia32(0);
     if(rep->esp_rc != ESP_OK)                   return INSTADD_E_ESP;
 
     /* ── read it back ───────────────────────────────────────────── */

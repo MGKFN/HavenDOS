@@ -169,6 +169,9 @@ static uint32_t g_loader_sz = FAKE_LOADER_SZ;
 #define ESP_LOADER_PROVIDED 1
 #define grub_efi_img       g_loader
 #define grub_efi_img_size  g_loader_sz
+static uint8_t g_loader32[100000];
+#define grub_efi32_img       g_loader32
+#define grub_efi32_img_size  ((uint32_t)sizeof g_loader32)
 
 #include "blkbus.inc"
 /* v0.8.8: kpoll_enter()/kpoll_leave() for the guarded entry points
@@ -754,6 +757,12 @@ int main(void)
                 k++;
             }
             ck("entry 1, the one that starts by itself, is Windows", win, 0);
+            /* v0.9.20.3: only where Windows is. Without it, entry 0. */
+            ck("but only if its loader is found; else HavenDOS",
+               strstr(CFG_TEXT, "\nset default=0\nif search --no-floppy --set=hdwin --file "
+                      P_WINDOWS "; then\n    set default=1\nfi\n") != 0, 0);
+            ck("(and HavenDOS is entry 0)",
+               strstr(CFG_TEXT, "menuentry") == strstr(CFG_TEXT, "menuentry \"HavenDOS\" {"), 0);
             ck("the Classic look and Shell only are in the menu", classic && shell_only, 0);
         }
 
@@ -765,6 +774,35 @@ int main(void)
             ck("and NOT install=1, which is the ISO's entry",
                !has_install, 0);
         }
+    }
+
+    head("v0.9.20.3: the 32-bit loader, only when asked and never over another");
+    {
+        int r;
+        snprintf(cmd,sizeof cmd,"cp -f %s %s",ESP_IMG,scratch);
+        if(sh(cmd)){}
+        ck("mount rw", open_img(scratch,"r+b") && fat32_mount_dev(img_read,img_write,0,0), 0);
+        g_loader32[0]='M'; g_loader32[1]='Z'; g_loader32[0x3C]=0x80;
+        memcpy(g_loader32+0x80,"PE\0\0\x4C\x01",6);
+        memset(&rep,0,sizeof rep);
+        r = esp_install_mounted(&rep, 1, 0);
+        ck("an ordinary install", r == ESP_OK, r);
+        ck("writes no BOOTIA32.EFI", !fat32_exists(P_FALLBACK32), 0);
+        esp_set_ia32(1);
+        g_loader32[0x84] = 0x64; g_loader32[0x85] = 0x86;
+        r = esp_install_mounted(&rep, 1, 0);
+        ck("a loader for the wrong processor is not written", r == ESP_OK && !fat32_exists(P_FALLBACK32), r);
+        g_loader32[0x84] = 0x4C; g_loader32[0x85] = 0x01;
+        r = esp_install_mounted(&rep, 1, 1);
+        ck("a dry run writes none", r == ESP_OK && !fat32_exists(P_FALLBACK32), r);
+        r = esp_install_mounted(&rep, 1, 0);
+        ck("asked for, it is there", r == ESP_OK && verify_file(P_FALLBACK32, g_loader32, sizeof g_loader32), r);
+        ck("somebody else's in its place", fat32_write(P_FALLBACK32, "not ours", 8), 0);
+        r = esp_install_mounted(&rep, 1, 0);
+        ck("stays", r == ESP_OK && verify_file(P_FALLBACK32, (const uint8_t *)"not ours", 8), r);
+        esp_set_ia32(0);
+        fat32_unmount();
+        ck("fsck still clean", fsck_clean(scratch,"the 32-bit loader"), 0);
     }
 
     head("a read-only mount cannot install, however it is asked");

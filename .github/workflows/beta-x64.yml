@@ -62,7 +62,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends \
             gcc-multilib make python3 python3-pip python3-pil python3-numpy \
-            grub-common grub-pc-bin grub-efi-amd64-bin xorriso mtools \
+            grub-common grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin xorriso mtools \
             dosfstools gdisk openssl zip unzip qemu-system-x86
           sudo pip3 install --break-system-packages -q hid-parser
 
@@ -73,7 +73,8 @@ jobs:
         run: |
           # the headers both kernels share come from the main Makefile
           make include/font8x8_ext.h include/retro_images.h include/grub_embed.h \
-               include/grub_disk_embed.h include/grub_efi_embed.h
+               include/grub_disk_embed.h include/grub_efi_embed.h \
+               include/grub_efi32_embed.h include/grub_gpt_embed.h
           make -f Makefile.x64 -j"$(nproc)" kernel
           make -f Makefile.x64 iso
 

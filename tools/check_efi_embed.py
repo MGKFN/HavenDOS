@@ -106,6 +106,15 @@ def main():
             "  Found one, at %s.\n" % where)
         return 1
 
+    # v0.9.20.3: and the 32-bit UEFI loader beside it, in both copies.
+    ia32 = [im for im in images if im[1] == 0x014C]
+    if len(ia32) < 2:
+        sys.stderr.write(
+            "check_efi_embed: FAIL -- %d copies of the 32-bit UEFI loader, "
+            "want 2.\n  include/grub_efi32_embed.h is not in fs/esp.c's "
+            "build.\n" % len(ia32))
+        return 1
+
     print("check_efi_embed: ok, %d x86_64 PE32+ image(s) at %s"
           % (len(x64), where))
     return 0

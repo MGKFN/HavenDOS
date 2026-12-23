@@ -5,6 +5,39 @@ on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 update x64-0.9.20.2 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
+## For 0.9.20.3: UEFI on an empty disk (23 Dec 2026)
+
+- A tester's VMware machine set to UEFI did not start after an install: on a
+  disk without a GPT the installer wrote an MBR and a BIOS GRUB, whatever had
+  started it. The HP was fine because its disk had a GPT.
+- An EMPTY disk (fs/gpt_new.c gpt_disk_blank(): first and last MB all zero,
+  512 MB or more) now gets a GPT: BIOS boot partition with core.img, 100 MB
+  EFI, HavenDOS. install_blank() in fs/install.c makes the table and lets the
+  additive installer do the rest. Every other disk takes the path it took: a
+  disk with an older BIOS install of HavenDOS stays BIOS when reinstalled.
+- The EFI menu (fs/esp.c) picks Windows only if bootmgfw.efi is found, else
+  HavenDOS. MENU_MARK is unchanged on purpose, so menus on installed systems
+  are not rewritten; the `bootmenu` command does it.
+- 32-bit UEFI: BOOTIA32.EFI on the ISO, and on disks that were empty. Builds
+  need grub-efi-ia32-bin; tools/check_iso_bootable.py fails without it.
+- Tests: harness/blank_disk_09203.py (one install, started by 64-bit UEFI,
+  32-bit UEFI and BIOS), test_installadd, test_esp, and new injections in
+  tools/check_installadd_suite.py and check_esp_suite.py. Those two still
+  report one MISSED each ("the kernel's write result is ignored", "the menu
+  has no kernel command line"); 0.9.20.2 has the same two gaps.
+- harness/uefi_dualboot.py and wholedisk_fat32.py read text screens, and the
+  installer is pixels now; wholedisk_fat32.py also expects an MBR on an empty
+  disk. Both need work before they say anything again.
+- NOT tested in VMware or on a real machine.
+
+Changelog text:
+
+> - **HavenDOS now starts with UEFI after an install on an empty disk**, such
+>   as a new virtual machine's. The same disk also starts with a BIOS. Disks
+>   that already hold something are treated as before.
+> - The boot menu no longer picks Windows on a computer without Windows.
+> - The ISO starts on 32-bit UEFI too.
+
 ## v0.9.20.2, games and the SDK (23 Dec 2026)
 
 - apps/castle3d: Wolf4SDL (GPL) in C++ on a small stand-in for SDL

@@ -178,7 +178,7 @@ BUGS = [
 
     ("the machine type is not checked",
      "include/grub_embed.h is i386-pc; writing one to BOOTX64.EFI boots nothing",
-     "    if(img[e_lfanew + 4] != 0x64 || img[e_lfanew + 5] != 0x86) return 0;",
+     "    if(((uint32_t)img[e_lfanew + 4] | (uint32_t)img[e_lfanew + 5] << 8) != machine) return 0;",
      "    ;"),
 
     ("the PE offset is trusted without a bounds check",
@@ -239,6 +239,16 @@ BUGS = [
      "a backup that restores our file instead of the one it replaced",
      "        int ok = (fat32_read_at(P_FALLBACK, 0, (char *)buf, sz) == (int)sz);",
      "        int ok = 1; memcpy(buf, grub_efi_img, sz);"),
+
+    ("the 32-bit loader is written on every EFI partition",
+     "a disk that already starts something gets a file nobody asked for",
+     "    return g_ia32 && loader_is_pe(",
+     "    return loader_is_pe("),
+
+    ("a 32-bit loader that is already there is replaced",
+     "it belongs to whatever put it there, and there is no backup of it",
+     "        && !fat32_exists(P_FALLBACK32);",
+     "        ;"),
 ]
 
 

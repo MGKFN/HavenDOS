@@ -238,6 +238,29 @@ def uefi_loader_arch(iso):
         shutil.rmtree(tmp, ignore_errors=True)
 
 
+def has_ia32_loader(iso):
+    """v0.9.20.3: is /EFI/BOOT/BOOTIA32.EFI on the EFI image, and is it i386?
+    None when mtools is not here to look."""
+    path = efi_image_path(iso)
+    if path is None or shutil.which("mcopy") is None:
+        return None
+    tmp = tempfile.mkdtemp(prefix="hd_efi32_")
+    try:
+        img, out = os.path.join(tmp, "efi.img"), os.path.join(tmp, "l.efi")
+        subprocess.run(["xorriso", "-osirrox", "on", "-indev", iso,
+                        "-extract", path, img], capture_output=True, timeout=120)
+        subprocess.run(["mcopy", "-n", "-i", img, "::/EFI/BOOT/BOOTIA32.EFI",
+                        out], capture_output=True, timeout=60)
+        if not os.path.exists(out):
+            return False
+        with open(out, "rb") as f:
+            return _pe_machine(f.read(4096)) == 0x014C
+    except (FileNotFoundError, subprocess.SubprocessError):
+        return None
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 def main():
     if len(sys.argv) != 2:
         sys.exit("usage: check_iso_bootable.py <iso>")
@@ -291,6 +314,15 @@ def main():
         print("  fall through to PXE. Verified under OVMF, not reasoned out.")
         return 1
 
+    # ── AND ONE FOR 32-BIT UEFI ──────────────────────────────────────
+    # v0.9.20.3: a virtual machine set up as 32-bit gets a 32-bit UEFI,
+    # which looks for BOOTIA32.EFI and nothing else.
+    if has_ia32_loader(iso) is False:
+        print("check_iso_bootable: %s has no /EFI/BOOT/BOOTIA32.EFI\n" % iso)
+        print("  install grub-efi-ia32-bin (the i386-efi GRUB modules) and")
+        print("  rebuild; a 32-bit UEFI cannot start this disc.")
+        return 1
+
     # ── AND IT HAS TO HAVE A MENU ────────────────────────────────────
     # v0.8.8.6. An ISO built from an EMPTY grub.cfg passed every check
     # here: the El Torito catalog was intact and both platform images
@@ -321,7 +353,7 @@ def main():
         return 1
 
     size_mb = os.path.getsize(iso) / (1024.0 * 1024.0)
-    print("check_iso_bootable: ok, %s boots %s (UEFI loader x86_64), "
+    print("check_iso_bootable: ok, %s boots %s (UEFI loaders x86_64 and i386), "
           "%d menu entries (%.1f MB)"
           % (iso, " and ".join(p for p in WANT if p in plats), n, size_mb))
     # A weaker verification has to say that it was weaker, or the line

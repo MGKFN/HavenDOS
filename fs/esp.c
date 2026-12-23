@@ -28,9 +28,12 @@
 #ifndef ESP_LOADER_PROVIDED
 # ifdef HAVE_GRUB_EFI_EMBED
 #  include "grub_efi_embed.h"
+#  include "grub_efi32_embed.h"
 # else
 static const uint8_t  grub_efi_img[] = { 0 };
 static const uint32_t grub_efi_img_size = 0;
+static const uint8_t  grub_efi32_img[] = { 0 };
+static const uint32_t grub_efi32_img_size = 0;
 # endif
 #endif
 
@@ -45,6 +48,7 @@ static const uint32_t grub_efi_img_size = 0;
 #define P_THEME_DIR     "/EFI/HAVENDOS/"
 #define P_FALLBACK      "/EFI/BOOT/BOOTX64.EFI"
 #define P_FALLBACK_BAK  "/EFI/BOOT/BOOTX64.HDB"
+#define P_FALLBACK32    "/EFI/BOOT/BOOTIA32.EFI"
 #define P_WINDOWS       "/EFI/Microsoft/Boot/bootmgfw.efi"
 
 /* ── the menu ───────────────────────────────────────────────────────
@@ -68,7 +72,13 @@ static const char *CFG_TEXT =
     "# Both entries are here on purpose: the second one is how you get\n"
     "# Windows back, and it is first in the list for a reason.\n"
     "set timeout=8\n"
-    "set default=1\n"
+    /* v0.9.20.3: Windows only where there is one. This was a plain
+       `set default=1`, so on a disk without Windows the menu picked an entry
+       that cannot start and stayed there. */
+    "set default=0\n"
+    "if search --no-floppy --set=hdwin --file /EFI/Microsoft/Boot/bootmgfw.efi; then\n"
+    "    set default=1\n"
+    "fi\n"
     "\n"
     /* v0.9.7.8: the THS theme, written beside this file (see below). Every
        line of it is conditional: a loader without gfxmenu, or a font that
@@ -151,6 +161,9 @@ static const char *CFG_TEXT =
 static const char *g_menu;
 void esp_set_menu(const char *text){ g_menu = text; }
 
+static int g_ia32;
+void esp_set_ia32(int on){ g_ia32 = on; }
+
 static uint32_t cstrlen(const char *s){
     uint32_t n = 0; while(s && s[n]) n++; return n;
 }
@@ -204,7 +217,7 @@ static int write_verified(const char *path, const uint8_t *data, uint32_t len)
    already written into fs/fat32.c and fs/gpt_write.c. */
 #define ESP_LOADER_MIN  (64u * 1024u)   /* a real x86_64-efi GRUB is ~811 KB */
 
-static int loader_is_pe32plus(const uint8_t *img, uint32_t len)
+static int loader_is_pe(const uint8_t *img, uint32_t len, uint32_t machine)
 {
     uint32_t e_lfanew;
 
@@ -228,9 +241,20 @@ static int loader_is_pe32plus(const uint8_t *img, uint32_t len)
        is what include/grub_embed.h and grub_disk_embed.h are built as, and
        what a Makefile rule pointed at the wrong file would hand us. No
        64-bit firmware will execute that. */
-    if(img[e_lfanew + 4] != 0x64 || img[e_lfanew + 5] != 0x86) return 0;
+    if(((uint32_t)img[e_lfanew + 4] | (uint32_t)img[e_lfanew + 5] << 8) != machine) return 0;
 
     return 1;
+}
+static int loader_is_pe32plus(const uint8_t *img, uint32_t len)
+{
+    return loader_is_pe(img, len, 0x8664);
+}
+/* The 32-bit loader is an extra: without a good one the install goes on, and
+   the disk starts on everything but a 32-bit UEFI. */
+static int want_ia32(void)
+{
+    return g_ia32 && loader_is_pe(grub_efi32_img, grub_efi32_img_size, 0x014C)
+        && !fat32_exists(P_FALLBACK32);
 }
 
 /* ── is the thing at the fallback path already ours? ─────────────────
@@ -401,6 +425,8 @@ static int survey(esp_report_t *rep)
         }
         for(int i = 0; i < GRUB_THEME_NFILES; i++)  /* v0.9.7.8: the theme     */
             need += ((grub_theme_size[i] + cl - 1) / cl) * cl;
+        if(want_ia32())
+            need += ((grub_efi32_img_size + cl - 1) / cl) * cl;
         need += cl * 8;                              /* directories and slack     */
         rep->need_kb = need / 1024u;
     }
@@ -482,6 +508,11 @@ int esp_install_mounted(esp_report_t *rep, int havendos_part, int dry_run)
 
     r = write_verified(P_FALLBACK, grub_efi_img, grub_efi_img_size);
     if(r != ESP_OK) return r;
+
+    if(want_ia32()){
+        r = write_verified(P_FALLBACK32, grub_efi32_img, grub_efi32_img_size);
+        if(r != ESP_OK) return r;
+    }
 
     if(!fat32_flush()) return ESP_E_WRITE;
 

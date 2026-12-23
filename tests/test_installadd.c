@@ -43,6 +43,13 @@ static uint32_t g_loader_sz = FAKE_LOADER_SZ;
 #define ESP_LOADER_PROVIDED 1
 #define grub_efi_img       g_loader
 #define grub_efi_img_size  g_loader_sz
+/* v0.9.20.3: and the 32-bit one, for a disk that had nothing on it */
+#define FAKE_LOADER32_SZ 200704u
+static uint8_t  g_loader32[FAKE_LOADER32_SZ];
+#define grub_efi32_img       g_loader32
+#define grub_efi32_img_size  FAKE_LOADER32_SZ
+/* the real GRUB for a BIOS: install_blank() is not reached without one */
+#define HAVE_GRUB_EMBED 1
 
 /* The disk model's sizes. A whole install touches far more sectors than
    adding one partition does: two copies of an 811 KB loader onto the ESP,
@@ -72,6 +79,7 @@ static void ck(const char *what, int ok, long got){
 
 #include "../fs/gpt.c"
 #include "../fs/gpt_write.c"
+#include "../fs/gpt_new.c"
 #include "gptdisk.inc"
 #include "../fs/fat16fmt.c"
 /* v0.8.8.8: fs/install.c reserves space for an EFI System Partition
@@ -304,6 +312,7 @@ int sysvol_read(const char *p, char *b, uint32_t m){
 }
 int inst_disk_is_boot(int i){ return i == g_boot_disk; }
 
+uint32_t entropy_u32(void){ static uint32_t v = 0x1234567u; return v = v * 1664525u + 1013904223u; }
 #include "../fs/instsize.c"
 #include "../fs/install.c"
 
@@ -440,6 +449,14 @@ static int extract_sparse(uint64_t first, uint64_t n, const char *path)
 static int f32_model_rd(void *ctx, uint64_t lba, uint8_t *buf)
 {
     (void)ctx; return d_read(0, lba, buf) == 0;
+}
+
+/* v0.9.20.3: a disk nobody has written to. */
+static void empty_disk(uint64_t sectors)
+{
+    g_ndsec = 0; g_nwlog = 0;
+    memset(g_idx, 0, sizeof g_idx);
+    g_disk_sectors = sectors;
 }
 
 /* ── the comparison that matters ────────────────────────────────────── */
@@ -1745,6 +1762,160 @@ int main(void)
            inst_disk_gpt_parts(MODEL_DISK, p5, GPT_MAX_PARTS) == n_before,
            inst_disk_gpt_parts(MODEL_DISK, p5, GPT_MAX_PARTS));
         ck("the table verifies", table_verifies(), 0);
+    }
+
+    head("v0.9.20.3: an EMPTY disk gets a GPT that starts with UEFI and BIOS");
+    {
+        static const uint64_t SZ[] = { 512ull*2048, 8192ull*2048, 65536ull*2048, 3ull*1024*1024*2048 };
+        int k;
+        g_loader32[0] = 'M'; g_loader32[1] = 'Z'; g_loader32[0x3C] = 0x80;
+        memcpy(g_loader32 + 0x80, "PE\0\0\x4C\x01", 6);
+        for(k = 0; k < (int)(sizeof SZ / sizeof SZ[0]); k++){
+            gpt_part_t p[GPT_MAX_PARTS];
+            uint8_t s0[512], c0[512];
+            uint64_t esp;
+            int r, n, j, bad = 0;
+            empty_disk(SZ[k]);
+            ck("the installer calls it blank", havendos_install_blank(MODEL_DISK), k);
+            r = havendos_install_to_drive(MODEL_DISK, 0);
+            ck("the install succeeds", r == 0, r);
+            if(r) continue;
+            ck("the partition table verifies", table_verifies(), k);
+            n = inst_disk_gpt_parts(MODEL_DISK, p, GPT_MAX_PARTS);
+            ck("three partitions", n == 3, n);
+            if(n != 3) continue;
+            ck("1 is a BIOS boot partition, sectors 34 to 2047",
+               !memcmp(p[0].type_guid, GPT_TYPE_BIOSBOOT, 16) && p[0].first_lba == 34 && p[0].last_lba == 2047, 0);
+            ck("2 is an EFI partition", p[1].is_esp && p[1].first_lba == 2048, 0);
+            ck("3 is HavenDOS -- GRUB for a BIOS looks for it there",
+               p[2].slot == 2 && !memcmp(p[2].type_guid, GPT_TYPE_HAVENDOS, 16), p[2].slot);
+            ck("and is the size the installer promised",
+               p[2].last_lba - p[2].first_lba + 1 == havendos_blankdisk_sectors(SZ[k]),
+               (long)(p[2].last_lba - p[2].first_lba + 1));
+
+            d_read(0, 0, s0);
+            ck("sector 0 has GRUB's code", !memcmp(s0, grub_boot_img, 0x5C), 0);
+            ck("which loads sector 34", s0[0x5C] == 34 && !s0[0x5D] && !s0[0x60], s0[0x5C]);
+            ck("and a protective entry, alone", s0[446+4] == 0xEE && !s0[446+16+4] && s0[510] == 0x55, 0);
+            d_read(0, 34, c0);
+            ck("core.img goes on at sector 35", c0[0x1F4] == 35 && !c0[0x1F5] && !c0[0x1F8], c0[0x1F4]);
+            for(j = 512; j < (int)grub_gpt_core_img_size; j++){
+                if(j % 512 == 0) d_read(0, 34 + j / 512, c0);
+                if(c0[j % 512] != grub_gpt_core_img[j]) bad++;
+            }
+            ck("the rest of core.img is there", !bad, bad);
+
+            esp = p[1].first_lba;
+            { FILE *f = fopen("/tmp/hd_ia_l32.bin", "wb");
+              if(f){ if(fwrite(g_loader32, 1, FAKE_LOADER32_SZ, f)){} fclose(f); } }
+            { FILE *f = fopen("/tmp/hd_ia_l64.bin", "wb");
+              if(f){ if(fwrite(g_loader, 1, FAKE_LOADER_SZ, f)){} fclose(f); } }
+            ck("the 64-bit UEFI loader is on it", esp_file_matches(esp, "::/EFI/BOOT/BOOTX64.EFI", "/tmp/hd_ia_l64.bin"), 0);
+            ck("and the 32-bit one", esp_file_matches(esp, "::/EFI/BOOT/BOOTIA32.EFI", "/tmp/hd_ia_l32.bin"), 0);
+            ck("fsck.vfat calls the EFI partition clean", esp_fsck_clean(), 0);
+
+            if(k == 3) continue;               /* sgdisk on a 3 TB sparse file is slow */
+            ck("the whole disk, as a file", extract_sparse(0, SZ[k], "/tmp/hd_ia_blank.img"), 0);
+            ck("sgdisk finds no problems",
+               system("sgdisk -v /tmp/hd_ia_blank.img 2>&1 | grep -q 'No problems found'") == 0, 0);
+            ck("and names partition 1 EF02, 2 EF00",
+               system("sgdisk -p /tmp/hd_ia_blank.img | grep -Eq '^ +1 .* EF02 ' && "
+                      "sgdisk -p /tmp/hd_ia_blank.img | grep -Eq '^ +2 .* EF00 '") == 0, 0);
+            extract_sparse(p[2].first_lba, p[2].last_lba - p[2].first_lba + 1, "/tmp/hd_ia_blank3.img");
+            ck("fsck.vfat calls the HavenDOS volume clean",
+               system("fsck.vfat -n /tmp/hd_ia_blank3.img > /dev/null 2>&1") == 0, 0);
+            ck("the kernel is on it, and the BIOS menu",
+               system("mdir -i /tmp/hd_ia_blank3.img ::/boot/havendos.elf > /dev/null 2>&1 && "
+                      "mtype -i /tmp/hd_ia_blank3.img ::/boot/grub/grub.cfg | grep -q try3") == 0, 0);
+            unlink("/tmp/hd_ia_blank.img"); unlink("/tmp/hd_ia_blank3.img");
+        }
+    }
+
+    head("and a disk with ANYTHING on it does not");
+    {
+        /* {sector, offset, bytes}: one mark each, where the thing in the name
+           has one. Every other byte of the disk is zero, so the mark alone
+           has to be enough. */
+        static const struct { const char *what; long long lba; int off, n; const char *b; } M[] = {
+            { "an MBR partition",              0, 446+4, 1, "\x0C" },
+            { "an MBR partition, 4th slot",    0, 494+4, 1, "\x83" },
+            { "FAT without a table (a stick)", 0, 0,     3, "\xEB\x58\x90" },
+            { "LVM",                           1, 0,     8, "LABELONE" },
+            { "a GPT header, even a bad one",  1, 0,     8, "EFI PART" },
+            { "ext4 without a table",          2, 0x38,  2, "\x53\xEF" },
+            { "swap",                          7, 502,  10, "SWAPSPACE2" },
+            { "btrfs",                       128, 0x40,  8, "_BHRfS_M" },
+            { "the last sector before 1 MB", 2047, 511,  1, "\x01" },
+            { "a backup GPT header",          -1, 0,     8, "EFI PART" },
+            { "RAID at the end (md 0.90)",  -128, 0,     4, "\xFC\x4E\x2B\xA9" },
+            { "the first sector of the last MB", -2048, 0, 1, "\x01" },
+        };
+        const uint64_t N = 8192ull * 2048;
+        uint8_t s[512];
+        int k;
+        for(k = 0; k < (int)(sizeof M / sizeof M[0]); k++){
+            uint64_t lba = M[k].lba < 0 ? N - (uint64_t)-M[k].lba : (uint64_t)M[k].lba;
+            uint8_t guid[16] = { 1 };
+            empty_disk(N);
+            memset(s, 0, 512); memcpy(s + M[k].off, M[k].b, (size_t)M[k].n);
+            d_write(0, lba, s);
+            ck(M[k].what, !havendos_install_blank(MODEL_DISK), k);
+            g_logging = 1; g_nwlog = 0;
+            ck("the lowest level refuses it too", gpt_create_blank(blank_rd, blank_wr, (void *)(long)MODEL_DISK, N, guid) == GPTW_E_PARAM, k);
+            g_logging = 0;
+            ck("having written nothing", g_nwlog == 0, g_nwlog);
+        }
+        empty_disk(N);
+        memset(s, 0, 512); memcpy(s + 440, "\x11\x22\x33\x44", 4); s[510] = 0x55; s[511] = 0xAA;
+        d_write(0, 0, s);
+        ck("an MBR with a signature and no partition IS empty", havendos_install_blank(MODEL_DISK), 0);
+        build_disk(1024ull * 1024 * 1024 * 1024 / 512 / 2);
+        ck("the Windows disk is not", !havendos_install_blank(MODEL_DISK), 0);
+        g_logging = 1; g_nwlog = 0;
+        ck("and the whole-disk installer still refuses it", havendos_install_to_drive(MODEL_DISK, 0) == -14, 0);
+        g_logging = 0;
+        ck("untouched", g_nwlog == 0, g_nwlog);
+        empty_disk(512ull * 2048 - 1);
+        ck("under 512 MB: the old layout", !havendos_install_blank(MODEL_DISK), 0);
+        empty_disk(N);
+        ck("a disk that cannot be read is not empty", !gpt_disk_blank(blank_rd, (void *)0L, N), 0);
+    }
+
+    head("an MBR disk is still installed the way it was");
+    {
+        uint8_t s[512];
+        int r;
+        empty_disk(8192ull * 2048);
+        memset(s, 0, 512); s[446+4] = 0x0C; s[446+8+1] = 8; s[446+12+2] = 1; s[510] = 0x55; s[511] = 0xAA;
+        d_write(0, 0, s);
+        r = havendos_install_to_drive(MODEL_DISK, 0);
+        ck("the install succeeds", r == 0, r);
+        d_read(0, 0, s);
+        ck("an MBR, FAT32 at 1 MB, no GPT",
+           s[446+4] == 0x0C && s[446+9] == 8 && !inst_disk_has_gpt(MODEL_DISK), s[446+4]);
+        ck("and GRUB loads sector 1", s[0x5C] == 1, s[0x5C]);
+    }
+
+    head("a failed install of an empty disk leaves it empty");
+    {
+        int k, r, total_w;
+        const uint64_t N = 8192ull * 2048;
+        empty_disk(N);
+        g_wcount = 0; g_wfail_once = -1;
+        r = havendos_install_to_drive(MODEL_DISK, 0);
+        total_w = g_wcount;
+        ck("a clean one first, to count its writes", r == 0 && total_w > 400, total_w);
+        const int AT[] = { 0, 1, 2, 3, 6, 7, 100, 311, 312, 313, 400, 3000, total_w - 1 };
+        for(k = 0; k < (int)(sizeof AT / sizeof AT[0]); k++){
+            empty_disk(N);
+            g_wcount = 0; g_wfail_once = AT[k];
+            r = havendos_install_to_drive(MODEL_DISK, 0);
+            g_wfail_once = -1;
+            ck("one refused write is a failure", r == -17 || r == -18, AT[k]);
+            ck("and the disk counts as empty again", havendos_install_blank(MODEL_DISK), AT[k]);
+        }
+        r = havendos_install_to_drive(MODEL_DISK, 0);
+        ck("the next try works", r == 0 && table_verifies(), r);
     }
 
     printf("\n%d/%d passed\n", total - fails, total);

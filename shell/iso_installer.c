@@ -121,6 +121,7 @@ int inst_disk_has_gpt(int i);
    partition -- was labelled "no partition table". It has one; it is not
    GPT, and the whole-disk installer still wipes it. Say which. */
 static int g_dmbr[BLK_MAX_DEV];
+static int g_dblank[BLK_MAX_DEV];   /* v0.9.20.3: nothing on it: GPT, UEFI and BIOS */
 static int disk_has_mbr_parts(int i){
     static uint8_t s0[512];
     if(!blk_read(i, 0, s0) || s0[510] != 0x55 || s0[511] != 0xAA) return 0;
@@ -145,6 +146,7 @@ static void plan_disks(void)
         if(!inst_disk_has_gpt(i)){
             g_dmode[i] = (mb < 15) ? DMODE_SMALL : DMODE_WIPE;
             g_dmbr[i] = disk_has_mbr_parts(i);
+            g_dblank[i] = g_dmode[i] == DMODE_WIPE && !g_dmbr[i] && havendos_install_blank(i);
             continue;
         }
         /* A GPT disk. Ask the additive installer what it would do. */
@@ -941,11 +943,19 @@ static int screen_confirm(int drive, uint32_t mb){
       vga_puts_at(bp,48,3,bus_col(drive),BODY_BG); }
 
     box(10,5,60,13);
-    vga_puts_at("Sector 0          MBR + GRUB bootloader",12,6,BODY_FG,BODY_BG);
-    vga_puts_at("Sectors 1-2047    GRUB core image",12,7,BODY_FG,BODY_BG);
+    if(g_dblank[drive]){     /* v0.9.20.3 */
+        char n[12];
+        vga_puts_at("Partition table   GPT, starts with UEFI and BIOS",12,6,BODY_FG,BODY_BG);
+        vga_puts_at("Partitions 1, 2   GRUB for BIOS; EFI, 100 MB",12,7,BODY_FG,BODY_BG);
+        vga_puts_at("Partition 3       FAT32,",12,8,BODY_FG,BODY_BG);
+        utoa(havendos_blankdisk_sectors(inst_disk_sectors(drive)) / 2048u, n, 10);
+        vga_puts_at(n,37,8,BODY_FG,BODY_BG); vga_puts_at("MB",38+(int)strlen(n),8,BODY_FG,BODY_BG);
+    } else
     {   /* v0.9.3: what the installer will make on THIS disk, asked of
            the same two functions it calls -- not a line of text that was
            true of every install until this release. */
+        vga_puts_at("Sector 0          MBR + GRUB bootloader",12,6,BODY_FG,BODY_BG);
+        vga_puts_at("Sectors 1-2047    GRUB core image",12,7,BODY_FG,BODY_BG);
         uint32_t ps = havendos_wholedisk_sectors(inst_disk_sectors(drive));
         char line[64], n[12];
         strcpy(line, instadd_fs_for(ps) == 32
@@ -1066,6 +1076,8 @@ static const char *install_why(int code){
         case -14: why = "Disk has a GPT -- use the additive install.";  break;
         case -15: why = "No FAT geometry fits this partition size."; break;
         case -16: why = "This is the disk HavenDOS is running from."; break;
+        case -17: why = "The partition table could not be written."; break;
+        case -18: why = "The disk refused a write. It is empty again."; break;
         case -11: why = "No kernel to install: no image, no /boot/havendos.elf."; break;
         default:  why = "See the code above; dmesg has the detail.";    break;
     }

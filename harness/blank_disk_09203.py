@@ -14,7 +14,7 @@ Run:  python3 harness/blank_disk_09203.py [iso] [--install-with u64|u32|bios]
 
 The installer and the desktop are pixels, so nothing here reads the screen:
 the disk is judged by sgdisk, fsck and mtools, and the three first starts must
-end on the same picture. LOOK at it: /tmp/hd_blank_*.png. It should be
+end on the same picture. LOOK at it: /tmp/hd_blank_*.ppm. It should be
 "Welcome to HavenDOS".
 """
 import os
@@ -83,7 +83,7 @@ def install():
         q.key("ret"); time.sleep(38)
         q.key("ret"); time.sleep(4)              # welcome -> the disk
         q.key("ret"); time.sleep(4)              # the only disk -> confirm
-        q.shot("/tmp/hd_blank_confirm.png")
+        q.shot("/tmp/hd_blank_confirm.ppm")
         q.type("YES"); time.sleep(0.5)
         q.key("ret"); time.sleep(22)
 
@@ -113,7 +113,7 @@ def start(fw):
     sh("cp", "--sparse=always", IMG, img)
     with machine(fw, img) as q:
         time.sleep(60)
-        q.shot("/tmp/hd_blank_%s.png" % fw)
+        q.shot("/tmp/hd_blank_%s.ppm" % fw)
     os.unlink(img)
 
 
@@ -126,12 +126,12 @@ def main():
     for t in ts: t.start()
     for t in ts: t.join()
     try:
-        pics = [open("/tmp/hd_blank_%s.png" % fw, "rb").read() for fw in FIRMWARE]
+        pics = [open("/tmp/hd_blank_%s.ppm" % fw, "rb").read() for fw in FIRMWARE]
     except OSError as e:
         pics = []; print("     ", e)
     check("all three end on the same picture",
           len(pics) == 3 and pics[0] == pics[1] == pics[2])
-    print("\nLook at /tmp/hd_blank_confirm.png and /tmp/hd_blank_{u64,u32,bios}.png")
+    print("\nLook at /tmp/hd_blank_confirm.ppm and /tmp/hd_blank_{u64,u32,bios}.ppm")
     print("%d check(s) failed" % len(fails) if fails else "all checks passed")
     return 1 if fails else 0
 

@@ -15,7 +15,7 @@ void sb_add(sb_t *b, const void *s, size_t n)
         if (!q) { b->bad = 1; return; }
         b->p = q; b->cap = c;
     }
-    memcpy(b->p + b->n, s, n);
+    if (n) memcpy(b->p + b->n, s, n);
     b->n += n;
     b->p[b->n] = 0;
 }

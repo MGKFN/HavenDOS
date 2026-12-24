@@ -261,4 +261,4 @@ hv_image *hv_image_load(const char *file)
     free(f);
     return im;
 }
-void hv_image_free(hv_image *im) { free(im); }
+void hv_image_free(hv_image *im) { if (im && im->px != (uint32_t *)(im + 1)) free(im->px); free(im); }      /* the pixels stand behind it, or on their own */

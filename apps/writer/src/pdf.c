@@ -114,6 +114,7 @@ void pdf_draw(pdf_t *p, int k, double x, double y, double w, double h)
     if (k < 0) return;
     sb_puts(&p->page, "q "); nums(p, w, 0); nums(p, 0, h); nums(p, x, p->h - y - h); sb_printf(&p->page, "cm /I%d Do Q\n", k);
 }
+void pdf_alpha(pdf_t *p, unsigned a) { if (a > 255) a = 255; p->alpha[a >> 3] |= (uint8_t)(1 << (a & 7)); sb_printf(&p->page, "/A%u gs ", a); }
 static void font_objs(pdf_t *p, int f)
 {
     int a, d, g, n, file = new_obj(p), desc = new_obj(p), cid = new_obj(p), tu = new_obj(p);
@@ -162,6 +163,8 @@ int pdf_end(pdf_t *p, const char *title)
     for (int f = 0; f < F_FACES; f++) if (p->used[f]) sb_printf(&p->out, " /F%d %d 0 R", f, p->fobj[f]);
     sb_puts(&p->out, " >> /XObject <<");
     for (int i = 0; i < p->nimg; i++) sb_printf(&p->out, " /I%d %d 0 R", i, p->imgs[i]);
+    sb_puts(&p->out, " >> /ExtGState <<");
+    for (int i = 0; i < 256; i++) if (p->alpha[i >> 3] & 1 << (i & 7)) { sb_printf(&p->out, " /A%d << /ca ", i); sb_num(&p->out, i / 255.0, 3); sb_puts(&p->out, " /CA "); sb_num(&p->out, i / 255.0, 3); sb_puts(&p->out, " >>"); }
     sb_puts(&p->out, " >> >>\nendobj\n");
     open_obj(p, 2);
     sb_puts(&p->out, "<< /Type /Pages /Kids [");

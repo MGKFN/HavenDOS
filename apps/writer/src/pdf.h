@@ -14,6 +14,7 @@ typedef struct {
     uint16_t *uni[F_FACES];
     int  *imgs; int nimg, cimg;
     int   root;
+    uint8_t alpha[32];                    /* which strengths of see-through colours are used, a bit each */
 } pdf_t;
 void pdf_begin(pdf_t *p);
 void pdf_page(pdf_t *p, double w, double h);
@@ -23,6 +24,7 @@ void pdf_line(pdf_t *p, double x0, double y0, double x1, double y1, double t, ui
 /* a picture, once: jpeg as it is, or w * h pixels 0xAARRGGBB. Its number. */
 int  pdf_image(pdf_t *p, const uint8_t *jpeg, size_t njpeg, const uint32_t *argb, int w, int h);
 void pdf_draw(pdf_t *p, int image, double x, double y, double w, double h);
+void pdf_alpha(pdf_t *p, unsigned a);              /* what follows is see-through, 0 to 255; until the next Q */
 int  pdf_end(pdf_t *p, const char *title);         /* out holds the file; 0 if memory ran out */
 void pdf_free(pdf_t *p);
 #endif

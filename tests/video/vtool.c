@@ -32,11 +32,11 @@ int main(int c, char **v)
     else if (!strcmp(v[2], "frames")) {
         for (int i = 2; i < c; i++) {
             if (i > 2) { printf("seek %s: %d\n", v[i], mv_seek(m, atoi(v[i]))); if (mv_sound(m, &lr, &ms) > 0) printf("sound %d\n", ms); }
-            while (mv_picture(m, &p)) { printf("%d %08x %dx%d t%d\n", p.pts, sum(&p), p.w, p.h, p.turn); if (i > 2) break; }
+            for (int k; (k = mv_picture(m, &p, 0)) != 0;) { if (k == 2) continue; printf("%d %08x %dx%d t%d\n", p.pts, sum(&p), p.w, p.h, p.turn); if (i > 2) break; }
         }
     } else if (!strcmp(v[2], "raw") && c > 3) {
         FILE *o = fopen(v[3], "wb");
-        while (mv_picture(m, &p)) {
+        while (mv_picture(m, &p, 0)) {
             if (p.rgb) { for (int i = 0; i < p.w * p.h; i++) { fputc(p.rgb[i] >> 16 & 255, o); fputc(p.rgb[i] >> 8 & 255, o); fputc(p.rgb[i] & 255, o); } continue; }
             for (int k = 0; k < 3; k++) for (int y = 0; y < (k ? (p.h + 1) / 2 : p.h); y++) fwrite((k == 0 ? p.y : k == 1 ? p.u : p.v) + y * (k ? p.uvs : p.ys), 1, (size_t)(k ? (p.w + 1) / 2 : p.w), o);
         }
@@ -47,7 +47,7 @@ int main(int c, char **v)
         fclose(o);
     } else {
         clock_t a = clock(); int n = 0, k = 0;
-        while (mv_picture(m, &p)) n++;
+        while (mv_picture(m, &p, 0)) n++;
         clock_t b = clock();
         while (mv_sound(m, &lr, &ms) > 0) k++;
         printf("%d pictures in %d ms, %d sounds in %d ms\n", n, (int)((b - a) * 1000 / CLOCKS_PER_SEC), k, (int)((clock() - b) * 1000 / CLOCKS_PER_SEC));

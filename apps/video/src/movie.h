@@ -39,13 +39,17 @@ int  mv_rate(const movie_t *m);                      /* sound: samples a second;
 int  mv_has_picture(const movie_t *m);
 int  mv_loops(const movie_t *m);                     /* a GIF */
 const char *mv_note(const movie_t *m);               /* what of it can't be played, or "" */
-/* the next picture: 1; at the end 0. It is good until the next call. show 0:
-   only decode it, it is late */
-int  mv_picture(movie_t *m, pic_t *p);
+/* the next picture: 1; at the end 0; 2: not there yet, call again (after a
+   jump, on the way from the picture it had to begin at). It is good until
+   the next call. late: the clock is this many ms ahead, so pictures that no
+   other one needs are left out */
+int  mv_picture(movie_t *m, pic_t *p, int late);
 /* the next sound: how many pairs, when the first is due; 0 at the end */
 int  mv_sound(movie_t *m, const int16_t **lr, int *ms);
 /* to the picture that is shown at ms, or the one it has to begin from; where it is now */
 int  mv_seek(movie_t *m, int ms);
+/* far too late: only the pictures go on to the last one before ms that begins anew; 0: there is none */
+int  mv_skip(movie_t *m, int ms);
 #ifdef __cplusplus
 }
 #endif

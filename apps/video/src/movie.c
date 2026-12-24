@@ -9,6 +9,7 @@
 #define PLM_NO_STDIO
 #include "pl_mpeg.h"
 
+#define NOFROM (-0x7FFFFFFF)
 #define WIN (2u << 20)                      /* read ahead: this much of the file at once */
 typedef struct { uint8_t *b; uint32_t at, n, used; } win_t;
 struct movie {
@@ -71,7 +72,7 @@ movie_t *mv_open(const src_t *f, const char **why)
 {
     movie_t *m = calloc(1, sizeof *m); uint8_t h[12] = { 0 };
     if (!m) { *why = "Not enough memory"; return 0; }
-    m->f = *f; *why = "This is not a film that can be played";
+    m->f = *f; m->from = NOFROM; *why = "This is not a film that can be played";
     rd(m, 0, h, 12);
     if (!memcmp(h, "GIF8", 4)) {
         uint8_t *d = f->size < 64u << 20 ? malloc(f->size) : 0;
@@ -121,7 +122,21 @@ int mv_has_picture(const movie_t *m) { return m->pic; }
 int mv_loops(const movie_t *m) { return m->loops; }
 const char *mv_note(const movie_t *m) { return m->note; }
 
-int mv_picture(movie_t *m, pic_t *p)
+/* no other picture needs this one: nal_ref_idc is 0 in its first slice */
+static int alone(const movie_t *m, const uint8_t *d, uint32_t n)
+{
+    uint32_t lb = m->mp4.v.extran > 4 ? (m->mp4.v.extra[4] & 3u) + 1 : 4, p = 0;
+    while (p + lb < n) {
+        uint32_t l = 0;
+        for (uint32_t i = 0; i < lb; i++) l = l << 8 | d[p++];
+        int t = d[p] & 31;
+        if (t == 1 || t == 5) return !(d[p] & 0x60);
+        if (l > n - p) break;
+        p += l;
+    }
+    return 0;
+}
+int mv_picture(movie_t *m, pic_t *p, int late)
 {
     memset(p, 0, sizeof *p);
     if (m->gif) {
@@ -142,12 +157,13 @@ int mv_picture(movie_t *m, pic_t *p)
         if (m->vi < t->n) {
             const smp_t *s = &t->s[m->vi++];
             if (!need(m, s->size) || rd(m, s->off, m->buf, s->size) != (int)s->size) continue;
+            if ((late > 60 || s->pts < m->from) && alone(m, m->buf, s->size)) { if (s->pts < m->from) return 2; continue; }
             got = avc_put(m->avc, m->buf, (int)s->size, s->pts + 100000, p);       /* it is kept unsigned */
         } else if (!(got = avc_flush(m->avc, p))) return 0;
         if (got) { p->pts -= 100000; p->turn = t->turn; p->hd = p->h >= 720 || p->w >= 1280; }
-        if (got && p->pts < m->from) got = 0;                                       /* on the way to where a jump goes */
+        if (m->from > NOFROM && (!got || p->pts < m->from)) return 2;               /* on the way to where a jump goes */
     }
-    m->from = -0x7FFFFFFF;
+    m->from = NOFROM;
     return got;
 }
 int mv_sound(movie_t *m, const int16_t **lr, int *ms)
@@ -185,4 +201,13 @@ int mv_seek(movie_t *m, int ms)
         m->ai = i > 1 ? i - 1 : 0; aac_reset(m->aac);
     }
     return ms;
+}
+int mv_skip(movie_t *m, int ms)
+{
+    const trk_t *v = &m->mp4.v; int k = 0;
+    if (!m->avc) return 0;
+    for (int i = m->vi; i < v->n && v->s[i].dts <= ms; i++) if (v->s[i].key && v->s[i].pts <= ms) k = i;
+    if (!k) return 0;
+    avc_reset(m->avc); m->vi = k; m->from = NOFROM;
+    return 1;
 }

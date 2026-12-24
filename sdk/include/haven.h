@@ -67,6 +67,8 @@ static inline uint32_t *hv_canvas(int *w, int *h) { return hv_sys->canvas((int32
 static inline int  hv_width(void)           { int32_t w, h; hv_sys->canvas(&w, &h); return w; }
 static inline int  hv_height(void)          { int32_t w, h; hv_sys->canvas(&w, &h); return h; }
 static inline void hv_fullscreen(int on)    { hv_sys->fullscreen(on); }
+/* 1 while it is, also when the person pressed F11. From 0.9.21. */
+static inline int  hv_is_fullscreen(void)   { HV_NEEDS(4); return hv_sys->is_fullscreen(); }
 /* The keys themselves, going down and up: HV_SC_... Call until it says 0. */
 static inline int  hv_key_event(int *code, int *down) { return hv_sys->key_event((int32_t *)code, (int32_t *)down); }
 /* The arrow over the app's own content: HV_PTR_HIDDEN for a game that is
@@ -166,6 +168,8 @@ static inline int  hv_pick_open(const char *title, const char *exts, char *path,
 static inline int  hv_pick_save(const char *title, const char *exts, char *path, int cap) { HV_NEEDS(2); return hv_sys->pick_file(1, title, exts, path, cap); }
 static inline int  hv_path_size(const char *path) { HV_NEEDS(2); return hv_sys->path_size(path); }                       /* -1: none, or not picked */
 static inline int  hv_path_read(const char *path, void *buf, uint32_t cap) { HV_NEEDS(2); return hv_sys->path_read(path, buf, cap); }
+/* n bytes from off on: for a file too big to hold in memory. From 0.9.21. */
+static inline int  hv_path_read_at(const char *path, uint32_t off, void *buf, uint32_t n) { HV_NEEDS(4); return hv_sys->path_read_at(path, off, buf, n); }
 static inline int  hv_path_write(const char *path, const void *buf, uint32_t n) { HV_NEEDS(2); return hv_sys->path_write(path, buf, n); }   /* n, or -1 */
 /* 1 with the path of the document the app was opened with; and again when
    another one is opened from Files while the app runs: ask every frame. */

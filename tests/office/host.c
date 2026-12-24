@@ -191,15 +191,37 @@ static int32_t f_pick(int32_t save, const char *t, const char *e, char *p, int32
 }
 static int32_t f_op(char *p, int32_t cap) { if (!g_open[0]) return 0; snprintf(p, (size_t)cap, "%s", g_open); g_open[0] = 0; return 1; }
 
+/* a sound card that only counts: what was handed over plays as the clock goes on */
+static int g_rate; static int64_t g_wrote; static uint32_t g_since; static FILE *g_wav;
+static int64_t played(void) { int64_t p = (int64_t)(g_ms - g_since) * g_rate / 1000; if (p > g_wrote) { g_since += (uint32_t)((p - g_wrote) * 1000 / g_rate); p = g_wrote; } return p; }
+static int32_t f_aopen(int32_t r) { if (getenv("NOSOUND")) return 0; g_rate = r; g_wrote = 0; g_since = g_ms; if (!g_wav && getenv("SOUND")) g_wav = fopen(getenv("SOUND"), "wb"); return 1; }
+static int32_t f_aq(void) { return g_rate ? (int32_t)(g_wrote - played()) : 0; }
+static int32_t f_awrite(const int16_t *b, int32_t n) { if (!g_rate) return 0; int room = 16384 - f_aq(); if (n > room) n = room; if (g_wav) fwrite(b, 4, (size_t)n, g_wav); g_wrote += n; return n; }
+static void f_aclose(void) { if (g_wav && g_rate) fseek(g_wav, -4L * f_aq(), SEEK_CUR); g_rate = 0; }
+static int32_t f_preadat(const char *p, uint32_t off, void *b, uint32_t c) { FILE *f = fopen(p, "rb"); if (!f) return -1; fseek(f, (long)off, SEEK_SET); int32_t n = (int32_t)fread(b, 1, c, f); fclose(f); return n; }
+static int g_full, g_ww, g_wh;
+static int32_t f_isfull(void) { return g_full; }
+static void f_fullscreen(int32_t on)
+{
+    if (!getenv("SCREEN") || !!on == g_full) return;
+    if (on) { g_ww = g_w; g_wh = g_h; sscanf(getenv("SCREEN"), "%dx%d", &g_w, &g_h); } else { g_w = g_ww; g_h = g_wh; }
+    g_full = !!on; free(g_px); g_px = calloc((size_t)(g_w * g_h), 4);
+}
+
 static haven_abi_t g_abi = {
-    .abi = 2, .size = sizeof(haven_abi_t), .frame = f_frame, .canvas = f_canvas, .present = f_none, .fullscreen = f_int, .key_event = f_kev, .mouse_motion = f_motion,
+    .abi = HAVEN_ABI, .size = sizeof(haven_abi_t), .frame = f_frame, .canvas = f_canvas, .present = f_none, .fullscreen = f_fullscreen, .key_event = f_kev, .mouse_motion = f_motion,
     .theme = f_theme, .fill = f_fill, .round = f_round, .text = f_text, .text_w = f_text_w, .text_h = f_text_h, .button = f_button, .toggle = f_toggle, .checkbox = f_toggle,
     .textfield = f_field, .list = f_list, .progress = f_progress, .menu = f_menu, .dialog = f_dialog, .toast = f_toast, .mem_alloc = f_alloc, .mem_free = free,
     .ms = f_ms, .sleep = f_sleep, .date = f_date, .entropy = f_ent, .file_size = f_fs, .file_read = f_fr, .file_write = f_fw, .file_remove = f_rm, .file_list = f_ls,
     .opened_name = f_on, .opened_read = f_or, .copy = f_copy, .paste = f_paste, .log = f_log, .exit = f_exit,
-    .pointer = f_int, .mods = f_mods, .title = f_title, .pick_file = f_pick, .path_size = psize, .path_read = pread_, .path_write = pwrite_, .opened_path = f_op };
+    .pointer = f_int, .mods = f_mods, .title = f_title, .pick_file = f_pick, .path_size = psize, .path_read = pread_, .path_write = pwrite_, .opened_path = f_op,
+    .audio_open = f_aopen, .audio_write = f_awrite, .audio_queued = f_aq, .audio_close = f_aclose, .path_read_at = f_preadat, .is_fullscreen = f_isfull };
 void *hv_load(const char *n, int *size) { int k = f_fs(n); char *b = k < 0 ? 0 : malloc((size_t)k + 1); if (b) { f_fr(n, b, (uint32_t)k); b[k] = 0; if (size) *size = k; } return b; }
 void hv_textf(int x, int y, int z, int b, uint32_t fg, uint32_t bg, const char *f, ...) { char t[500]; va_list ap; va_start(ap, f); vsnprintf(t, sizeof t, f, ap); va_end(ap); hv_text(x, y, t, z, b, fg, bg); }
+void hv_text_center(int x, int y, int w, const char *t, int z, int b, uint32_t fg, uint32_t bg) { hv_text(x + (w - hv_text_w(t, z, b)) / 2, y, t, z, b, fg, bg); }
+#ifndef OWN_CIRCLE
+void hv_circle(int x, int y, int r, uint32_t c) { f_round(x - r, y - r, 2 * r, 2 * r, r, c); }
+#endif
 #ifndef TOOL
 int app_main(void);
 int main(void)

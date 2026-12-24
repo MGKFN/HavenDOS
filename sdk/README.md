@@ -172,6 +172,8 @@ if (hv_pick_save("Save the list", "txt", path, sizeof path))
   lasts. Every other path gives -1. So a path the app remembered from last time
   has to be picked again. The app's own files (`hv_read()`, `fopen()`) need no
   picking.
+- `hv_path_read_at()` (from 0.9.21) reads a piece from the middle of a file, for
+  one that is too big for the memory: a film, a disk image.
 - `hv_pick_save()` asks before it replaces a file, and puts the first ending
   of the list behind a name that has none.
 - `hv_opened_path()` says where the document is that the app was opened with

@@ -142,6 +142,12 @@ static uint32_t *a_canvas(int32_t *w, int32_t *h)
     return c;
 }
 static void a_present(void) { inst_t *m = me(); if (m->open) { pxui_present(); m->shown = 1; } }   /* sooner than the next frame() */
+static int32_t a_is_full(void)
+{
+    int cw, ch, w = 0, h = 0;
+    vga_cell_px(&cw, &ch);
+    return me()->open && vga_wm_canvas(&w, &h) && w >= vga_phys_cols() * cw && h >= vga_phys_rows() * ch - ch;
+}
 static void a_fullscreen(int32_t on)
 {
     int cw, ch, w = 0, h = 0;
@@ -379,6 +385,11 @@ static int32_t a_pick(int32_t save, const char *title, const char *exts, char *p
 }
 static int32_t a_psize(const char *path) { return allowed(path) ? size_at(path) : -1; }
 static int32_t a_pread(const char *path, void *buf, uint32_t cap) { return allowed(path) && vfs_exists(path) && !vfs_is_dir(path) ? vfs_read(path, (char *)buf, cap) : -1; }
+static int32_t a_preadat(const char *path, uint32_t off, void *buf, uint32_t n)     /* v0.9.21: a film does not fit in memory */
+{
+    extern int vfs_read_at(const char *, uint32_t, char *, uint32_t);
+    return allowed(path) && !vfs_is_dir(path) ? vfs_read_at(path, off, (char *)buf, n) : -1;
+}
 static int32_t a_pwrite(const char *path, const void *buf, uint32_t n)
 {
     if (!allowed(path) || vfs_is_dir(path)) return -1;
@@ -531,6 +542,7 @@ static const haven_abi_t g_abi = {
     a_gl,
     a_mods, a_title, a_pick, a_psize, a_pread, a_pwrite, a_opath,
     a_buttons,
+    a_preadat, a_is_full,
 };
 
 /* ── running one ─────────────────────────────────────────────────── */

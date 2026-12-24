@@ -16,7 +16,7 @@
 
 #include <stdint.h>
 
-#define HAVEN_ABI 3
+#define HAVEN_ABI 4
 
 /* one frame's input */
 typedef struct {
@@ -118,6 +118,10 @@ typedef struct {
 
     /* ── table 3: HavenDOS 0.9.20.4 ── */
     int32_t (*buttons)(void);                                       /* HV_BTN_... held down over the app's content */
+
+    /* -- table 4: HavenDOS 0.9.21 -- */
+    int32_t (*path_read_at)(const char *path, uint32_t off, void *buf, uint32_t n);     /* a piece of a document: what came, -1 */
+    int32_t (*is_fullscreen)(void);
 } haven_abi_t;
 
 /* pointer(): the arrow comes back by itself on the title bar, over menus and

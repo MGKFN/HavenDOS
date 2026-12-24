@@ -2391,6 +2391,16 @@ static void log_out(void)
     klog(KLOG_INFO, "discord: logged out");
 }
 
+/* a menu, and the window without it: what is chosen may open another one */
+static int menu(int x, int y, const char *const *items, int n)
+{
+    int r = pxui_menu(x, y, items, n);
+    if (r < 0 || !px_canvas_active()) return r;
+    pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1; in.mx = in.my = -1;
+    draw_all(&in);
+    pxui_present();
+    return r;
+}
 /* ── what a click does ─────────────────────────────────────────────── */
 static void field_clear(void) { g_in[0] = 0; g_cur = 0; g_replyto[0] = g_editing[0] = g_attach[0] = 0; }
 static void start_edit(dmsg_t *m)
@@ -2430,7 +2440,7 @@ static void message_menu(dmsg_t *m, int x, int y)
     IT(WHO, "Who is this?");
     if (m->mine || manage || (g_cperm == ~0ull && !at_home())) IT(DEL, "Delete it");
     #undef IT
-    int r = pxui_menu(x, y, items, n);
+    int r = menu(x, y, items, n);
     m = msg_of(id);
     if (r < 0 || !m) return;
     switch (what[r]) {
@@ -2457,7 +2467,7 @@ static void me_menu(prect_t at, int *key, int *out)
     /* above the panel, never under the pointer: a click that
        opens it must not land on "Log out" */
     int mh = 7 * (pxui_line_h() + 12) + 8;
-    int r = pxui_menu(at.x + 4, at.y - mh - 4, items, 7);
+    int r = menu(at.x + 4, at.y - mh - 4, items, 7);
     if (r == 0) {
         char t[64]; cpy(t, g_custom, sizeof t);
         if (pxui_prompt_any("Custom status", "What are you up to? Leave it empty to take it away.", t, sizeof t, 0)) { trim(t); cpy(g_custom, t, sizeof g_custom); set_status(0); }
@@ -2515,7 +2525,7 @@ static void click(const hit_t h, pxui_in_t *in, int *key, int *out)
     case HK_FREQ: {
         static const char *const items[] = { "Accept", "Ignore", "Who is this?" };
         dfriend_t f = g_rq_in[h.idx]; char p[80];
-        int r = pxui_menu(in->mx, in->my, items, 3);
+        int r = menu(in->mx, in->my, items, 3);
         klog_snprintf(p, sizeof p, "/users/@me/relationships/%s", f.id);
         if (r == 0 || r == 1) {
             int st = api(r ? "DELETE" : "PUT", p, r ? 0 : "{}");
@@ -2579,10 +2589,10 @@ static void right_click(const hit_t h, pxui_in_t *in)
     if (h.kind == HK_GUILD && h.idx >= 0) {
         static const char *const items[] = { "Mark as read" };
         char id[24]; cpy(id, g_g[h.idx].id, sizeof id);
-        if (pxui_menu(in->mx, in->my, items, 1) == 0) mark_read(id, 0);
+        if (menu(in->mx, in->my, items, 1) == 0) mark_read(id, 0);
     } else if (h.kind == HK_CHAN) {
         const char *items[2] = { "Mark as read", "Who is this?" }; dchan_t c = g_c[h.idx];
-        int r = pxui_menu(in->mx, in->my, items, c.type == CH_DM ? 2 : 1);
+        int r = menu(in->mx, in->my, items, c.type == CH_DM ? 2 : 1);
         if (r == 0) mark_read(0, c.id); else if (r == 1) show_person(dc_id(c.uid), c.name, c.av);
     } else if (h.kind == HK_FRIEND) { dfriend_t f = g_f[h.idx]; show_person(dc_id(f.id), f.name, f.av); }
     else {

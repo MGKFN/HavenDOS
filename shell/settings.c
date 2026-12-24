@@ -1033,7 +1033,7 @@ static int page_bt(int k, int *sel){
     for(int i=0;i<np;i++){
         char nm[40]; int kind=0,conn=0,le=0; const uint8_t *a=0;
         bthost_device(i,nm,sizeof nm,&kind,&conn,&a,&le);
-        klog_snprintf(v,sizeof v,"%s, %s",kind==BTK_KEYBOARD?"keyboard":kind==BTK_MOUSE?"mouse":"device",conn?"connected":"not connected");
+        klog_snprintf(v,sizeof v,"%s, %s",kind==BTK_KEYBOARD?"keyboard":kind==BTK_MOUSE?"mouse":kind==BTK_AUDIO?"headphones":"device",conn?"connected":"not connected");
         row(y++,*sel==2+shown+i,nm,v,conn?VGA_LIGHT_GREEN:VGA_WHITE);
     }
     return 1;
@@ -1059,7 +1059,7 @@ static int page_sound(int k, int *sel){
         int n=snd_output_count();
         if(n>1){ snd_output_select((snd_output_current()+(k==KEY_LEFT?n-1:1))%n);
                  say(VGA_LIGHT_GREEN,"Output switched."); }
-        else say(VGA_YELLOW, n ? "There is one output. A USB headset adds another." : "No sound card is working.");
+        else say(VGA_YELLOW, n ? "There is one output. A USB headset or Bluetooth headphones add another." : "No sound card is working.");
     }
     else if(k=='\n'||k=='\r'||k==' '){
         if(*sel==0){ snd_system(SND_SYS_VOLUME); }

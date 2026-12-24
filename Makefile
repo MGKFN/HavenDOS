@@ -762,9 +762,14 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	  python3 tools/run_suite.py --name test_bt --min 52 -- /tmp/hd_tbt
 	@echo "── test_bthost ────────────────────────────"
 	@echo "  v0.9.20.2: Bluetooth pairing, keys, L2CAP, HID and LE (SMP, GATT) -- against a pretend controller, mice and keyboards"
+	@echo "  v0.9.20.4: headphones -- AVDTP both ways, SBC in RTP packets, pause, reconnect, back to the speakers"
 	@$(TESTCC) -m32 -Wall -Wno-unused-function -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -no-pie -o /tmp/hd_tbth tests/test_bthost.c third_party/bearssl/build/libbearssl.a && \
-	  python3 tools/run_suite.py --name test_bthost --min 111 -- /tmp/hd_tbth
+	  python3 tools/run_suite.py --name test_bthost --min 151 -- /tmp/hd_tbth
+	@echo "── test_sbc ───────────────────────────────"
+	@echo "  v0.9.20.4: the SBC encoder for Bluetooth headphones, decoded by ffmpeg when it is there"
+	@$(TESTCC) -O2 -m32 -Wall -Iinclude -no-pie -o /tmp/hd_tsbc tests/test_sbc.c -lm && \
+	  python3 tools/run_suite.py --name test_sbc --min 5 -- /tmp/hd_tsbc
 	@echo "── test_png ───────────────────────────────"
 	@echo "  v0.9.10: PNG and BMP -- PIL's files, and our own round trips"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \

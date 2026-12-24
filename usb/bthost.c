@@ -78,6 +78,7 @@ static uint32_t r32(const uint8_t *p) { return (uint32_t)p[0] | ((uint32_t)p[1] 
 
 #define PSM_HID_CTRL  0x11
 #define PSM_HID_INTR  0x13
+#define PSM_AVDTP_    0x19
 
 /* ── what is kept: the paired devices ─────────────────────────────── */
 typedef struct {
@@ -99,6 +100,7 @@ typedef struct {
     uint16_t psm, lcid, rcid;
     uint8_t  st;             /* 0 none, 1 asked, 2 configuring, 3 open */
     uint8_t  cfg_in, cfg_out;
+    uint16_t rmtu;           /* what the other side can take, 0 = not said (672) */
 } l2ch_t;
 enum { CH_NONE, CH_ASKED, CH_CONFIG, CH_OPEN };
 
@@ -124,6 +126,9 @@ typedef struct {
     int      dev;            /* index into g_dev, -1 while not paired */
     uint8_t  ident;
     l2ch_t   ctrl, intr;
+    /* headphones (bta2dp.inc): AVDTP signalling and media channels */
+    l2ch_t   avs, avm;
+    uint8_t  av, av_label, av_rseid, av_mode, av_bitpool;
     uint8_t  hid_up, proto_sent;
     int      kslot;
     uint8_t  rx[1024];
@@ -131,6 +136,7 @@ typedef struct {
     uint32_t up_ms;
 } conn_t;
 static conn_t g_conn[MAXCONN];
+static void av_end(conn_t *c);
 static uint16_t g_next_cid = 0x0040;
 
 /* ── the pairing that is going on ─────────────────────────────────── */
@@ -255,7 +261,8 @@ static conn_t *conn_new(uint16_t h, const uint8_t *a, int le)
 }
 static void conn_free(conn_t *c)
 {
-    if (c->hid_up) hid_feed_keyboard_reset(c->kslot);
+    av_end(c);
+    if (c->hid_up && c->av == 0) hid_feed_keyboard_reset(c->kslot);
     c->used = 0;
 }
 
@@ -286,6 +293,7 @@ static void pj_fail(const char *why)
 }
 
 /* ── ACL out ──────────────────────────────────────────────────────── */
+static void media_flush(void);
 static void acl_flush(void)
 {
     while (g_txh != g_txt && g_acl_free > 0) {
@@ -293,6 +301,7 @@ static void acl_flush(void)
         g_acl_free--;
         g_txh = (g_txh + 1) % TXQ;
     }
+    media_flush();
 }
 static void l2_send(conn_t *c, uint16_t cid, const uint8_t *d, int n)
 {
@@ -342,6 +351,8 @@ static l2ch_t *ch_by_lcid(conn_t *c, uint16_t cid)
 {
     if (c->ctrl.st && c->ctrl.lcid == cid) return &c->ctrl;
     if (c->intr.st && c->intr.lcid == cid) return &c->intr;
+    if (c->avs.st && c->avs.lcid == cid) return &c->avs;
+    if (c->avm.st && c->avm.lcid == cid) return &c->avm;
     return 0;
 }
 
@@ -352,11 +363,18 @@ static void le_meta(const uint8_t *p, int pl);
 static void le_rearm(void);
 static int  le_pair_begin(void);
 static int  g_li, g_li_cancelling;
+static void av_begin(conn_t *c);
+static void av_media_open(conn_t *c);
+static void av_signal(conn_t *c, const uint8_t *d, int n);
+static void av_end(conn_t *c);
+static void av_tick(void);
 static void ch_maybe_open(conn_t *c, l2ch_t *ch)
 {
     if (ch->st != CH_CONFIG || !ch->cfg_in || !ch->cfg_out) return;
     ch->st = CH_OPEN;
     klog(KLOG_INFO, "bt: %s: L2CAP PSM %2x open (ours %4x, theirs %4x)", bt_addr_str(c->addr), ch->psm, ch->lcid, ch->rcid);
+    if (ch == &c->avs) { if (c->ours) av_begin(c); return; }
+    if (ch == &c->avm) { av_media_open(c); return; }
     /* HID: control first, then interrupt (HID 1.1, 5.2.2) */
     if (ch == &c->ctrl && c->ours && c->intr.st == CH_NONE) ch_open(c, &c->intr, PSM_HID_INTR);
     if (c->ctrl.st == CH_OPEN && c->intr.st == CH_OPEN) hid_ready(c);
@@ -374,7 +392,8 @@ static void l2_signal(conn_t *c, const uint8_t *p, int n)
             if (len < 4) break;
             uint16_t psm = r16(d), scid = r16(d + 2);
             uint8_t rsp[8];
-            l2ch_t *ch = psm == PSM_HID_CTRL ? &c->ctrl : psm == PSM_HID_INTR ? &c->intr : 0;
+            l2ch_t *ch = psm == PSM_HID_CTRL ? &c->ctrl : psm == PSM_HID_INTR ? &c->intr
+                       : psm == PSM_AVDTP_ ? (c->avs.st == CH_NONE ? &c->avs : &c->avm) : 0;
             int ok = ch && (c->dev >= 0 || pairing_this(c->addr));
             w16(rsp + 2, scid); w16(rsp + 6, 0);
             if (!ok) {
@@ -399,7 +418,7 @@ static void l2_signal(conn_t *c, const uint8_t *p, int n)
             if (res != 0) {
                 ch->st = CH_NONE;
                 klog(KLOG_WARN, "bt: %s refused L2CAP PSM %2x: %u", bt_addr_str(c->addr), ch->psm, res);
-                if (pairing_this(c->addr)) pj_fail("it refused the HID connection.");
+                if (pairing_this(c->addr)) pj_fail(ch->psm == PSM_AVDTP_ ? "it refused the sound connection." : "it refused the HID connection.");
                 break;
             }
             ch->rcid = dcid;
@@ -413,6 +432,12 @@ static void l2_signal(conn_t *c, const uint8_t *p, int n)
             uint8_t rsp[6];
             w16(rsp, ch ? ch->rcid : 0); w16(rsp + 2, 0); w16(rsp + 4, ch ? 0 : 0x0002);
             sig(c, 0x05, id, rsp, 6);
+            for (int o = 4; ch && o + 2 <= len; ) {      /* options: the MTU is the one we use */
+                int t = d[o] & 0x7F, ol = d[o + 1];
+                if (o + 2 + ol > len) break;
+                if (t == 0x01 && ol >= 2) ch->rmtu = r16(d + o + 2);
+                o += 2 + ol;
+            }
             if (ch && !(r16(d + 2) & 1)) { ch->cfg_in = 1; ch_maybe_open(c, ch); }
             break;
         }
@@ -428,7 +453,10 @@ static void l2_signal(conn_t *c, const uint8_t *p, int n)
             if (len < 4) break;
             l2ch_t *ch = ch_by_lcid(c, r16(d));
             sig(c, 0x07, id, d, 4);
-            if (ch) {
+            if (ch == &c->avs || ch == &c->avm) {
+                ch->st = CH_NONE;
+                av_end(c); c->av = 0;
+            } else if (ch) {
                 ch->st = CH_NONE;
                 if (c->hid_up) { c->hid_up = 0; hid_feed_keyboard_reset(c->kslot); }
             }
@@ -507,6 +535,8 @@ static void l2_frame(conn_t *c, const uint8_t *f, int n)
     if (c->le) { le_frame(c, cid, d, len); return; }
     if (cid == 0x0001) { l2_signal(c, d, len); return; }
     if (c->intr.st == CH_OPEN && cid == c->intr.lcid) { hid_data(c, d, len); return; }
+    if (c->avs.st == CH_OPEN && cid == c->avs.lcid) { av_signal(c, d, len); return; }
+    if (c->avm.st == CH_OPEN && cid == c->avm.lcid) return;    /* sinks send nothing there */
     if (c->ctrl.st == CH_OPEN && cid == c->ctrl.lcid) {
         if (len >= 1 && (d[0] >> 4) == 0) {             /* HANDSHAKE */
             if (d[0] & 0x0F) klog(KLOG_INFO, "bt: %s answered SET_PROTOCOL with %u: staying as it is", bt_addr_str(c->addr), d[0] & 0x0F);
@@ -556,6 +586,8 @@ static void link_up(conn_t *c)
     c->encrypted = 1;
     if (pairing_this(c->addr)) g_pj.stage = PJ_CHANNELS;
     /* we called: we open the channels; it called: it opens them */
+    int kind = c->dev >= 0 ? g_dev[c->dev].kind : pairing_this(c->addr) ? g_pj.kind : BTK_OTHER;
+    if (kind == BTK_AUDIO) { if (c->ours && c->avs.st == CH_NONE) ch_open(c, &c->avs, PSM_AVDTP_); return; }
     if (c->ours && c->ctrl.st == CH_NONE) ch_open(c, &c->ctrl, PSM_HID_CTRL);
 }
 
@@ -781,6 +813,7 @@ void bthost_tick(void)
     if (g_pj.stage != PJ_IDLE && g_pj.stage != PJ_DONE && boot_ms() - g_pj.t0 > 45000u)
         pj_fail("it took too long. Is it in pairing mode?");
     acl_flush();
+    av_tick();
 }
 
 /* ── what the `bt` command and the panels ask ─────────────────────── */
@@ -898,6 +931,7 @@ int bthost_connected_count(void)
 }
 
 #include "bthost_le.inc"
+#include "bta2dp.inc"
 
 /* a failed LE pairing that was still connecting: stop the controller trying */
 static void le_pj_failed(void)

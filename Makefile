@@ -745,6 +745,11 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tqr tests/test_qr.c && \
 	  python3 tools/run_suite.py --name test_qr --min 28 -- /tmp/hd_tqr
+	@echo "── test_dctext ────────────────────────────"
+	@echo "  v0.9.20.4: Discord's text -- emoji, formatting, dates, permissions, what is typed"
+	@$(TESTCC) -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tdc tests/test_dctext.c && \
+	  python3 tools/run_suite.py --name test_dctext --min 65 -- /tmp/hd_tdc
 	@echo "── test_mt7902 ────────────────────────────"
 	@echo "  v0.9.15.5-13: the Wi-Fi card, steps 1 to 4 -- against a pretend MT7902, its MCU, the air and a WPA2 router"
 	@$(TESTCC) -m32 -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \

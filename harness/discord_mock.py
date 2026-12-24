@@ -267,6 +267,7 @@ async def _gw(ws):
                          "resume_gateway_url": ("wss" if _tls_ctx() else "ws") + "://10.0.2.2:8767", "guilds": [],
                          "presences": [{"user": {"id": "6"}, "status": "online"},
                                        {"user": {"id": "7"}, "status": "idle"}]}
+                ready.update(GW.get("ready", {}))          # harness/discord_mock2.py: read marks, voice, mutes
                 await ws.send(json.dumps(_gw_ev("READY", ready)))
                 if not GW["script"]:
                     GW["script"] = True; asyncio.ensure_future(_gw_script())

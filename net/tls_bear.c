@@ -28,7 +28,7 @@
 
 extern void net_poll(void);
 
-#define TLSB_SLOTS 5
+#define TLSB_SLOTS 7   /* v0.9.20.4: Discord alone may hold three (live, a request, a picture) */
 typedef struct {
     br_ssl_client_context  sc;
     br_x509_minimal_context xc;
@@ -37,7 +37,7 @@ typedef struct {
     int                    fd;            /* -1: free */
     uint32_t               timeout_ms;
 } tlsb_slot_t;
-static tlsb_slot_t g_s[TLSB_SLOTS] = { { .fd = -1 }, { .fd = -1 }, { .fd = -1 }, { .fd = -1 }, { .fd = -1 } };
+static tlsb_slot_t g_s[TLSB_SLOTS] = { { .fd = -1 }, { .fd = -1 }, { .fd = -1 }, { .fd = -1 }, { .fd = -1 }, { .fd = -1 }, { .fd = -1 } };
 /* BearSSL's last error, or ours. v0.9.20.2: one per task -- a download in
    the background must not hand its error to the app in front. */
 extern int task_current(void) __attribute__((weak));

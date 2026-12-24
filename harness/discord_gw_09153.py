@@ -34,7 +34,7 @@ os.environ.setdefault("GW_STEP_S", "4")
 os.environ.setdefault("GW_START_S", "10")
 import qemu as Q                                        # noqa: E402
 import px_mouse as PM                                   # noqa: E402
-from mouse_apps import boot_to_shell                    # noqa: E402
+import px_abs as PA                                     # noqa: E402
 import windows_099 as W9                                # noqa: E402
 import discord_mock as DM                               # noqa: E402
 
@@ -76,26 +76,11 @@ def main():
     with Q.Qemu(iso=ISO, mem=512, extra=["-device", "qemu-xhci,id=xhci",
                                          "-device", "usb-mouse,bus=xhci.0",
                                          "-nic", "user,model=e1000"]) as q:
-        boot_to_shell(q)
-        orig = q.line
-        q.line = lambda s, settle=0.09, pause=0.35: orig(s, settle=settle, pause=pause)
-        q.line("resolution %dx%d" % (COLS, ROWS)); time.sleep(1.5)
-        q.key("ret"); time.sleep(0.5)
-        q.set_grid(COLS, ROWS)
-        q.line("ifconfig dhcp"); time.sleep(4)
-        q.line("echo token=usertoken > /DISCORD.CFG"); time.sleep(1)
-        q.line("echo kind=user >> /DISCORD.CFG"); time.sleep(1)
-        q.line("echo guild=100 >> /DISCORD.CFG"); time.sleep(1)
-        q.line("echo channel=12 >> /DISCORD.CFG"); time.sleep(1)
         sec = "s" if os.environ.get("MOCK_TLS") else ""
-        q.line("echo api=http%s://10.0.2.2:8765/api/v10 >> /DISCORD.CFG" % sec); time.sleep(1)
-        q.line("echo gw=ws%s://10.0.2.2:8767/ >> /DISCORD.CFG" % sec); time.sleep(1)
-        q.line("echo cdn=http%s://10.0.2.2:8765 >> /DISCORD.CFG" % sec); time.sleep(1)
-        q.line("cat /DISCORD.CFG"); time.sleep(1.5)
-        print(q.screen(COLS, ROWS)[-900:])
-        q.line("exit"); time.sleep(4.0)
-        W9.sign_in(q); time.sleep(3.0)
-
+        PA.desk(q, COLS, ROWS, ["echo %s >> /DISCORD.CFG" % l for l in
+                                ["token=usertoken", "kind=user", "guild=100", "channel=12",
+                                 "api=http%s://10.0.2.2:8765/api/v10" % sec, "gw=ws%s://10.0.2.2:8767/" % sec,
+                                 "cdn=http%s://10.0.2.2:8765" % sec]])
         W9.open_app(q, "discord", settle=3.0)
         t_open = time.time()
         # REST sign-in, then the gateway
@@ -151,7 +136,7 @@ def main():
         f = W9.frame(PM.shot(q))
         if f:
             fp = 16
-            PM.to(q, f[0] + 8 + fp // 2 + 20, f[3] + 8 + fp // 2 + 20); PM.click(q); time.sleep(4)
+            PA.to(q, f[0] + 8 + fp // 2 + 20, f[3] + 8 + fp // 2 + 20); PM.click(q); time.sleep(4)
         keep(q, "8-home")
         print("  (window frame: %s; %.0f s since open)" % (f, time.time() - t_open))
 

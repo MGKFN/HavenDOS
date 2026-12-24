@@ -30,6 +30,7 @@ TS_WEAK int  task_current(void){ return 0; }
 TS_WEAK int  task_front(void){ return 0; }
 TS_WEAK int  task_is_front(void){ return 1; }
 TS_WEAK void task_set_policy(int p){ (void)p; }
+TS_WEAK int  task_policy(void){ return 0; }
 TS_WEAK void task_set_name(const char *n){ (void)n; }
 TS_WEAK void task_set_cleanup(void (*f)(void)){ (void)f; }
 TS_WEAK int  task_count(void){ return 1; }

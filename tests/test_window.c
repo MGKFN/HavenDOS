@@ -18,7 +18,9 @@ int task_ready(void){ return 1; }
 int task_state(int s){ (void)s; return 0; }
 const char *task_name(int s){ (void)s; return ""; }
 int task_set_front(int s){ (void)s; return 0; }
-int task_wait_front(void){ return 0; }
+static int g_waits, g_policy = TP_PAUSE;
+int task_wait_front(void){ g_waits++; return 0; }
+int task_policy(void){ return g_policy; }
 /* v0.9.6.6: a screen with a grid that can change, so full screen's
    grow (80x25 at a bigger cell) and its way back can be followed cell
    by cell. 128x48 is the HP. */
@@ -253,6 +255,14 @@ int main(void)
         }
         ck("every layout fills the screen, no two of its places overlapping", cover == 6, cover);
     }
+    /* v0.9.20.4: a click on another window. The one that is left waits
+       there, but not one that runs behind (Discord stood still) */
+    g_waits = 0; g_policy = TP_PAUSE; wm_bring(1);
+    ck("left with the mouse, an app waits", g_waits == 1, g_waits);
+    g_waits = 0; g_policy = TP_RUN; wm_bring(1);
+    ck("... and one that runs behind goes on", g_waits == 0, g_waits);
+    g_policy = TP_PAUSE;
+
     printf("%d/%d passed\n", total - fails, total);
     return fails ? 1 : 0;
 }

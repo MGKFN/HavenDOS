@@ -687,7 +687,7 @@ static void bring(int slot)
 {
     ptr_hide();
     chrome_leave_front();
-    if(task_set_front(slot) == 0) task_wait_front();
+    if(task_set_front(slot) == 0 && task_policy() != TP_RUN) task_wait_front();
 }
 
 static int wm_hook(ch_task_t *t, int key);
@@ -809,11 +809,14 @@ void wm_pointer_update(void)
 }
 
 
+/* v0.9.20.4: the task that is left waits here -- unless it is one that runs
+   behind another (TP_RUN: Discord, a song, a timer). Those stood still when
+   left with the mouse, and went on only when left with Alt+Tab. */
 static void wm_bring(int slot)
 {
     if(slot == task_current()) return;
     chrome_leave_front();
-    if(task_set_front(slot) == 0) task_wait_front();
+    if(task_set_front(slot) == 0 && task_policy() != TP_RUN) task_wait_front();
 }
 
 /* v0.9.9: the content rectangle a window shows right now, whatever its

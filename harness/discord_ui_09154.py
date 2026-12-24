@@ -29,7 +29,8 @@ os.environ.setdefault("GW_START_S", "9999")         # no scripted chatter here
 os.environ.setdefault("GW_RECONNECT", "0")
 import qemu as Q                                    # noqa: E402
 import px_mouse as PM                               # noqa: E402
-from mouse_apps import boot_to_shell, ev            # noqa: E402
+from mouse_apps import ev                           # noqa: E402
+import px_abs as PA                                 # noqa: E402
 import windows_099 as W9                            # noqa: E402
 import discord_mock as DM                           # noqa: E402
 
@@ -80,19 +81,10 @@ def main():
     with Q.Qemu(iso=ISO, mem=512, extra=["-device", "qemu-xhci,id=xhci",
                                          "-device", "usb-mouse,bus=xhci.0",
                                          "-nic", "user,model=e1000"]) as q:
-        boot_to_shell(q)
-        orig = q.line
-        q.line = lambda s, settle=0.09, pause=0.35: orig(s, settle=settle, pause=pause)
-        q.line("resolution %dx%d" % (COLS, ROWS)); time.sleep(1.5)
-        q.key("ret"); time.sleep(0.5)
-        q.set_grid(COLS, ROWS)
-        q.line("ifconfig dhcp"); time.sleep(4)
-        for l in ["token=usertoken", "kind=user", "guild=100", "channel=12",
-                  "api=http%s://10.0.2.2:8765/api/v10" % sec, "gw=ws%s://10.0.2.2:8767/" % sec,
-                  "ra=ws%s://10.0.2.2:8766/" % sec, "cdn=http%s://10.0.2.2:8765" % sec]:
-            q.line("echo %s >> /DISCORD.CFG" % l); time.sleep(0.9)
-        q.line("exit"); time.sleep(4.0)
-        W9.sign_in(q); time.sleep(3.0)
+        PA.desk(q, COLS, ROWS, ["echo %s >> /DISCORD.CFG" % l for l in
+                                ["token=usertoken", "kind=user", "guild=100", "channel=12",
+                                 "api=http%s://10.0.2.2:8765/api/v10" % sec, "gw=ws%s://10.0.2.2:8767/" % sec,
+                                 "ra=ws%s://10.0.2.2:8766/" % sec, "cdn=http%s://10.0.2.2:8765" % sec]])
         W9.open_app(q, "discord", settle=3.0)
         for _ in range(60):
             if any("IDENTIFY" in l for l in log()):
@@ -119,7 +111,7 @@ def main():
         print("  (window content at %d,%d, %d px high)" % (cx, cy, ch))
 
         # 2. the rail
-        PM.to(q, cx + 2 * FP, cy + ch // 2)
+        PA.to(q, cx + 2 * FP, cy + ch // 2)
         wheel(q, True, 16)
         time.sleep(20)
         keep(q, "2-rail-scrolled")
@@ -131,11 +123,11 @@ def main():
         wheel(q, False, 30)
 
         # 3. the channel list: scroll to the bottom, click the last row
-        PM.to(q, cx + 4 * FP + 7 * FP, cy + ch // 2)
+        PA.to(q, cx + 4 * FP + 7 * FP, cy + ch // 2)
         wheel(q, True, 12)
         time.sleep(1)
         before = len([l for l in log() if "'GET'" in l and "/messages" in l])
-        PM.to(q, cx + 4 * FP + 6 * FP, cy + ch - (3 * FP + FP // 2) - FP - 4)
+        PA.to(q, cx + 4 * FP + 6 * FP, cy + ch - (3 * FP + FP // 2) - FP - 4)
         PM.click(q, settle=4)
         keep(q, "3-channels-scrolled")
         gets = [l for l in log() if "'GET'" in l and "/messages" in l][before:]
@@ -144,11 +136,12 @@ def main():
               late, gets)
 
         # 4. the profile panel: Idle
-        PM.to(q, cx + 4 * FP + 5 * FP, cy + ch - (3 * FP + FP // 2) // 2)
+        PA.to(q, cx + 4 * FP + 5 * FP, cy + ch - (3 * FP + FP // 2) // 2)
         PM.click(q, settle=1.5)
         keep(q, "4-profile-menu")
         check("the menu did not open under the pointer (nothing chosen by the click)",
               not any("auth/logout" in l for l in log()))
+        q.key("down"); time.sleep(0.4)                   # v0.9.20.4: past "Set a custom status..."
         q.key("down"); time.sleep(0.4); q.key("ret"); time.sleep(2)
         keep(q, "5-idle")
         check("Idle went to Discord over the gateway (op 3)",
@@ -156,7 +149,7 @@ def main():
 
         # 5. Log out
         PM.click(q, settle=1.5)
-        for _ in range(5):
+        for _ in range(6):
             q.key("down"); time.sleep(0.3)
         q.key("ret"); time.sleep(1.5)
         keep(q, "6-logout-ask")

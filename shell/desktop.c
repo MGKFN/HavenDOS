@@ -270,7 +270,7 @@ static appreg_t appreg[]={
     {"code",      "Haven Code",       "Hc", app_hcode,          CAT_APPS, 1},
     /* v0.9.10: MicroPython's prompt in a window (the `python` command) */
     {"python",    "Python",           "Py", app_python,         CAT_APPS, 1},
-    {"discord",   "Discord",          "Dc", app_discord,        CAT_APPS, 1},   /* v0.9.15.1 */
+    {"discord",   "Discord",          "Dc", app_discord,        CAT_APPS, 1, TK_RUN},   /* v0.9.15.1; TK_RUN since 0.9.20.4: its messages arrive while something else is in front */
 
     /* ---- System ----------------------------------------------- */
     /* v0.9.5: one app where there were four (System Info, Info+,

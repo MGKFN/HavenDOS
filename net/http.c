@@ -152,6 +152,7 @@ static int parse_url(const char *url, parsed_url_t *out)
 }
 
 /* ── Send HTTP GET request ──────────────────────────────────────── */
+volatile uint32_t http_body_sent;           /* of the last body sent, for a progress line */
 static int send_request(int fd, const char *host, const char *path)
 {
     /* v0.7.5: 640 bytes with explicit bounds.  The old 512-byte buffer had
@@ -465,7 +466,15 @@ static int open_request_m(const parsed_url_t *pu, const char *method, const char
         int r1 = pu->is_https ? tlsb_send(fd,(const uint8_t*)req,(uint32_t)len) : tcp_send(fd, req, (uint16_t)len);
         int r2 = 0;
         if(r1 >= 0 && body && blen > 0){
-            if(pu->is_https) r2 = tlsb_send(fd,(const uint8_t*)body,(uint32_t)blen);
+            /* v0.9.20.4: in pieces, so that a file on its way up lets the
+               others have a turn and can say how far it is */
+            http_body_sent = 0;
+            if(pu->is_https) for(int off = 0; off < blen && r2 >= 0; ){
+                int n = blen - off > 16384 ? 16384 : blen - off;
+                r2 = tlsb_send(fd,(const uint8_t*)body + off,(uint32_t)n);
+                off += n; http_body_sent = (uint32_t)off;
+                if(bg_breathe) bg_breathe();
+            }
             else for(int off = 0; off < blen && r2 >= 0; off += 1400)
                 r2 = tcp_send(fd, body + off, (uint16_t)(blen - off > 1400 ? 1400 : blen - off));
         }

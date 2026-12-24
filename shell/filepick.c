@@ -32,7 +32,8 @@ extern uint32_t get_ticks(void);
 
 typedef struct { char name[FP_NAME]; uint32_t size; int dir; } ent_t;
 /* one window at a time asks; its list is made when it opens */
-static struct { ent_t *e; int n, busy; const char *exts; } g;
+int fp_open;                                       /* the window is up; the test harnesses look here */
+static struct { ent_t *e; int n; const char *exts; } g;
 
 static char up(char c){ return c >= 'a' && c <= 'z' ? (char)(c - 32) : c; }
 static int cmp(const char *a, const char *b)
@@ -120,10 +121,10 @@ int file_pick(int save, const char *title, const char *exts, char *path, int cap
     int was = px_canvas_active(), r = -1, reload = 1, sel = -1, top = 0, focus = save, has_usb = 0, press = 0;
     uint32_t looked = 0;
     const char *msg = "";
-    if (g.busy || cap < 8) return 0;
+    if (fp_open || cap < 8) return 0;
     if (!was && !pxui_begin()) return 0;
     if (!(g.e = (ent_t *)kmalloc(sizeof(ent_t) * FP_MAX))) { if (!was) pxui_end(); return 0; }
-    g.busy = 1; g.exts = exts;
+    fp_open = 1; g.exts = exts;
 
     dir[0] = 0;
     if ((int)strlen(path) < FP_DIR) strcpy(dir, path);
@@ -290,7 +291,7 @@ int file_pick(int save, const char *title, const char *exts, char *path, int cap
         if (r < 0) pxui_wait_max(&in, 2100);         /* a stick plugged in now shows up */
     }
     if (r == 1) { strcpy(path, full); strcpy(last, dir); }
-    kfree(g.e); g.e = 0; g.busy = 0;
+    kfree(g.e); g.e = 0; fp_open = 0;
     if (!was) pxui_end();
     return r == 1;
 }

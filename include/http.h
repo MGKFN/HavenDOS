@@ -49,6 +49,7 @@ int http_request(const char *method, const char *url, const char *headers,
                  const char *body, int blen, http_resp_t *resp);
 /* the response headers of the last http_request(), as received */
 const char *http_last_headers(void);
+extern volatile uint32_t http_body_sent;    /* v0.9.20.4: bytes of the last request's body that are out */
 
 /* Human-readable text for a negative http_get() return value. */
 const char *http_strerror(int err);

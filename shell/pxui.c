@@ -26,6 +26,8 @@
 #include "../include/string.h"
 
 extern int  task_current(void);
+extern int  task_ready(void) __attribute__((weak));
+extern int  task_front(void) __attribute__((weak));
 extern int  keyboard_getchar(void);
 extern void mouse_get_px(int *x, int *y);
 extern int  mouse_buttons_raw(void);
@@ -102,23 +104,27 @@ extern void mouse_press_px(int *x, int *y);
 /* v0.9.20.3: one for each task. An app at work behind the one in front
    polls too, and with one state for all it saw the button come up first:
    the app in front never heard of it, and its button did nothing. */
-static struct { int was_down, was_right, last_mx, last_my, again, redraw; uint32_t last_poll, seen, down_seq; } g_p[8];
+static struct { int was_down, was_right, last_mx, last_my, again, redraw, wheel; uint32_t last_poll, seen, down_seq; } g_p[8];
 static int slot_here(void);
 extern void mouse_take_left(int *down, int *edge, uint32_t *seq, uint32_t *dbl);
-static int g_take_wheel;
-void pxui_take_wheel(int on){ g_take_wheel = on; }
+/* v0.9.20.4: for each task too. An app that goes on behind the front (Discord)
+   must not eat the wheel of the one in front, nor lose its own when that one
+   closes. And while it is taken, the layer in keyboard_getchar() leaves it
+   alone: a notch between the two reads came out as the Up key. */
+void pxui_take_wheel(int on){ g_p[slot_here()].wheel = on; }
 void pxui_poll(pxui_in_t *in)
 {
     int sx, sy, x, y, w, h, s, part, me = slot_here();
     memset(in, 0, sizeof *in);
-    if (g_take_wheel) { extern int mouse_get_wheel(void); in->wheel = mouse_get_wheel(); }
+    if (g_p[me].wheel && (!task_ready || !task_ready() || !task_front || task_front() == task_current())) { extern int mouse_get_wheel(void); in->wheel = mouse_get_wheel(); }
     /* v0.9.20.3: the layer that makes keys out of clicks for the text apps
        (shell/uimouse.c) runs inside keyboard_getchar() and took every press
        before it got here. It only showed in an app that draws slowly: a
        click that was over before the next look was gone. */
     {
         int um = um_mode();
-        if (um & (UM_ZONES | UM_HINTS | UM_RIGHT)) um_set_mode(um & ~(UM_ZONES | UM_HINTS | UM_RIGHT));
+        int off = UM_ZONES | UM_HINTS | UM_RIGHT | (g_p[me].wheel ? UM_WHEEL : 0);
+        if (um & off) um_set_mode(um & ~off);
         in->key = keyboard_getchar();
         um_set_mode(um);
     }
@@ -455,7 +461,7 @@ static int pxui_menu_(int x, int y, const char *const *items, int n)
     if (y + h > g_h) y = g_h - h - 2;
     if (x < 0) x = 0;
     if (y < 0) y = 0;
-    int sel = 0, first = 1;
+    int sel = 0, first = 1, ox = -1, oy = -1;
     pxui_in_t in;
     for (;;) {
         prect_t box = { x, y, w, h };
@@ -480,8 +486,12 @@ static int pxui_menu_(int x, int y, const char *const *items, int n)
         if (in.key == KEY_UP && sel > 0) sel--;
         if (in.key == KEY_DOWN && sel < n - 1) sel++;
         if (in.key == '\n' || in.key == '\r') return sel;
-        if (in.in && in.mx >= x && in.mx < x + w && in.my >= y + 4 && in.my < y + 4 + n * lh)
+        /* v0.9.20.4: the pointer chooses when it moves. A resting one took
+           the choice back after every arrow key. */
+        if (in.key < 0 && in.in && (in.mx != ox || in.my != oy) &&
+            in.mx >= x && in.mx < x + w && in.my >= y + 4 && in.my < y + 4 + n * lh)
             sel = (in.my - y - 4) / lh;
+        ox = in.mx; oy = in.my;
         if (in.released) {
             if (in.in && in.mx >= x && in.mx < x + w && in.my >= y && in.my < y + h) return sel;
             return -1;

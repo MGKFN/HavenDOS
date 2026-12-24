@@ -86,6 +86,7 @@ def tour(q, g):
                 return i
         return -1
     home = g.front()
+    im = g.shot(); bar = {p: im.getpixel(p) for p in ((700, 745), (900, 745), (900, 790))}
     q.line("app open tour3d"); time.sleep(5)
     q.key("f"); time.sleep(5)
     for k in "231":                                   # each place is made once
@@ -103,7 +104,13 @@ def tour(q, g):
         if which() != to:
             lost.append((now, to))
     check("3D Tour: 8 short clicks, all of them arrive", not lost, lost)
-    q.key("f"); time.sleep(4)
+    q.key("f"); t0 = time.time(); time.sleep(1)
+    while time.time() - t0 < 30:                      # a window again: the taskbar is back.
+        im = g.shot()                                 # On 32-bit one frame can take five seconds here.
+        if all(im.getpixel(p) == bar[p] for p in bar):
+            break
+        time.sleep(0.3)
+    time.sleep(1)
     g.click(1032, 80); time.sleep(4)                  # its X, once it is a window again
     check("a click on its X closes it", g.front() == home, g.front())
 

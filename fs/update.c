@@ -539,6 +539,8 @@ static void cmd_update_inner(void) {
         }
     } else if (strcmp(g_iso_version, "unknown") != 0) {
         int cmp = ver_cmp(g_iso_version, HAVENDOS_VERSION);
+        /* a Beta's own number, now released on a more stable channel */
+        if (cmp == 0 && man.channel > HAVENDOS_CHANNEL_ID) cmp = 1;
         if (cmp == 0) {
             UC_WARN;
             vga_puts("  Same version already installed.\n\n");
@@ -945,6 +947,9 @@ int upd_check(upd_check_t *out)
            (32-bit <-> 64-bit) is a change worth taking, not "up to date"
            -- it is how `update arch` switches. */
         if (out->cmp == 0 && (man.arch == 64) != (HAVENDOS_ARCH_BITS == 64))
+            out->cmp = 1;
+        /* 24 Dec 2026: so is a Beta's own number on a more stable channel */
+        if (out->cmp == 0 && man.channel > HAVENDOS_CHANNEL_ID)
             out->cmp = 1;
         out->channel_ok = ver_channel_accepts(ver_subscription(), man.channel);
         {

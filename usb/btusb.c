@@ -866,7 +866,7 @@ static int bt_fetch(bt_line_fn line)
     if (!b) { line("Not enough memory."); return -1; }
     vfs_mkdir("/FIRMWARE");
     static char url[200];
-    klog_snprintf(url, sizeof url, "https://github.com/MGKFN/HavenDOS/releases/download/v%s/%s", HAVENDOS_VER_NUM, BT_FW_NAME);
+    klog_snprintf(url, sizeof url, "https://github.com/MGKFN/HavenDOS/releases/download/v%s%s/%s", HAVENDOS_VER_NUM, HAVENDOS_CHANNEL_ID < 50 ? "%2Bbeta" : "", BT_FW_NAME);
     SAY("Downloading %s ...", BT_FW_NAME);
     http_resp_t r; memset(&r, 0, sizeof r);
     r.body = b; r.body_max = BT_FW_MAX; r.follow_redirect = 1;

@@ -2437,7 +2437,7 @@ int mt7902_fetch(line_fn line)
             kfree(b); continue;
         }
         static char url[200];
-        klog_snprintf(url, sizeof url, "https://github.com/MGKFN/HavenDOS/releases/download/v%s/%s", HAVENDOS_VER_NUM, FW_NAME[i]);
+        klog_snprintf(url, sizeof url, "https://github.com/MGKFN/HavenDOS/releases/download/v%s%s/%s", HAVENDOS_VER_NUM, HAVENDOS_CHANNEL_ID < 50 ? "%2Bbeta" : "", FW_NAME[i]);
         SAY("Downloading %s ...", FW_NAME[i]);
         http_resp_t r; memset(&r, 0, sizeof r);
         r.body = b; r.body_max = FW_MAX[i]; r.follow_redirect = 1;

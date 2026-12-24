@@ -5,13 +5,19 @@ v0.9.7, THS-RM-1004 sections 9-11. One place decides, for the Release
 workflow, the bundle and the manifest:
 
     the 0.9.x line (PRODUCT 0)        HavenDOS 1 on (PRODUCT >= 1)
-    tag    v0.9.7                     27100.1000
+    tag    v0.9.21                    27100.1000
+           v0.9.21+beta below Stable
     iso    HavenDOS-0.9.7.iso         HavenDOS-1-27H1.iso
     title  HavenDOS 0.9.7             HavenDOS 1, version 27H1 (OS Build 27100.1000)
     pre    yes (CH20 Beta)            yes below CH50 Stable; no on Stable
 
 From 0.9.7 every release below Stable is a GitHub PRE-release, so
 "latest" on GitHub is only ever a Stable release (RM-1004 s.10).
+
+24 Dec 2026: "+beta" on every tag of the 0.9.x line below Stable. HavenDOS
+up to 0.9.20.3 skips a tag with a plus in it, so its updater keeps finding
+the Stable releases beside a Beta (fs/update_net.c). The 64-bit release of
+the same source is tagged TAG64.
 
     python3 tools/release_names.py [include/version.h]       # shell assignments
     python3 tools/release_names.py --json [include/version.h]
@@ -53,8 +59,11 @@ def names(f):
     if ch not in CHANNELS:
         sys.exit("release_names: HAVENDOS_CHANNEL_ID %d is not a channel" % ch)
     if f["product"] < 1:
-        return dict(ver=f["ver"], tag="v" + f["ver"], iso="HavenDOS-%s.iso" % f["ver"],
-                    title="HavenDOS %s" % f["ver"], prerelease=ch < 50,
+        num = f["ver"] + ("+beta" if ch < 50 else "")
+        return dict(ver=f["ver"], tag="v" + num, tag64="x64-" + num,
+                    iso="HavenDOS-%s.iso" % f["ver"],
+                    title="HavenDOS %s%s" % (f["ver"], "" if ch == 50 else " " + CHANNELS[ch]),
+                    prerelease=ch < 50,
                     channel=ch, channel_name=CHANNELS[ch])
     bn = "%d.%04d" % (f["build"], f["revision"])
     if f["ver"] != bn:
@@ -64,7 +73,7 @@ def names(f):
         sys.exit("release_names: RELEASE %r is not YYH1 or YYH2" % f["release"])
     title = "HavenDOS %d, version %s (OS Build %s%s)" % (
         f["product"], f["release"], bn, "" if ch == 50 else ", " + CHANNELS[ch])
-    return dict(ver=f["ver"], tag=bn, iso="HavenDOS-%d-%s.iso" % (f["product"], f["release"]),
+    return dict(ver=f["ver"], tag=bn, tag64="x64-" + bn, iso="HavenDOS-%d-%s.iso" % (f["product"], f["release"]),
                 title=title, prerelease=ch < 50, channel=ch, channel_name=CHANNELS[ch])
 
 
@@ -79,7 +88,11 @@ def selftest():
 
     v097 = '#define HAVENDOS_VER_NUM    "0.9.7"\n#define HAVENDOS_PRODUCT 0\n#define HAVENDOS_CHANNEL_ID 20\n'
     n = names(fields(v097))
-    eq("0.9.7: tag v0.9.7", n["tag"], "v0.9.7")
+    eq("0.9.7 Beta: tag v0.9.7+beta", n["tag"], "v0.9.7+beta")
+    eq("  ... and x64-0.9.7+beta", n["tag64"], "x64-0.9.7+beta")
+    s = names(fields(v097.replace("CHANNEL_ID 20", "CHANNEL_ID 50")))
+    eq("0.9.7 Stable: tag v0.9.7", s["tag"], "v0.9.7")
+    eq("  ... and x64-0.9.7", s["tag64"], "x64-0.9.7")
     eq("0.9.7: ISO HavenDOS-0.9.7.iso", n["iso"], "HavenDOS-0.9.7.iso")
     eq("0.9.7: a pre-release (Beta)", n["prerelease"], True)
     hd1 = ('#define HAVENDOS_VER_NUM "27100.1000"\n#define HAVENDOS_PRODUCT 1\n'

@@ -612,6 +612,12 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -o /tmp/hd_tupd tests/test_update.c fs/gpt.c fs/exfat.c \
 	           && \
 	  python3 tools/run_suite.py --name test_update --min 176 -- /tmp/hd_tupd
+	@echo "── test_updnet ────────────────────────────"
+	@echo "  which GitHub release an updater takes: channel, architecture"
+	@$(TESTCC) -fno-builtin -Iinclude -Itests \
+	           -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tupdn tests/test_updnet.c && \
+	  python3 tools/run_suite.py --name test_updnet --min 20 -- /tmp/hd_tupdn
 	@echo "── test_fat32 ─────────────────────────────"
 	@echo "  FAT32 against an image made by mkfs.vfat -- the ESP an install needs"
 	@$(TESTCC) -Iinclude -Itests -Wno-builtin-declaration-mismatch \

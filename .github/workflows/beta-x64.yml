@@ -46,7 +46,9 @@ jobs:
         run: |
           ver=$(sed -n 's/^#define[[:space:]]\+HAVENDOS_VER_NUM[[:space:]]\+"\([^"]*\)".*/\1/p' include/version.h)
           [ -n "$ver" ] || { echo "::error::no HAVENDOS_VER_NUM in include/version.h"; exit 1; }
-          tag="x64-$ver"
+          eval "$(python3 tools/release_names.py include/version.h)"
+          tag="$TAG64"
+          { echo "tag32=$TAG"; echo "title=$TITLE"; echo "pre=$PRERELEASE"; } >> "$GITHUB_OUTPUT"
           echo "ver=$ver" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           if gh release view "$tag" >/dev/null 2>&1; then echo "exists=1" >> "$GITHUB_OUTPUT"; else echo "exists=0" >> "$GITHUB_OUTPUT"; fi
@@ -97,6 +99,8 @@ jobs:
         run: |
           ver="${{ steps.v.outputs.ver }}"
           tag="${{ steps.v.outputs.tag }}"
+          tag32="${{ steps.v.outputs.tag32 }}"
+          pre="${{ steps.v.outputs.pre }}"      # true below Stable
           iso="HavenDOS-$ver-x64.iso"
           mkdir -p dist64
           cp -f build64/isodir/update.inf dist64/update.inf
@@ -107,7 +111,7 @@ jobs:
           notes=$(mktemp)
           {
             echo "**HavenDOS $ver for 64-bit processors -- the files the updater downloads.**"
-            echo "To install or boot HavenDOS, use the ISO of [v$ver](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$ver): it holds both kernels and starts the 64-bit one on a 64-bit PC."
+            echo "To install or boot HavenDOS, use the ISO of [v$ver](https://github.com/$GITHUB_REPOSITORY/releases/tag/$tag32): it holds both kernels and starts the 64-bit one on a 64-bit PC."
             echo ""
             echo "| File | For |"
             echo "|---|---|"
@@ -121,9 +125,9 @@ jobs:
           files=("$iso" dist64/update.inf dist64/havendos.elf)
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${files[@]}" --clobber
-            gh release edit "$tag" --notes-file "$notes" --prerelease=false --latest=false
+            gh release edit "$tag" --notes-file "$notes" --prerelease="$pre" --latest=false
           else
-            gh release create "$tag" "${files[@]}" --prerelease=false --latest=false \
-              --title "HavenDOS $ver (64-bit)" --notes-file "$notes" --target "$GITHUB_SHA"
+            gh release create "$tag" "${files[@]}" --prerelease="$pre" --latest=false \
+              --title "${{ steps.v.outputs.title }} (64-bit)" --notes-file "$notes" --target "$GITHUB_SHA"
           fi
           gh release view "$tag" --json url,isPrerelease,assets --jq '.url, .isPrerelease, (.assets[] | "  \(.name)  \(.size)")'

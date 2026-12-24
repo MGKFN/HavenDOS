@@ -1,9 +1,95 @@
 # HavenDOS — handoff, 24 December 2026
 
-Current release: **v0.9.20.3** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.20.4** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.20.3 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.20.4 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
+
+## v0.9.20.4, ClassiCube, faster 3D, Betas (24 Dec 2026)
+
+- apps/cube: ClassiCube (BSD-3, state of 22 Dec 2026) on the built-in 3D.
+  Ours are src/src/haven/ (Platform, Window, Audio) and the PLAT_HAVENDOS
+  block in Core.h; other edits are marked HAVENDOS. No launcher, network,
+  music or plugins. The art and sounds are ours: src/art/make_art.py makes
+  default.zip and sounds.zip. ClassiCube's own cc_textures.zip and
+  cc_audio.zip are NOT used: where they come from is not clear.
+- Files in it: map-*.cw, tex-*.zip, shot-*.png in the app's DATA; a document
+  picked or opened on the computer is '/' + its path. The world is kept in
+  map-last.cw when the game closes.
+- kernel/gl.c quick_draw(): triangles and squares from float arrays without
+  light. test_gl's t_quick() holds it to the long way, pixel by pixel.
+- Table 3 (HAVEN_ABI 3): hv_buttons(). An app that asks for an arrow gives a
+  taken mouse back (shell/appptr.c).
+- Betas: a version whose channel is below Stable is tagged v0.9.21+beta and
+  x64-0.9.21+beta, a pre-release, never Latest. Updaters up to 0.9.20.3
+  skip a tag with a + in it. From 0.9.20.4 Stable systems ask GitHub for
+  /releases/latest; Beta ones take the highest in the list, and a Stable
+  release with the Beta's own number counts as newer. Beta no longer means
+  64-bit. tests/test_updnet.c, tools/release_names.py --selftest.
+- Test: harness/cube_09204.py on 32 and 64-bit. NOT on a real machine.
+
+## v0.9.20.4, Discord (24 Dec 2026)
+
+- shell/discord.c (state, queue, REST, gateway) and shell/discord_ui.inc (all
+  drawing, the emoji window, profile, picture viewer, side panel). Text goes
+  through shell/dctext.c (markdown, mentions, emoji), tests/test_dctext.c.
+- include/emoji_data.h: 1,906 pictures of 32 px from Twemoji (CC-BY 4.0, named
+  in the README), made by tools/make_emoji.py.
+- Network: quick requests go through a background queue (BG_CHAT, BG_CHATPIC
+  in include/bgjob.h); http_body_sent gives "Sending ... %".
+- Its own messages at the bottom are say(): toasts are drawn in text cells and
+  do not show in a pixel window.
+- Background: Discord sets TP_RUN once signed in. wm_bring() in shell/chrome.c
+  made EVERY app wait that was left with the mouse; now only TP_PAUSE ones.
+  So the Stopwatch, a Terminal command and app installs go on too. Other apps
+  and games stay TP_PAUSE and wait as before.
+- shell/pxui.c: the wheel is kept per task and is no longer also KEY_UP; a
+  menu follows the pointer only when it moves.
+- NOT there: voice and video (no microphone, no Opus, and Discord wants its
+  DAVE encryption), voting, slash commands, GIF search, moving pictures, new
+  forum posts, friends by name (captcha), server settings, links (copied).
+- Tests: harness/discord_09204.py against harness/discord_mock2.py,
+  discord_gw_09153.py, discord_ui_09154.py (px_abs.py: the demo desktop and an
+  absolute pointer). NOT run against discord.com, nor on a real machine.
+
+## v0.9.20.4, Bluetooth headphones (24 Dec 2026)
+
+- A2DP source in usb/bta2dp.inc (included by usb/bthost.c): AVDTP on PSM
+  0x19 both ways (we DISCOVER, GET_CAPABILITIES, SET_CONFIGURATION, OPEN,
+  open the media channel, START; headphones that call us get answers as
+  seid 1, an SBC source). SBC 48 kHz, joint stereo if offered, 16 blocks,
+  8 subbands, loudness, bitpool min(53, theirs). RTP packets of as many
+  119-byte frames as fit min(their MTU, ACL size) -- 5 at MTU 672.
+- usb/sbc.c + include/sbc.h: the SBC encoder (float, Taylor cosine, no libm).
+  tests/test_sbc.c decodes its output with ffmpeg: 63 dB on a tone.
+- The headphones are a mixer output ("Bluetooth: <name>", irq_feed 0): the
+  read position moves by the clock in bthost_tick, 40 ms ahead; registered
+  on START, unregistered on SUSPEND/CLOSE/disconnect (back to the speakers).
+  Another output picked meanwhile: silence is sent.
+- Pairing: BTK_AUDIO (3), Just Works. bt_pair_found returns -4 only for
+  LE-only audio (LE Audio is not there). Paired headphones that call and do
+  not open AVDTP within 3 s: we open it.
+- NOT here: AVRCP (their buttons, volume), the headset profile (mic), AAC,
+  an SDP record of our own (L2CAP PSM 1 is refused; headphones that insist
+  on reading it will not stream), LE Audio.
+- Tests: test_bthost 151 (simulated AirPods: pairing, streaming, pause,
+  reconnect both ways, MTU 895, a 44.1-only sink). NOT run on the HP yet.
+
+## v0.9.20.4, Ethernet (24 Dec 2026)
+
+- docs/ETHERNET.md lists the chips and what was tested. New: drivers/nic.c,
+  rtl8169.c, vmxnet3.c, virtionet.c, pcnet.c, usb/cdcnet.c; e1000.c and
+  rtl8139.c are rewritten. include/nic.h is what they share.
+- net/netdev.c shows every network device on the bus to every probe.
+  pci_scan_net() and pci_scan_net2() are gone, include/e1000.h and rtl8139.h
+  too. NETDEV_MAX is 8, five of them for cards in the machine.
+- Every wired driver reports its link now, so netdev_preferred() takes the best
+  card WITH a cable, and net/net_tick.c moves the network when a cable moves
+  (netdev_reconsider()). DHCP is asked two seconds after a cable goes in.
+- The old RTL8139 driver damaged about one full frame in six (the ring's end).
+- Tests: harness/ethernet_09204.py (32 and 64), test_rtl8169, test_cdcnet,
+  test_netdev. NOT run on a real machine. I217 to I219, I225/I226 and the
+  Realtek chips are not in QEMU: ask for `save dmesg` from the first PC.
 
 ## v0.9.20.3, ring 3 (23 Dec 2026)
 

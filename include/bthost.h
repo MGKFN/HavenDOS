@@ -14,6 +14,7 @@
 #define BTK_OTHER    0
 #define BTK_MOUSE    1
 #define BTK_KEYBOARD 2
+#define BTK_AUDIO    3        /* headphones, speakers: A2DP (v0.9.20.4) */
 
 /* what usb/btusb.c hands up */
 void bthost_up(void);                         /* the controller has just come up */

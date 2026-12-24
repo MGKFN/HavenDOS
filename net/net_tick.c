@@ -22,7 +22,14 @@
    symptom was `dns: resolution failed`.  That was the whole of it on
    the HP on 26 October.
 
-   ── 2. CARRIER.  This one is real for EXACTLY ONE NIC. ──────────────
+   ── 2. CARRIER. ─────────────────────────────────────────────────────
+
+   v0.9.20.4: every wired driver in the tree answers now (include/nic.h),
+   so what follows is how it was. The client has a second job since: when
+   the card in use loses its cable and another has one, it moves the
+   network there (netdev_reconsider) and asks for an address again.
+
+   ── how it was until then: real for EXACTLY ONE NIC ─────────────────
 
    The scope for this release said the tick would close carrier
    polling.  Checking before building found that the answer depends
@@ -58,6 +65,7 @@ extern int bg_busy(int kind) __attribute__((weak));      /* absent in the host t
 extern int bg_start(int kind, const char *title, int (*fn)(void *arg), void *arg) __attribute__((weak));
 
 extern int  dhcp_request(void);
+extern int  netdev_reconsider(void) __attribute__((weak));      /* absent in the host tests */
 extern int  keyboard_haschar(void);
 
 /* ── DHCP retry ──────────────────────────────────────────────────────
@@ -96,6 +104,16 @@ void net_dhcp_retry_reset(void)
     g_dhcp_tries = 0;
     g_dhcp_done  = 0;
     g_dhcp_next  = kpoll_ticks() + DHCP_BACKOFF_TICKS[0];
+}
+
+/* v0.9.20.4: a cable has just gone in. Ten seconds is what an unanswered
+   question waits, not a new one; two are for the switch at the other end
+   to start passing frames on. */
+#define DHCP_SOON_TICKS 200
+static void net_dhcp_soon(void)
+{
+    net_dhcp_retry_reset();
+    g_dhcp_next = kpoll_ticks() + DHCP_SOON_TICKS;
 }
 
 /* Exposed so `net` can print it rather than the user wondering why
@@ -193,7 +211,15 @@ static void net_carrier_work(void)
            again: an iPhone hotspot switched off and on hands out a
            different subnet, and the one we hold came from the old
            one. */
-        if(up) net_dhcp_retry_reset();
+        if(up) net_dhcp_soon();
+    }
+
+    if(netdev_reconsider && netdev_reconsider()){
+        klog(KLOG_INFO, "net: now using %s, which has a cable", netdev_bus_name(netdev_active()));
+        /* the address belonged to the other card's network. One set by
+           hand stays: that person knows. */
+        if(net_config_source() == NET_CFG_DHCP) net_config_source_set(NET_CFG_FALLBACK);
+        net_dhcp_soon();
     }
 }
 

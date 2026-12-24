@@ -1,6 +1,6 @@
 # HavenDOS architecture
 
-Every system in HavenDOS, each in its own box, as of 0.9.20.3. Arrows point from the system that asks to the system that answers. GitHub draws the diagram below from its Mermaid source.
+Every system in HavenDOS, each in its own box, as of 0.9.20.4. Arrows point from the system that asks to the system that answers. GitHub draws the diagram below from its Mermaid source.
 
 ```mermaid
 flowchart TB
@@ -30,7 +30,7 @@ flowchart TB
         sound["Sound<br/>drivers/hda.c · usb/uaudio.c · kernel/sound.c · mp3.c"]
         storage["Storage<br/>drivers/nvme.c · ahci.c · ata.c · virtio.c · usb/msc.c"]
         fs["Filesystems<br/>fs/vfs.c · fat32.c · exfat.c · iso9660.c"]
-        bt["Bluetooth<br/>usb/btusb.c · bthost.c"]
+        bt["Bluetooth<br/>usb/btusb.c · bthost.c · sbc.c"]
     end
 
     subgraph BUS["Buses"]
@@ -42,7 +42,7 @@ flowchart TB
         netstack["Network stack<br/>net/ arp · ipv4 · tcp · udp · dhcp · dns · http · ws · tls (BearSSL)"]
         wlan["Wi-Fi layer<br/>drivers/wlan.c · shell/wifimgr.c"]
         tether["iPhone tethering<br/>usb/usbmux.c · lockdown.c · pair.c · ethernet.c"]
-        wired["Wired Ethernet<br/>drivers/e1000.c · rtl8139.c"]
+        wired["Wired Ethernet<br/>drivers/nic.c · e1000.c · rtl8169.c · vmxnet3.c<br/>virtionet.c · pcnet.c · rtl8139.c · usb/cdcnet.c"]
         mt["MediaTek MT7902<br/>drivers/mt7902.c"]
         rtk["Realtek RTL8821CU<br/>drivers/rtw8821cu.c"]
     end
@@ -123,7 +123,7 @@ flowchart TB
 | Sound | `drivers/hda.c`, `usb/uaudio.c`, `kernel/sound.c`, `kernel/mp3.c` | HD Audio, USB headsets, mixer, MP3/WAV, CDs | Works on the HP |
 | Storage | `drivers/nvme.c`, `ahci.c`, `ata.c`, `atapi.c`, `virtio.c`, `usb/msc.c`, `fs/blkdev.c`, `fs/gpt.c` | NVMe, SATA, IDE, VirtIO, USB sticks, GPT | Works on the HP |
 | Filesystems | `fs/vfs.c`, `fat12.c`, `fat16.c`, `fat32.c`, `exfat.c`, `iso9660.c`, `ramfs.c` | FAT, exFAT, ISO 9660, `/USB`, `/CD` | Works on the HP |
-| Bluetooth | `usb/btusb.c`, `bthost.c`, `bthost_le.inc` | MT7902 Bluetooth: firmware, scan, pairing with classic and LE mice and keyboards | Scan works on the HP; pairing not tested on it yet |
+| Bluetooth | `usb/btusb.c`, `bthost.c`, `bthost_le.inc`, `bta2dp.inc`, `sbc.c` | MT7902 Bluetooth: firmware, scan, pairing with classic and LE mice and keyboards, sound to headphones | Scan works on the HP; pairing not tested on it yet |
 | PCI Express | `drivers/pci.c`, `pci_bar.c`, `pci_assign.c` | Finds cards, maps their memory | Works on the HP |
 | USB | `usb/xhci_hc.c`, `uhci_hc.c`, `core.c`, `hub.c`, `hotplug.c` | Controllers, hubs, hot-plug | Works on the HP |
 | Network stack | `net/` | Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, HTTP, WebSocket, TLS (BearSSL), X.509 | Works on the HP |
@@ -131,4 +131,4 @@ flowchart TB
 | MediaTek MT7902 | `drivers/mt7902.c`, `firmware/mediatek/` | The HP's Wi-Fi card | Online; drops now and then |
 | Realtek RTL8821CU | `drivers/rtw8821cu.c`, `firmware/realtek/` | USB Wi-Fi stick | Found on the stick; Wi-Fi not tested yet |
 | iPhone tethering | `usb/usbmux.c`, `lockdown.c`, `pair.c`, `ethernet.c` | Internet through an iPhone over USB | Fix in 0.9.18.9 waiting for a test |
-| Wired Ethernet | `drivers/e1000.c`, `rtl8139.c` | Cards for QEMU and older PCs | Works in QEMU |
+| Wired Ethernet | `drivers/nic.c`, `e1000.c`, `rtl8169.c`, `rtl8139.c`, `vmxnet3.c`, `virtionet.c`, `pcnet.c`, `usb/cdcnet.c` | Nearly every wired card and USB adapter ([list](ETHERNET.md)); the network follows the cable | Works in QEMU; Realtek gigabit and newer Intel chips not tested on hardware |

@@ -810,7 +810,7 @@ void wm_pointer_update(void)
 
 
 /* v0.9.20.4: the task that is left waits here -- unless it is one that runs
-   behind another (TP_RUN: Discord, a song, a timer). Those stood still when
+   behind another (TP_RUN: Discord, a counting Stopwatch, a command). Those stood still when
    left with the mouse, and went on only when left with Alt+Tab. */
 static void wm_bring(int slot)
 {

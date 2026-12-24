@@ -481,6 +481,11 @@ static int32_t a_http(const char *url, void *buf, uint32_t cap)
     return st == 200 ? r.body_len : st < 0 ? st : -st;
 }
 static void a_pointer(int32_t shape) { appptr_shape(shape); }
+static int32_t a_buttons(void)                          /* the driver's bits are HV_BTN_'s */
+{
+    extern int mouse_buttons_raw(void);
+    return me()->in.in && task_is_front() ? mouse_buttons_raw() & 7 : 0;
+}
 static void a_log(const char *s) { klog(KLOG_INFO, "app %s: %s", me()->id, s); }
 
 static void __attribute__((noreturn)) a_exit(int32_t code)
@@ -525,6 +530,7 @@ static const haven_abi_t g_abi = {
     a_pointer,
     a_gl,
     a_mods, a_title, a_pick, a_psize, a_pread, a_pwrite, a_opath,
+    a_buttons,
 };
 
 /* ── running one ─────────────────────────────────────────────────── */

@@ -78,7 +78,8 @@ reference: every function is there, with a line about what it does.
 | your own pixels | `hv_canvas()`: 0x00RRGGBB, `w * h` |
 | pictures | `hv_image_load("pic.png")`, `hv_draw()`, `hv_image_scaled()` |
 | keys held down, and let go | `hv_key_event()` with `HV_SC_...` codes |
-| the mouse to look around with | `hv_mouse_motion()`: how far it moved. From 0.9.20.2 the pointer is hidden meanwhile; Esc or the Windows key gives it back |
+| the mouse to look around with | `hv_mouse_motion()`: how far it moved. From 0.9.20.2 the pointer is hidden meanwhile; Esc, the Windows key or `hv_pointer(HV_PTR_ARROW)` gives it back |
+| the right or middle mouse button, held | `hv_buttons()`, from 0.9.20.4 |
 | no mouse pointer over the app | `hv_pointer(HV_PTR_HIDDEN)`; does nothing before 0.9.20.2 |
 | 3D | `<GL/gl.h>` between `hv_gl_begin()` and `hv_gl_end()`: see [3D](#3d) |
 | sound | `hv_audio_open()`, `hv_audio_write()`: 16-bit stereo |

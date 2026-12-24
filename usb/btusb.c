@@ -866,7 +866,7 @@ static int bt_fetch(bt_line_fn line)
     if (!b) { line("Not enough memory."); return -1; }
     vfs_mkdir("/FIRMWARE");
     static char url[200];
-    klog_snprintf(url, sizeof url, "https://github.com/MGKFN/HavenDOS/releases/download/v%s/%s", HAVENDOS_VER_NUM, BT_FW_NAME);
+    klog_snprintf(url, sizeof url, "https://github.com/MGKFN/HavenDOS/releases/download/v%s%s/%s", HAVENDOS_VER_NUM, HAVENDOS_CHANNEL_ID < 50 ? "%2Bbeta" : "", BT_FW_NAME);
     SAY("Downloading %s ...", BT_FW_NAME);
     http_resp_t r; memset(&r, 0, sizeof r);
     r.body = b; r.body_max = BT_FW_MAX; r.follow_redirect = 1;
@@ -895,6 +895,7 @@ int bt_found_pair_kind(int i)
     const char *k = bt_kind(f->cod, f->appearance);
     if (!strncmp(k, "keyboard", 8)) return BTK_KEYBOARD;
     if (!strcmp(k, "mouse")) return BTK_MOUSE;
+    if (!strcmp(k, "headphones") || !strcmp(k, "headset") || !strcmp(k, "speaker") || !strcmp(k, "audio")) return BTK_AUDIO;
     return BTK_OTHER;
 }
 
@@ -904,8 +905,9 @@ int bt_pair_found(int i)
 {
     const bt_found_t *f = bt_found_at(i);
     if (!f || !bt_up()) return -1;
-    const char *k = bt_kind(f->cod, f->appearance);
-    if (!strcmp(k, "headphones") || !strcmp(k, "headset") || !strcmp(k, "speaker") || !strcmp(k, "audio")) return -4;
+    /* v0.9.20.4: headphones play over classic Bluetooth (A2DP). Audio
+       that is only on LE (LE Audio) is not there yet: -4 */
+    if (bt_found_pair_kind(i) == BTK_AUDIO && f->le) return -4;
     return bthost_pair(f->addr, f->le, f->addr_type, bt_found_pair_kind(i), f->name);
 }
 
@@ -966,7 +968,7 @@ static void bt_pair_cmd(const char *a2)
         return;
     }
     int r = bt_pair_found(n - 1);
-    if (r == -4) { out("Bluetooth headphones come in the next update (0.9.20.3). Mice and keyboards work now."); return; }
+    if (r == -4) { out("This one only offers LE Audio, which HavenDOS can't play to yet. Most headphones also offer classic Bluetooth: try pairing it from its own pairing mode again."); return; }
     if (r == -2) { out("Another pairing is still going."); return; }
     if (r == -3) { uint32_t s; out(bthost_message(&s)); return; }
     if (r < 0) { out("Could not start pairing."); return; }
@@ -984,7 +986,7 @@ static void bt_devices(void)
         char nm[40]; int kind = 0, conn = 0, le = 0; const uint8_t *a = 0;
         bthost_device(i, nm, sizeof nm, &kind, &conn, &a, &le);
         SAY("%d  %s  %s  %s  %s", i + 1, bt_addr_str(a),
-            kind == BTK_KEYBOARD ? "keyboard" : kind == BTK_MOUSE ? "mouse   " : "device  ",
+            kind == BTK_KEYBOARD ? "keyboard" : kind == BTK_MOUSE ? "mouse   " : kind == BTK_AUDIO ? "audio   " : "device  ",
             conn ? "connected" : "-        ", nm);
     }
 }

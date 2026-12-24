@@ -891,6 +891,130 @@ static void g_ArrayElement(C *c, GLint i)
 /* Corners that were just worked out are kept: a shape's triangles share
    them, and light and matrices are most of the work of small triangles. */
 #define NCACHE 32
+
+/* v0.9.20.4: the short way for what games draw most, triangles and squares
+   from arrays of floats without light (a world of blocks is 100 000 corners
+   a picture). A corner gets its place first; its colour, texture and place
+   on the screen only when a triangle that can be seen asks, and then once.
+   What it draws is what the long way draws, to the pixel. */
+typedef struct { vtx_t v; sv_t s; const float *p; int tag, oc, got; } corner_t;
+typedef struct {
+    const uint8_t *v, *c, *t; int sv, sc, st;                  /* 0: the current one for all */
+    unsigned limit;                                            /* entries in the shortest buffer */
+    float col[4], tc[2];
+} quick_t;
+
+/* where an array starts, and how many entries it surely has; 0: not this way */
+static const uint8_t *quick_array(const arr_t *a, unsigned *limit)
+{
+    if (!a->buf) return a->p;
+    size_t at = (size_t)(uintptr_t)a->p, one = (size_t)(a->size * type_size(a->type));
+    if (!a->buf->p || at > a->buf->n || one > a->buf->n - at) return 0;
+    size_t k = (a->buf->n - at - one) / (size_t)a->stride + 1;
+    if (k < *limit) *limit = (unsigned)k;
+    return a->buf->p + at;
+}
+static int quick_ready(const C *c, GLenum mode, quick_t *q)
+{
+    const state_t *s = &c->s;
+    const arr_t *v = &c->arr[AR_V], *k = &c->arr[AR_C], *t = &c->arr[AR_T];
+    if ((mode != GL_TRIANGLES && mode != GL_QUADS) || s->shade == GL_FLAT || s->pmode[0] != GL_FILL || s->pmode[1] != GL_FILL) return 0;
+    if ((s->on & (ON_LIGHT | ON_CMAT)) || ((s->on & ON_TEX) && (s->on & (ON_GENS | ON_GENT)))) return 0;
+    q->limit = 0x7FFFFFFF;
+    if (v->type != GL_FLOAT || v->size != 3 || !(q->v = quick_array(v, &q->limit))) return 0;
+    q->sv = v->stride; q->c = q->t = 0; q->sc = q->st = 0;
+    if (k->on) { if (k->type != GL_UNSIGNED_BYTE || k->size != 4 || !(q->c = quick_array(k, &q->limit))) return 0; q->sc = k->stride; }
+    if (t->on) { if (t->type != GL_FLOAT || t->size != 2 || !(q->t = quick_array(t, &q->limit))) return 0; q->st = t->stride; }
+    q->col[0] = clampf(s->color[2], 0, 1) * 255; q->col[1] = clampf(s->color[1], 0, 1) * 255;
+    q->col[2] = clampf(s->color[0], 0, 1) * 255; q->col[3] = clampf(s->color[3], 0, 1) * 255;
+    q->tc[0] = s->tc[0]; q->tc[1] = s->tc[1];
+    return 1;
+}
+static inline void quick_place(const C *c, const quick_t *q, corner_t *o, int k)
+{
+    const float *m = c->mvp, *p = (const float *)(q->v + (size_t)(unsigned)k * (size_t)q->sv);
+    float x = p[0], y = p[1], z = p[2];
+#ifdef __x86_64__
+    typedef float f4 __attribute__((vector_size(16)));
+    typedef float f4u __attribute__((vector_size(16), aligned(4)));
+    const f4u *M = (const f4u *)m;
+    f4 r = M[0] * x + M[1] * y + M[2] * z + M[3];
+    *(f4u *)o->v.c = r;
+#else
+    for (int i = 0; i < 4; i++) o->v.c[i] = m[i] * x + m[4 + i] * y + m[8 + i] * z + m[12 + i];
+#endif
+    o->p = p; o->tag = k; o->got = 0; o->oc = outcode(&o->v);
+}
+static void quick_rest(const C *c, const quick_t *q, corner_t *o)
+{
+    const state_t *s = &c->s;
+    const float *e = c->mv[c->nmv], *p = o->p;
+    float *a = o->v.a;
+    a[A_FOG] = (s->on & ON_FOG) ? e[2] * p[0] + e[6] * p[1] + e[10] * p[2] + e[14] : 0;
+    if (q->sc) {
+        const uint8_t *k = q->c + (size_t)(unsigned)o->tag * (size_t)q->sc;
+#define LEVEL(v) ((float)(v) * (1.0f / 255) * 255)              /* rounds as fetch and vertex do */
+        a[A_B] = LEVEL(k[2]); a[A_G] = LEVEL(k[1]); a[A_R] = LEVEL(k[0]); a[A_A] = LEVEL(k[3]);
+#undef LEVEL
+    } else memcpy(&a[A_B], q->col, 16);
+    if (!(s->on & ON_TEX)) { a[A_S] = a[A_T] = 0; return; }
+    const float *t = q->st ? (const float *)(q->t + (size_t)(unsigned)o->tag * (size_t)q->st) : q->tc;
+    float u = t[0], v = t[1];
+    if (!c->texid) {
+        const float *x = c->texm[c->ntexm];
+        float f = x[0] * u + x[4] * v + x[12], g = x[1] * u + x[5] * v + x[13], w = x[3] * u + x[7] * v + x[15];
+        if (w != 0 && w != 1) { f /= w; g /= w; }
+        u = f; v = g;
+    }
+    a[A_S] = u; a[A_T] = v;
+}
+static void quick_tri(C *c, const quick_t *q, corner_t *a, corner_t *b, corner_t *d)
+{
+    const state_t *s = &c->s;
+    if (a->oc & b->oc & d->oc & 63) return;
+    if (s->on & ON_CULL) {                                     /* as in prim_tri */
+        const float *x = a->v.c, *y = b->v.c, *z = d->v.c;
+        double det = x[0] * ((double)y[1] * z[3] - (double)z[1] * y[3]) - x[1] * ((double)y[0] * z[3] - (double)z[0] * y[3])
+                   + x[3] * ((double)y[0] * z[1] - (double)z[0] * y[1]);
+        int back = s->front == GL_CCW ? det < 0 : det > 0;
+        if (s->cull == GL_FRONT_AND_BACK || (s->cull == GL_BACK) == back) return;
+    }
+    corner_t *k[3] = { a, b, d };
+    int cut = (a->oc | b->oc | d->oc) & ~63;
+    for (int i = 0; i < 3; i++) {
+        if (!k[i]->got) { quick_rest(c, q, k[i]); k[i]->got = 1; }
+        if (!cut && k[i]->got == 1) { project(c, &k[i]->v, &k[i]->v.a[A_B], &k[i]->s); k[i]->got = 2; }
+    }
+    if (cut) { prim_tri(c, &a->v, &b->v, &d->v, &d->v, 7); return; }
+    const float *ka = &a->v.a[A_B];
+    c->span_col = memcmp(ka, &b->v.a[A_B], 16) || memcmp(ka, &d->v.a[A_B], 16);
+    if (!c->span_col) flat(c, ka);
+    if (s->on & ON_OFILL) raster(c, &a->s, &b->s, &d->s, s->ounits, s->ofac);
+    else raster(c, &a->s, &b->s, &d->s, 0, 0);
+}
+static void quick_draw(C *c, const quick_t *q, int each, int first, int n, GLenum type, const uint8_t *idx)
+{
+    corner_t cache[NCACHE + 4], *k[4];                         /* the last four: when a shape's corners want the same place */
+    for (int i = 0; i < NCACHE; i++) cache[i].tag = -1;
+    for (int i = 0; i + each <= n; i += each) {
+        int ok = 1;
+        for (int j = 0; j < each; j++) {
+            int at = i + j;
+            unsigned x = !idx ? (unsigned)(first + at) : type == GL_UNSIGNED_SHORT ? ((const uint16_t *)idx)[at]
+                       : type == GL_UNSIGNED_BYTE ? idx[at] : ((const uint32_t *)idx)[at];
+            if (x >= q->limit) { ok = 0; break; }              /* past the end of a buffer */
+            corner_t *o = &cache[x & (NCACHE - 1)];
+            if (o->tag != (int)x) {
+                for (int m = 0; m < j; m++) if (k[m] == o) { o = &cache[NCACHE + j]; break; }
+                quick_place(c, q, o, (int)x);
+            }
+            k[j] = o;
+        }
+        if (!ok) continue;
+        quick_tri(c, q, k[0], k[1], k[2]);
+        if (each == 4) quick_tri(c, q, k[0], k[2], k[3]);
+    }
+}
 static void draw(C *c, GLenum mode, int first, int n, GLenum type, const uint8_t *idx)
 {
     if (n < 0) { err(c, GL_INVALID_VALUE); return; }
@@ -904,9 +1028,15 @@ static void draw(C *c, GLenum mode, int first, int n, GLenum type, const uint8_t
         return;
     }
     if (!begin(c, mode) || !ready(c)) return;
+    float p[4];
+    quick_t q;
+    if (quick_ready(c, mode, &q)) {
+        quick_draw(c, &q, mode == GL_QUADS ? 4 : 3, first, n, type, idx);
+        if (n > 0) element(c, INDEX(n - 1), p);                /* the last one's colour stays, as the long way leaves it */
+        return;
+    }
     vtx_t cache[NCACHE];
     int tag[NCACHE];
-    float p[4];
     for (int i = 0; i < NCACHE; i++) tag[i] = -1;
     for (int i = 0; i < n; i++) {
         int k = INDEX(i), h = k & (NCACHE - 1);

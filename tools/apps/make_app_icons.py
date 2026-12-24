@@ -48,6 +48,19 @@ def castle3d(i):
         i.flat(plus(disc(x, 106, 7), rr(x - 7, 106, x + 7, 122, 2)), "#fff2c0")
 
 
+@icon("cube")
+def cube(i):
+    """three blocks: two side by side and one on top of them"""
+    def block(x, y, top, left, right):
+        w, h, d = 42, 23, 48
+        i.glass(poly([(x - w, y), (x, y + h), (x, y + h + d), (x - w, y + d)], 4), *left)
+        i.glass(poly([(x + w, y), (x, y + h), (x, y + h + d), (x + w, y + d)], 4), *right)
+        i.glass(poly([(x, y - h), (x + w, y), (x, y + h), (x - w, y)], 4), *top, a=.94)
+    block(84, 136, ("#ffe08a", "#ffb02e"), ("#ffc04d", "#e07a12"), ("#f0a030", "#c05e08"))
+    block(172, 136, ("#a5d8ff", "#4a9dff"), ("#6db4ff", "#2468e8"), ("#4a90f0", "#1a48b8"))
+    block(128, 66, ("#c0f59a", "#3ccb6a"), ("#7be08a", "#1fa85a"), ("#4fc977", "#128a4a"))
+
+
 @icon("gbplayer")
 def gbplayer(i):
     i.glass(rr(72, 40, 184, 216, 22), "#c3cde0", "#7d8cab")

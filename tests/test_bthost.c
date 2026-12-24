@@ -64,12 +64,19 @@ int bt_hci_queue(uint16_t op, const uint8_t *par, int plen)
     if (ncmd < 256) { cmds[ncmd].op = op; cmds[ncmd].n = (uint8_t)plen; if (plen) memcpy(cmds[ncmd].p, par, plen); ncmd++; }
     return 0;
 }
-static uint8_t acl_out[64][128]; static int acl_outn[64], nacl, acl_seen;
+static uint8_t acl_out[512][1100]; static int acl_outn[512], nacl, acl_seen;
 int bt_acl_send(const uint8_t *p, int n)
 {
-    if (nacl < 64 && n <= 128) { memcpy(acl_out[nacl], p, n); acl_outn[nacl] = n; nacl++; }
+    if (nacl < 512 && n <= 1100) { memcpy(acl_out[nacl], p, n); acl_outn[nacl] = n; nacl++; }
     return 0;
 }
+
+/* the mixer (kernel/sound.c): v0.9.20.4 headphones register as an output */
+#include "../include/sound.h"
+static const snd_out_t *snd_cur; static int snd_regs, snd_unregs;
+int snd_register(const snd_out_t *o) { snd_cur = o; snd_regs++; if (o->start) o->start(); return 1; }
+void snd_unregister(const snd_out_t *o) { if (snd_cur == o) { if (o->stop) o->stop(); snd_cur = 0; } snd_unregs++; }
+#include "../usb/sbc.c"
 
 static uint32_t ent = 0x12345678;
 uint32_t entropy_u32(void) { ent = ent * 1103515245u + 12345u; return ent; }
@@ -455,6 +462,230 @@ static void le_tests(void)
     }
 }
 
+/* ── v0.9.20.4: headphones (A2DP) ── */
+static const uint8_t PODS[6] = { 0x81, 0x82, 0x83, 0x84, 0x85, 0x86 };
+static const uint8_t *av_next(uint16_t want, int *len)
+{
+    uint16_t cid; const uint8_t *d;
+    while ((d = l2_next(&cid, len, 0))) if (cid == want) return d;
+    return 0;
+}
+static void dev_av(uint16_t h, uint16_t cid, uint8_t hdr, uint8_t sigid, const uint8_t *d, int n)
+{
+    uint8_t b[64]; b[0] = hdr; b[1] = sigid; if (n) memcpy(b + 2, d, n);
+    dev_l2(h, cid, b, n + 2);
+}
+/* the headphones' side of a pairing we started, up to encryption */
+static void classic_pair_up(const uint8_t *a, uint16_t h)
+{
+    conn_complete(a, h, 0);
+    ev_addr(0x17, a);
+    ev_addr(0x31, a);
+    { uint8_t p[9]; memcpy(p, a, 6); p[6] = IO_NONE; p[7] = 0; p[8] = 0x04; ev(0x32, p, 9); }
+    { uint8_t p[10]; memcpy(p, a, 6); memset(p + 6, 0, 4); ev(0x33, p, 10); }
+    { uint8_t p[7]; p[0] = 0; memcpy(p + 1, a, 6); ev(0x36, p, 7); }
+    { uint8_t p[23]; memcpy(p, a, 6); memcpy(p + 6, KEY, 16); p[22] = 4; ev(0x18, p, 23); }
+    handle_ev(0x06, h, 0, -1);
+    handle_ev(0x08, h, 0, 1);
+}
+/* stream for `ms` of clock; returns packets seen on cid, checks each */
+static int stream_for(uint16_t h, uint16_t cid, int ms, int *bad, int *frames, int *maxlen, uint16_t *seq0)
+{
+    int pk = 0;
+    (void)h;
+    for (int t = 0; t < ms; t += 10) {
+        g_ms += 10;
+        bthost_tick();
+        uint16_t c; int len; const uint8_t *d;
+        while ((d = l2_next(&c, &len, 0))) {
+            if (c != cid) continue;
+            int fl = 4 + 8 + (16 * 53 + 8 + 7) / 8;
+            int nf = d[12];
+            uint16_t seq = (uint16_t)((d[2] << 8) | d[3]);
+            if (pk == 0 && seq0) *seq0 = seq;
+            if (d[0] != 0x80 || (d[1] & 0x7F) != 96 || len != 13 + nf * fl) (*bad)++;
+            for (int f = 0; f < nf; f++) if (d[13 + f * fl] != 0x9C) (*bad)++;
+            if (len > *maxlen) *maxlen = len;
+            *frames += nf;
+            pk++;
+        }
+    }
+    return pk;
+}
+static void a2dp_tests(void)
+{
+    memset(g_dev, 0, sizeof g_dev); storen = -1;
+    memset(g_conn, 0, sizeof g_conn);
+    ncmd = cmd_seen = 0; nacl = acl_seen = acl_done = 0;
+    bthost_up();
+    { uint8_t r[11] = { 1, 0x05, 0x10, 0, 0xFD, 0x03, 0x40, 8, 0, 0, 0 }; ev(0x0E, r, 11); }
+
+    /* ── pairing headphones: we call ── */
+    CHECK(bthost_pair(PODS, 0, 0, BTK_AUDIO, "AirPods") == 0, "headphones: pairing starts");
+    CHECK(sent(OP_CREATE_CONN) != 0, "Create Connection to the headphones");
+    uint16_t H = 0x000D;
+    classic_pair_up(PODS, H);
+    CHECK(sent(OP_USER_CONFIRM) != 0, "Just Works for headphones");
+    uint16_t sigc = dev_accept_channel(H, 0x19, 0x0060);
+    CHECK(sigc >= 0x40, "AVDTP signalling (PSM 19) opened, not HID");
+    int n; const uint8_t *d = av_next(0x0060, &n);
+    CHECK(d && n == 2 && (d[0] & 0x0F) == 0 && d[1] == 0x01, "DISCOVER asked");
+    uint8_t lab = d ? d[0] >> 4 : 0;
+    { uint8_t r[4] = { (2 << 2) | 2, 0x00, (3 << 2), 0x08 };     /* seid 2: an audio SOURCE in use; seid 3: a free sink */
+      dev_av(H, sigc, (uint8_t)((lab << 4) | 2), 0x01, r, 4); }
+    d = av_next(0x0060, &n);
+    CHECK(d && n == 3 && d[1] == 0x02 && d[2] == (3 << 2), "GET_CAPABILITIES of the sink, seid 3");
+    lab = d ? d[0] >> 4 : 0;
+    { uint8_t r[12] = { 0x01, 0, 0x07, 6, 0x00, 0x00, 0x3F, 0xFF, 2, 35, 0x04, 0 };   /* max bitpool 35 */
+      dev_av(H, sigc, (uint8_t)((lab << 4) | 2), 0x02, r, 10); }
+    d = av_next(0x0060, &n);
+    CHECK(d && n == 14 && d[1] == 0x03 && d[2] == (3 << 2) && d[3] == (1 << 2) && d[4] == 1 && d[6] == 7 &&
+          d[10] == 0x11 && d[11] == 0x15 && d[12] == 2 && d[13] == 35,
+          "SET_CONFIGURATION: SBC 48 kHz joint stereo, 16 blocks, 8 subbands, loudness, bitpool 35 (its max)");
+    lab = d ? d[0] >> 4 : 0;
+    dev_av(H, sigc, (uint8_t)((lab << 4) | 2), 0x03, 0, 0);
+    d = av_next(0x0060, &n);
+    CHECK(d && n == 3 && d[1] == 0x06, "OPEN");
+    lab = d ? d[0] >> 4 : 0;
+    dev_av(H, sigc, (uint8_t)((lab << 4) | 2), 0x06, 0, 0);
+    uint16_t medc = dev_accept_channel(H, 0x19, 0x0061);
+    CHECK(medc >= 0x40 && medc != sigc, "the media channel opened (a second PSM 19 channel)");
+    d = av_next(0x0060, &n);
+    CHECK(d && n == 3 && d[1] == 0x07, "START");
+    lab = d ? d[0] >> 4 : 0;
+    CHECK(snd_cur == 0, "no sound output before START is accepted");
+    dev_av(H, sigc, (uint8_t)((lab << 4) | 2), 0x07, 0, 0);
+    CHECK(bthost_pair_state() == 1 && msg_has("Paired and connected: AirPods") && msg_has("Sound plays there"), "paired, and says sound plays there");
+    CHECK(snd_cur && !strcmp(snd_cur->name, "Bluetooth: AirPods"), "the mixer has a \"Bluetooth: AirPods\" output (%s)", snd_cur ? snd_cur->name : "none");
+    { int i = bthost_find(PODS); CHECK(i >= 0 && g_dev[i].kind == BTK_AUDIO && g_dev[i].have_key, "saved as headphones, with its key"); }
+
+    /* ── the sound: the bitpool is 35 here, so frames are 4+8+ceil((560+8)/8) = 83 bytes ── */
+    {
+        /* a tone in the mixer's ring */
+        int16_t *r = (int16_t *)g_av_ring;
+        for (int i = 0; i < (int)(sizeof g_av_ring / 4); i++) { int v = (i % 48) < 24 ? 8000 : -8000; r[2 * i] = (int16_t)v; r[2 * i + 1] = (int16_t)v; }
+        int pk = 0, bad = 0, frames = 0, maxlen = 0, first = 1; uint16_t s0 = 0, s1 = 0, ts_prev = 0;
+        for (int t = 0; t < 1000; t += 10) {
+            g_ms += 10;
+            bthost_tick();
+            uint16_t c; int len;
+            while ((d = l2_next(&c, &len, 0))) {
+                if (c != 0x0061) continue;
+                int nf = d[12];
+                uint16_t seq = (uint16_t)((d[2] << 8) | d[3]);
+                uint32_t ts = ((uint32_t)d[4] << 24) | ((uint32_t)d[5] << 16) | ((uint32_t)d[6] << 8) | d[7];
+                if (first) { s0 = seq; first = 0; } else if (seq != (uint16_t)(s1 + 1) || ts != (uint32_t)ts_prev) bad++;
+                s1 = seq; ts_prev = (uint16_t)0; ts_prev = (uint16_t)(ts + (uint32_t)nf * 128u);
+                if (d[0] != 0x80 || d[1] != 96 || len != 13 + nf * 83) bad++;
+                for (int f = 0; f < nf; f++) if (d[13 + f * 83] != 0x9C || d[14 + f * 83] != 0xFD || d[15 + f * 83] != 35) bad++;
+                if (len > maxlen) maxlen = len;
+                frames += nf; pk++;
+            }
+        }
+        (void)s0;
+        CHECK(bad == 0, "every media packet: RTP 2, type 96, seq and timestamp in step, SBC frames with the right header (%d bad)", bad);
+        CHECK(frames >= 375 && frames <= 375 + 70, "a second of sound sent in a second, plus at most 40 ms ahead (%d frames of 128)", frames);
+        CHECK(maxlen <= 672 && pk >= 40, "packets fit the default MTU of 672 (largest %d, %d packets)", maxlen, pk);
+        CHECK(g_av_drops == 0, "nothing dropped while the controller keeps up (%u)", g_av_drops);
+        CHECK(g_av_rd != 0, "the mixer's read position moved on (%u)", g_av_rd);
+    }
+
+    /* ── the headphones pause and resume ── */
+    { uint8_t q = 1 << 2; dev_av(H, sigc, 0x30, 0x09, &q, 1); }
+    d = av_next(0x0060, &n);
+    CHECK(d && (d[0] & 3) == 2 && d[1] == 0x09, "SUSPEND accepted");
+    CHECK(snd_cur == 0, "... and the speakers play again");
+    { uint8_t q = 1 << 2; dev_av(H, sigc, 0x40, 0x07, &q, 1); }
+    d = av_next(0x0060, &n);
+    CHECK(d && (d[0] & 3) == 2 && d[1] == 0x07 && snd_cur != 0, "their START: streaming again");
+    /* an unknown command: rejected, not ignored */
+    dev_av(H, sigc, 0x50, 0x0B, 0, 0);
+    d = av_next(0x0060, &n);
+    CHECK(d && (d[0] & 3) == 3 && d[1] == 0x0B, "an AVDTP command we do not know is rejected");
+
+    /* ── switched off ── */
+    { uint8_t p[4] = { 0, (uint8_t)H, (uint8_t)(H >> 8), 0x13 }; ev(0x05, p, 4); }
+    CHECK(snd_cur == 0 && msg_has("Disconnected: AirPods"), "headphones gone: back to the speakers, and says so");
+
+    /* ── they come back: they call, and open everything themselves ── */
+    nacl = acl_seen = acl_done = 0;
+    { uint8_t p[10]; memcpy(p, PODS, 6); p[6] = 0x18; p[7] = 0x04; p[8] = 0x24; p[9] = 1; ev(0x04, p, 10); }
+    const cmd_t *c = sent(OP_ACCEPT_CONN);
+    CHECK(c && !memcmp(c->p, PODS, 6), "paired headphones calling: accepted");
+    uint16_t H2 = 0x000E;
+    { uint8_t p[11]; p[0] = 0; p[1] = (uint8_t)H2; p[2] = 0; memcpy(p + 3, PODS, 6); p[9] = 1; p[10] = 0; ev(0x03, p, 11); }
+    ev_addr(0x17, PODS);
+    c = sent(OP_LINK_KEY_REPLY);
+    CHECK(c && !memcmp(c->p + 6, KEY, 16), "the saved key given");
+    handle_ev(0x06, H2, 0, -1);
+    handle_ev(0x08, H2, 0, 1);
+    uint16_t s2 = dev_open_channel(H2, 0x19, 0x0070);
+    CHECK(s2 >= 0x40, "they open AVDTP signalling: accepted");
+    dev_av(H2, s2, 0x10, 0x01, 0, 0);
+    d = av_next(0x0070, &n);
+    CHECK(d && n == 4 && d[0] == 0x12 && d[1] == 0x01 && d[2] == (1 << 2) && d[3] == 0x00, "DISCOVER answered: seid 1, audio source, free");
+    { uint8_t q = 1 << 2; dev_av(H2, s2, 0x20, 0x0C, &q, 1); }
+    d = av_next(0x0070, &n);
+    CHECK(d && n == 12 && d[1] == 0x0C && d[4] == 0x07 && d[8] == 0x13 && d[9] == 0x15 && d[11] == 53, "GET_ALL_CAPABILITIES: SBC, 48 kHz, stereo + joint, bitpool up to 53");
+    { uint8_t q[12] = { 1 << 2, 9 << 2, 0x01, 0, 0x07, 6, 0x00, 0x00, 0x11, 0x15, 2, 53 }; dev_av(H2, s2, 0x30, 0x03, q, 12); }
+    d = av_next(0x0070, &n);
+    CHECK(d && n == 2 && d[0] == 0x32 && d[1] == 0x03, "their SET_CONFIGURATION accepted");
+    { uint8_t q[12] = { 1 << 2, 9 << 2, 0x01, 0, 0x07, 6, 0x00, 0x00, 0x21, 0x15, 2, 53 }; dev_av(H2, s2, 0x31, 0x03, q, 12); }
+    { uint8_t q = 1 << 2; dev_av(H2, s2, 0x40, 0x06, &q, 1); }
+    int opened = 0; while ((d = av_next(0x0070, &n))) if (d[1] == 0x06 && (d[0] & 3) == 2) opened = 1;
+    CHECK(opened, "OPEN accepted");
+    /* the media channel, with an MTU of 895 */
+    {
+        uint8_t req[4] = { 0x19, 0, 0x71, 0 }, id;
+        dev_sig(H2, 0x02, 0x55, req, 4);
+        const uint8_t *r = sig_next(0x03, &id);
+        uint16_t hc = r ? g16(r) : 0;
+        sig_next(0x04, &id);
+        uint8_t crsp[6] = { (uint8_t)hc, (uint8_t)(hc >> 8), 0, 0, 0, 0 }; dev_sig(H2, 0x05, id, crsp, 6);
+        uint8_t creq[8] = { (uint8_t)hc, (uint8_t)(hc >> 8), 0, 0, 0x01, 2, 0x7F, 0x03 }; dev_sig(H2, 0x04, 0x56, creq, 8);
+        CHECK(hc >= 0x40, "their media channel accepted");
+    }
+    { uint8_t q = 1 << 2; dev_av(H2, s2, 0x50, 0x07, &q, 1); }
+    CHECK(snd_cur != 0 && msg_has("Connected: AirPods"), "their START: streaming, \"Connected: AirPods\"");
+    {
+        int bad = 0, frames = 0, maxlen = 0;
+        int pk = stream_for(H2, 0x0071, 500, &bad, &frames, &maxlen, 0);
+        CHECK(pk > 0 && bad == 0, "bitpool 53 frames (119 bytes) in packets (%d packets, %d bad)", pk, bad);
+        CHECK(maxlen <= 895 && maxlen > 672, "packets use their bigger MTU of 895 (largest %d)", maxlen);
+    }
+    { uint8_t p[4] = { 0, (uint8_t)H2, 0, 0x13 }; ev(0x05, p, 4); }
+    CHECK(snd_cur == 0, "gone again: speakers");
+
+    /* ── headphones that call but wait for us ── */
+    nacl = acl_seen = acl_done = 0;
+    { uint8_t p[10]; memcpy(p, PODS, 6); p[6] = 0x18; p[7] = 0x04; p[8] = 0x24; p[9] = 1; ev(0x04, p, 10); }
+    uint16_t H3 = 0x000F;
+    { uint8_t p[11]; p[0] = 0; p[1] = (uint8_t)H3; p[2] = 0; memcpy(p + 3, PODS, 6); p[9] = 1; p[10] = 0; ev(0x03, p, 11); }
+    ev_addr(0x17, PODS);
+    handle_ev(0x06, H3, 0, -1);
+    handle_ev(0x08, H3, 0, 1);
+    g_ms += 1000; bthost_tick();
+    { uint16_t cid; int len; int asked = 0; while ((d = l2_next(&cid, &len, 0))) if (cid == 1 && d[0] == 0x02) asked = 1;
+      CHECK(!asked, "1 s after they called: we leave the channels to them"); }
+    g_ms += 3000; bthost_tick();
+    acl_seen = 0;
+    CHECK(dev_accept_channel(H3, 0x19, 0x0080) >= 0x40, "3 s and nothing: we open AVDTP ourselves");
+    d = av_next(0x0080, &n);
+    CHECK(d && d[1] == 0x01, "... and DISCOVER");
+
+    /* ── a sink that cannot take 48 kHz ── */
+    lab = d ? d[0] >> 4 : 0;
+    {
+        conn_t *k = by_handle(H3);
+        uint16_t sc = k ? k->avs.lcid : 0;
+        uint8_t r[2] = { (4 << 2), 0x08 }; dev_av(H3, sc, (uint8_t)((lab << 4) | 2), 0x01, r, 2);
+        d = av_next(0x0080, &n); lab = d ? d[0] >> 4 : 0;
+        uint8_t cp[10] = { 0x01, 0, 0x07, 6, 0x00, 0x00, 0x2F, 0xFF, 2, 53 };   /* 44.1 kHz only */
+        dev_av(H3, sc, (uint8_t)((lab << 4) | 2), 0x02, cp, 10);
+        CHECK(msg_has("48 kHz") && snd_cur == 0, "a sink with only 44.1 kHz: a clear message, the speakers stay");
+    }
+}
+
 int main(void)
 {
     printf("test_bthost: pairing, keys, L2CAP and HID against a pretend controller\n");
@@ -647,6 +878,7 @@ int main(void)
     CHECK(bthost_count() == 0, "nothing comes back after a restart");
 
     le_tests();
+    a2dp_tests();
 
     printf("%d/%d passed\n", pass, pass + fail);
     return fail ? 1 : 0;

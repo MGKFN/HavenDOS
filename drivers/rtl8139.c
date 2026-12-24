@@ -1,211 +1,156 @@
-/*
- * rtl8139.c — RTL8139 NIC driver for BOOT OS v0.5.6
- *
- * Poll-based (no IRQ), works with QEMU/UTM SE user-mode networking.
- * TX: 4 descriptors, round-robin.
- * RX: 8KB ring buffer, WRAP mode.
- */
+/* drivers/rtl8139.c -- the plain RTL8139, 100 Mb/s (rewritten 0.9.20.4).
 
+   The card of cheap PCI boards and of UTM's and older QEMU's machines.
+   Received frames land one after another in one 8 KB ring, each behind a
+   4-byte header; four registers send. The later 8139C+ has real rings
+   and belongs to drivers/rtl8169.c.
+
+   Until 0.9.20.4 the frame that crossed the end of the ring was read as if
+   it continued at the start, while the card had been told (RCR_WRAP) to
+   write on past the end. About one frame in six came out damaged and was
+   sent again by TCP. */
 #include "../include/types.h"
 #include "../include/io.h"
-#include "../include/rtl8139.h"
+#include "../include/nic.h"
+#include "../include/pit.h"
+#include "../include/klog.h"
 #include "../include/string.h"
 
-/* ── Register offsets ──────────────────────────────────────── */
-#define RTL_IDR0        0x00   /* MAC bytes 0-5 */
-#define RTL_MAR0        0x08   /* Multicast filter */
-#define RTL_TSD0        0x10   /* TX status desc 0-3 (4 × 4 bytes) */
-#define RTL_TSAD0       0x20   /* TX start addr desc 0-3 (4 × 4 bytes) */
-#define RTL_RBSTART     0x30   /* RX buffer start */
-#define RTL_ERBCR       0x34   /* Early RX byte count */
-#define RTL_ERSR        0x36   /* Early RX status */
-#define RTL_CR          0x37   /* Command register */
-#define RTL_CAPR        0x38   /* Current address of pkt read */
-#define RTL_CBR         0x3A   /* Current buffer address */
-#define RTL_IMR         0x3C   /* Interrupt mask */
-#define RTL_ISR         0x3E   /* Interrupt status */
-#define RTL_TCR         0x40   /* TX config */
-#define RTL_RCR         0x44   /* RX config */
-#define RTL_TCTR        0x48   /* Timer count */
-#define RTL_MPC         0x4C   /* Missed packet counter */
-#define RTL_9346CR      0x50   /* 93C46 command */
-#define RTL_CONFIG0     0x51
-#define RTL_CONFIG1     0x52
-#define RTL_MSR         0x58   /* Media status */
-#define RTL_BMCR        0x62   /* Basic mode control */
+#define IDR0     0x00
+#define TSD0     0x10           /* four: status and length */
+#define TSAD0    0x20           /* four: address */
+#define RBSTART  0x30
+#define CR       0x37
+#define CAPR     0x38           /* where we have read to, minus 16 */
+#define IMR      0x3C
+#define ISR      0x3E
+#define TCR      0x40
+#define RCR      0x44
+#define CFG9346  0x50
+#define CONFIG1  0x52
+#define MSR      0x58
 
-/* CR bits */
-#define CR_RST    0x10
-#define CR_RE     0x08
-#define CR_TE     0x04
-#define CR_BUFE   0x01
+#define CR_RST   0x10
+#define CR_RE    0x08
+#define CR_TE    0x04
+#define CR_BUFE  0x01           /* nothing waiting */
+#define TSD_OWN  0x2000         /* the card is done with it */
+#define MSR_LINKB 0x04          /* no link */
+/* ours and broadcasts, a frame never split at the end, any burst, 8 KB */
+#define RCR_USE  ((1u << 1) | (1u << 3) | (1u << 7) | (7u << 8))
 
-/* TSD bits */
-#define TSD_OWN   0x2000   /* driver owns descriptor (not DMA) */
-#define TSD_TOK   0x8000   /* TX OK */
+#define RING     8192u
+#define RXBYTES  (RING + 16 + 2048)
+#define NTX      4
+#define UNITS    2
 
-/* RX header bits */
-#define RXH_ROK   0x0001
-#define RXH_FAE   0x0002
-#define RXH_CRC   0x0004
-#define RXH_LONG  0x0008
-#define RXH_RUNT  0x0010
-#define RXH_ISE   0x0020
+typedef struct {
+    uint16_t     io;
+    uint8_t      mac[6];
+    uint8_t     *rx, *tx;
+    uint32_t     rxp, txi;
+    netdev_ops_t ops;
+} rtl_t;
 
-/* RCR flags */
-#define RCR_AAP   (1<<0)   /* accept all physical */
-#define RCR_APM   (1<<1)   /* accept physical match */
-#define RCR_AM    (1<<2)   /* accept multicast */
-#define RCR_AB    (1<<3)   /* accept broadcast */
-#define RCR_WRAP  (1<<7)   /* ring buffer wrap */
-#define RCR_MXDMA (7<<8)   /* max DMA burst = unlimited */
-#define RCR_RBLEN (0<<11)  /* 8KB RX buffer */
+static rtl_t g_u[UNITS];
+static int   g_nu;
 
-#define RX_BUF_SIZE  (8192 + 16 + 1500)  /* 8K + header space + guard */
-#define TX_BUF_SIZE  1536
-#define TX_DESC_CNT  4
-
-/* ── Static buffers (must be accessible by NIC DMA → static) ── */
-static uint8_t  rx_buf[RX_BUF_SIZE]  __attribute__((aligned(4)));
-static uint8_t  tx_buf[TX_DESC_CNT][TX_BUF_SIZE] __attribute__((aligned(4)));
-
-static uint16_t io_base  = 0;
-static int      nic_ok   = 0;
-static uint8_t  nic_mac[ETH_ALEN];
-static int      tx_cur   = 0;   /* next TX descriptor to use */
-static uint16_t rx_ptr   = 0;   /* our read pointer into RX ring */
-
-/* ── helpers ─────────────────────────────────────────────────── */
-static void busy_wait_short(volatile uint32_t n){ while(n--) __asm__ volatile("nop"); }
-
-static void rtl_write8 (uint8_t  reg, uint8_t  v){ outb(io_base+reg, v); }
-static void rtl_write16(uint8_t  reg, uint16_t v){ outw(io_base+reg, v); }
-static void rtl_write32(uint8_t  reg, uint32_t v){ outl(io_base+reg, v); }
-static uint8_t  rtl_read8 (uint8_t reg){ return inb(io_base+reg); }
-static uint16_t rtl_read16(uint8_t reg){ return inw(io_base+reg); }
-static uint32_t rtl_read32(uint8_t reg){ return inl(io_base+reg); }
-
-/* ── Init ────────────────────────────────────────────────────── */
-int rtl8139_init(uint16_t base)
+static int start(rtl_t *n)
 {
-    io_base = base;
-    nic_ok  = 0;
-
-    /* Power on */
-    rtl_write8(RTL_CONFIG1, 0x00);
-    io_wait();
-
-    /* Software reset */
-    rtl_write8(RTL_CR, CR_RST);
-    int timeout = 1000;
-    while((rtl_read8(RTL_CR) & CR_RST) && --timeout)
-        busy_wait_short(1000);
-    if(!timeout) return 0;   /* reset hung */
-
-    /* Read MAC */
-    for(int i = 0; i < ETH_ALEN; i++)
-        nic_mac[i] = rtl_read8(RTL_IDR0 + i);
-
-    /* Set RX buffer */
-    rtl_write32(RTL_RBSTART, (uint32_t)rx_buf);
-
-    /* Interrupts — mask all (we poll ISR manually) */
-    rtl_write16(RTL_IMR, 0x0000);
-    rtl_write16(RTL_ISR, 0xFFFF);  /* clear pending */
-
-    /* TX config: IFG=3, max DMA=2048 */
-    rtl_write32(RTL_TCR, 0x03000700);
-
-    /* RX config: accept physical+broadcast+multicast, 8K buf, wrap */
-    rtl_write32(RTL_RCR, RCR_APM|RCR_AB|RCR_AM|RCR_WRAP|RCR_MXDMA|RCR_RBLEN);
-
-    /* TX descriptor addresses */
-    for(int i = 0; i < TX_DESC_CNT; i++)
-        rtl_write32(RTL_TSAD0 + i*4, (uint32_t)tx_buf[i]);
-
-    /* Enable TX+RX */
-    rtl_write8(RTL_CR, CR_RE | CR_TE);
-
-    /* Unlock 93C46 so we can write config */
-    rtl_write8(RTL_9346CR, 0xC0);
-    rtl_write8(RTL_CONFIG1, 0x00);
-    rtl_write8(RTL_9346CR, 0x00);
-
-    rx_ptr = 0;
-    tx_cur = 0;
-    nic_ok = 1;
+    outb((uint16_t)(n->io + CR), CR_RST);
+    for (int i = 0; inb((uint16_t)(n->io + CR)) & CR_RST; i++) {
+        if (i == 100) return 0;
+        sleep_ms(1);
+    }
+    outl((uint16_t)(n->io + RBSTART), (uint32_t)(uintptr_t)n->rx);
+    outw((uint16_t)(n->io + IMR), 0);
+    outw((uint16_t)(n->io + ISR), 0xFFFF);
+    for (int i = 0; i < NTX; i++)
+        outl((uint16_t)(n->io + TSAD0 + i * 4), (uint32_t)(uintptr_t)(n->tx + i * NIC_BUF));
+    outb((uint16_t)(n->io + CR), CR_RE | CR_TE);
+    outl((uint16_t)(n->io + TCR), 0x03000700);          /* the normal gap, any burst */
+    outl((uint16_t)(n->io + RCR), RCR_USE);
+    n->rxp = n->txi = 0;
     return 1;
 }
 
-int      rtl8139_found(void)              { return nic_ok; }
-uint16_t rtl8139_io_base(void)            { return io_base; }
-void     rtl8139_get_mac(uint8_t m[ETH_ALEN]){
-    for(int i=0;i<ETH_ALEN;i++) m[i]=nic_mac[i];
-}
+static int r_link(int u) { return !(inb((uint16_t)(g_u[u].io + MSR)) & MSR_LINKB); }
 
-/* ── Send ────────────────────────────────────────────────────── */
-int rtl8139_send(const void *data, uint16_t len)
+static int r_send(int u, const void *data, uint16_t len)
 {
-    if(!nic_ok || len > TX_BUF_SIZE) return -1;
+    rtl_t   *n = &g_u[u];
+    uint16_t reg = (uint16_t)(n->io + TSD0 + n->txi * 4);
+    uint8_t *b = n->tx + n->txi * NIC_BUF;
 
-    /* Wait for descriptor to be free (OWN bit clear means NIC done) */
-    int timeout = 10000;
-    while(!(rtl_read32(RTL_TSD0 + tx_cur*4) & TSD_OWN) && --timeout)
-        busy_wait_short(10);
-
-    memcpy(tx_buf[tx_cur], data, len);
-    if(len < 60) {
-        /* pad to minimum Ethernet frame */
-        memset(tx_buf[tx_cur]+len, 0, 60-len);
-        len = 60;
+    if (len > NIC_MAX_TX) return -1;
+    for (int t = 0; !(inl(reg) & TSD_OWN); t++) {
+        if (t == 2000) return -1;
+        nic_us(1);
     }
-
-    /* Writing length clears OWN bit and kicks DMA */
-    rtl_write32(RTL_TSD0 + tx_cur*4, len & 0x1FFF);
-    tx_cur = (tx_cur + 1) % TX_DESC_CNT;
+    memcpy(b, data, len);
+    if (len < NIC_MIN_TX) { memset(b + len, 0, (uint32_t)(NIC_MIN_TX - len)); len = NIC_MIN_TX; }
+    nic_barrier();
+    outl(reg, len);
+    n->txi = (n->txi + 1) % NTX;
     return 0;
 }
 
-/* ── Receive ─────────────────────────────────────────────────── */
-uint16_t rtl8139_recv(void *buf, uint16_t buf_len)
+static uint16_t r_recv(int u, void *buf, uint16_t max)
 {
-    if(!nic_ok) return 0;
+    rtl_t *n = &g_u[u];
+    uint32_t h, len, got;
 
-    /* Check if RX buffer has data: BUFE bit in CR means empty */
-    if(rtl_read8(RTL_CR) & CR_BUFE) return 0;
-
-    /* Packet header is 4 bytes: status(2) + length(2) */
-    uint16_t offset = rx_ptr % (8192);
-    uint8_t *p = rx_buf + offset;
-
-    uint16_t status = *(uint16_t*)(p);
-    uint16_t pkt_len = *(uint16_t*)(p + 2);
-
-    /* Sanity check */
-    if(!(status & RXH_ROK) || pkt_len < 8 || pkt_len > 1514+4) {
-        /* Bad packet — advance past it */
-        rx_ptr = (uint16_t)((rtl_read16(RTL_CBR) + 16) & ~0x3);
-        rtl_write16(RTL_CAPR, rx_ptr - 16);
+    if (inb((uint16_t)(n->io + CR)) & CR_BUFE) return 0;
+    nic_barrier();
+    h = *(volatile uint32_t *)(n->rx + n->rxp);
+    len = h >> 16;                                      /* with the CRC */
+    if (len == 0xFFF0) return 0;                        /* still being written */
+    if (!(h & 1u) || len < 8 || len > 1522) {
+        /* the ring makes no sense any more: begin again */
+        start(n);
         return 0;
     }
+    got = len - 4;
+    if (got > max) got = max;
+    memcpy(buf, n->rx + n->rxp + 4, got);
+    n->rxp = ((n->rxp + len + 4 + 3) & ~3u) % RING;
+    outw((uint16_t)(n->io + CAPR), (uint16_t)(n->rxp - 16));
+    outw((uint16_t)(n->io + ISR), 0x0051);              /* received, overflowed */
+    return (uint16_t)got;
+}
 
-    uint16_t data_len = pkt_len - 4; /* strip CRC */
-    if(data_len > buf_len) data_len = buf_len;
+static void r_mac(int u, uint8_t mac[6]) { memcpy(mac, g_u[u].mac, 6); }
 
-    /* Copy payload (after 4-byte header) */
-    uint8_t *src = p + 4;
-    uint16_t to_end = (uint16_t)(8192 - (offset + 4));
-    if(data_len <= to_end) {
-        memcpy(buf, src, data_len);
-    } else {
-        /* wraps around */
-        memcpy(buf, src, to_end);
-        memcpy((uint8_t*)buf + to_end, rx_buf, data_len - to_end);
-    }
+int rtl8139_probe(const pci_dev_t *d, nic_found_t *f)
+{
+    /* the same chip under the names of others */
+    static const uint32_t ids[] = { 0x10EC8139, 0x10EC8138, 0x11131211, 0x11861300, 0x11861340, 0x13D1AB06, 0x018A0106 };
+    uint32_t id = (uint32_t)d->vendor << 16 | d->device;
+    unsigned k;
+    rtl_t *n;
 
-    /* Advance read pointer (align to 4 bytes) */
-    rx_ptr = (uint16_t)((rx_ptr + pkt_len + 4 + 3) & ~3);
-    rtl_write16(RTL_CAPR, (uint16_t)(rx_ptr - 16));
+    for (k = 0; k < sizeof ids / sizeof ids[0] && ids[k] != id; k++) ;
+    if (k == sizeof ids / sizeof ids[0]) return NIC_NOT_MINE;
+    if (g_nu >= UNITS) return NIC_FAILED;
+    n = &g_u[g_nu];
+    memset(n, 0, sizeof *n);
+    n->ops.name = "Realtek RTL8139";
+    n->ops.send = r_send; n->ops.recv = r_recv; n->ops.get_mac = r_mac; n->ops.link_up = r_link;
+    pci_set_d0(d, sleep_ms);
+    pci_enable(d, 1);
+    n->io = pci_bar_io(d, 0);
+    if (!n->io) return NIC_FAILED;
 
-    return data_len;
+    outb((uint16_t)(n->io + CFG9346), 0xC0);            /* awake */
+    outb((uint16_t)(n->io + CONFIG1), (uint8_t)(inb((uint16_t)(n->io + CONFIG1)) & ~0x03u));
+    outb((uint16_t)(n->io + CFG9346), 0);
+    n->rx = nic_dma(RXBYTES + NTX * NIC_BUF);
+    if (!n->rx) { klog(KLOG_WARN, "NIC: no memory for %s", n->ops.name); return NIC_FAILED; }
+    n->tx = n->rx + RXBYTES;
+    if (!start(n)) { klog(KLOG_WARN, "NIC: %s does not come out of its reset", n->ops.name); return NIC_FAILED; }
+    for (int i = 0; i < 6; i++) n->mac[i] = inb((uint16_t)(n->io + IDR0 + i));
+    if (!nic_mac_ok(n->mac)) { klog(KLOG_WARN, "NIC: %s has no address of its own", n->ops.name); return NIC_FAILED; }
+
+    f->ops = &n->ops; f->kind = NET_BUS_RTL8139; f->unit = g_nu++;
+    return NIC_OK;
 }

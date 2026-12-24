@@ -50,9 +50,13 @@ static const char *describe(const pci_dev_t *d)
         if (d->subclass == 0x08) return "NVMe controller";
         return "storage controller";
     case PCI_CLASS_NETWORK:
-        if (d->vendor == 0x10EC && d->device == 0x8139) return "RTL8139 network";
-        if (d->vendor == 0x8086) return "e1000 network";
-        return "network controller";
+        if (d->subclass != 0x00) return "Wi-Fi or other network";
+        if (d->vendor == 0x8086) return "Intel Ethernet";
+        if (d->vendor == 0x10EC) return "Realtek Ethernet";
+        if (d->vendor == 0x15AD) return "VMware Ethernet";
+        if (d->vendor == 0x1AF4) return "VirtIO Ethernet";
+        if (d->vendor == 0x1022) return "AMD Ethernet";
+        return "Ethernet controller";
     case PCI_CLASS_MULTIMEDIA:
         if (d->subclass == PCI_SUB_AUDIO) {
             if (d->vendor == 0x8086 && d->device == 0x2415) return "AC'97 audio";

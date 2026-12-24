@@ -612,6 +612,12 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -o /tmp/hd_tupd tests/test_update.c fs/gpt.c fs/exfat.c \
 	           && \
 	  python3 tools/run_suite.py --name test_update --min 176 -- /tmp/hd_tupd
+	@echo "── test_updnet ────────────────────────────"
+	@echo "  which GitHub release an updater takes: channel, architecture"
+	@$(TESTCC) -fno-builtin -Iinclude -Itests \
+	           -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tupdn tests/test_updnet.c && \
+	  python3 tools/run_suite.py --name test_updnet --min 20 -- /tmp/hd_tupdn
 	@echo "── test_fat32 ─────────────────────────────"
 	@echo "  FAT32 against an image made by mkfs.vfat -- the ESP an install needs"
 	@$(TESTCC) -Iinclude -Itests -Wno-builtin-declaration-mismatch \
@@ -767,9 +773,14 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	  python3 tools/run_suite.py --name test_bt --min 52 -- /tmp/hd_tbt
 	@echo "── test_bthost ────────────────────────────"
 	@echo "  v0.9.20.2: Bluetooth pairing, keys, L2CAP, HID and LE (SMP, GATT) -- against a pretend controller, mice and keyboards"
+	@echo "  v0.9.20.4: headphones -- AVDTP both ways, SBC in RTP packets, pause, reconnect, back to the speakers"
 	@$(TESTCC) -m32 -Wall -Wno-unused-function -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -no-pie -o /tmp/hd_tbth tests/test_bthost.c third_party/bearssl/build/libbearssl.a && \
-	  python3 tools/run_suite.py --name test_bthost --min 111 -- /tmp/hd_tbth
+	  python3 tools/run_suite.py --name test_bthost --min 151 -- /tmp/hd_tbth
+	@echo "── test_sbc ───────────────────────────────"
+	@echo "  v0.9.20.4: the SBC encoder for Bluetooth headphones, decoded by ffmpeg when it is there"
+	@$(TESTCC) -O2 -m32 -Wall -Iinclude -no-pie -o /tmp/hd_tsbc tests/test_sbc.c -lm && \
+	  python3 tools/run_suite.py --name test_sbc --min 5 -- /tmp/hd_tsbc
 	@echo "── test_png ───────────────────────────────"
 	@echo "  v0.9.10: PNG and BMP -- PIL's files, and our own round trips"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
@@ -896,7 +907,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -no-pie -DNET_NO_HW -Iinclude \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tnd tests/test_netdev.c && \
-	  python3 tools/run_suite.py --name test_netdev --min 121 -- /tmp/hd_tnd
+	  python3 tools/run_suite.py --name test_netdev --min 131 -- /tmp/hd_tnd
 	@echo "── test_usbnet ────────────────────────────"
 	@echo "  Apple USB Ethernet, against a phone that answers"
 	@# This one links the REAL usb/core.c and registers a simulated host
@@ -906,6 +917,17 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tun tests/test_usbnet.c && \
 	  python3 tools/run_suite.py --name test_usbnet --min 125 -- /tmp/hd_tun
+	@echo "── test_cdcnet ────────────────────────────"
+	@echo "  USB network adapters: ECM, NCM and RNDIS, against simulated ones (v0.9.20.4)"
+	@$(TESTCC) -g -fsanitize=address,undefined -Iinclude \
+	           -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tcdc tests/test_cdcnet.c && \
+	  python3 tools/run_suite.py --name test_cdcnet --min 59 -- /tmp/hd_tcdc
+	@echo "── test_rtl8169 ───────────────────────────"
+	@echo "  Realtek's gigabit and 2.5 Gb/s ports, against a simulated chip (v0.9.20.4)"
+	@$(TESTCC) -no-pie -Iinclude -Wno-builtin-declaration-mismatch -Wno-unused-function \
+	           -o /tmp/hd_trtl tests/test_rtl8169.c && \
+	  python3 tools/run_suite.py --name test_rtl8169 --min 223 -- /tmp/hd_trtl
 	@echo "── test_emu86 ─────────────────────────────"
 	@echo "  Retro PC: the 80186/386 additions, the BIOS, and K-DOS against QEMU"
 	@# v0.9.7: emu/cpu86.c and emu/pcbios.c, booting K-DOS Beta 1.1b from
@@ -955,7 +977,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  the built-in 3D (kernel/gl.c) and the SDK's side of it, 32 and 64-bit"
 	@for m in 32 64; do $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -ffreestanding -DGL_HOSTED -Isdk/include -c -o /tmp/hd_glk$$m.o kernel/gl.c && \
 	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -o /tmp/hd_gl$$m tests/test_gl.c sdk/lib/gl.c sdk/lib/glu.c /tmp/hd_glk$$m.o -lm && \
-	  python3 tools/run_suite.py --name test_gl$$m --min 46 -- /tmp/hd_gl$$m || exit 1; done
+	  python3 tools/run_suite.py --name test_gl$$m --min 52 -- /tmp/hd_gl$$m || exit 1; done
 	@echo "── test_chess, test_pinball ───────────────"
 	@echo "  the rules of apps/chess, and apps/pinball's table played 60 times"
 	@$(TESTCC) -O2 -Wall -o /tmp/hd_tchess tests/test_chess.c apps/chess/src/engine.c && \

@@ -105,9 +105,12 @@ int px_report(const char *title, const char *hint, void (*gen)(void))
             const char *s = R->rp + R->vs[v];
             const char *ls = R->rp + R->ls[i]; int ln = R->lo[i];
             uint32_t fg = g.tx; int bold = 0;
-            if(has(ls, ln, "FAIL") || has(ls, ln, "ERROR") || has(ls, ln, "error") || has(ls, ln, "PANIC")) fg = 0xff453a;
+            /* a check that passed is green, whatever its name says
+               ("PASS  http_strerror(...)") */
+            if(has(ls, ln, "PASS") && !has(ls, ln, "FAIL")) fg = 0x30d158;
+            else if(has(ls, ln, "FAIL") || has(ls, ln, "ERROR") || has(ls, ln, "error") || has(ls, ln, "PANIC")) fg = 0xff453a;
             else if(has(ls, ln, "WARN") || has(ls, ln, "warn")) fg = 0xff9f0a;
-            else if(has(ls, ln, "[ OK ]") || has(ls, ln, " OK") || has(ls, ln, "PASS")) fg = 0x30d158;
+            else if(has(ls, ln, "[ OK ]") || has(ls, ln, " OK")) fg = 0x30d158;
             if(ln && ls[0] != ' ' && ls[ln - 1] == ':') { bold = 1; fg = g.dark ? 0x64d2ff : 0x0a64d6; }
             if(ln && ls[0] == '-' && ln > 3 && ls[1] == '-') fg = g.mu;
             int y = cy + 10 + r * lh;

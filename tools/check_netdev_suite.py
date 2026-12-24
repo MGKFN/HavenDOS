@@ -177,15 +177,15 @@ BUGS = [
     ("the preference puts the USB NIC first",
      "a machine with a real NIC changes its mind about which one it is "
      "when somebody plugs a phone in to charge",
-     """        NET_BUS_E1000, NET_BUS_RTL8139, NET_BUS_USBNET""",
-     """        NET_BUS_USBNET, NET_BUS_E1000, NET_BUS_RTL8139"""),
+     """        NET_BUS_E1000, NET_BUS_RTL8139, NET_BUS_PCI, NET_BUS_USBNET""",
+     """        NET_BUS_USBNET, NET_BUS_E1000, NET_BUS_RTL8139, NET_BUS_PCI"""),
 
     ("the preference drops the e1000",
      "the shape of 'the boot preference drops NVMe' in the block layer: "
      "the NIC most machines actually have falls through to whatever "
      "registered first",
-     """        NET_BUS_E1000, NET_BUS_RTL8139, NET_BUS_USBNET""",
-     """        NET_BUS_RTL8139, NET_BUS_USBNET"""),
+     """        NET_BUS_E1000, NET_BUS_RTL8139, NET_BUS_PCI, NET_BUS_USBNET""",
+     """        NET_BUS_RTL8139, NET_BUS_PCI, NET_BUS_USBNET"""),
 
     ("an empty table reports NIC 0 as the preferred one",
      "-1 means there is no NIC; 0 means there is one, and every caller "
@@ -279,6 +279,26 @@ BUGS = [
      "claiming to be an e1000 outranks the machine's own NIC",
      """    return netdev_register(ops, NET_BUS_USBNET, unit);""",
      """    return netdev_register(ops, NET_BUS_E1000, unit);"""),
+]
+
+BUGS += [
+    ("the cable does not count in the choice (v0.9.20.4)",
+     "a desktop with an empty socket and a phone on USB waits on the "
+     "socket for ever",
+     """            if (netdev_link_up(i)) return i;
+""",
+     """            return i;
+"""),
+
+    ("a better card getting its cable takes the network over",
+     "every connection over the card in use breaks although it worked",
+     """    if (g_pinned || g_nnic < 2 || netdev_link_up(a)) return 0;""",
+     """    if (g_pinned || g_nnic < 2) return 0;"""),
+
+    ("a card a person chose is left when its cable goes out",
+     "the choice was theirs",
+     """    if (g_pinned || g_nnic < 2 || netdev_link_up(a)) return 0;""",
+     """    if (g_nnic < 2 || netdev_link_up(a)) return 0;"""),
 ]
 
 # Must NOT be caught. A comment reworded: no behaviour changes, so a

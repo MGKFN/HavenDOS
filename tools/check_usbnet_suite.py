@@ -317,9 +317,9 @@ BUGS = [
 HARMLESS = (
     "a comment is reworded (must not be caught)",
     "nothing about the code changed",
-    """int usbnet_count(void) { return g_nn; }""",
+    """int usbnet_count(void) { return g_nn + (cdcnet_count ? cdcnet_count() : 0); }""",
     """/* how many adapters this driver currently holds */
-int usbnet_count(void) { return g_nn; }""")
+int usbnet_count(void) { return g_nn + (cdcnet_count ? cdcnet_count() : 0); }""")
 
 if __name__ == "__main__":
     sys.exit(inject.run(

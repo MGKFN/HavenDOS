@@ -1,4 +1,4 @@
-# Clock & Calendar, by ITACHI.UCHIHA (Mercury).
+# Clock & Calendar, by Mercury.
 #
 # An analog and a digital clock, a month calendar, timezones and three
 # themes. The original, clockcalendar.py, is a desktop program for Tk;

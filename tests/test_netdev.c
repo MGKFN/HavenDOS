@@ -372,6 +372,32 @@ int main(void)
     ck("a USB NIC alone is preferred -- which is the HP",
        netdev_preferred() == 0, netdev_preferred());
 
+    /* ── v0.9.20.4: the cable counts ───────────────────────────────── */
+    head("a card with a cable goes before a better one without");
+    sim_reset(); netdev_reset();
+    netdev_register(&ops_full, NET_BUS_E1000,  0);
+    netdev_register(&ops_full, NET_BUS_PCI,    1);
+    netdev_register(&ops_full, NET_BUS_USBNET, 2);
+    ck("with cables in all, the e1000", netdev_active() == 0, netdev_active());
+    ck("and there is nothing to reconsider", netdev_reconsider() == 0 && netdev_active() == 0, netdev_active());
+    sim[0].link = 0;
+    ck("its cable goes out: another built-in card before USB", netdev_preferred() == 1, netdev_preferred());
+    ck("the network moves there, and says so", netdev_reconsider() == 1 && netdev_active() == 1, netdev_active());
+    ck("once", netdev_reconsider() == 0, 0);
+    sim[0].link = 1;
+    ck("the first cable back does not move it again", netdev_reconsider() == 0 && netdev_active() == 1, netdev_active());
+    sim[0].link = sim[1].link = sim[2].link = 0;
+    ck("no cable anywhere: it stays", netdev_reconsider() == 0 && netdev_active() == 1, netdev_active());
+    ck("and the e1000 is preferred as ever", netdev_preferred() == 0, netdev_preferred());
+    sim[2].link = 1;
+    netdev_set_active(1);
+    ck("a card a person chose is kept without a cable", netdev_reconsider() == 0 && netdev_active() == 1, netdev_active());
+    sim_reset(); netdev_reset();
+    sim[0].link = 0;
+    netdev_register(&ops_full, NET_BUS_E1000,  0);
+    netdev_register(&ops_full, NET_BUS_USBNET, 1);
+    ck("a phone plugged in beside an empty socket is used", netdev_active() == 1, netdev_active());
+
     head("a kind the preference list has never heard of is still a NIC");
     sim_reset(); netdev_reset();
     netdev_register(&ops_full, 99, 0);

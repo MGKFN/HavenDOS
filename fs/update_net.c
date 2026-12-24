@@ -4,9 +4,10 @@
    EFI System Partition and a CD -- and only when none of those has an
    update, so a stick still wins. It needs the network up with an address.
 
-     1. https://api.github.com/repos/MGKFN/HavenDOS/releases?per_page=1
-        -- the newest release, pre-releases included (every Beta is one;
-        /releases/latest skips them), for its tag.
+     1. https://api.github.com/repos/MGKFN/HavenDOS/releases/latest for a
+        system on Stable, which GitHub never answers with a pre-release;
+        .../releases?per_page=5 for a system on a channel below it, which
+        takes the highest version there, Beta or Stable. For the tag.
      2. .../releases/download/<tag>/update.inf -- the manifest, which the
         release workflow signs. Parsed by the same upd_manifest_parse().
      3. .../releases/download/<tag>/havendos.elf -- the kernel, straight
@@ -30,14 +31,18 @@
 #  endif
 #endif
 #ifndef API_URL
-#define API_URL   "https://api.github.com/repos/" REPO "/releases?per_page=5"
+#define API_URL    "https://api.github.com/repos/" REPO "/releases?per_page=5"
+#define API_LATEST "https://api.github.com/repos/" REPO "/releases/latest"
+#endif
+#ifndef API_LATEST
+#define API_LATEST API_URL             /* a test server has one list */
 #endif
 #ifndef DL_PREFIX
 #define DL_PREFIX "https://github.com/" REPO "/releases/download/"
 #endif
 
 static char     g_tag[40];
-static uint8_t  g_json[160 * 1024];   /* five releases, notes included */
+static uint8_t  g_json[256 * 1024];   /* five releases, notes included */
 static int      g_last_http;          /* the last status or HTTP_ERR_* */
 static int      g_last_len;           /* bytes that last request brought */
 
@@ -72,7 +77,18 @@ static const char *tag_ver(const char *t)
     if (!memcmp(t, "x64-", 4)) return t + 4;
     return t;
 }
-static int find_tag(const char *j, int n, int want64)
+/* 24 Dec 2026: a release below Stable has "+beta" behind its version
+   (v0.9.21+beta, x64-0.9.21+beta; tools/release_names.py). A system on
+   Stable passes those by, so a Beta never stands in front of a newer
+   Stable release. The plus is the point: updaters up to 0.9.20.3 throw a
+   tag with a character they do not know away, where they would have found
+   a plain v0.9.21, refused it for its channel, and looked no further. */
+static int tag_below_stable(const char *t)
+{
+    while (*t && *t != '+') t++;
+    return *t == '+';
+}
+static int find_tag(const char *j, int n, int want64, int beta)
 {
     static const char key[] = "\"tag_name\"";
     char cand[sizeof g_tag];
@@ -87,22 +103,39 @@ static int find_tag(const char *j, int n, int want64)
         int k = 0, bad = 0;
         while (i < n && j[i] != '"' && k < (int)sizeof cand - 1) {
             char c = j[i++];
-            /* a tag is a version: letters, digits, dots and dashes only --
-               it goes into a URL */
+            /* a tag is a version: letters, digits, dots, dashes and the
+               plus only -- it goes into a URL */
             if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') ||
-                  (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == '_')) { bad = 1; break; }
+                  (c >= 'A' && c <= 'Z') || c == '.' || c == '-' || c == '_' || c == '+')) { bad = 1; break; }
             cand[k++] = c;
         }
         cand[k] = 0;
         if (bad || k == 0) continue;
         if ((k > 4 && !memcmp(cand, "x64-", 4)) != want64) continue;
-        /* compare without the leading "v" or "x64-" */
-        if (!found || ver_cmp(tag_ver(cand), tag_ver(g_tag)) > 0) {
+        if (!beta && tag_below_stable(cand)) continue;
+        /* compare without the leading "v" or "x64-"; of one number's Beta
+           and Stable, the Stable one */
+        int c = found ? ver_cmp(tag_ver(cand), tag_ver(g_tag)) : 1;
+        if (c > 0 || (c == 0 && tag_below_stable(g_tag) && !tag_below_stable(cand))) {
             memcpy(g_tag, cand, (size_t)k + 1);
             found = 1;
         }
     }
     return found;
+}
+
+/* .../releases/download/<tag>/<file>, the tag's plus written as %2B */
+static void dl_url(char *out, int cap, const char *file)
+{
+    int at;
+    strcpy(out, DL_PREFIX);
+    at = (int)strlen(out);
+    for (const char *t = g_tag; *t && at < cap - 40; t++) {
+        if (*t == '+') { memcpy(out + at, "%2B", 3); at += 3; }
+        else out[at++] = *t;
+    }
+    out[at] = 0;
+    strcat(out, "/"); strcat(out, file);
 }
 
 static int get(const char *url, uint8_t *buf, int cap, int *len,
@@ -121,57 +154,77 @@ static int get(const char *url, uint8_t *buf, int cap, int *len,
     return 1;
 }
 
-static int net_manifest(upd_manifest_t *m)
+/* the manifest of g_tag */
+static int tag_manifest(upd_manifest_t *m)
 {
     char url[256];
     int n = 0;
-    g_tag[0] = 0;
-    extern int ver_wants_x64(void);
-    int want64 = ver_wants_x64();
-    g_no_release = 0;
-    if (!get(API_URL, g_json, (int)sizeof g_json - 1, &n, 0)) return UPDM_E_READ;
-    g_json[n] = 0;
-    /* 22 Dec 2026: GitHub's list put the five 32-bit releases of one day
-       above every x64- one, so a 64-bit system found no tag at all and said
-       "GitHub could not be reached: HTTP 200". A 64-bit system now also
-       takes the newest ordinary release's number and asks for x64-<it>
-       directly; the list's own x64- tag is the fallback. */
-    char t64[sizeof g_tag];
-    t64[0] = 0;
-    if (want64 && find_tag((const char *)g_json, n, 1)) strcpy(t64, g_tag);
-    if (want64 && find_tag((const char *)g_json, n, 0)) {
-        const char *v = tag_ver(g_tag);
-        if (!t64[0] || ver_cmp(v, tag_ver(t64)) > 0) {
-            char direct[sizeof g_tag];
-            strcpy(direct, "x64-");
-            strncat(direct, v, sizeof direct - 5);
-            strcpy(g_tag, direct);
-            strcpy(url, DL_PREFIX); strcat(url, g_tag); strcat(url, "/update.inf");
-            if (get(url, g_json, (int)sizeof g_json - 1, &n, 0)) {
-                g_json[n] = 0;
-                return upd_manifest_parse((const char *)g_json, (uint32_t)n, m);
-            }
-        }
-        g_tag[0] = 0;
-        if (!t64[0]) {
-            /* no 64-bit build of it yet (it is published minutes after) */
-            if (g_last_http == 200 || g_last_http == 404) g_no_release = 1;
-            return UPDM_E_READ;
-        }
-        strcpy(g_tag, t64);
-    } else if (!want64 && !find_tag((const char *)g_json, n, 0)) {
-        g_no_release = 1;
-        return UPDM_E_READ;
-    } else if (want64 && t64[0]) {
-        strcpy(g_tag, t64);
-    } else if (want64) {
-        g_no_release = 1;
-        return UPDM_E_READ;
-    }
-    strcpy(url, DL_PREFIX); strcat(url, g_tag); strcat(url, "/update.inf");
+    dl_url(url, sizeof url, "update.inf");
     if (!get(url, g_json, (int)sizeof g_json - 1, &n, 0)) return UPDM_E_READ;
     g_json[n] = 0;
     return upd_manifest_parse((const char *)g_json, (uint32_t)n, m);
+}
+
+/* g_tag from the ordinary release `v` names to the 64-bit one of it */
+static void tag_to_x64(void)
+{
+    char v[sizeof g_tag];
+    strcpy(v, tag_ver(g_tag));
+    strcpy(g_tag, "x64-");
+    strncat(g_tag, v, sizeof g_tag - 5);
+}
+
+static int net_manifest(upd_manifest_t *m)
+{
+    char t64[sizeof g_tag];
+    int n = 0;
+    extern int ver_wants_x64(void), ver_subscription(void);
+    int want64 = ver_wants_x64(), beta = ver_subscription() < 50;
+    g_tag[0] = 0;
+    g_no_release = 0;
+
+    /* On Stable: GitHub's own "latest", which no number of Betas or 64-bit
+       releases can push out of view. The list below stays as the fallback,
+       for the minutes in which the 64-bit build of it is not out yet. */
+    if (!beta) {
+        if (get(API_LATEST, g_json, (int)sizeof g_json - 1, &n, 0)) {
+            g_json[n] = 0;
+            if (find_tag((const char *)g_json, n, 0, 0)) {
+                if (want64) tag_to_x64();
+                int r = tag_manifest(m);
+                if (!want64 || g_last_http != 404) return r;
+            }
+        } else if (g_last_http != 404) return UPDM_E_READ;
+    }
+
+    if (!get(API_URL, g_json, (int)sizeof g_json - 1, &n, 0)) return UPDM_E_READ;
+    g_json[n] = 0;
+    if (!want64) {
+        if (find_tag((const char *)g_json, n, 0, beta)) return tag_manifest(m);
+        g_no_release = 1;
+        return UPDM_E_READ;
+    }
+    /* 22 Dec 2026: GitHub's list put the five 32-bit releases of one day
+       above every x64- one, so a 64-bit system found no tag at all and said
+       "GitHub could not be reached: HTTP 200". A 64-bit system also takes
+       the newest ordinary release's number and asks for x64-<it> directly;
+       the list's own x64- tag is the fallback. */
+    t64[0] = 0;
+    if (find_tag((const char *)g_json, n, 1, beta)) strcpy(t64, g_tag);
+    if (find_tag((const char *)g_json, n, 0, beta) &&
+        (!t64[0] || ver_cmp(tag_ver(g_tag), tag_ver(t64)) > 0)) {
+        tag_to_x64();
+        int r = tag_manifest(m);
+        if (g_last_http == 200) return r;
+    }
+    if (!t64[0]) {
+        /* no 64-bit build of it yet (it is published minutes after) */
+        g_tag[0] = 0;
+        if (g_last_http == 200 || g_last_http == 404) g_no_release = 1;
+        return UPDM_E_READ;
+    }
+    strcpy(g_tag, t64);
+    return tag_manifest(m);
 }
 
 static void (*g_prog)(uint32_t, uint32_t);
@@ -186,7 +239,7 @@ static int net_read(const upd_manifest_t *m, uint8_t *buf, uint32_t bufsz,
     char url[256];
     int n = 0;
     if (!g_tag[0] || m->size > bufsz) return 0;
-    strcpy(url, DL_PREFIX); strcat(url, g_tag); strcat(url, "/havendos.elf");
+    dl_url(url, sizeof url, "havendos.elf");
     g_prog = progress;
     /* one byte more than the manifest says, so a longer file shows up as
        a size that does not match instead of being cut to fit */

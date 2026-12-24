@@ -175,9 +175,11 @@ int ver_arch_ok(int arch)
      /boot/arch.inf says 64 or 32   that, on a processor that can run it
                                     (`update arch 64|32`, Updates' switch)
      else a 64-bit kernel           stays 64-bit, on any channel
-     else a 32-bit kernel           stays 32-bit on Stable; the Beta
-                                    channel still means "try 64-bit", as
-                                    it did while 64-bit was the beta */
+     else a 32-bit kernel           stays 32-bit, on any channel
+
+   Until 0.9.20.3 the Beta channel still meant "try 64-bit" to a 32-bit
+   kernel. From 0.9.21 there are real Betas again, for both, and trying one
+   must not change the architecture along with it. */
 int ver_wants_x64(void)
 {
     int p;
@@ -185,8 +187,7 @@ int ver_wants_x64(void)
     p = ver_arch_pref();
     if(p == 64) return 1;
     if(p == 32) return 0;
-    if(HAVENDOS_ARCH_BITS == 64) return 1;
-    return ver_subscription() < 50;
+    return HAVENDOS_ARCH_BITS == 64;
 }
 
 /* /boot/arch.inf: "arch=64" or "arch=32"; missing or anything else = 0,

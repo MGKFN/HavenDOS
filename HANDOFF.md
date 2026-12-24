@@ -5,6 +5,29 @@ on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 update x64-0.9.20.3 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
+## v0.9.20.4, ClassiCube, faster 3D, Betas (24 Dec 2026)
+
+- apps/cube: ClassiCube (BSD-3, state of 22 Dec 2026) on the built-in 3D.
+  Ours are src/src/haven/ (Platform, Window, Audio) and the PLAT_HAVENDOS
+  block in Core.h; other edits are marked HAVENDOS. No launcher, network,
+  music or plugins. The art and sounds are ours: src/art/make_art.py makes
+  default.zip and sounds.zip. ClassiCube's own cc_textures.zip and
+  cc_audio.zip are NOT used: where they come from is not clear.
+- Files in it: map-*.cw, tex-*.zip, shot-*.png in the app's DATA; a document
+  picked or opened on the computer is '/' + its path. The world is kept in
+  map-last.cw when the game closes.
+- kernel/gl.c quick_draw(): triangles and squares from float arrays without
+  light. test_gl's t_quick() holds it to the long way, pixel by pixel.
+- Table 3 (HAVEN_ABI 3): hv_buttons(). An app that asks for an arrow gives a
+  taken mouse back (shell/appptr.c).
+- Betas: a version whose channel is below Stable is tagged v0.9.21+beta and
+  x64-0.9.21+beta, a pre-release, never Latest. Updaters up to 0.9.20.3
+  skip a tag with a + in it. From 0.9.20.4 Stable systems ask GitHub for
+  /releases/latest; Beta ones take the highest in the list, and a Stable
+  release with the Beta's own number counts as newer. Beta no longer means
+  64-bit. tests/test_updnet.c, tools/release_names.py --selftest.
+- Test: harness/cube_09204.py on 32 and 64-bit. NOT on a real machine.
+
 ## v0.9.20.3, ring 3 (23 Dec 2026)
 
 - Started by JSplashh (#70: the first VMM, TSS and int 0x80), finished in

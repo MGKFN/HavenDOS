@@ -71,12 +71,17 @@ static inline void hv_fullscreen(int on)    { hv_sys->fullscreen(on); }
 static inline int  hv_key_event(int *code, int *down) { return hv_sys->key_event((int32_t *)code, (int32_t *)down); }
 /* The arrow over the app's own content: HV_PTR_HIDDEN for a game that is
    played with the keys, HV_PTR_TEXT over text ... Before 0.9.20.2 it stays
-   an arrow. */
+   an arrow. From 0.9.20.4 HV_PTR_ARROW also gives back the mouse that
+   hv_mouse_motion() took, until that is called again: a game's menu. */
 static inline void hv_pointer(int shape)              { if (hv_has(2)) hv_sys->pointer(shape); }
 /* How far the mouse moved since the last call, even at the screen's edge.
    From 0.9.20.2 an app that calls this takes the mouse: the arrow is gone
    and Esc or the Windows key gives it back; a click or a key takes it again. */
 static inline void hv_mouse_motion(int *dx, int *dy)  { hv_sys->mouse_motion((int32_t *)dx, (int32_t *)dy); }
+
+/* The mouse buttons that are down now, HV_BTN_... added up: for a game that
+   goes on while the right or the middle one is held. From 0.9.20.4. */
+static inline int  hv_buttons(void)                   { HV_NEEDS(3); return hv_sys->buttons(); }
 
 /* ── drawing ── */
 static inline hv_theme hv_get_theme(void)   { hv_theme t; hv_sys->theme(&t); return t; }

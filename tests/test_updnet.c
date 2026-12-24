@@ -3,7 +3,8 @@
 
    24 Dec 2026: from 0.9.21 there are Betas beside the Stable releases. A
    system on Stable must not see them, one on Beta takes whichever is
-   higher, and the architecture does not follow the channel. */
+   higher, and the architecture does not follow the channel.
+   Its subject is version strings: version-literal-file-ok. */
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>

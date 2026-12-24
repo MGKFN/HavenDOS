@@ -1,0 +1,3 @@
+viewdist=128
+chat-logging=False
+soundsvolume=60

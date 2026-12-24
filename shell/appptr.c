@@ -50,13 +50,20 @@ static int over_content(void)
     mouse_now_px(&x, &y);
     return vga_wm_on() && vga_wm_click_is_app(x, y);
 }
-/* a second without asking: it does something else now, or it hangs */
-static int captured(const ap_t *a) { return a->held && !a->show && get_ticks() - a->seen < 100u; }
+/* so long without asking: it does something else now, or it hangs. One
+   second was too short for a 3D game on a slow PC (v0.9.20.4). */
+#define AP_QUIET 250u
+static int captured(const ap_t *a) { return a->held && !a->show && get_ticks() - a->seen < AP_QUIET; }
 
 void appptr_shape(int shape)
 {
     ap_t *a = of(task_current());
-    if (a) a->shape = (uint8_t)(shape >= APPPTR_ARROW && shape <= APPPTR_NESW ? shape : APPPTR_ARROW);
+    if (!a) return;
+    a->shape = (uint8_t)(shape >= APPPTR_ARROW && shape <= APPPTR_NESW ? shape : APPPTR_ARROW);
+    /* v0.9.20.4: an app that wants an arrow is done looking around: a menu
+       of its own. The next time it asks how far the mouse moved takes the
+       mouse again, as the first time did. */
+    if (a->shape != APPPTR_HIDDEN) { a->held = a->want = 0; a->seen = 0; }
 }
 void appptr_show(int on)
 {
@@ -102,7 +109,7 @@ int appptr_kind(void)
 void appptr_key(int sc, int e0)
 {
     ap_t *a = front();
-    if (!a || !a->seen || get_ticks() - a->seen > 100u || wm_busy_now()) return;
+    if (!a || !a->seen || get_ticks() - a->seen > AP_QUIET || wm_busy_now()) return;
     if (sc == 0x38 || (e0 && (sc == 0x5B || sc == 0x5C))) return;       /* Alt and Windows: the desktop's */
     if (sc == 0x01 && a->held) { a->held = 0; return; }
     if (!a->held) a->want = 1;
@@ -110,7 +117,7 @@ void appptr_key(int sc, int e0)
 void appptr_press(void)
 {
     ap_t *a = front();
-    if (a && a->seen && !a->held && get_ticks() - a->seen <= 100u) a->want = 1;
+    if (a && a->seen && !a->held && get_ticks() - a->seen <= AP_QUIET) a->want = 1;
 }
 void appptr_letgo(void)
 {

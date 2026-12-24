@@ -222,6 +222,70 @@ static void speed(void)
     }
 }
 
+/* v0.9.20.4: triangles and squares of floats go a shorter way (quick_draw in
+   kernel/gl.c). Doubles still go the long one, so both can draw the same
+   block landscape: every pixel has to match. */
+static void t_quick(void)
+{
+    enum { N = 24 };
+    static float f[N * N * 4 * 3], tc[N * N * 4 * 2];
+    static double d[N * N * 4 * 3];
+    static unsigned char col[N * N * 4 * 4];
+    static unsigned short ix[N * N * 6];
+    static uint32_t keep[W * H];
+    int nv = 0, ni = 0;
+    for (int z = 0; z < N; z++) for (int x = 0; x < N; x++) {
+        float h = (float)((x * 7 + z * 13) % 5) * 0.4f;
+        for (int k = 0; k < 4; k++, nv++) {
+            f[nv * 3] = (float)(x + (k == 1 || k == 2)) - N / 2; f[nv * 3 + 1] = h; f[nv * 3 + 2] = (float)(z + (k >= 2)) - N / 2;
+            for (int i = 0; i < 3; i++) d[nv * 3 + i] = f[nv * 3 + i];
+            tc[nv * 2] = (float)(k == 1 || k == 2); tc[nv * 2 + 1] = (float)(k >= 2);
+            for (int i = 0; i < 4; i++) col[nv * 4 + i] = (unsigned char)(255 - (x * 9 + z * 5 + k * (x & 1) * 20 + i * 11) % 200);
+        }
+        static const int q[6] = { 0, 1, 2, 2, 3, 0 };
+        for (int k = 0; k < 6; k++) ix[ni++] = (unsigned short)(nv - 4 + q[k]);
+    }
+    static const char *const names[] = { "plain", "culled", "fog", "indexed", "moved texture, pulled forward", "past the end of a buffer" };
+    static uint32_t img[16 * 16];
+    for (int i = 0; i < 256; i++) img[i] = 0xFF000000u | (uint32_t)i * 0x10503u;
+    GLuint t, b[3];
+    glGenTextures(1, &t); glBindTexture(GL_TEXTURE_2D, t); glGenBuffers(3, b);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 16, 16, 0, GL_RGBA, GL_UNSIGNED_BYTE, img);
+    glPushAttrib(GL_ALL_ATTRIB_BITS);
+    glDisable(GL_LIGHTING); glDisable(GL_BLEND); glEnable(GL_TEXTURE_2D); glEnable(GL_DEPTH_TEST); glDepthFunc(GL_LEQUAL); glShadeModel(GL_SMOOTH);
+    for (int m = 0; m < 6; m++) {
+        for (int way = 0; way < 2; way++) {
+            glClearColor(0.2f, 0.4f, 0.6f, 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+            glMatrixMode(GL_PROJECTION); glLoadIdentity(); gluPerspective(75, (double)W / H, 0.1, 60);
+            glMatrixMode(GL_MODELVIEW); glLoadIdentity(); glRotatef(25, 1, 0, 0); glRotatef(33, 0, 1, 0); glTranslatef(1, -2.2f, 3);
+            if (m == 1) { glEnable(GL_CULL_FACE); glCullFace(GL_FRONT); }
+            if (m == 2) { float k[4] = { 0.2f, 0.4f, 0.6f, 1 }; glEnable(GL_FOG); glFogi(GL_FOG_MODE, GL_LINEAR); glFogf(GL_FOG_START, 2); glFogf(GL_FOG_END, 14); glFogfv(GL_FOG_COLOR, k); }
+            if (m == 4) { glMatrixMode(GL_TEXTURE); glLoadIdentity(); glTranslatef(0.3f, 0.1f, 0); glMatrixMode(GL_MODELVIEW); glEnable(GL_POLYGON_OFFSET_FILL); glPolygonOffset(-1, -1); }
+            glEnableClientState(GL_VERTEX_ARRAY); glEnableClientState(GL_COLOR_ARRAY); glEnableClientState(GL_TEXTURE_COORD_ARRAY); glDisableClientState(GL_NORMAL_ARRAY);
+            if (m == 5) {                                      /* half of the corners are in the buffer */
+                glBindBuffer(GL_ARRAY_BUFFER, b[0]);
+                if (way) glBufferData(GL_ARRAY_BUFFER, nv / 2 * 24, d, GL_STATIC_DRAW); else glBufferData(GL_ARRAY_BUFFER, nv / 2 * 12, f, GL_STATIC_DRAW);
+            }
+            const char *z = 0;
+            if (way) glVertexPointer(3, GL_DOUBLE, 0, m == 5 ? (const void *)z : d); else glVertexPointer(3, GL_FLOAT, 0, m == 5 ? (const void *)z : f);
+            glBindBuffer(GL_ARRAY_BUFFER, 0);
+            glColorPointer(4, GL_UNSIGNED_BYTE, 0, col); glTexCoordPointer(2, GL_FLOAT, 0, tc);
+            if (m >= 3) glDrawElements(GL_TRIANGLES, m == 5 ? ni / 2 : ni, GL_UNSIGNED_SHORT, ix); else glDrawArrays(GL_QUADS, 0, nv);
+            if (m == 5 && !way) glDrawElements(GL_TRIANGLES, ni, GL_UNSIGNED_SHORT, ix);       /* the rest: nothing, and no crash */
+            glDisable(GL_CULL_FACE); glDisable(GL_FOG); glDisable(GL_POLYGON_OFFSET_FILL);
+            glMatrixMode(GL_TEXTURE); glLoadIdentity(); glMatrixMode(GL_MODELVIEW);
+            if (!way) memcpy(keep, g_px, sizeof keep);
+        }
+        int differ = 0, drawn = 0;
+        for (int i = 0; i < W * H; i++) { differ += keep[i] != g_px[i]; drawn += keep[i] != keep[0]; }
+        char s[96]; snprintf(s, sizeof s, "the short way draws the same: %s (%d differ, %d drawn)", names[m], differ, drawn);
+        ok(!differ && drawn > W * H / 10, s);
+    }
+    glDisableClientState(GL_VERTEX_ARRAY); glDisableClientState(GL_COLOR_ARRAY); glDisableClientState(GL_TEXTURE_COORD_ARRAY);
+    glPopAttrib(); glDeleteTextures(1, &t); glDeleteBuffers(3, b);
+}
+
 int main(int argc, char **argv)
 {
     abi.abi = 2; abi.canvas = t_canvas; abi.gl = t_gl;
@@ -245,7 +309,7 @@ int main(int argc, char **argv)
             fclose(f);
         }
     }
-    t_seams(); t_exact(); t_rest();
+    t_seams(); t_exact(); t_rest(); t_quick();
     ok(blocks > b0 && pages > p0, "memory was used");
     const haven_gl_t *G = gl3d_table();
     hv_glctx *c = G->create();

@@ -227,13 +227,11 @@ int main(void)
     ck("primary control is BAR1 + 2", pci_ide_pri_ctrl() == 0xC00A, "");
     ck("secondary channel from BAR2", pci_ide_sec_base() == 0xC010, "");
     {
-        uint16_t rtl = 0; uint32_t e1k = 0;
-        pci_scan_net2(&rtl, &e1k);
-        ck("the RTL8139 is still found", rtl == 0xC100, "");
-        ck("and no e1000 is invented", e1k == 0, "");
-        uint16_t only = 0;
-        pci_scan_net(&only);
-        ck("the single-NIC scan agrees", only == 0xC100, "");
+        /* the network drivers walk the table themselves (net/netdev.c) */
+        const pci_dev_t *rtl = pci_find_id(0x10EC, 0x8139);
+        ck("the RTL8139 is still found", rtl != 0 && rtl->class == PCI_CLASS_NETWORK, "");
+        ck("its registers are where BAR0 says", rtl && pci_bar_io(rtl, 0) == 0xC100, "");
+        ck("and no Intel card is invented", pci_find_id(0x8086, 0x100E) == 0, "");
     }
 
     head("enabling a device sets the bits a driver needs");

@@ -51,6 +51,22 @@ chat, with the bundle zip, to pick up where this left off.
 - Tests: test_bthost 151 (simulated AirPods: pairing, streaming, pause,
   reconnect both ways, MTU 895, a 44.1-only sink). NOT run on the HP yet.
 
+## For v0.9.20.4, Ethernet (24 Dec 2026)
+
+- docs/ETHERNET.md lists the chips and what was tested. New: drivers/nic.c,
+  rtl8169.c, vmxnet3.c, virtionet.c, pcnet.c, usb/cdcnet.c; e1000.c and
+  rtl8139.c are rewritten. include/nic.h is what they share.
+- net/netdev.c shows every network device on the bus to every probe.
+  pci_scan_net() and pci_scan_net2() are gone, include/e1000.h and rtl8139.h
+  too. NETDEV_MAX is 8, five of them for cards in the machine.
+- Every wired driver reports its link now, so netdev_preferred() takes the best
+  card WITH a cable, and net/net_tick.c moves the network when a cable moves
+  (netdev_reconsider()). DHCP is asked two seconds after a cable goes in.
+- The old RTL8139 driver damaged about one full frame in six (the ring's end).
+- Tests: harness/ethernet_09204.py (32 and 64), test_rtl8169, test_cdcnet,
+  test_netdev. NOT run on a real machine. I217 to I219, I225/I226 and the
+  Realtek chips are not in QEMU: ask for `save dmesg` from the first PC.
+
 ## v0.9.20.3, ring 3 (23 Dec 2026)
 
 - Started by JSplashh (#70: the first VMM, TSS and int 0x80), finished in

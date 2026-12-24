@@ -45,8 +45,6 @@ extern int         vfs_using_fat16(void);
 extern int         vfs_using_fat32(void);
 extern uint32_t    fat32_total_clusters(void);
 extern uint32_t    fat32_cluster_bytes(void);
-extern int         rtl8139_found(void);
-extern int         e1000_found(void);
 extern int         net_ready(void);
 extern uint32_t    net_get_ip(void);
 extern int         applib_count(void);
@@ -268,8 +266,9 @@ void cmd_neofetch_v2(void)
         /* v0.9.5: through the netdev layer, so a USB adapter or a tethered
            iPhone is named too, not reported as "no NIC". */
         extern int netdev_count(void);
+        extern int netdev_active(void);
         extern const char *netdev_bus_name(int);
-        if(netdev_count() > 0) app_s(buf, &n, sizeof buf, netdev_bus_name(0));
+        if(netdev_count() > 0) app_s(buf, &n, sizeof buf, netdev_bus_name(netdev_active()));
         else                   app_s(buf, &n, sizeof buf, "no network adapter");
         if(netdev_count() > 0){
             uint32_t ip = net_get_ip();

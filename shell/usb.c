@@ -547,6 +547,8 @@ static void do_eth(void)
 
     if (usbnet_count() == 0) {
         up("No USB network adapter.\n");
+        up("USB Ethernet adapters and Android phones sharing their\n");
+        up("connection work in a USB 3 port.\n");
         up("An iPhone must be unlocked and trusted, with Personal\n");
         up("Hotspot ON.  As of v0.8.8 a device plugged into a root\n");
         up("port is noticed within a second on its own; one behind a\n");
@@ -557,7 +559,7 @@ static void do_eth(void)
     up("USB network adapters:\n");
     usbnet_dump();
     up("\n");
-    up("The last line of each is the FIRST TRANSFER as it arrived,\n");
+    up("For an iPhone the last line is the FIRST TRANSFER as it arrived,\n");
     up("before the driver stripped anything.  An Ethernet frame\n");
     up("starts with a six-byte destination, so on a broadcast it\n");
     up("reads FF FF FF FF FF FF -- and whatever sits in front of\n");

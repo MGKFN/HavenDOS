@@ -898,9 +898,10 @@ int main(void)
         int reqs;
         machine();
         g_ms = 400;                 /* 0.4 s since boot */
-        usbnet_probe();
         reqs = ph.carrier_reqs;
         ph.carrier_byte = 0x04;
+        usbnet_probe();             /* v0.9.20.4: the NIC layer asks at once,
+                                       a card with a link going first */
         ck("the link reports UP on the very first ask",
            netdev_link_up(0) == 1, 0);
         ck("...because it really asked the phone",

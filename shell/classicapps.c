@@ -116,8 +116,8 @@ void app_classic_dashboard(void)
         band(10, "Network");
         if (netdev_count() <= 0) at(2, 11, 76, "No network adapter found", VGA_LIGHT_GREY);
         else {
-            int up = netdev_link_up(0);
-            at(2, 11, 9, "Adapter:", VGA_LIGHT_GREY); at(11, 11, 14, netdev_bus_name(0), VGA_WHITE);
+            int up = netdev_link_up(netdev_active());
+            at(2, 11, 9, "Adapter:", VGA_LIGHT_GREY); at(11, 11, 16, netdev_bus_name(netdev_active()), VGA_WHITE);
             ip(b, net_get_ip());
             at(28, 11, 4, "IP:", VGA_LIGHT_GREY);     at(32, 11, 17, b, VGA_LIGHT_CYAN);
             at(52, 11, 8, "Status:", VGA_LIGHT_GREY); at(60, 11, 12, up ? "UP" : "no link", up ? VGA_LIGHT_GREEN : VGA_LIGHT_RED);

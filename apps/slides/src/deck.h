@@ -207,6 +207,7 @@ void     paint_forget(void);
 mat_t    shape_mat(const look_t *k, double z, double x, double y);
 void     mat_pt(const mat_t *m, double x, double y, double *X, double *Y);
 mat_t    mat_inv(const mat_t *m);
+mat_t    text_mat(const look_t *k, const mat_t *m);
 
 /* text.c */
 

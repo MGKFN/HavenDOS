@@ -1,4 +1,4 @@
-/* ui.h -- the window of Writer and Sheets: tool buttons with drawn icons,
+/* ui.h -- the window of Writer, Sheets and Slides: tool buttons with drawn icons,
    lists, colours, signs, questions with a text field, a scroll bar. */
 #ifndef UI_H
 #define UI_H
@@ -7,7 +7,7 @@
 
 enum { IC_UNDO, IC_REDO, IC_BOLD, IC_ITALIC, IC_UNDER, IC_STRIKE, IC_COLOR, IC_MARK, IC_LEFT, IC_CENTER, IC_RIGHT, IC_JUSTIFY, IC_BULLETS, IC_NUMBERS,
        IC_INDENT, IC_OUTDENT, IC_SPACING, IC_PICTURE, IC_TABLE, IC_SAVE, IC_FIND, IC_FILL, IC_BORDER, IC_SUM, IC_MERGE, IC_EURO, IC_PERCENT, IC_DEC_MORE, IC_DEC_LESS,
-       IC_SORT, IC_WRAP, IC_CLOSE, IC_UP, IC_DOWN, IC_PLUS };
+       IC_SORT, IC_WRAP, IC_CLOSE, IC_UP, IC_DOWN, IC_PLUS, IC_NEWSLIDE, IC_LAYOUT, IC_DESIGN, IC_TEXTBOX, IC_SHAPES, IC_PEN, IC_PLAY };
 
 extern hv_input  U;                    /* this frame's input */
 extern hv_theme  T;
@@ -28,6 +28,9 @@ void ui_sep(int *x, int y);
 int  ui_scroll(int x, int y, int h, int64_t total, int64_t page, int64_t *at, int across, int *drag);   /* 1 when moved */
 /* these wait for an answer */
 int  ui_colors(int x, int y, const char *none, uint32_t *c);                           /* 0 cancelled, 1 a colour, 2 "none" */
+extern const uint32_t *ui_theme;       /* ten colours of the document's own, on top of the list; then 3 is an answer too, and *c which of them */
+typedef void (*ui_cell_t)(void *u, int i, int x, int y, int w, int h);
+int  ui_pick(int x, int y, int n, int cols, int w, int h, const char *const *name, int cur, ui_cell_t draw, void *u);      /* one of n small pictures, -1: none */
 uint32_t ui_symbol(int x, int y);                                                     /* 0: none */
 typedef struct { const char *label; char *buf; int cap; int *check; const char *const *choice; int nchoice, *sel; } ui_field_t;      /* a text, or a tick, or one of a few */
 int  ui_form(const char *title, const char *note, ui_field_t *f, int n, const char *ok);

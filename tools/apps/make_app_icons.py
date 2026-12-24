@@ -251,6 +251,47 @@ def clockcal(i):
     i.flat(line([(158, 126), (158, 158), (180, 171)], 9), "#ffffff")
 
 
+@icon("slides", zoom=.92)
+def slides(i):
+    """a slide on its stand, with a title and three bars"""
+    i.glass(plus(line([(128, 172), (94, 216)], 12), line([(128, 172), (162, 216)], 12)), "#ffc27a", "#e8711a", shadow=.2)
+    i.glass(rr(34, 54, 222, 178, 18), "#ffb26b", "#ff5a1f")
+    i.glass(rr(26, 42, 230, 64, 11), "#ffe0b0", "#ff9a3d", shadow=.2)
+    i.flat(rr(58, 82, 142, 95, 6), "#ffffff")
+    i.flat(rr(58, 106, 116, 115, 4), "#ffe6cf")
+    i.flat(rr(58, 124, 124, 133, 4), "#ffe6cf")
+    i.flat(rr(58, 142, 108, 151, 4), "#ffe6cf")
+    for x, y in ((150, 124), (171, 104), (192, 84)):
+        i.flat(rr(x, y, x + 13, 156, 4), "#ffffff")
+
+
+@icon("weather", zoom=.92)
+def weather(i):
+    """the sun behind a cloud"""
+    rays = [line([(94, 42), (94, 28)], 11)]
+    i.glass(plus(*[turn(r, a, 94, 92) for r in rays for a in range(0, 360, 45)]), "#ffe27a", "#ffab1f", shadow=.1)
+    i.glass(disc(94, 92, 38), "#ffe98a", "#ff9d1f")
+    i.glass(plus(disc(104, 158, 34), disc(148, 134, 46), disc(190, 160, 32), rr(72, 158, 220, 192, 17)), "#ffffff", "#86bdff", a=.93)
+
+
+@icon("video", zoom=.92)
+def video(i):
+    """a strip of film with a play button"""
+    holes = [rr(x, y, x + 17, y + 13, 4) for x in (45, 77, 109, 141, 173, 202) for y in (62, 181)]
+    i.glass(minus(rr(34, 50, 222, 206, 20), plus(*holes)), "#c79bff", "#5b2be8")
+    i.flat(rr(34, 88, 222, 168, 4), "#2a1569", a=.55)
+    i.flat(poly([(106, 98), (106, 158), (158, 128)], 7), "#ffffff")
+
+
+@icon("camera", zoom=.92)
+def camera(i):
+    i.glass(plus(rr(34, 80, 222, 204, 26), rr(88, 56, 168, 110, 16)), "#e3e9f5", "#8a97b5")
+    i.glass(disc(128, 142, 48), "#5b6785", "#1c2438", shadow=.25)
+    i.glass(disc(128, 142, 33), "#7fd6ff", "#1f5dff", shadow=.1)
+    i.flat(disc(116, 130, 9), "#e8f8ff", a=.9)
+    i.flat(disc(196, 106, 8), "#ff5470")
+
+
 def make(aid):
     fn, tile, zoom = DRAW[aid]
     i = Icon(tile, zoom)

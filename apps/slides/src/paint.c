@@ -493,14 +493,16 @@ static uint32_t sh_turned(void *u, int x, int y)
     hv_image im = { t->w, t->h, t->px };
     return sample(&im, X, Y);
 }
+mat_t text_mat(const look_t *k, const mat_t *m)           /* from where the lines are to where the shape is */
+{
+    if (!k->vert) return *m;
+    mat_t q = k->vert == 1 ? (mat_t){ 0, 1, -1, 0, k->w, 0 } : (mat_t){ 0, -1, 1, 0, 0, k->h };       /* a quarter turn */
+    return mul(m, &q);
+}
 static void body_paint(out_t *o, const ctx_t *c, const shape_t *s, const look_t *k, const mat_t *m, const pos_t *a, const pos_t *b, uint32_t selc)
 {
     lay_t l;
-    mat_t tm = *m;
-    if (k->vert) {                                          /* a quarter turn inside the shape */
-        mat_t q = k->vert == 1 ? (mat_t){ 0, 1, -1, 0, k->w, 0 } : (mat_t){ 0, -1, 1, 0, 0, k->h };
-        tm = mul(m, &q);
-    }
+    mat_t tm = text_mat(k, m);
     lay_text(c, s, k, &l);
     if (o->pdf && (fabs(tm.b) > 1e-12 || tm.a < 0)) {
         double sc = hypot(tm.a, tm.b), co = tm.a / sc, si = tm.b / sc;

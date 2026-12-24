@@ -236,6 +236,7 @@ void design_parts(zip_t *z, int design, int w, int h, int fresh)
                 "<Override PartName=\"/ppt/presentation.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.presentation.main+xml\"/>"
                 "<Override PartName=\"/ppt/slideMasters/slideMaster1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slideMaster+xml\"/>"
                 "<Override PartName=\"/ppt/theme/theme1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.theme+xml\"/>"
+                "<Override PartName=\"/ppt/tableStyles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.tableStyles+xml\"/>"
                 "<Override PartName=\"/docProps/core.xml\" ContentType=\"application/vnd.openxmlformats-package.core-properties+xml\"/><Override PartName=\"/docProps/app.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.extended-properties+xml\"/>");
     for (int i = 0; i < NLAY; i++) sb_printf(&o, "<Override PartName=\"/ppt/slideLayouts/slideLayout%d.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.presentationml.slideLayout+xml\"/>", i + 1);
     sb_puts(&o, "</Types>"); put(z, "[Content_Types].xml", &o);
@@ -247,8 +248,9 @@ void design_parts(zip_t *z, int design, int w, int h, int fresh)
                   "<dcterms:created xsi:type=\"dcterms:W3CDTF\">%04d-%02d-%02dT%02d:%02d:%02dZ</dcterms:created></cp:coreProperties>", t.year, t.month, t.day, t.hour, t.minute, t.second);
     put(z, "docProps/core.xml", &o);
     sb_puts(&o, XML "<Properties xmlns=\"http://schemas.openxmlformats.org/officeDocument/2006/extended-properties\"><Application>HavenDOS Slides</Application></Properties>"); put(z, "docProps/app.xml", &o);
-    sb_puts(&o, XML "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"" REL "slideMaster\" Target=\"slideMasters/slideMaster1.xml\"/><Relationship Id=\"rId2\" Type=\"" REL "theme\" Target=\"theme/theme1.xml\"/></Relationships>");
+    sb_puts(&o, XML "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"" REL "slideMaster\" Target=\"slideMasters/slideMaster1.xml\"/><Relationship Id=\"rId2\" Type=\"" REL "theme\" Target=\"theme/theme1.xml\"/><Relationship Id=\"rId3\" Type=\"" REL "tableStyles\" Target=\"tableStyles.xml\"/></Relationships>");
     put(z, "ppt/_rels/presentation.xml.rels", &o);
+    sb_puts(&o, XML "<a:tblStyleLst xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\" def=\"{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}\"/>"); put(z, "ppt/tableStyles.xml", &o);
     sb_printf(&o, XML "<p:presentation " NS " saveSubsetFonts=\"1\"><p:sldMasterIdLst><p:sldMasterId id=\"2147483648\" r:id=\"rId1\"/></p:sldMasterIdLst><p:sldIdLst/><p:sldSz cx=\"%d\" cy=\"%d\"%s/><p:notesSz cx=\"6858000\" cy=\"9144000\"/><p:defaultTextStyle><a:defPPr><a:defRPr lang=\"en-US\"/></a:defPPr>",
               w, h, w == 9144000 ? " type=\"screen4x3\"" : "");
     for (int i = 0; i < 9; i++) sb_printf(&o, "<a:lvl%dpPr marL=\"%d\" algn=\"l\" defTabSz=\"914400\" rtl=\"0\" eaLnBrk=\"1\" latinLnBrk=\"0\" hangingPunct=\"1\"><a:defRPr sz=\"1800\" kern=\"1200\"><a:solidFill><a:schemeClr val=\"tx1\"/></a:solidFill><a:latin typeface=\"+mn-lt\"/><a:ea typeface=\"+mn-ea\"/><a:cs typeface=\"+mn-cs\"/></a:defRPr></a:lvl%dpPr>", i + 1, 457200 * i, i + 1);

@@ -86,6 +86,13 @@ void ui_icon(int k, int X, int Y, int s, uint32_t fg, uint32_t extra)
     case IC_CLOSE: L(5.5, 5.5, 14.5, 14.5); L(14.5, 5.5, 5.5, 14.5); break;
     case IC_UP: L(5, 12.5, 10, 7.5); L(10, 7.5, 15, 12.5); break;
     case IC_DOWN: L(5, 7.5, 10, 12.5); L(10, 12.5, 15, 7.5); break;
+    case IC_NEWSLIDE: L(3.5, 5, 13, 5); L(3.5, 5, 3.5, 15.5); L(3.5, 15.5, 16.5, 15.5); L(16.5, 15.5, 16.5, 9.5); LC(15.6, 2.4, 15.6, 7.6, extra, 1.7); LC(13, 5, 18.2, 5, extra, 1.7); break;
+    case IC_LAYOUT: L(3.5, 4.5, 16.5, 4.5); L(16.5, 4.5, 16.5, 15.5); L(16.5, 15.5, 3.5, 15.5); L(3.5, 15.5, 3.5, 4.5); BOX(5.4, 6.4, 9.2, 2, extra); BOX(5.4, 10, 4, 3.8, extra); BOX(10.6, 10, 4, 3.8, extra); break;
+    case IC_DESIGN: for (int i = 0; i < 14; i++) { double a = i * .4488, b = a + .4488; L(10 + 7 * cos(a), 10 + 6.4 * sin(a), 10 + 7 * cos(b), 10 + 6.4 * sin(b)); } v_disc(&V, X + 6.4 * z, Y + 9 * z, 1.5 * z, 0xE0457B); v_disc(&V, X + 9.6 * z, Y + 6.6 * z, 1.5 * z, 0xF2B134); v_disc(&V, X + 13.2 * z, Y + 8.6 * z, 1.5 * z, 0x19A979); v_disc(&V, X + 10 * z, Y + 13 * z, 1.5 * z, extra); break;
+    case IC_TEXTBOX: L(3.5, 4, 16.5, 4); L(16.5, 4, 16.5, 16); L(16.5, 16, 3.5, 16); L(3.5, 16, 3.5, 4); LC(6.8, 7.4, 13.2, 7.4, extra, 1.7); LC(10, 7.4, 10, 13.4, extra, 1.7); break;
+    case IC_SHAPES: L(3.5, 3.5, 10.5, 3.5); L(10.5, 3.5, 10.5, 10.5); L(10.5, 10.5, 3.5, 10.5); L(3.5, 10.5, 3.5, 3.5); v_disc(&V, X + 12.6 * z, Y + 12.6 * z, 4.4 * z, extra); break;
+    case IC_PEN: L(4.5, 12.5, 13, 4); L(13, 4, 15.6, 6.6); L(15.6, 6.6, 7.2, 15); L(7.2, 15, 4, 15.8); L(4, 15.8, 4.5, 12.5); BOX(9, 15.6, 8, 2.6, extra); break;
+    case IC_PLAY: for (int i = 0; i < 12; i++) { double h = 5.6 * (1 - i / 12.0); LC(6.5 + i * .8, 10 - h, 6.5 + i * .8, 10 + h, fg, 1.1); } break;
     case IC_PLUS: L(10, 4.5, 10, 15.5); L(4.5, 10, 15.5, 10); break;
     }
 }
@@ -177,6 +184,7 @@ static void inside(int *x, int *y, int w, int h)
     if (*x < 4) *x = 4;
     if (*y < 4) *y = 4;
 }
+const uint32_t *ui_theme;
 int ui_colors(int x, int y, const char *none, uint32_t *c)
 {
     static const uint32_t pal[6][10] = {
@@ -186,7 +194,7 @@ int ui_colors(int x, int y, const char *none, uint32_t *c)
         { 0xE0A0A0, 0xF2A3A3, 0xFBCB88, 0xFFEE8A, 0xA5DCB0, 0x99DEDE, 0xA9CBFB, 0x9BB6F0, 0xC9A6F0, 0xF2A3CC },
         { 0x7A0000, 0xB01515, 0xC26A00, 0xB89B00, 0x1E7A30, 0x007D7D, 0x1F5FCC, 0x1E3A8A, 0x5E21A6, 0xA8236F },
         { 0x4C0000, 0x6E0D0D, 0x7A4300, 0x6E5D00, 0x124D1E, 0x004F4F, 0x123B80, 0x101F4D, 0x3B1269, 0x691545 } };
-    int s = SZ(22), g = SZ(4), w = 10 * (s + g) + SZ(20), h = 6 * (s + g) + SZ(20) + SZ(34), r = 0;
+    int s = SZ(22), g = SZ(4), w = 10 * (s + g) + SZ(20), own = ui_theme ? s + g + SZ(8) : 0, h = 6 * (s + g) + SZ(20) + SZ(34) + own, r = 0;
     inside(&x, &y, w, h);
     if (!over_begin()) return 0;
     for (int first = 1; over_frame() && !r; first = 0) {
@@ -195,12 +203,47 @@ int ui_colors(int x, int y, const char *none, uint32_t *c)
         if (over) hv_round(X, Y, w - SZ(24), SZ(28), SZ(6), T.raised);
         hv_text(X + SZ(8), Y + (SZ(28) - hv_text_h(0)) / 2, none, 0, 0, T.text, over ? T.raised : T.panel);
         if (!first && over && U.pressed) r = 2;
+        for (int i = 0; i < 10 && ui_theme; i++) {
+            int cx = X + i * (s + g), cy = Y + SZ(34), o = ui_over(cx, cy, s, s);
+            hv_round(cx - (o ? 2 : 0), cy - (o ? 2 : 0), s + (o ? 4 : 0), s + (o ? 4 : 0), SZ(5), o ? T.accent : T.border);
+            hv_round(cx + 1, cy + 1, s - 2, s - 2, SZ(4), ui_theme[i]);
+            if (o && U.pressed) { *c = (uint32_t)i; r = 3; }
+        }
         for (int j = 0; j < 6; j++) for (int i = 0; i < 10; i++) {
-            int cx = X + i * (s + g), cy = Y + SZ(34) + j * (s + g), o = ui_over(cx, cy, s, s);
+            int cx = X + i * (s + g), cy = Y + SZ(34) + own + j * (s + g), o = ui_over(cx, cy, s, s);
             hv_round(cx - (o ? 2 : 0), cy - (o ? 2 : 0), s + (o ? 4 : 0), s + (o ? 4 : 0), SZ(5), o ? T.accent : T.border);
             hv_round(cx + 1, cy + 1, s - 2, s - 2, SZ(4), pal[j][i]);
             if (o && U.pressed) { *c = pal[j][i]; r = 1; }
         }
+        if (U.key == 27 || (U.pressed && !ui_over(x, y, w, h))) break;
+    }
+    over_end();
+    return r;
+}
+int ui_pick(int x, int y, int n, int cols, int cw, int ch, const char *const *name, int cur, ui_cell_t draw, void *u)
+{
+    int g = SZ(10), nh = name ? hv_text_h(0) + SZ(4) : 0, step = ch + nh + g, rows = (n + cols - 1) / cols, w = cols * (cw + g) + g, h = rows * step + g, all = h, r = -1, top = 0;
+    if (h > V.h - 16) h = V.h - 16;
+    inside(&x, &y, w, h);
+    if (!over_begin()) return -1;
+    while (over_frame() && r < 0) {
+        if (U.wheel) top -= U.wheel * step / 2;
+        if (U.key == HV_KEY_DOWN || U.key == HV_KEY_PGDN) top += step;
+        if (U.key == HV_KEY_UP || U.key == HV_KEY_PGUP) top -= step;
+        if (top > all - h) top = all - h;
+        if (top < 0) top = 0;
+        panel(x, y, w, h);
+        view_t keep = V;
+        V.y0 = y + 2; V.y1 = y + h - 2;
+        for (int i = 0; i < n; i++) {
+            int cx = x + g + i % cols * (cw + g), cy = y + g + i / cols * step - top, o = ui_over(cx, cy, cw, ch + nh) && ui_over(x, y, w, h), e = SZ(3);
+            if (cy + ch + nh < y || cy > y + h) continue;
+            if (o || i == cur) v_fill(&V, cx - e, cy - e, cw + 2 * e, ch + 2 * e, o ? T.accent : T.border);
+            draw(u, i, cx, cy, cw, ch);
+            if (name && cy + ch >= y && cy + ch + nh <= y + h) { int t = hv_text_w(name[i], 0, 0); if (t > cw) hv_text_max(cx, cy + ch + SZ(3), name[i], 0, 0, T.text, T.panel, cw); else hv_text(cx + (cw - t) / 2, cy + ch + SZ(3), name[i], 0, 0, T.text, T.panel); }
+            if (o && U.pressed) r = i;
+        }
+        V = keep;
         if (U.key == 27 || (U.pressed && !ui_over(x, y, w, h))) break;
     }
     over_end();

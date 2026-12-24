@@ -223,6 +223,21 @@ def hello(i):
         i.flat(disc(x, 114, 11), "#ffffff")
 
 
+@icon("clockcal")
+def clockcal(i):
+    """a calendar page, and a clock over its corner"""
+    i.glass(rr(46, 56, 182, 190, 24), "#ffffff", "#dfe5f2", mixing=.35)
+    i.glass(minus(rr(46, 56, 182, 190, 24), rr(40, 98, 190, 200, 0)), "#a9b4ff", "#5865f2", shadow=.15)
+    for x in (82, 146):
+        i.flat(rr(x - 5, 44, x + 5, 72, 5), "#59647a")
+    for r in range(3):
+        for c in range(4):
+            i.flat(rr(64 + c * 27, 112 + r * 25, 80 + c * 27, 127 + r * 25, 5), "#5865f2" if (r, c) == (0, 2) else "#a3b0c8", 1 if (r, c) == (0, 2) else .6)
+    i.glass(disc(158, 158, 54), "#7fb4ff", "#2a3df0", a=.95, mixing=.2)
+    i.flat(ring(158, 158, 45, 4), "#ffffff", .55)
+    i.flat(line([(158, 126), (158, 158), (180, 171)], 9), "#ffffff")
+
+
 def make(aid):
     fn, tile, zoom = DRAW[aid]
     i = Icon(tile, zoom)

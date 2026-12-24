@@ -1,0 +1,11 @@
+{
+  "name": "Clock & Calendar",
+  "version": "1.0.0",
+  "author": "ITACHI.UCHIHA",
+  "category": "Apps",
+  "summary": "Analog clock, month calendar, world times, themes",
+  "description": "An analog and a digital clock beside a month calendar.\nSee the time in 45 cities, summer time included, or at a fixed UTC offset.\nThemes: Dark, Light and Midnight. Your choices are remembered.\nKeys: arrows pick a day, comma and full stop change the month, T is today, Z is the timezone.\nMade by ITACHI.UCHIHA. Adapted for HavenDOS by Tech Haven Studios.",
+  "permissions": [],
+  "min_havendos": "0.9.19.1",
+  "main": "main.py"
+}

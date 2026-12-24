@@ -126,6 +126,7 @@ static void app_install(void);
 static void app_pong(void);
 static void app_hexviewer(void);
 #include "../include/fmpath.h"
+static char g_zip_open[FM_PATH];    /* v0.9.21: a zip for File Manager to look into */
 static char g_hex_next[FM_PATH];    /* v0.9.7.3: a file Files asked it to show */
 static void fm_open_file(const char *path);
 int desktop_open_app(const char *id);
@@ -861,7 +862,7 @@ static int ext_is(const char *name, const char *list){   /* list: "c,h,py" */
     return 0;
 }
 #define EXT_CODE  "boot,c,h,py,asm,s,json,md,mk,js,css,html,htm,xml,yml,yaml,sh,bsh,inc,nasm"
-#define EXT_IMAGE "png,bmp"
+#define EXT_IMAGE "png,bmp,jpg,jpeg,gif"
 static const char *deskf_icon(int k){
     const char *b=deskf_base(k);
     if(vfs_is_dir(deskf[k])) return "_folder";
@@ -3171,6 +3172,13 @@ static int fm_open_lib(const char *path){
     return k >= 0 && applib_open_with(k, path) >= 0;
 }
 static void fm_open_file(const char *path){
+    /* v0.9.21: a zip opens in File Manager, in the folder it is in */
+    if(ext_is(path, "zip") && vga_wm_on()){
+        int c = 0; for(int i = 0; path[i]; i++) if(path[i] == '/') c = i;
+        strncpy(g_zip_open, path, FM_PATH - 1);
+        memcpy(g_fm_start, path, (size_t)c); g_fm_start[c] = 0;
+        desktop_open_app("files"); return;
+    }
     const fm_type_t *t = fm_type(path);
     char how = t ? t->how : 0;
     if((!how || ext_is(path, "csv")) && fm_open_lib(path)) return;     /* a table: Sheets, when it is installed */
@@ -3265,6 +3273,8 @@ static char g_fx_clip[FM_PATH];       /* a file copied (or cut) in Files */
 static int  g_fx_cut;
 static char g_fx_msg[96];
 static uint32_t g_fx_msg_t;
+#include "../include/ziparc.h"
+#include "../include/bgjob.h"
 
 static const char *fx_icon(int i){
     if(fm_dirs[i]) return "_folder";
@@ -3275,6 +3285,7 @@ static const char *fx_icon(int i){
     if(ext_is(n, EXT_CODE)) return "code";
     if(ext_is(n, "txt,md,log")) return "edit";
     if(ext_is(n, "iso,img")) return "_hdd";
+    if(ext_is(n, "zip")) return "_zip";
     /* v0.9.20.2: a kind an app from the App Library opens has its icon */
     { extern int applib_opener(const char *ext); extern const char *applib_regid(int i);
       const char *e = 0; for(const char *p = n; *p; p++) if(*p == '.') e = p + 1;
@@ -3321,7 +3332,22 @@ static int fx_action(int act, int idx){
     case 0:                                             /* Open */
         if(idx < 0) return 0;
         if(isdir){ strncpy(fm_cwd, full, FM_PATH - 1); fm_cwd[FM_PATH - 1] = 0; return 1; }
+        if(ext_is(full, "zip")){ zip_view(full); return 1; }
         fm_open_file(full); return 0;
+    case 10: {                                          /* v0.9.21: make a .zip of it */
+        if(idx < 0) return 0;
+        strncpy(name, fm_names[idx], sizeof name - 1); name[sizeof name - 1] = 0;
+        if(!isdir) for(int i = (int)strlen(name) - 1; i > 0; i--) if(name[i] == '.'){ name[i] = 0; break; }
+        zip_free_name(dest, sizeof dest, fm_cwd, name, ".zip");
+        if(!zip_start_make(full, dest)) fx_say("Wait until the zip that is being made or extracted is done");
+        return 0; }
+    case 11: {                                          /* everything out of a zip, into a folder of its name */
+        if(idx < 0) return 0;
+        strncpy(name, fm_names[idx], sizeof name - 1); name[sizeof name - 1] = 0;
+        for(int i = (int)strlen(name) - 1; i > 0; i--) if(name[i] == '.'){ name[i] = 0; break; }
+        zip_free_name(dest, sizeof dest, fm_cwd, name, "");
+        if(!zip_start_extract(full, dest, -1)) fx_say("Wait until the zip that is being made or extracted is done");
+        return 0; }
     case 1:                                             /* Rename */
         if(idx < 0) return 0;
         strncpy(name, fm_names[idx], sizeof name - 1); name[sizeof name - 1] = 0;
@@ -3729,7 +3755,15 @@ static int app_files_px(void){
     extern uint32_t usb_hotplug_settled(void);
     uint32_t usb_seen = usb_hotplug_settled();
     char keep[FM_NAME] = "";                        /* the selected name, across a reload */
+    pxui_watch_jobs(1);
+    uint32_t zruns = bg_runs(BG_FILES);
     for(;;){
+        if(g_zip_open[0]){ char z[FM_PATH]; strcpy(z, g_zip_open); g_zip_open[0] = 0; g_fm_start[0] = 0; zip_view(z); memset(&in, 0, sizeof in); reload = 1; }
+        if(zruns != bg_runs(BG_FILES)){              /* a zip made or extracted */
+            zruns = bg_runs(BG_FILES); fx_say(bg_status(BG_FILES));
+            if(sel < fm_count) strcpy(keep, fm_names[sel]);
+            reload = 1;
+        }
         if(reload){
             reload_pl = 1;
             fm_count = 0;
@@ -3858,7 +3892,9 @@ static int app_files_px(void){
         px_fill(sb, H - sth, W - sb, sth, side);
         {
             char st[128];
-            if(g_fx_msg[0] && get_ticks() - g_fx_msg_t < 600u) strcpy(st, g_fx_msg);
+            if(bg_busy(BG_FILES)){ strncpy(st, bg_status(BG_FILES), 100); st[100] = 0; int pc = bg_pct(BG_FILES);
+                                   if(pc >= 0){ char b[8]; utoa((uint32_t)pc, b, 10); strcat(st, "   "); strcat(st, b); strcat(st, " %"); } }
+            else if(g_fx_msg[0] && get_ticks() - g_fx_msg_t < 600u) strcpy(st, g_fx_msg);
             else { utoa((uint32_t)fm_count, st, 10); strcat(st, fm_count == 1 ? " item" : " items");
                    if(g_fx_clip[0]){ strcat(st, g_fx_cut ? "     Ctrl+V moves " : "     Ctrl+V pastes ");
                                      const char *b = g_fx_clip; for(const char *p = g_fx_clip; *p; p++) if(*p == '/') b = p + 1; strncat(st, b, 40); } }
@@ -3882,12 +3918,17 @@ static int app_files_px(void){
             memset(&in, 0, sizeof in);
             int r;
             if(menu_at >= 0){
-                static const char *const it[] = { "Open", "Rename", "Copy", "Cut", "Paste here", "Move to Trash",
-                                                  "New folder", "Pin to desktop", "Open in Haven Code", "Move to..." };
-                static const int act[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9 };
+                static const char *const nm[] = { "Open", "Rename", "Copy", "Cut", "Paste here", "Move to Trash",
+                                                  "New folder", "Pin to desktop", "Open in Haven Code", "Move to...", "Make a .zip of it", "Extract here" };
+                static const uint8_t for_file[] = { 0, 1, 2, 3, 4, 5, 10, 6, 7, 8, 9 }, for_dir[] = { 0, 1, 4, 5, 10, 6, 7 },
+                                     for_zip[] = { 0, 11, 1, 2, 3, 4, 5, 6, 7, 9 };
+                int zip = !fm_dirs[menu_at] && ext_is(fm_names[menu_at], "zip");
+                const uint8_t *act = fm_dirs[menu_at] ? for_dir : zip ? for_zip : for_file;
+                int nit = fm_dirs[menu_at] ? (int)sizeof for_dir : zip ? (int)sizeof for_zip : (int)sizeof for_file;
+                const char *it[12]; for(int i = 0; i < nit; i++) it[i] = nm[act[i]];
                 int mx, my; mouse_get_px(&mx, &my);
                 int wx, wy, ww, wh; vga_wm_rect(task_current(), &wx, &wy, &ww, &wh);
-                r = pxui_menu(mx - wx, my - wy, it, fm_dirs[menu_at] ? 7 : 10);
+                r = pxui_menu(mx - wx, my - wy, it, nit);
                 if(r >= 0 && fx_action(act[r], menu_at)) reload = 1;
             } else {
                 static const char *const it[] = { "New folder", "Paste here" };
@@ -3936,7 +3977,7 @@ static int app_files_px(void){
             reload = 1;
         }
     }
-    pxui_take_wheel(0);
+    pxui_take_wheel(0); pxui_watch_jobs(0);
     fm_cwd[0] = 0;
     return 1;
 }

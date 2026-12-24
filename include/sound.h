@@ -98,7 +98,8 @@ int  snd_effect(const int16_t *pcm, uint32_t frames, int rate, int channels);
 #define SND_SYS_LEVELUP  5
 #define SND_SYS_GAMEOVER 6
 #define SND_SYS_TEST     7
-#define SND_SYS_COUNT    8
+#define SND_SYS_ALARM    8         /* v0.9.21: one round of it, 1.6 s */
+#define SND_SYS_COUNT    9
 int  snd_system(int which);                   /* 1 if played on the card */
 int  snd_system_sounds(void);
 void snd_set_system_sounds(int on);

@@ -139,6 +139,30 @@ int usbv_read(const char *rest, char *buf, uint32_t max){
     return r < 0 ? -1 : r;
 }
 
+/* v0.9.21: a piece of a file, and how long it is (-1: no such file) */
+int usbv_read_at(const char *rest, uint32_t off, char *buf, uint32_t len){
+    int r;
+    if(!begin(0)) return -1;
+    if(g_have == 2){
+        exfat_dirent_t st;
+        r = -1;
+        if(exfat_stat(rest, &st) == EXFAT_OK && !st.is_dir){
+            uint64_t left = off < st.size ? st.size - off : 0;
+            r = left ? exfat_read(rest, off, buf, left < len ? (uint32_t)left : len) : 0;
+        }
+    } else r = fat32_read_at(rest, off, buf, len);
+    end();
+    return r < 0 ? -1 : r;
+}
+int usbv_size(const char *rest){
+    int r = -1;
+    if(!begin(0)) return -1;
+    if(g_have == 2){ exfat_dirent_t st; if(exfat_stat(rest, &st) == EXFAT_OK && !st.is_dir && st.size < 0x7FFFFFFFu) r = (int)st.size; }
+    else if(fat32_exists(rest) && !fat32_is_dir(rest)){ uint32_t n = fat32_file_size(rest); if(n < 0x7FFFFFFFu) r = (int)n; }
+    end();
+    return r;
+}
+
 int usbv_write(const char *rest, const char *data, uint32_t len){
     int ok;
     if(!begin(1)){

@@ -325,20 +325,21 @@ const cmddoc_t cmddb[] = {
       "cat write" },
 
     { "zip", NULL, CDB_FILES,
-      "zip <file> [dest.z]",
-      "Compress a file",
-      "Compresses one file with HavenDOS's own run-length format. The "
-      "result is named file.z unless you give a name. It is not the PKZIP "
-      "format: other systems cannot open it.",
-      "zip log.txt\tmakes log.txt.z",
+      "zip <file or folder> [name.zip]",
+      "Make a .zip file",
+      "Packs a file, or a folder with everything in it, into a .zip that "
+      "Windows, macOS and Linux open too. Without a name it is called "
+      "after the file. File Manager does the same with a right-click.",
+      "zip HOME/photos\tmakes HOME/photos.zip",
       "unzip" },
 
     { "unzip", NULL, CDB_FILES,
-      "unzip <file.z> [dest]",
-      "Expand a file made by zip",
-      "Restores a file compressed with zip. Refuses anything that does not "
-      "start with zip's ZR signature.",
-      NULL,
+      "unzip <file.zip> [folder]",
+      "Extract a .zip file",
+      "Puts what is in a .zip into a folder, by default a new one with the "
+      "name of the zip. Zips with a password can't be opened. Files made by "
+      "`zip` before 0.9.21 (.z) still work.",
+      "unzip photos.zip\tinto the folder photos",
       "zip" },
 
 /* ── Text and data ────────────────────────────────────────────────── */

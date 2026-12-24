@@ -10,5 +10,7 @@ void cdv_list_dir(const char *rest, void (*cb)(const char *, int, uint32_t));
 int  cdv_is_dir(const char *rest);
 int  cdv_exists(const char *rest);
 int  cdv_read(const char *rest, char *buf, uint32_t max);
+int  cdv_read_at(const char *rest, uint32_t off, char *buf, uint32_t len);
+int  cdv_size(const char *rest);
 const char *cdv_source(void);
 int  cdv_tracks(void);

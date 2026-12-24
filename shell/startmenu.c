@@ -812,6 +812,69 @@ static void nf_section(uint32_t bg)
     px_fill(F_x + pad / 2, F_y + N_h - 1, F_w - pad, 1, edge);
 }
 
+/* ── an alarm rings ────────────────────────────────────────────────────
+   v0.9.21, for shell/alarms.c: Stop and Snooze over whatever is on the
+   screen. Someone may be typing when it comes, so for a second no key
+   counts, and after that only Enter, Esc and S do. */
+static const char *A_when, *A_name; static int A_timer, A_hov, A_b1x, A_b2x, A_by, A_bw, A_bh;
+static void alarm_btn(int x, const char *t, int main, int hov, uint32_t bg)
+{
+    uint32_t c = main ? wm_rgb(WMC_ACCENT) : mixc(0xffffffu, bg, 40);
+    if (hov) c = mixc(0xffffffu, c, 40);
+    px_round(x, A_by, A_bw, A_bh, A_bh / 2, c, bg);
+    px_text(x + (A_bw - px_text_w(t, fp, 1)) / 2, A_by + (A_bh - px_text_h(fp, 1)) / 2, t, fp, 1, main ? 0xffffffu : wm_rgb(WMC_TEXT), c, A_bw);
+}
+static void alarm_paint(int x0, int y0, int x1, int y1)
+{
+    uint32_t bg, fg = wm_rgb(WMC_TEXT), dim = wm_rgb(WMC_TEXT_OFF);
+    (void)x0; (void)y0; (void)x1; (void)y1;
+    fly_frame(&bg);
+    int big = fp * 3, y = F_y + pad, isz = px_icon_size(fp * 5 / 2);
+    px_icon(F_x + (F_w - isz) / 2, y, wm_icon_find("_bell"), isz, bg);
+    y += isz + pad / 2;
+    px_text(F_x + (F_w - px_text_w(A_when, big, 1)) / 2, y, A_when, big, 1, fg, bg, 0);
+    y += px_text_h(big, 1) + fp / 4;
+    int w = px_text_w(A_name, fp, 0); if (w > F_w - 2 * pad) w = F_w - 2 * pad;
+    px_text(F_x + (F_w - w) / 2, y, A_name, fp, 0, dim, bg, F_w - 2 * pad);
+    if (!A_timer) alarm_btn(A_b1x, "Snooze 5 min", 0, A_hov == 1, bg);
+    alarm_btn(A_b2x, "Stop", 1, A_hov == 2, bg);
+}
+int alarm_panel_run(const char *when, const char *name, int timer)
+{
+    extern int alarms_ringing(void);
+    int r = -1; uint32_t t0 = get_ticks();
+    wm_busy(1);
+    A_when = when; A_name = name[0] ? name : "Alarm"; A_timer = timer; A_hov = 0;
+    fp = vga_wm_font_px(); pad = fp;
+    int isz = px_icon_size(fp * 5 / 2);
+    fly_place(fp * 22, pad + isz + pad / 2 + px_text_h(fp * 3, 1) + fp / 4 + px_text_h(fp, 0) + pad + fp * 5 / 2 + pad);
+    { int a, b; vga_wm_reach(&a, &b); F_x = (a + b - F_w) / 2; F_y = pad * 2; }
+    A_bh = fp * 5 / 2; A_by = F_y + F_h - pad - A_bh;
+    A_bw = timer ? F_w - 2 * pad : (F_w - 3 * pad) / 2;
+    A_b1x = F_x + pad; A_b2x = timer ? A_b1x : A_b1x + A_bw + pad;
+    mouse_take_wm_clicks(0, 0);
+    vga_wm_set_popup(F_x, F_y, F_w, F_h, alarm_paint);
+    while (r < 0 && alarms_ringing()) {
+        int k = keyboard_getchar(), cx, cy, mx, my, hov;
+        wm_pointer_update();
+        mouse_get_px(&mx, &my);
+        hov = my < A_by || my >= A_by + A_bh ? 0 : mx >= A_b2x && mx < A_b2x + A_bw ? 2 : !timer && mx >= A_b1x && mx < A_b1x + A_bw ? 1 : 0;
+        if (hov != A_hov) { A_hov = hov; vga_wm_repaint_popup(F_x, A_by, F_x + F_w, A_by + A_bh); }
+        if ((mouse_take_wm_clicks(&cx, &cy) & 1) && cy >= A_by && cy < A_by + A_bh) {
+            if (cx >= A_b2x && cx < A_b2x + A_bw) r = 0;
+            else if (!timer && cx >= A_b1x && cx < A_b1x + A_bw) r = 1;
+        }
+        if (get_ticks() - t0 > 100u) {
+            if (k == '\n' || k == '\r' || k == 27) r = 0;
+            if ((k == 's' || k == 'S') && !timer) r = 1;
+        }
+        if (k == -1) kpoll_sleep_ms(20);
+    }
+    vga_wm_set_popup(0, 0, 0, 0, 0);
+    wm_busy(0);
+    return r > 0;
+}
+
 /* ── the calendar ──────────────────────────────────────────────────── */
 static int C_mo, C_yr, C_cell, C_gx, C_gy, C_prev_x, C_next_x, C_nav_y, C_nav_s;
 static const char *const MON[12] = { "January","February","March","April","May","June",

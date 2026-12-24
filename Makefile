@@ -496,6 +496,19 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  the Calculator's Convert: every pair of units, there and back"
 	@$(TESTCC) -Iinclude -w -o /tmp/hd_tcv tests/test_convert.c && \
 	  python3 tools/run_suite.py --name test_convert --min 40 -- /tmp/hd_tcv
+	@echo "── test_alarms ────────────────────────────"
+	@echo "  when an alarm rings, and ALARMS.TXT (v0.9.21)"
+	@$(TESTCC) -Iinclude -w -o /tmp/hd_tal tests/test_alarms.c && \
+	  python3 tools/run_suite.py --name test_alarms --min 26 -- /tmp/hd_tal
+	@echo "── test_ziparc ────────────────────────────"
+	@echo "  .zip files, against Python's zipfile (v0.9.21)"
+	@$(TESTCC) -g -fsanitize=address,undefined -Iinclude -w -o /tmp/hd_tzip tests/test_ziparc.c kernel/png.c && \
+	  python3 tools/run_suite.py --name test_ziparc_names --min 23 -- /tmp/hd_tzip names && \
+	  python3 tools/run_suite.py --name test_ziparc --min 24 -- python3 tests/ziparc_judge.py /tmp/hd_tzip
+	@echo "── test_jpeg ──────────────────────────────"
+	@echo "  JPEG and GIF, read and written, against libjpeg (v0.9.21)"
+	@$(TESTCC) -g -O1 -fsanitize=address -Iinclude -w -o /tmp/hd_tjpg tests/test_jpeg.c && \
+	  python3 tools/run_suite.py --name test_jpeg --min 25 -- python3 tests/jpeg_judge.py /tmp/hd_tjpg
 	@echo "── test_tiles ─────────────────────────────"
 	@$(TESTCC) -o /tmp/hd_tti tests/test_tiles.c && \
 	  python3 tools/run_suite.py --name test_tiles --min 64 -- /tmp/hd_tti

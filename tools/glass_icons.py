@@ -740,6 +740,17 @@ def d_file(i):
     i.flat(plus(line([(78, 122), (180, 122)], 13), line([(78, 156), (180, 156)], 13), line([(78, 190), (140, 190)], 13)), "#8fa6c8")
 
 
+@icon("_zip", tile=None)
+def d_zip(i):
+    """the sheet of _file with a zip down its middle"""
+    i.glass(poly([(46, 14), (154, 14), (212, 72), (212, 242), (46, 242)], 14), "#ffe9a8", "#ffb52e", ang=70)
+    i.occ[:] = 0
+    i.glass(poly([(150, 14), (212, 76), (150, 76)], 8), "#ffd27a", "#e88a10", shadow=.25, lift=4)
+    i.flat(plus(*[rr(100 + (k % 2) * 16, 14 + k * 17, 116 + (k % 2) * 16, 28 + k * 17, 3) for k in range(8)]), "#7a4300")
+    i.glass(rr(98, 154, 134, 208, 12), "#ffffff", "#c9d3e4", shadow=.3)
+    i.flat(rr(110, 180, 122, 198, 5), "#7a4300")
+
+
 @icon("trash", tile=None)
 def d_trash(i):
     i.glass(poly([(50, 66), (206, 66), (188, 240), (68, 240)], 12), "#eaf1fa", "#9fb2cb", ang=20)

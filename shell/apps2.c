@@ -465,34 +465,158 @@ static void hand(int cx, int cy, int pos60, int len, int th, uint32_t c, uint32_
 }
 static void two_px(char *o, uint32_t v){ o[0] = (char)('0' + (v / 10) % 10); o[1] = (char)('0' + v % 10); }
 
-/* tab 0 Clock, 1 Stopwatch, 2 Timer */
+/* ── the Alarms page, v0.9.21 (shell/alarms.c rings them) ──────────── */
+#include "alarms.h"
+#include "sound.h"
+static alarm_t A_e; static int A_edit = -1, A_new, A_part, A_typed, A_focus, A_sel = -1, A_top;   /* A_edit: the one being changed */
+static const char *A_msg;
+static void alarm_open(int i){
+    alarm_t *a = alarms_get(i);
+    A_new = !a; A_edit = a ? i : 99; A_part = 0; A_typed = 0; A_focus = 0; A_msg = 0;
+    if(a) A_e = *a;
+    else { uint8_t h, m, s; rtc_get_time(&h, &m, &s); memset(&A_e, 0, sizeof A_e); A_e.h = (uint8_t)((h + 1) % 24); A_e.on = 1; }
+}
+static void alarm_step(int d){
+    A_typed = 0;
+    if(A_part) A_e.m = (uint8_t)((A_e.m + 60 + d) % 60); else A_e.h = (uint8_t)((A_e.h + 24 + d) % 24);
+}
+static void alarm_keep(void){
+    A_e.on = 1;
+    if(alarms_put(A_new ? -1 : A_edit, &A_e)) A_msg = 0;
+    else A_msg = "It rings, but could not be saved for after a restart.";
+    A_edit = -1; A_sel = -1;
+}
+static int alarm_switch(gx_t *g, int x, int y, int h, int on, uint32_t under, const pxui_in_t *in){
+    int w = h * 7 / 4; uint32_t c = on ? 0x34c759 : gx_mix(g->card2, g->mu, 90);
+    prect_t r = { x - 6, y - 6, w + 12, h + 12 };
+    px_round(x, y, w, h, h / 2, c, under);
+    px_round(on ? x + w - h + 2 : x + 2, y + 2, h - 4, h - 4, (h - 4) / 2, 0xffffff, c);
+    return pxui_hit(r, in) && in->released;
+}
+/* one frame of it, input and all; 1: again at once */
+static int alarms_page(gx_t *g, pxui_in_t *in){
+    int fh = px_text_h(g->fp, 0), top = g->top + fh + 34, bh = px_text_h(g->fp, 1) + 14, again = 0, k = in->key;
+    if(A_edit < 0){
+        int n = alarms_count(), y = top, rh = 64, cw = g->W - 36 > 620 ? 620 : g->W - 36, x = (g->W - cw) / 2;
+        char nx[16], line[96] = "";
+        if(alarms_next(nx)){ strcat(line, "Next: "); strcat(line, nx); }
+        else strcat(line, n ? "All alarms are off." : "No alarms yet.");
+        if(snd_ready() && (snd_muted() || !snd_volume())) strcat(line, "   The sound is off: alarms only show on the screen.");
+        px_text(x, y + 7, line, g->fp, 0, g->mu, g->bg, cw - gx_button_w(g, "New alarm") - 12);
+        if(n < ALARMS_MAX && gx_button(g, x + cw - gx_button_w(g, "New alarm"), y, "New alarm", 1, in)){ alarm_open(-1); return 1; }
+        y += bh + 14;
+        int fit = (g->bot - y - (A_msg ? fh + 6 : 0)) / (rh + 10); if(fit < 1) fit = 1;
+        if(k == KEY_DOWN && A_sel < n - 1) A_sel++;
+        if(k == KEY_UP && A_sel > 0) A_sel--;
+        if(A_sel >= n) A_sel = n - 1;
+        if(A_sel >= 0 && A_sel < A_top) A_top = A_sel;
+        if(A_sel >= A_top + fit) A_top = A_sel - fit + 1;
+        if(in->wheel) A_top -= in->wheel;
+        if(A_top > n - fit) A_top = n - fit;
+        if(A_top < 0) A_top = 0;
+        for(int i = A_top; i < n && i < A_top + fit; i++, y += rh + 10){
+            alarm_t *a = alarms_get(i); prect_t r = { x, y, cw, rh };
+            int ov = pxui_hit(r, in); uint32_t c = i == A_sel ? gx_mix(g->card, g->acc, 40) : ov ? gx_mix(g->card, g->tx, 10) : g->card;
+            px_round(x, y, cw, rh, 14, c, g->bg);
+            char t[8]; two_px(t, a->h); t[2] = ':'; two_px(t + 3, a->m); t[5] = 0;
+            px_text(x + 18, y + (rh - px_text_h(30, 1)) / 2, t, 30, 1, a->on ? g->tx : g->mu, c, 0);
+            char d[40]; alarm_days_text(a, d);
+            int tx = x + 18 + px_text_w("00:00", 30, 1) + 22, tw = cw - (tx - x) - 80;
+            if(a->name[0]){ px_text(tx, y + rh / 2 - fh - 1, a->name, g->fp, 1, a->on ? g->tx : g->mu, c, tw); px_text(tx, y + rh / 2 + 3, d, g->fp, 0, g->mu, c, tw); }
+            else px_text(tx, y + (rh - fh) / 2, d, g->fp, 0, g->mu, c, tw);
+            int sw = alarm_switch(g, x + cw - 18 - 42, y + (rh - 24) / 2, 24, a->on, c, in);
+            if(sw || (k == ' ' && i == A_sel)){ alarm_t e = *a; e.on = !e.on; alarms_put(i, &e); again = 1; break; }
+            if((ov && in->released) || (i == A_sel && (k == '\n' || k == '\r'))){ A_sel = i; alarm_open(i); return 1; }
+        }
+        if(A_msg) px_text(x, g->bot - fh, A_msg, g->fp, 0, 0xff9f0a, g->bg, cw);
+        if(A_sel >= 0 && (k == KEY_DEL || k == 127 || k == '\b')){ alarms_remove(A_sel); again = 1; }
+        if(k == 'n' || k == 'N'){ if(n < ALARMS_MAX) alarm_open(-1); again = 1; }
+        return again;
+    }
+    /* changing one: the time, the days, the name */
+    int big = 56, cy = top + 4, tw = px_text_w("00", big, 1), gap = px_text_w(":", big, 1) + 24, x0 = g->W / 2 - gap / 2 - tw, th = px_text_h(big, 1);
+    if(!A_focus && k >= '0' && k <= '9'){
+        int v = k - '0', max = A_part ? 59 : 23, cur = A_part ? A_e.m : A_e.h;
+        if(A_typed && cur * 10 + v <= max) v += cur * 10;
+        if(A_part) A_e.m = (uint8_t)v; else A_e.h = (uint8_t)v;
+        if(A_typed || v * 10 > max){ A_typed = 0; if(!A_part) A_part = 1; } else A_typed = 1;
+    }
+    if(!A_focus && (k == KEY_LEFT || k == KEY_RIGHT || k == ':')){ A_part = k != KEY_LEFT; A_typed = 0; }
+    if(!A_focus && (k == KEY_UP || k == KEY_DOWN)) alarm_step(k == KEY_UP ? 1 : -1);
+    if(k == '\t'){ A_focus = !A_focus; in->key = -1; }
+    for(int p = 0; p < 2; p++){
+        int x = p ? g->W / 2 + gap / 2 : x0; char t[3]; two_px(t, p ? A_e.m : A_e.h); t[2] = 0;
+        prect_t up = { x - 8, cy, tw + 16, 26 }, dn = { x - 8, cy + 34 + th, tw + 16, 26 }, mid = { x - 8, cy + 28, tw + 16, th + 4 };
+        int ou = pxui_hit(up, in), od = pxui_hit(dn, in);
+        if(in->pressed && (ou || od)){ A_part = p; A_focus = 0; alarm_step(ou ? 1 : -1); two_px(t, p ? A_e.m : A_e.h); }
+        if(in->pressed && pxui_hit(mid, in)){ A_part = p; A_typed = 0; A_focus = 0; }
+        if(in->wheel && pxui_hit(mid, in)){ A_part = p; alarm_step(in->wheel > 0 ? 1 : -1); two_px(t, p ? A_e.m : A_e.h); }
+        uint32_t cu = ou ? g->card2 : g->bg, cd = od ? g->card2 : g->bg;
+        px_round(up.x, up.y, up.w, up.h, 13, cu, g->bg); px_round(dn.x, dn.y, dn.w, dn.h, 13, cd, g->bg);
+        int ax = x + tw / 2;
+        px_line(ax - 7, up.y + 16, ax, up.y + 9, 3, g->mu, cu); px_line(ax, up.y + 9, ax + 7, up.y + 16, 3, g->mu, cu);
+        px_line(ax - 7, dn.y + 10, ax, dn.y + 17, 3, g->mu, cd); px_line(ax, dn.y + 17, ax + 7, dn.y + 10, 3, g->mu, cd);
+        uint32_t cm = !A_focus && A_part == p ? gx_mix(g->bg, g->acc, 50) : g->bg;
+        if(cm != g->bg) px_round(mid.x, mid.y, mid.w, mid.h, 12, cm, g->bg);
+        px_text(x, cy + 30, t, big, 1, g->tx, cm, 0);
+    }
+    px_text(g->W / 2 - px_text_w(":", big, 1) / 2, cy + 28, ":", big, 1, g->mu, g->bg, 0);
+    cy += th + 34 + 26 + 18;
+    static const char *const dn2[7] = { "Mo", "Tu", "We", "Th", "Fr", "Sa", "Su" };
+    int ds = 38, dx = (g->W - 7 * ds - 6 * 8) / 2;
+    for(int i = 0; i < 7; i++, dx += ds + 8){
+        prect_t r = { dx, cy, ds, ds }; int on = A_e.days >> i & 1;
+        if(pxui_hit(r, in) && in->released){ A_e.days ^= (uint8_t)(1 << i); on = !on; }
+        uint32_t c = on ? g->acc : pxui_hit(r, in) ? gx_mix(g->card2, g->tx, 20) : g->card2;
+        px_round(dx, cy, ds, ds, ds / 2, c, g->bg);
+        px_text(dx + (ds - px_text_w(dn2[i], g->fp, on)) / 2, cy + (ds - fh) / 2, dn2[i], g->fp, on, on ? 0xffffff : g->mu, c, 0);
+    }
+    cy += ds + 6;
+    char d[40]; alarm_days_text(&A_e, d); if(!A_e.days) strcpy(d, "Rings once. Choose days to repeat it.");
+    px_text((g->W - px_text_w(d, g->fp, 0)) / 2, cy, d, g->fp, 0, g->mu, g->bg, g->W);
+    cy += fh + 14;
+    int fw = g->W - 36 > 340 ? 340 : g->W - 36; prect_t f = { (g->W - fw) / 2, cy, fw, fh + 16 };
+    if(pxui_textfield(f, A_e.name, ALARM_NAME, &A_focus, "Name (School, Tea, ...)", in)) k = '\n';
+    cy += fh + 16 + 18;
+    if(cy + bh > g->bot) cy = g->bot - bh;
+    int w1 = gx_button_w(g, "Save"), w2 = gx_button_w(g, "Cancel"), w3 = A_new ? -12 : gx_button_w(g, "Delete");
+    int bx = (g->W - w1 - w2 - w3 - 24) / 2;
+    if(!A_new){ if(gx_button(g, bx, cy, "Delete", 0, in)){ alarms_remove(A_edit); A_edit = -1; A_sel = -1; return 1; } bx += w3 + 12; }
+    if(gx_button(g, bx, cy, "Cancel", 0, in)){ A_edit = -1; return 1; }
+    if(gx_button(g, bx + w2 + 12, cy, "Save", 1, in) || k == '\n' || k == '\r'){ alarm_keep(); return 1; }
+    return again;
+}
+
+/* the first tab: 0 Clock, 1 Stopwatch, 3 Alarms (the Timer is 2) */
 int app_clock_px(int tab){
     gx_t g; pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
     if(!pxui_begin()) return 0;
     pxui_end();
     static int running, rang; static uint32_t base, acc, laps[8], tset = 5 * 60 * 100, tleft = 5 * 60 * 100; static int nlaps;
-    static const char *const tabs[3] = { "Clock", "Stopwatch", "Timer" };
-    uint8_t last_s = 99;
+    static const char *const tabs[4] = { "Clock", "Alarms", "Stopwatch", "Timer" };
+    static const uint8_t shown[4] = { 0, 3, 1, 2 };
+    static int was; uint8_t last_s = 99;
     int dirty = 1;
     for(;;){
         uint32_t now = get_ticks();
-        if(tab == 2 && running){
-            uint32_t gone = now - base;
-            tleft = gone >= acc ? 0 : acc - gone;
-            if(!tleft && !rang){ running = 0; rang = 1; dirty = 1;
-                for(int i = 0; i < 3; i++){ speaker_tone(880); kpoll_sleep_ms(150); speaker_off(); kpoll_sleep_ms(100); } }
-        }
+        /* the timer counts and rings in shell/alarms.c, this app open or not */
+        int trun = timer_running();
+        if(trun){ tleft = timer_left(); if(tab == 2) dirty = 1; was = 1; }
+        else if(was){ was = 0; rang = 1; tleft = 0; dirty = 1; }
         uint8_t h, m, s; rtc_get_time(&h, &m, &s);
         if(s != last_s){ last_s = s; dirty = 1; }
-        if(running) dirty = 1;
+        if(running && tab == 1) dirty = 1;
         if(dirty){
             dirty = 0;
-            const char *hint = tab == 0 ? "Tab switches between Clock, Stopwatch and Timer   Esc closes"
+            const char *hint = tab == 0 ? "Tab goes to the next page   Esc closes"
+                             : tab == 3 ? (A_edit >= 0 ? "Type the time or use the arrows   Tab name   Enter saves   Esc back"
+                                                       : "N new   Up/Down choose   Space on or off   Enter changes   Delete removes   Esc closes")
                              : tab == 1 ? "Space starts and stops   L lap   R resets   Tab next   Esc closes"
                                         : "Space starts and stops   Up/Down a minute more or less   R resets   Esc closes";
-            if(!gx_begin(&g, tabs[tab], hint)) break;
-            int tw = 0; for(int i = 0; i < 3; i++) tw += px_text_w(tabs[i], g.fp, 1) + 28;
-            if(gx_tabs(&g, (g.W - tw - 8) / 2, g.top - 4, tabs, 3, &tab, &in)) dirty = 1;
+            int at = tab == 0 ? 0 : tab == 3 ? 1 : tab + 1;
+            if(!gx_begin(&g, tabs[at], hint)) break;
+            int tw = 0; for(int i = 0; i < 4; i++) tw += px_text_w(tabs[i], g.fp, 1) + 28;
+            if(gx_tabs(&g, (g.W - tw - 8) / 2, g.top - 4, tabs, 4, &at, &in)){ tab = shown[at]; dirty = 1; A_edit = -1; memset(&in, 0, sizeof in); in.key = -1; }
             int top = g.top + px_text_h(g.fp, 0) + 34, avail = g.bot - top;
             if(tab == 0){
                 int R = (avail - 70) / 2; if(R > (g.W - 40) / 2) R = (g.W - 40) / 2; if(R > 180) R = 180; if(R < 40) R = 40;
@@ -515,7 +639,15 @@ int app_clock_px(int tab){
                 gx_u2s(u / 3600, b); strcat(up, b); strcat(up, " h "); gx_u2s(u / 60 % 60, b); strcat(up, b); strcat(up, " min   ");
                 strcat(up, d);
                 if(y + px_text_h(g.fp, 0) < g.bot) px_text(cx - px_text_w(up, g.fp, 0) / 2, y, up, g.fp, 0, g.mu, g.bg, g.W);
+            } else if(tab == 3){
+                if(alarms_page(&g, &in)) dirty = 1;
+                in.pressed = in.released = in.wheel = in.dbl = 0;
+                if(A_edit >= 0){                /* Esc goes back to the list, the X closes */
+                    if(in.key == 0x1B && !chrome_take_close()){ A_edit = -1; dirty = 1; in.key = -1; }
+                    else if(in.key != 0x1B) in.key = -1;
+                } else if(in.key != 0x1B && in.key != '\t' && in.key != 'q' && in.key != 'Q') in.key = -1;
             } else {
+                int going = tab == 1 ? running : trun;
                 uint32_t el = tab == 1 ? acc + (running ? now - base : 0) : tleft;
                 char t[16]; uint32_t sec = el / 100; int n = 0;
                 if(sec >= 3600){ gx_u2s(sec / 3600, t); n = (int)strlen(t); t[n++] = ':'; }
@@ -526,8 +658,8 @@ int app_clock_px(int tab){
                 uint32_t col = tab == 2 && rang ? 0xff3b30 : g.tx;
                 px_text((g.W - px_text_w(t, big, 1)) / 2, cy, t, big, 1, col, g.bg, g.W);
                 cy += px_text_h(big, 1) + 30;
-                const char *l1 = running ? "Stop" : (tab == 2 && rang ? "OK" : "Start");
-                const char *l2 = tab == 1 ? (running ? "Lap" : "Reset") : "Reset";
+                const char *l1 = going ? "Stop" : (tab == 2 && rang ? "OK" : "Start");
+                const char *l2 = tab == 1 ? (going ? "Lap" : "Reset") : "Reset";
                 int w1 = gx_button_w(&g, l1), w2 = gx_button_w(&g, l2);
                 int bx = (g.W - w1 - w2 - 16) / 2;
                 int k1 = gx_button(&g, bx, cy, l2, 0, &in), k2 = gx_button(&g, bx + w2 + 16, cy, l1, 1, &in);
@@ -562,21 +694,22 @@ int app_clock_px(int tab){
             }
             dirty = 1;
             if(k < 0) continue;     /* a click: drawn and handled in the next frame */
+            if(tab == 3 && k != KEY_RESIZE) continue;               /* and the Alarms page's keys */
         }
         in.key = -1; dirty = 1;
         if(k == KEY_RESIZE) continue;
         if(gx_quit(k)) break;
-        if(k == '\t'){ tab = (tab + 1) % 3; continue; }
-        if(tab == 0) continue;
+        if(k == '\t'){ static const uint8_t next[4] = { 3, 2, 0, 1 }; tab = next[tab]; continue; }
+        if(tab == 0 || tab == 3) continue;
         if(k == ' '){
             if(tab == 1){ if(running){ acc += get_ticks() - base; running = 0; } else { base = get_ticks(); running = 1; } }
-            else { if(rang){ rang = 0; tleft = tset; }
-                   else if(running){ acc = tleft; running = 0; }
-                   else if(tleft){ base = get_ticks(); acc = tleft; running = 1; } }
+            else { if(rang){ rang = 0; tleft = tset; alarms_silence(0); }
+                   else if(timer_running()){ tleft = timer_left(); timer_end(); was = 0; }
+                   else if(tleft) timer_begin(tleft); }
         }
         if(k == 'l' || k == 'L'){ if(tab == 1 && running && nlaps < 8) laps[nlaps++] = acc + get_ticks() - base; }
-        if(k == 'r' || k == 'R'){ running = 0; rang = 0; if(tab == 1){ acc = 0; nlaps = 0; } else tleft = tset; }
-        if(tab == 2 && !running && (k == KEY_UP || k == KEY_DOWN)){
+        if(k == 'r' || k == 'R'){ if(tab == 1){ running = 0; acc = 0; nlaps = 0; } else { timer_end(); was = 0; rang = 0; tleft = tset; } }
+        if(tab == 2 && !timer_running() && (k == KEY_UP || k == KEY_DOWN)){
             if(k == KEY_UP && tset < 99 * 6000) tset += 6000;
             if(k == KEY_DOWN && tset > 6000) tset -= 6000;
             tleft = tset; rang = 0;

@@ -277,43 +277,45 @@ void cmd_wc_v3(const char *path) {
     kfree(buf);
 }
 
-/* ── ZIP (RLE compression) ────────────────────────────────────── */
+/* ── zip and unzip: real .zip files since v0.9.21 (shell/ziparc.c) ── */
+#include "../include/ziparc.h"
+static void zip_line(const char *t) { vga_puts(t); vga_puts("\n"); }
+/* the folder a path is in and its last part, without the ending */
+static void zip_split(const char *path, char *dir, char *base)
+{
+    int c = -1, l = 0;
+    for (int i = 0; path[i]; i++) if (path[i] == '/') c = i;
+    memcpy(dir, path, (size_t)(c < 0 ? 0 : c)); dir[c < 0 ? 0 : c] = 0;
+    strncpy(base, path + c + 1, 63); base[63] = 0;
+    for (int i = 1; base[i]; i++) if (base[i] == '.') l = i;
+    if (l) base[l] = 0;
+}
 void cmd_zip_v3(const char *src, const char *dst_arg) {
-    if (!src||!src[0]) {
-        vga_puts("Usage: zip <source_file> [dest.z]\n");
-        vga_puts("       unzip <file.z> [dest]\n");
-        return;
-    }
-    char sfp[64], dfp[64];
+    char sfp[64], dfp[224], dir[64], base[64];
+    if (!src || !src[0]) { vga_puts("Usage: zip <file or folder> [name.zip]\n"); return; }
     make_path(sfp, src);
-    if (dst_arg&&dst_arg[0]) make_path(dfp, dst_arg);
-    else { strncpy(dfp, sfp, 60); strcat(dfp, ".z"); }
-
-    static char inbuf[4096], outbuf[8192];
-    int r = vfs_read(sfp, inbuf, 4095);
-    if (r < 0) { vga_printf("zip: %s: not found\n", sfp); return; }
-
-    /* Simple RLE: [count][byte] pairs */
-    int oi = 0;
-    outbuf[oi++] = 'Z'; outbuf[oi++] = 'R'; /* magic */
-    for (int i = 0; i < r && oi < 8188; ) {
-        uint8_t b = (uint8_t)inbuf[i];
-        int cnt = 1;
-        while (i+cnt < r && cnt < 255 && (uint8_t)inbuf[i+cnt]==b) cnt++;
-        outbuf[oi++] = (char)cnt;
-        outbuf[oi++] = (char)b;
-        i += cnt;
-    }
-    vfs_write(dfp, outbuf, oi);
-    vga_set_color(VGA_LIGHT_GREEN, VGA_BLACK);
-    vga_printf("zip: %s -> %s  (%d -> %d bytes)\n", sfp, dfp, r, oi);
-    vga_set_color(VGA_WHITE, VGA_BLACK);
+    if (!vfs_exists(sfp)) { vga_printf("zip: %s: not found\n", sfp); return; }
+    if (dst_arg && dst_arg[0]) {
+        make_path(dfp, dst_arg);
+        if (vfs_exists(dfp)) { vga_printf("zip: %s is already there\n", dfp); return; }
+    } else { zip_split(sfp, dir, base); zip_free_name(dfp, sizeof dfp, dir, base, ".zip"); }
+    zip_command(1, sfp, dfp, zip_line);
 }
 
 void cmd_unzip_v3(const char *src, const char *dst_arg) {
-    if (!src||!src[0]) { vga_puts("Usage: unzip <file.z> [dest]\n"); return; }
+    if (!src||!src[0]) { vga_puts("Usage: unzip <file.zip> [folder]\n"); return; }
     char sfp[64], dfp[64];
     make_path(sfp, src);
+    {   char h[2] = { 0, 0 }, to[224], dir[64], base[64];
+        if (vfs_read(sfp, h, 2) < 0) { vga_printf("unzip: %s: not found\n", sfp); return; }
+        if (h[0] == 'P' && h[1] == 'K') {
+            if (dst_arg && dst_arg[0]) make_path(to, dst_arg);
+            else { zip_split(sfp, dir, base); zip_free_name(to, sizeof to, dir, base, ""); }
+            zip_command(0, sfp, to, zip_line);
+            return;
+        }
+    }
+    /* what `zip` made before 0.9.21: one file, run lengths */
     if (dst_arg&&dst_arg[0]) make_path(dfp, dst_arg);
     else {
         /* v0.7.12 FIX — strncpy() does not terminate when the source is at
@@ -333,7 +335,7 @@ void cmd_unzip_v3(const char *src, const char *dst_arg) {
     int r = vfs_read(sfp, inbuf, 8191);
     if (r < 0) { vga_printf("unzip: %s: not found\n", sfp); return; }
     if (r < 2 || inbuf[0]!='Z' || inbuf[1]!='R') {
-        vga_puts("unzip: not a zip file (missing ZR magic)\n"); return;
+        vga_puts("unzip: that is not a zip file\n"); return;
     }
     int oi = 0;
     for (int i = 2; i+1 < r && oi < 4090; i+=2) {

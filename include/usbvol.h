@@ -7,6 +7,8 @@ int  usbv_present(void);
 int  usbv_writable(void);              /* FAT32: yes; exFAT: read only */
 int  usbv_path(const char *p, const char **rest);
 int  usbv_read(const char *rest, char *buf, uint32_t max);
+int  usbv_read_at(const char *rest, uint32_t off, char *buf, uint32_t len);
+int  usbv_size(const char *rest);
 int  usbv_write(const char *rest, const char *data, uint32_t len);
 int  usbv_exists(const char *rest);
 int  usbv_is_dir(const char *rest);

@@ -46,7 +46,7 @@
        restart, switch off or sleep: a kernel is being written
    ════════════════════════════════════════════════════════════════════ */
 
-enum { BG_UPDATE, BG_APPS, BG_WIFI, BG_BT, BG_NET, BG_CHAT, BG_CHATPIC, BG_KINDS };
+enum { BG_UPDATE, BG_APPS, BG_WIFI, BG_BT, BG_NET, BG_CHAT, BG_CHATPIC, BG_FILES, BG_KINDS };
 enum { BGL_UDP, BGL_WLAN, BGL_N };
 
 /* Run fn(arg) behind. `title` is a string literal ("Installing Paint" is

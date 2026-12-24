@@ -96,7 +96,7 @@ int main(void)
         ck("a byte of its picture data changed: refused (Adler-32), not a crash", img == 0 && png_error, 0);
         free(img); free(c);
         img = image_decode((const uint8_t *)"GIF89a....", 10, &w, &h, 0);
-        ck("not a PNG or BMP: refused by name", img == 0 && png_error && strstr(png_error, "PNG or BMP"), 0);
+        ck("no picture: refused by name", img == 0 && png_error && strstr(png_error, "not a picture"), 0);
     }
     printf("\n%d/%d passed\n", pass, pass + fail);
     return fail ? 1 : 0;

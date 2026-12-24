@@ -117,6 +117,19 @@ int ramfs_read(const char *name, char *buf, uint32_t bufsz) {
     return (int)sz;
 }
 
+int ramfs_read_at(const char *name, uint32_t off, char *buf, uint32_t len) {
+    int i = ramfs_find(name); if (i < 0 || files(i).is_dir) return -1;
+    if (!ramfs_can_access(i)) return -2;
+    if (off >= files(i).size) return 0;
+    if (len > files(i).size - off) len = files(i).size - off;
+    memcpy(buf, (files(i).big ? files(i).big : files(i).inl) + off, len);
+    return (int)len;
+}
+int ramfs_size(const char *name) {
+    int i = ramfs_find(name);
+    return i < 0 || files(i).is_dir ? -1 : (int)files(i).size;
+}
+
 int ramfs_delete(const char *name) {
     int i = ramfs_find(name); if (i < 0) return -1;
     if (!ramfs_can_access(i)) return -2;

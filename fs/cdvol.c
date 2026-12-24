@@ -369,6 +369,28 @@ int cdv_read(const char *rest, char *buf, uint32_t max)
     return (int)got;
 }
 
+/* v0.9.21: a piece of a file on a data disc, and how long it is */
+int cdv_read_at(const char *rest, uint32_t off, char *buf, uint32_t len)
+{
+    int d; uint32_t l, s, got = 0;
+    static uint8_t tmp[SEC];
+    if (!cdv_present() || g_audio || !lookup(rest, &d, &l, &s) || d) return -1;
+    if (off >= s) return 0;
+    if (len > s - off) len = s - off;
+    while (got < len) {
+        uint32_t o = (off + got) % SEC, take = SEC - o < len - got ? SEC - o : len - got;
+        if (!read_sec(l + (off + got) / SEC, tmp)) return got ? (int)got : -1;
+        memcpy(buf + got, tmp + o, take);
+        got += take;
+    }
+    return (int)got;
+}
+int cdv_size(const char *rest)
+{
+    int d; uint32_t l, s;
+    return cdv_present() && !g_audio && lookup(rest, &d, &l, &s) && !d ? (int)s : -1;
+}
+
 /* for the `cd` command's view: the drive and the disc */
 /* bus-label-ok: the kind of drive the disc is in, for `sound`/`cd` status lines */
 const char *cdv_source(void) { return g_src == 1 ? "ATAPI" : g_src == 2 ? "USB" : "none"; }

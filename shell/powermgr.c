@@ -166,6 +166,7 @@ static void screen_on(void)
 }
 
 /* ── sleep ──────────────────────────────────────────────────────────── */
+#include "../include/alarms.h"
 static int g_in_sleep, g_said_wait;
 #include "../include/bgjob.h"
 extern void notif_push(const char *msg);
@@ -204,6 +205,7 @@ void powermgr_sleep(const char *why)
         int lid = power_lid_closed();
         if (lid_at_start == 1 && lid == 0) { woke = "the lid opening"; break; }
         if (lid_at_start != 1 && lid == 1) lid_at_start = 1;   /* closed while asleep */
+        if (alarms_wake()) { woke = "an alarm"; break; }          /* v0.9.21 */
         if (keyboard_haschar()) {
             if (lid_at_start == 1 && lid == 1) { while (keyboard_haschar()) keyboard_getchar(); continue; }
             woke = "a key"; break;
@@ -222,6 +224,7 @@ void powermgr_sleep(const char *why)
     g_last_btn = power_button_presses();
     klog(KLOG_INFO, "power: awake after %u s (woken by %s)", g_last_sleep_s, woke);
     g_in_sleep = 0;
+    alarms_service();                        /* before the lock screen, which is in the way of it */
     { extern int boot_is_classic(void);
       if (vga_wm_on() || boot_is_classic()) desktop_lock_screen(); }
 }
@@ -231,6 +234,7 @@ void powermgr_request_sleep(const char *why) { g_want_sleep = 1; g_want_why = wh
 /* From idle waits: act on a request. */
 void powermgr_service(void)
 {
+    alarms_service();                        /* v0.9.21 */
     if (g_want_sleep && !g_in_sleep) powermgr_sleep(g_want_why);
 }
 
@@ -280,11 +284,12 @@ static void powermgr_work(void)
 
 void powermgr_init(void)
 {
+    { extern void kpoll_set_idle_hook(void (*fn)(void)); kpoll_set_idle_hook(powermgr_service); }
+    alarms_init();
     if (!power_ready()) return;
     load();
     g_last_lid = power_lid_closed();
     g_last_btn = power_button_presses();
-    { extern void kpoll_set_idle_hook(void (*fn)(void)); kpoll_set_idle_hook(powermgr_service); }
     kpoll_register("power ui", 500, powermgr_work);  /* kpoll-site-ok: the lid, the power key and battery warnings, once at boot */
 }
 

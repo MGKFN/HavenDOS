@@ -58,7 +58,7 @@ static int ends_with(const char *s, const char *e)
 static void found(const char *name, int is_dir, uint32_t size)
 {
     if (is_dir || g_n >= IM_MAX) return;
-    if (!ends_with(name, ".png") && !ends_with(name, ".bmp")) return;
+    if (!ends_with(name, ".png") && !ends_with(name, ".bmp") && !ends_with(name, ".jpg") && !ends_with(name, ".jpeg") && !ends_with(name, ".gif")) return;
     char *p = g_path[g_n];
     p[0] = 0;
     if (g_dir[0]) { strncpy(p, g_dir, FM_PATH - 2); p[FM_PATH - 2] = 0; strcat(p, "/"); }

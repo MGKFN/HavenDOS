@@ -794,6 +794,8 @@ static int g_wm_busy, g_wm_modal;
 extern void appptr_letgo(void) __attribute__((weak));     /* v0.9.20.2 */
 extern int  appptr_kind(void)  __attribute__((weak));
 int  wm_busy_now(void){ return g_wm_modal; }
+/* v0.9.21: a panel may come up by itself (an alarm, shell/alarms.c) */
+int  wm_idle_ok(void){ return !g_wm_busy && !g_wm_modal && task_current() == task_front(); }
 void wm_busy(int on){ if(on && appptr_letgo) appptr_letgo(); g_wm_modal += on ? 1 : -1; if(g_wm_modal < 0) g_wm_modal = 0; }
 static int g_hov_slot = -1, g_hov_part, g_hov_done;
 static uint32_t g_hov_t;

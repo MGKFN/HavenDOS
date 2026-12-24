@@ -723,12 +723,15 @@ static const note_t s_gameover[]= { { 784, 0, 260, 120, 40 }, { 659,140, 260, 12
 static const note_t s_test[]    = { { 659, 0, 500, 120, 30 }, { 784, 180, 500, 120, 30 },
                                     {1047, 360, 900, 120, 30 } };
 
+static const note_t s_alarm[]   = { { 988, 0, 260, 170, 50 }, {1319, 150, 300, 170, 50 },
+                                    { 988, 520, 260, 170, 50 }, {1319, 670, 300, 170, 50 } };
+
 int snd_system(int which)
 {
     if (!snd_ready()) return 0;
     cfg_once();
     if (!g_sys && which != SND_SYS_TEST && which != SND_SYS_VOLUME
-        && which != SND_SYS_LEVELUP && which != SND_SYS_GAMEOVER) return 1;  /* off, but handled */
+        && which != SND_SYS_LEVELUP && which != SND_SYS_GAMEOVER && which != SND_SYS_ALARM) return 1;  /* off, but handled */
 #define PLAY(a) play_notes(a, (int)(sizeof a / sizeof a[0]))
     switch (which) {
     case SND_SYS_STARTUP:  return PLAY(s_startup);
@@ -739,6 +742,7 @@ int snd_system(int which)
     case SND_SYS_LEVELUP:  return PLAY(s_levelup);
     case SND_SYS_GAMEOVER: return PLAY(s_gameover);
     case SND_SYS_TEST:     return PLAY(s_test);
+    case SND_SYS_ALARM:    return PLAY(s_alarm);
     }
 #undef PLAY
     return 0;

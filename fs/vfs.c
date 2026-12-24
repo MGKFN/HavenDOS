@@ -20,6 +20,8 @@
 #include "../include/usbvol.h"   /* v0.9.7.3: /USB */
 #include "../include/cdvol.h"    /* v0.9.17: /CD, read only */
 
+extern int  ramfs_read_at(const char *name, uint32_t off, char *buf, uint32_t len), ramfs_size(const char *name);
+
 /* FAT12 API */
 extern int  fat12_init(void);
 extern int  fat12_detected(void);
@@ -335,6 +337,44 @@ int vfs_read(const char *name, char *buf, uint32_t bufsz) {
                                           : fat16_read(name, buf, bufsz);
     if (using_fat12) return fat12_read(name, buf, bufsz);
     return ramfs_read(name, buf, bufsz);
+}
+
+/* v0.9.21: how long a file is (-1: there is none), and a piece of it --
+   for a film, which does not fit in memory. The old FAT12 and FAT16
+   systems read a file whole or not at all: there the piece is cut out of
+   the whole, which is right but slow. */
+static const char *g_sz_name; static int g_sz;
+static void size_cb(const char *n, int dir, uint32_t size) {
+    const char *a = n, *b = g_sz_name;
+    while (*a && (*a | 32) == (*b | 32)) { a++; b++; }
+    if (!*a && !*b && !dir) g_sz = (int)size;
+}
+int vfs_file_size(const char *name) {
+    { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return cdv_size(c_); }
+    { const char *r; if (usbv_path(name, &r)) return usbv_size(r); }
+    if (using_fat32) { F32_SYS(fat32_exists(name) && !fat32_is_dir(name) ? (int)fat32_file_size(name) : -1); }
+    if (!using_fat16 && !using_fat12) return ramfs_size(name);
+    char dir[128]; int cut = -1;
+    for (int i = 0; name[i] && i < 127; i++) if (name[i] == '/') cut = i;
+    memcpy(dir, name, (size_t)(cut < 0 ? 0 : cut)); dir[cut < 0 ? 0 : cut] = 0;
+    g_sz_name = name + cut + 1; g_sz = -1;
+    vfs_list_dir_sys(dir, size_cb);
+    return g_sz;
+}
+int vfs_read_at(const char *name, uint32_t off, char *buf, uint32_t len) {
+    { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return cdv_read_at(c_, off, buf, len); }
+    { const char *r; if (usbv_path(name, &r)) return usbv_read_at(r, off, buf, len); }
+    if (using_fat32) { F32_SYS(fat32_read_at(name, off, buf, len)); }
+    if (!using_fat16 && !using_fat12) return ramfs_read_at(name, off, buf, len);
+    extern void *kmalloc(size_t); extern void kfree(void *);
+    int n = vfs_file_size(name);
+    if (n < 0 || off >= (uint32_t)n) return n < 0 ? -1 : 0;
+    char *t = (char *)kmalloc((size_t)n);
+    if (!t) return -1;
+    int got = vfs_read(name, t, (uint32_t)n);
+    if (got > (int)off) { if (len > (uint32_t)got - off) len = (uint32_t)got - off; memcpy(buf, t + off, len); } else len = 0;
+    kfree(t);
+    return got < 0 ? -1 : (int)len;
 }
 
 int vfs_delete(const char *name) {

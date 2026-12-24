@@ -507,7 +507,12 @@ uint32_t *image_decode(const uint8_t *f, uint32_t n, int *w, int *h, uint32_t bg
 {
     if (n >= 8 && !memcmp(f, SIG, 8)) return png_decode(f, n, w, h, bg);
     if (n >= 2 && f[0] == 'B' && f[1] == 'M') return bmp_decode(f, n, w, h);
-    png_error = "not a PNG or BMP picture";
+    /* v0.9.21 (kernel/jpeg.c); weak, because this file is also compiled alone */
+    extern uint32_t *jpeg_decode(const uint8_t *, uint32_t, int *, int *, const char **) __attribute__((weak));
+    extern uint32_t *gif_decode(const uint8_t *, uint32_t, int *, int *, uint32_t, const char **) __attribute__((weak));
+    if (n >= 3 && f[0] == 0xFF && f[1] == 0xD8 && f[2] == 0xFF && jpeg_decode) return jpeg_decode(f, n, w, h, &png_error);
+    if (n >= 6 && !memcmp(f, "GIF8", 4) && gif_decode) return gif_decode(f, n, w, h, bg, &png_error);
+    png_error = "not a picture HavenDOS can read";
     return 0;
 }
 

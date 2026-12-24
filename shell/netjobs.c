@@ -101,7 +101,7 @@ static int bt_pair_job(int i)
     uint32_t seq0 = 0, seq, t = 0;
     bthost_message(&seq0);
     int r = bt_pair_found(i);
-    if (r == -4) strcpy(g_btext, "Bluetooth headphones come in the next update. Mice and keyboards work now.");
+    if (r == -4) strcpy(g_btext, "This one only offers LE Audio, which HavenDOS can't play to yet.");
     else if (r < 0) {
         const char *m = bthost_message(&seq);
         strncpy(g_btext, seq != seq0 && m[0] ? m : "Could not start pairing.", sizeof g_btext - 1);

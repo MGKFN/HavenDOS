@@ -242,7 +242,7 @@ const cmddoc_t cmddb[] = {
     { "bt", NULL, CDB_HW,
       "bt\nbt firmware\nbt start\nbt scan [seconds]\nbt list\nbt pair <n>\nbt devices\n"
       "bt connect <n>\nbt disconnect <n>\nbt forget <n>",
-      "Bluetooth: scan, pair mice and keyboards",
+      "Bluetooth: mice, keyboards, headphones",
       "The Bluetooth half of the MediaTek MT7902 card, on USB. `bt firmware` "
       "downloads MediaTek's Bluetooth firmware from this release (checked "
       "against its SHA-256) into /FIRMWARE, `bt start` loads it into the "
@@ -253,8 +253,9 @@ const cmddoc_t cmddb[] = {
       "mouse just connects, a keyboard shows six digits to type on it and "
       "press Enter. Paired devices are kept (`bt devices`) and connect by "
       "themselves when switched on; `bt forget <n>` removes one. Classic "
-      "and Bluetooth LE mice and keyboards work; headphones come in the "
-      "next update.",
+      "and Bluetooth LE mice and keyboards work. Headphones and speakers "
+      "(classic Bluetooth, A2DP) play HavenDOS's sound while connected; "
+      "when they go, the laptop's speakers take over again.",
       NULL,
       "wifi usb" },
 
@@ -1199,7 +1200,8 @@ const cmddoc_t cmddb[] = {
       "a chime. `sound volume 40` sets the volume, `sound mute` and "
       "`sound unmute` mute it (the laptop's volume keys and the sound icon "
       "do the same). `sound outputs` lists what can play -- the speakers or "
-      "headphones, and a USB headset when one is plugged in -- and `sound "
+      "headphones, a USB headset when one is plugged in, Bluetooth headphones "
+      "while connected -- and `sound "
       "use <n>` picks one. `sound pins` shows the codec's output pins and "
       "the path to each, `sound codec` every widget: a photo of those says "
       "what a laptop's sound chip looks like. `sound system off` turns the "

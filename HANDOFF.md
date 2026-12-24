@@ -28,6 +28,29 @@ chat, with the bundle zip, to pick up where this left off.
   64-bit. tests/test_updnet.c, tools/release_names.py --selftest.
 - Test: harness/cube_09204.py on 32 and 64-bit. NOT on a real machine.
 
+## v0.9.20.4, Bluetooth headphones (24 Dec 2026)
+
+- A2DP source in usb/bta2dp.inc (included by usb/bthost.c): AVDTP on PSM
+  0x19 both ways (we DISCOVER, GET_CAPABILITIES, SET_CONFIGURATION, OPEN,
+  open the media channel, START; headphones that call us get answers as
+  seid 1, an SBC source). SBC 48 kHz, joint stereo if offered, 16 blocks,
+  8 subbands, loudness, bitpool min(53, theirs). RTP packets of as many
+  119-byte frames as fit min(their MTU, ACL size) -- 5 at MTU 672.
+- usb/sbc.c + include/sbc.h: the SBC encoder (float, Taylor cosine, no libm).
+  tests/test_sbc.c decodes its output with ffmpeg: 63 dB on a tone.
+- The headphones are a mixer output ("Bluetooth: <name>", irq_feed 0): the
+  read position moves by the clock in bthost_tick, 40 ms ahead; registered
+  on START, unregistered on SUSPEND/CLOSE/disconnect (back to the speakers).
+  Another output picked meanwhile: silence is sent.
+- Pairing: BTK_AUDIO (3), Just Works. bt_pair_found returns -4 only for
+  LE-only audio (LE Audio is not there). Paired headphones that call and do
+  not open AVDTP within 3 s: we open it.
+- NOT here: AVRCP (their buttons, volume), the headset profile (mic), AAC,
+  an SDP record of our own (L2CAP PSM 1 is refused; headphones that insist
+  on reading it will not stream), LE Audio.
+- Tests: test_bthost 151 (simulated AirPods: pairing, streaming, pause,
+  reconnect both ways, MTU 895, a 44.1-only sink). NOT run on the HP yet.
+
 ## v0.9.20.3, ring 3 (23 Dec 2026)
 
 - Started by JSplashh (#70: the first VMM, TSS and int 0x80), finished in

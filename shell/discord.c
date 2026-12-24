@@ -509,12 +509,25 @@ static void each(const char *p, void (*fn)(const char *))
  * g_rq (api() fills it in, starts the job and does not touch it until the
  * job has ended), g_q (quiet() adds at the end, the job takes from the
  * front) and g_gi (the server's roles and emoji, read when g_gi_done). */
+/* The window can still be moved and left while something is waited for: only
+   a task that reads the keyboard gives the desktop its clicks. What is typed
+   meanwhile, and the X, come after it. */
+static void job_follow(int kind, void (*now_and_then)(void))
+{
+    bg_follow_t f = { 0, { 0 } };
+    uint32_t t = get_ticks();
+    while (bg_busy(kind)) {
+        bg_follow(&f);
+        if (now_and_then && get_ticks() - t >= 40u) { t = get_ticks(); now_and_then(); }
+    }
+    bg_follow_end(&f);
+}
 static void job_wait(int kind)
 {
     /* no canvas while others run: the pointer would be drawn into it */
     int a = px_canvas_active();
     if (a) pxui_end();
-    while (bg_busy(kind)) kpoll_sleep_ms(4);
+    job_follow(kind, 0);
     if (a) pxui_begin();
 }
 static int do_http(const char *method, const char *path, const char *ctype, const char *body, int blen, char *out, int cap)
@@ -580,11 +593,7 @@ static int api2(const char *method, const char *path, const char *ctype, const c
     g_rq.method = method; g_rq.ctype = ctype; g_rq.body = body; g_rq.blen = blen;
     cpy(g_rq.path, path, sizeof g_rq.path);
     if (!bg_start(BG_CHAT, "Discord", rq_job, 0)) g_rq.st = HTTP_ERR_NOMEM;
-    uint32_t t = get_ticks();
-    while (bg_busy(BG_CHAT)) {
-        kpoll_sleep_ms(4);
-        if (g_waiting && get_ticks() - t >= 40u) { t = get_ticks(); g_waiting(); }
-    }
+    job_follow(BG_CHAT, g_waiting);
     if (a) pxui_begin();
     return g_rq.st;
 }

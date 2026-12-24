@@ -105,6 +105,7 @@ class H(http.server.BaseHTTPRequestHandler):
                 if d["recipients"][0]["id"] == rid: return self._send(200, d)
             d = {"id": "77" + rid, "type": 1, "last_message_id": None, "recipients": [{"id": rid, "username": "mila", "global_name": "Mila"}]}
             DMS.append(d); return self._send(200, d)
+        if not p.endswith("/messages"): return self._send(200, {})      # typing, read marks
         c = p.split("/")[2]; d = json.loads(body)
         nid[0] += 1
         m = msg(nid[0], "kyan" if self.user else "bot", d["content"], time.strftime("%H:%M", time.gmtime())); M.setdefault(c, []).append(m)

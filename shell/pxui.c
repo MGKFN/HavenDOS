@@ -481,6 +481,7 @@ static int pxui_menu_(int x, int y, const char *const *items, int n)
            over an item, CHOSE it. Discord's profile menu opened under the
            pointer and logged out. */
         if (in.pressed) first = 0;
+        if (ox < 0) { ox = in.mx; oy = in.my; }              /* where it rests as the menu opens */
         if (in.released && first) continue;
         if (in.key == 0x1B) return -1;
         if (in.key == KEY_UP && sel > 0) sel--;

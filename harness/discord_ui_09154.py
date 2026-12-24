@@ -131,7 +131,7 @@ def main():
         PM.click(q, settle=4)
         keep(q, "3-channels-scrolled")
         gets = [l for l in log() if "'GET'" in l and "/messages" in l][before:]
-        late = [g for g in gets if any("/channels/%d/" % c in g for c in range(52, 64))]
+        late = [g for g in gets if any("/channels/%d/" % c in g for c in [13, *range(52, 64)])]     # 13: Voice, listed since 0.9.20.4
         check("the channel list scrolled, and a channel out of sight before was opened",
               late, gets)
 

@@ -799,7 +799,10 @@ static void draw_all(const pxui_in_t *in)
         int room = right - x;
         if (room > fp * 3) {
             x += px_text(x, fp, g_cname, fp + 2, 1, C_HEAD, C_BG, g_status[0] ? room / 2 : room);
-            if (g_status[0]) px_text(x + fp, fp + 2, g_status, sm, 0, C_RED, C_BG, right - x - fp);
+            if (g_status[0]) {                       /* red is for what went wrong, not for "Sending..." */
+                int n = (int)strlen(g_status), going = g_status[n - 1] == '.' && n > 2 && g_status[n - 2] == '.';
+                px_text(x + fp, fp + 2, g_status, sm, 0, going ? C_MUTED : C_RED, C_BG, right - x - fp);
+            }
             else {
                 dchan_t *c = chan_of(g_csel); char l[200];
                 if (is_voice(g_ctype)) cpy(l, "This channel's chat. HavenDOS can't join voice yet", sizeof l);

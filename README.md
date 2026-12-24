@@ -90,9 +90,9 @@ Every release has its full changelog in [`changelogs/`](changelogs/).
 - **Tasks:** several apps open at once, Alt+Tab, background jobs. Apps are windows with minimize, full screen and close, under a taskbar.
 - **Display:** the Iris Xe's HDMI port driven by HavenDOS itself: the monitor read over DDC, lit, scaled, and lit again when plugged back in.
 - **Storage:** NVMe, AHCI, ATA/IDE and VirtIO disks; USB mass storage; CD drives. FAT12, FAT16 and FAT32 read-write, exFAT read-only, ISO 9660 with Joliet, GPT and MBR.
-- **USB:** xHCI and UHCI, hubs, keyboards and mice, mass storage, audio, Wi-Fi and Bluetooth sticks, and Apple's USB Ethernet interface.
+- **USB:** xHCI and UHCI, hubs, keyboards and mice, mass storage, audio, Wi-Fi and Bluetooth sticks, network adapters, and tethering from iPhones and Android phones.
 - **Input:** PS/2 and USB keyboards and mice with the scroll wheel; an I2C-HID trackpad driver. The mouse works in every app.
-- **Network:** Wi-Fi with WPA2 on the MediaTek MT7902 and the Realtek RTL8821CU, RTL8139, e1000 and iPhone USB tethering; DHCP, DNS, TCP with retransmission, HTTP, WebSocket, TLS 1.2.
+- **Network:** Wi-Fi with WPA2 on the MediaTek MT7902 and the Realtek RTL8821CU, wired cards from Intel and Realtek, the ones of VMware, VirtualBox and KVM, USB network adapters and tethering ([list](docs/ETHERNET.md)); DHCP, DNS, TCP with retransmission, HTTP, WebSocket, TLS 1.2.
 - **Sound:** Intel HD Audio and USB headsets, a mixer, MP3 and WAV, audio CDs, internet radio.
 - **Bluetooth:** the MT7902's Bluetooth: firmware, scan, and pairing with mice and keyboards (new in 0.9.20.2, not tested on the HP yet). Headphones are next.
 - **Cryptography, in-kernel:** big-number arithmetic with Montgomery reduction, RSA-2048 key generation, SHA-256, AES-128-CBC, X.509 v3 and DER, PKCS#1 v1.5.
@@ -108,7 +108,7 @@ HavenDOS is built from these systems, each with its own folder or files. [docs/A
 | Kernel core | Boot, 32-bit (`boot/boot.S`), **64-bit** (`boot/boot64.S`, `Makefile.x64`), Memory (`kernel/pmm.c`, `hmem.c`), Tasks & timers (`kernel/task.c`, `kpoll.c`, `msi.c`), Power & ACPI (`kernel/acpi.c`, uACPI), Kernel log (`kernel/klog.c`), Install & updates (`fs/install.c`, `fs/update.c`, `fs/safeboot.c`) |
 | Devices and files | Graphics (`drivers/xedisp.c`, `vga.c`), Input (`drivers/keyboard.c`, `i2c_hid.c`), Sound (`drivers/hda.c`, `usb/uaudio.c`), Storage (`drivers/nvme.c`, `ahci.c`), Filesystems (`fs/fat32.c`, `exfat.c`, `iso9660.c`), Bluetooth (`usb/btusb.c`) |
 | Buses | PCI Express (`drivers/pci.c`), USB (`usb/xhci_hc.c`) |
-| Networking | Network stack (`net/`), Wi-Fi layer (`drivers/wlan.c`), **MediaTek MT7902 Wi-Fi** (`drivers/mt7902.c`), **Realtek RTL8821CU Wi-Fi** (`drivers/rtw8821cu.c`), iPhone tethering (`usb/usbmux.c`, `lockdown.c`), Wired Ethernet (`drivers/e1000.c`) |
+| Networking | Network stack (`net/`), Wi-Fi layer (`drivers/wlan.c`), **MediaTek MT7902 Wi-Fi** (`drivers/mt7902.c`), **Realtek RTL8821CU Wi-Fi** (`drivers/rtw8821cu.c`), iPhone tethering (`usb/usbmux.c`, `lockdown.c`), Wired Ethernet (`drivers/e1000.c`, `rtl8169.c`, `vmxnet3.c`, `virtionet.c` and others, see `docs/ETHERNET.md`), USB adapters (`usb/cdcnet.c`) |
 
 ## Hardware status
 

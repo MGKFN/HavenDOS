@@ -1522,6 +1522,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
     {
         extern int usbnet_probe(void);
         int nu = usbnet_probe();
+        netdev_reconsider();            /* the phone, when the socket is empty */
         int act = netdev_active();
         (void)nu;
         if (act >= 0)

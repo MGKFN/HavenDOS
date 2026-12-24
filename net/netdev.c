@@ -194,13 +194,20 @@ int netdev_link_up(int i)
 int netdev_preferred(void)
 {
     static const uint8_t pref[] = {
-        NET_BUS_E1000, NET_BUS_RTL8139, NET_BUS_USBNET, NET_BUS_WIFI
+        NET_BUS_E1000, NET_BUS_RTL8139, NET_BUS_PCI, NET_BUS_USBNET, NET_BUS_WIFI
     };
     unsigned p;
-    int i;
+    int i, any = -1;
+    /* v0.9.20.4: the best one with a cable in it; without any cable, the
+       best one. A desktop with an empty socket and a phone on USB used to
+       wait on the socket for ever, since no card could tell. */
     for (p = 0; p < sizeof pref / sizeof pref[0]; p++)
-        for (i = 0; i < g_nnic; i++)
-            if (g_nic[i].kind == pref[p]) return i;
+        for (i = 0; i < g_nnic; i++) {
+            if (g_nic[i].kind != pref[p]) continue;
+            if (netdev_link_up(i)) return i;
+            if (any < 0) any = i;
+        }
+    if (any >= 0) return any;
     /* A kind not in the list is still a NIC. Falling through to the
        first registered one means a driver added without touching this
        array works, rather than working on every machine except the one
@@ -230,6 +237,20 @@ void netdev_unpin(void)
     g_active = netdev_preferred();
 }
 
+/* v0.9.20.4: the card in use has lost its cable, or never had one, and
+   another has one: move over. Says whether it moved. A card a person chose
+   is kept, and so is one that works: a better card getting its cable is no
+   reason to break what is going on over this one. */
+int netdev_reconsider(void)
+{
+    int a = netdev_active(), p;
+    if (g_pinned || g_nnic < 2 || netdev_link_up(a)) return 0;
+    p = netdev_preferred();
+    if (p < 0 || p == a || !netdev_link_up(p)) return 0;
+    g_active = p;
+    return 1;
+}
+
 /* ════════════════════════════════════════════════════════════════════
    The back-ends
    ════════════════════════════════════════════════════════════════════
@@ -249,50 +270,52 @@ int netdev_register_usb(const netdev_ops_t *ops, int unit)
 
 #ifndef NET_NO_HW
 
-#include "rtl8139.h"
-#include "e1000.h"
-#include "pci.h"
+#include "nic.h"
+#include "klog.h"
 
-/* ── RTL8139 ──────────────────────────────────────────────────────── */
-static int  rtl_send(int unit, const void *d, uint16_t n)
-{ (void)unit; return rtl8139_send(d, n); }
-static uint16_t rtl_recv(int unit, void *b, uint16_t n)
-{ (void)unit; return rtl8139_recv(b, n); }
-static void rtl_mac(int unit, uint8_t mac[6])
-{ (void)unit; rtl8139_get_mac(mac); }
+/* v0.9.20.4: every network device in the machine is shown to every driver
+   (include/nic.h), and the first that knows it keeps it. Each driver brings
+   its own ops table, named after the chip it found.
 
-static const netdev_ops_t rtl_ops = {
-    "RTL8139", rtl_send, rtl_recv, rtl_mac, 0
-};
+   Registration order is the order on the bus, and that is identity: it is
+   what `net nic` prints and what `net nic <n>` takes. The preference above
+   is a separate question with a separate function, which is the thing the
+   block layer had to be taught twice.
 
-/* ── Intel e1000 ──────────────────────────────────────────────────── */
-static int  e1k_send(int unit, const void *d, uint16_t n)
-{ (void)unit; return e1000_send(d, n); }
-static uint16_t e1k_recv(int unit, void *b, uint16_t n)
-{ (void)unit; return e1000_recv(b, n); }
-static void e1k_mac(int unit, uint8_t mac[6])
-{ (void)unit; e1000_get_mac(mac); }
+   At most NETDEV_WIRED of them, so a server full of sockets leaves room
+   for the USB adapter and the Wi-Fi. */
+#define NETDEV_WIRED (NETDEV_MAX - 3)
 
-static const netdev_ops_t e1k_ops = {
-    "e1000", e1k_send, e1k_recv, e1k_mac, 0
-};
-
-/* Probe order is REGISTRATION order and that is identity: it is what
-   `net nic` prints and what `net nic <n>` takes. The preference above
-   is a separate question with a separate function, which is the thing
-   the block layer had to be taught twice. */
 int netdev_scan(void)
 {
-    uint16_t rtl_io    = 0;
-    uint32_t e1000_mem = 0;
+    static int (*const probe[])(const pci_dev_t *, nic_found_t *) = {
+        intel_probe, realtek_probe, rtl8139_probe, vmxnet3_probe, virtio_net_probe, pcnet_probe
+    };
+    int wired = 0;
 
-    pci_scan_net2(&rtl_io, &e1000_mem);
+    for (int i = 0; i < pci_count(); i++) {
+        const pci_dev_t *d = pci_get(i);
+        int r = NIC_NOT_MINE;
 
-    if (e1000_mem && e1000_init(e1000_mem))
-        netdev_register(&e1k_ops, NET_BUS_E1000, 0);
-    if (rtl_io && rtl8139_init(rtl_io))
-        netdev_register(&rtl_ops, NET_BUS_RTL8139, 0);
-
+        if (!d || d->class != PCI_CLASS_NETWORK) continue;
+        for (unsigned k = 0; k < sizeof probe / sizeof probe[0] && r == NIC_NOT_MINE && wired < NETDEV_WIRED; k++) {
+            nic_found_t f = { 0, 0, 0 };
+            r = probe[k](d, &f);
+            if (r == NIC_OK && netdev_register(f.ops, f.kind, f.unit) >= 0) {
+                const uint8_t *m = g_nic[g_nnic - 1].mac;
+                wired++;
+                klog(KLOG_OK, "NIC: %s (%4x:%4x), %2x:%2x:%2x:%2x:%2x:%2x, link %s", f.ops->name,
+                     (uint32_t)d->vendor, (uint32_t)d->device, (uint32_t)m[0], (uint32_t)m[1],
+                     (uint32_t)m[2], (uint32_t)m[3], (uint32_t)m[4], (uint32_t)m[5],
+                     netdev_link_up(g_nnic - 1) ? "up" : "down");
+            }
+        }
+        /* 02/00 is Ethernet; Wi-Fi is 02/80 and has its own drivers */
+        if (r == NIC_NOT_MINE && d->subclass == 0x00)
+            klog(KLOG_WARN, wired < NETDEV_WIRED ? "NIC: no driver for the network card %4x:%4x"
+                                                 : "NIC: %4x:%4x left alone, enough cards already",
+                 (uint32_t)d->vendor, (uint32_t)d->device);
+    }
     return g_nnic;
 }
 

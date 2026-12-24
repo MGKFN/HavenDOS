@@ -891,7 +891,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -no-pie -DNET_NO_HW -Iinclude \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tnd tests/test_netdev.c && \
-	  python3 tools/run_suite.py --name test_netdev --min 121 -- /tmp/hd_tnd
+	  python3 tools/run_suite.py --name test_netdev --min 131 -- /tmp/hd_tnd
 	@echo "── test_usbnet ────────────────────────────"
 	@echo "  Apple USB Ethernet, against a phone that answers"
 	@# This one links the REAL usb/core.c and registers a simulated host
@@ -901,6 +901,17 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tun tests/test_usbnet.c && \
 	  python3 tools/run_suite.py --name test_usbnet --min 125 -- /tmp/hd_tun
+	@echo "── test_cdcnet ────────────────────────────"
+	@echo "  USB network adapters: ECM, NCM and RNDIS, against simulated ones (v0.9.20.4)"
+	@$(TESTCC) -g -fsanitize=address,undefined -Iinclude \
+	           -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tcdc tests/test_cdcnet.c && \
+	  python3 tools/run_suite.py --name test_cdcnet --min 59 -- /tmp/hd_tcdc
+	@echo "── test_rtl8169 ───────────────────────────"
+	@echo "  Realtek's gigabit and 2.5 Gb/s ports, against a simulated chip (v0.9.20.4)"
+	@$(TESTCC) -no-pie -Iinclude -Wno-builtin-declaration-mismatch -Wno-unused-function \
+	           -o /tmp/hd_trtl tests/test_rtl8169.c && \
+	  python3 tools/run_suite.py --name test_rtl8169 --min 223 -- /tmp/hd_trtl
 	@echo "── test_emu86 ─────────────────────────────"
 	@echo "  Retro PC: the 80186/386 additions, the BIOS, and K-DOS against QEMU"
 	@# v0.9.7: emu/cpu86.c and emu/pcbios.c, booting K-DOS Beta 1.1b from

@@ -63,13 +63,14 @@
    One that is unplugged is deregistered, which is a different thing.
    ════════════════════════════════════════════════════════════════════ */
 
-#define NETDEV_MAX   4
+#define NETDEV_MAX   8
 
 #define NET_BUS_NONE    0
 #define NET_BUS_RTL8139 1
 #define NET_BUS_E1000   2
 #define NET_BUS_USBNET  3   /* any USB NIC: the driver supplies the word */
 #define NET_BUS_WIFI    4   /* v0.9.15.15: the MT7902, once `wifi join` has connected */
+#define NET_BUS_PCI     5   /* v0.9.20.4: any other wired card in the machine */
 
 /* One ops table per NIC kind. The bus word lives IN IT, which is what
    makes tools/check_nic_dispatch.py able to guard the dispatch itself
@@ -150,7 +151,9 @@ int      netdev_link_up(int i);
    netdev_active() is the CHOICE: the NIC net/net.c sends through.
    netdev_preferred() is the PREFERENCE that chose it when nobody said.
 
-   The preference is e1000, RTL8139, then USB, and removable-last is for
+   The preference is a card with a cable in it before one without
+   (v0.9.20.4), and among those Intel, RTL8139, the other built-in cards,
+   then USB, and removable-last is for
    predictability rather than for safety -- a USB stick becoming the
    system volume loses data and picking the wrong NIC loses a ping. It
    is last because a machine with a real NIC should not change its mind
@@ -165,6 +168,7 @@ int  netdev_active(void);
 int  netdev_set_active(int i);
 void netdev_unpin(void);            /* v0.9.16: drop the choice; the preferred NIC again */
 int  netdev_preferred(void);
+int  netdev_reconsider(void);       /* v0.9.20.4: move to a card with a cable; 1 when it moved */
 
 /* Register every NIC the back-ends can find, in preference order, and
    choose the active one. Safe on a machine with no NIC at all.

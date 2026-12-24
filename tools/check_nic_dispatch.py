@@ -64,14 +64,13 @@ OWNER = "net/netdev.c"
 
 # The per-driver entry points. Calling one of these IS choosing a NIC.
 #
-# init() is deliberately NOT here: bringing a controller up is not
-# choosing where a frame goes, and netdev_scan() has to call it. The
-# functions that move frames and the function that answers "who are we"
-# are the three that must have one caller, because those are the three
-# net/net.c had a switch for.
+# Since 0.9.20.4 a driver's send, receive and MAC functions are static,
+# so the compiler refuses a call from elsewhere. What is left to guard is
+# the probe that hands out the table of them (include/nic.h): whoever calls
+# it holds a driver's functions, and that is net/netdev.c alone.
 FUNCS = (
-    "rtl8139_send", "rtl8139_recv", "rtl8139_get_mac",
-    "e1000_send", "e1000_recv", "e1000_get_mac",
+    "intel_probe", "realtek_probe", "rtl8139_probe", "vmxnet3_probe",
+    "virtio_net_probe", "pcnet_probe",
 )
 
 # A driver may call its own. Nothing else is listed, and that is the
@@ -79,8 +78,12 @@ FUNCS = (
 # why something above the NIC layer knows which NIC it has.
 EXEMPT = {
     OWNER,
-    "drivers/rtl8139.c",
     "drivers/e1000.c",
+    "drivers/rtl8169.c",
+    "drivers/rtl8139.c",
+    "drivers/vmxnet3.c",
+    "drivers/virtionet.c",
+    "drivers/pcnet.c",
 }
 
 # What counts as a reason after the marker lives in

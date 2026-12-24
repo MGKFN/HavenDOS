@@ -413,6 +413,14 @@ static int bring_up(int devidx, usbnet_t *n)
     return USB_OK;
 }
 
+/* v0.9.20.4: the adapters that follow a standard, usb/cdcnet.c. Weak,
+   because tests/test_usbnet.c has this file alone. */
+extern int  cdcnet_probe(void) __attribute__((weak));
+extern void cdcnet_release(void) __attribute__((weak));
+extern int  cdcnet_uses_any(uint32_t mask) __attribute__((weak));
+extern int  cdcnet_count(void) __attribute__((weak));
+extern int  cdcnet_dump(void) __attribute__((weak));
+
 int usbnet_probe(void)
 {
     int i, found = 0;
@@ -450,6 +458,7 @@ int usbnet_probe(void)
         g_nn++;
         found++;
     }
+    if (cdcnet_probe) found += cdcnet_probe();
     return found;
 }
 
@@ -463,6 +472,7 @@ void usbnet_release(void)
         if (netdev_kind(k) == NET_BUS_USBNET) netdev_unregister(k);
     memset(g_n, 0, sizeof g_n);
     g_nn = 0;
+    if (cdcnet_release) cdcnet_release();
 }
 
 /* v0.9.15.23: does a NIC sit on any of the USB core's table entries in
@@ -475,10 +485,10 @@ int usbnet_uses_any(uint32_t mask)
     for (k = 0; k < USBNET_MAX; k++)
         if (g_n[k].used && g_n[k].dev >= 0 && g_n[k].dev < 32 &&
             ((mask >> g_n[k].dev) & 1u)) return 1;
-    return 0;
+    return cdcnet_uses_any ? cdcnet_uses_any(mask) : 0;
 }
 
-int usbnet_count(void) { return g_nn; }
+int usbnet_count(void) { return g_nn + (cdcnet_count ? cdcnet_count() : 0); }
 
 int usbnet_dump(void)
 {
@@ -531,6 +541,7 @@ int usbnet_dump(void)
             klog(KLOG_INFO, "      %s", line);
         }
     }
+    if (cdcnet_dump) shown += cdcnet_dump();
     return shown;
 }
 

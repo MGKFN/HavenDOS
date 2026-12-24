@@ -285,8 +285,8 @@ static void tab_overview(void){
         sb_init(&s);
         if(netdev_count()<=0) sb_s(&s,"no network adapter");
         else{
-            sb_s(&s,netdev_bus_name(0));
-            if(!netdev_link_up(0)) sb_s(&s,", link down");
+            sb_s(&s,netdev_bus_name(netdev_active()));
+            if(!netdev_link_up(netdev_active())) sb_s(&s,", link down");
             sb_s(&s,", "); sb_ip(&s,net_get_ip());
             int src=net_config_source();
             sb_s(&s, src==NET_CFG_DHCP?" from DHCP":src==NET_CFG_MANUAL?" set by hand":" (fallback -- does not route)");
@@ -383,7 +383,7 @@ static void tab_network(void){
         sb_init(&s); sb_s(&s,netdev_bus_name(i)); sb_s(&s,"  ");
         for(int k=0;k<6;k++){ sb_hex(&s,mac[k],2); if(k<5) sb_s(&s,":"); }
         sb_s(&s, netdev_link_up(i)?"  link up":"  link DOWN");
-        row_kv(i==0?"In use":"Also",s.b,netdev_link_up(i)?VGA_WHITE:VGA_YELLOW);
+        row_kv(i==netdev_active()?"In use":"Also",s.b,netdev_link_up(i)?VGA_WHITE:VGA_YELLOW);
     }
     if(n>0){
         heading("Address");

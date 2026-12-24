@@ -18,6 +18,7 @@ truth values and empty text, the two XLOOKUPs, SQRT(-1) and TRUE>"z"."""
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import zipfile
@@ -79,6 +80,8 @@ def monkey(seed, first):
 def play(seed, first):
     d = os.path.join(OUT, "play%d" % seed)
     os.makedirs(d, exist_ok=True)
+    if first:                                               # a copy: random keys save, too
+        first = shutil.copy(first, os.path.join(d, "played.pptx"))
     open(os.path.join(d, "steps"), "w", encoding="utf-8").write(monkey(seed, first))
     r = subprocess.run([os.path.join(OUT, "slides")], capture_output=True, text=True, errors="replace", cwd=d, timeout=300,
                        env=dict(os.environ, ASAN_OPTIONS="detect_leaks=0", STEPS="steps", APPDATA=d, APPDIR=os.path.join(ROOT, "apps/slides")))

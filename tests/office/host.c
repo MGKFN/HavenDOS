@@ -218,10 +218,6 @@ static haven_abi_t g_abi = {
     .audio_open = f_aopen, .audio_write = f_awrite, .audio_queued = f_aq, .audio_close = f_aclose, .path_read_at = f_preadat, .is_fullscreen = f_isfull };
 void *hv_load(const char *n, int *size) { int k = f_fs(n); char *b = k < 0 ? 0 : malloc((size_t)k + 1); if (b) { f_fr(n, b, (uint32_t)k); b[k] = 0; if (size) *size = k; } return b; }
 void hv_textf(int x, int y, int z, int b, uint32_t fg, uint32_t bg, const char *f, ...) { char t[500]; va_list ap; va_start(ap, f); vsnprintf(t, sizeof t, f, ap); va_end(ap); hv_text(x, y, t, z, b, fg, bg); }
-void hv_text_center(int x, int y, int w, const char *t, int z, int b, uint32_t fg, uint32_t bg) { hv_text(x + (w - hv_text_w(t, z, b)) / 2, y, t, z, b, fg, bg); }
-#ifndef OWN_CIRCLE
-void hv_circle(int x, int y, int r, uint32_t c) { f_round(x - r, y - r, 2 * r, 2 * r, r, c); }
-#endif
 #ifndef TOOL
 int app_main(void);
 int main(void)

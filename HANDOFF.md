@@ -1,8 +1,8 @@
 # HavenDOS — handoff, 24 December 2026
 
-Current release: **v0.9.20.3** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.20.4** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.20.3 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.20.4 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 ## v0.9.20.4, ClassiCube, faster 3D, Betas (24 Dec 2026)
@@ -51,7 +51,7 @@ chat, with the bundle zip, to pick up where this left off.
 - Tests: test_bthost 151 (simulated AirPods: pairing, streaming, pause,
   reconnect both ways, MTU 895, a 44.1-only sink). NOT run on the HP yet.
 
-## For v0.9.20.4, Ethernet (24 Dec 2026)
+## v0.9.20.4, Ethernet (24 Dec 2026)
 
 - docs/ETHERNET.md lists the chips and what was tested. New: drivers/nic.c,
   rtl8169.c, vmxnet3.c, virtionet.c, pcnet.c, usb/cdcnet.c; e1000.c and

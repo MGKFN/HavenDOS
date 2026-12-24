@@ -6,11 +6,13 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 [**Download**](https://github.com/MGKFN/HavenDOS/releases) · [Report a bug](https://github.com/MGKFN/HavenDOS/issues)
 
-HavenDOS is heading for **1.0 on 13 March 2027**. Since 14 December 2026 every release is published as Stable, so the newest one is always "Latest" on the releases page.
+HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page is always the newest Stable release. From 0.9.21 on there can be Betas beside it; only systems set to Beta get those.
 
-## Current version: 0.9.20.3 "Dionysus"
+## Current version: 0.9.20.4 "Dionysus"
 
-An install on an empty disk, such as a new virtual machine's, now starts with UEFI as well as with a BIOS, and the ISO starts on 32-bit UEFI too. Python apps from the App Library work again on 64-bit, clicks no longer get lost in apps that draw slowly, and a live session has room for more apps. HavenDOS can also run programs in ring 3, walled off from the system by the processor; Ring 3 Demo (Start > System) shows what that means. Built-in and App Library apps don't run in it yet. JSplashh wrote the first memory manager and ring 3 code. See [the changelog](changelogs/CHANGELOG-v0.9.20.3.md).
+ClassiCube is in the App Library: a world of blocks to dig and build in, on HavenDOS's own 3D, which got faster. Bluetooth headphones and speakers play HavenDOS's sound, nearly every wired network card has a driver, and Discord does much more. New versions can come out as a Beta first, for those who choose that. See [the changelog](changelogs/CHANGELOG-v0.9.20.4.md).
+
+In 0.9.20.3 an install on an empty disk, such as a new virtual machine's, starts with UEFI as well as with a BIOS, and the ISO starts on 32-bit UEFI too. Python apps from the App Library work again on 64-bit, clicks no longer get lost in apps that draw slowly, and a live session has room for more apps. HavenDOS can also run programs in ring 3, walled off from the system by the processor; Ring 3 Demo (Start > System) shows what that means. Built-in and App Library apps don't run in it yet. JSplashh wrote the first memory manager and ring 3 code. See [its changelog](changelogs/CHANGELOG-v0.9.20.3.md).
 
 Updates, app downloads, Wi-Fi and Bluetooth run in the background, so you can do something else meanwhile. HavenDOS draws 3D by itself, pairs with Bluetooth mice and keyboards, snaps windows like Windows does, and has new glass icons. New downloads: Writer and Sheets, which open and save Word and Excel files, Castle 3D (Wolfenstein 3D's engine) and GB Player for Game Boy games. That was 0.9.20.2, the big one: [its changelog](changelogs/CHANGELOG-v0.9.20.2.md).
 
@@ -23,6 +25,7 @@ The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitair
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
 
+- **0.9.20.4.** ClassiCube, faster 3D, Bluetooth headphones, more wired network cards, more of Discord, Betas beside Stable. [Changelog](changelogs/CHANGELOG-v0.9.20.4.md).
 - **0.9.20.3.** Programs in ring 3 (with thanks to JSplashh), UEFI on an empty disk, clicks that got lost, room in a live session. [Changelog](changelogs/CHANGELOG-v0.9.20.3.md).
 - **0.9.20.2.** The big one, see above. [Changelog](changelogs/CHANGELOG-v0.9.20.2.md).
 - **0.9.20.1.** Repairs: a missed disk read at the start no longer brings up first-time setup, degree signs in Convert, the installer opened from the desktop, and the 64-bit crash screen. [Changelog](changelogs/CHANGELOG-v0.9.20.1.md).
@@ -94,7 +97,7 @@ Every release has its full changelog in [`changelogs/`](changelogs/).
 - **Input:** PS/2 and USB keyboards and mice with the scroll wheel; an I2C-HID trackpad driver. The mouse works in every app.
 - **Network:** Wi-Fi with WPA2 on the MediaTek MT7902 and the Realtek RTL8821CU, wired cards from Intel and Realtek, the ones of VMware, VirtualBox and KVM, USB network adapters and tethering ([list](docs/ETHERNET.md)); DHCP, DNS, TCP with retransmission, HTTP, WebSocket, TLS 1.2.
 - **Sound:** Intel HD Audio and USB headsets, a mixer, MP3 and WAV, audio CDs, internet radio.
-- **Bluetooth:** the MT7902's Bluetooth: firmware, scan, and pairing with mice and keyboards (new in 0.9.20.2, not tested on the HP yet). Headphones are next.
+- **Bluetooth:** the MT7902's Bluetooth: firmware, scan, and pairing with mice and keyboards (new in 0.9.20.2) and with headphones and speakers (new in 0.9.20.4); pairing is not tested on the HP yet.
 - **Cryptography, in-kernel:** big-number arithmetic with Montgomery reduction, RSA-2048 key generation, SHA-256, AES-128-CBC, X.509 v3 and DER, PKCS#1 v1.5.
 - **Desktop:** a pixel desktop with windows, a Start menu, and a taskbar with search, Bluetooth, Wi-Fi, sound and battery; a file manager, editor, Haven Code, calculator, calendar, clock, Music with internet radio, Discord, Python, Settings, a System app, games (Minefield, Tetris, 2048, Breakout and more), Retro PC, a manual and a guide. User accounts and twenty themes.
 
@@ -129,7 +132,7 @@ Tested on an HP laptop with an Intel Alder Lake CPU, NVMe SSD and xHCI USB, and 
 | iPhone USB tethering | **Working** since 0.8.9.9; stopped getting an address on 20 Dec, and 0.9.18.9's fix is to be confirmed |
 | iPhone pairing | Stages 1 and 2 working; stage 3 pairs, and the TLS session after it is refused by the phone (not needed for tethering) |
 | Battery, charger and lid | Battery shown since 0.9.18.3; sleep and wake to be confirmed |
-| Bluetooth | Firmware and scan work; mice and keyboards new in 0.9.20.2, not tested on it yet |
+| Bluetooth | Firmware and scan work; mice and keyboards new in 0.9.20.2, headphones in 0.9.20.4, not tested on it yet |
 | 64-bit | Installed on the HP and in daily use, with Wi-Fi and sound |
 
 | On a friend's desktop | Status |

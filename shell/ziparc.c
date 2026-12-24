@@ -381,6 +381,7 @@ void zip_view(const char *path)
     for (int i = 0; i < n; i++) if (!e[i].dir) { files++; total += e[i].size; }
     char dir[FM_PATH]; strncpy(dir, path, FM_PATH - 1); dir[FM_PATH - 1] = 0;
     { int c = 0; for (int i = 0; dir[i]; i++) if (dir[i] == '/') c = i; dir[c] = 0; }
+    if (!bg_busy(BG_FILES)) g_last[0] = 0;                   /* how the last one ended is not about this one */
     for (;;) {
         if (!pxui_begin()) break;
         const pxui_theme_t *t = pxui_theme();

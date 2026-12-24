@@ -234,7 +234,8 @@ def page_find(W, H, T):
     qsel, qtop, opened = haven.listbox(24, y, W - 48, H - y - 46, [p[0] + (", " + p[1] if p[1] else "") for p in found], qsel, qtop, not qfocus)
     if pressed and y <= my < H - 46:
         qfocus = False
-    if opened or (qsel != was and pressed):
+    first = pressed and qsel == was == qtop and y < my < y + haven.line_h() + 10      # a click on the one that is lit already
+    if opened or first or (qsel != was and pressed):
         choose(qsel)
 
 

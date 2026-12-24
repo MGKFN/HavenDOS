@@ -96,7 +96,7 @@ def steps(q, d, cam, img):
     d.click(1000, 48); time.sleep(2)
     W9.open_app(q, "camera", settle=5.0)
     A.check("opened again: on", cam.streaming); d.shot("reopened")
-    d.click(1032, 80); time.sleep(2)                                                        # the second window opens a step further on
+    d.click(1064, 112); time.sleep(2)                                                       # the third window opens two steps further on
     A.check("closed: the camera is off", not cam.streaming and cam.alt[1] == 0, cam.alt)
     W9.open_app(q, "terminal", settle=3.0)
     q.line("ls /HOME/guest/Pictures"); time.sleep(1); d.shot("files")

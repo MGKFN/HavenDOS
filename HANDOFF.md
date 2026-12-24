@@ -5,6 +5,40 @@ on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
 update x64-0.9.20.4 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
+Beside it: **v0.9.21 on the Beta channel** (tags v0.9.21+beta, x64-0.9.21+beta).
+It becomes Stable only when Kyan says so: put HAVENDOS_CHANNEL "Stable" and
+HAVENDOS_CHANNEL_ID 50 back in include/version.h, keep the number, change
+"Beta" in the changelog and the README, push to main.
+
+## v0.9.21, Haven Office and apps, BETA (24 Dec 2026)
+
+- **Slides** (apps/slides, native): deck.c the model, pptin.c/pptout.c the
+  file, paint.c the drawing, show.c the show; buf, zip, xml, font, pdf and ui
+  come from apps/writer/src. What it doesn't know in a .pptx is kept.
+- **Video Player** (apps/video, native): OpenH264's decoder with two bugs in
+  B pictures repaired (deblocking.cpp, mv_pred.cpp, marked), FAAD2 (GPL), the
+  MP4 reader mp4in.c is ours, pl_mpeg with a bound check added. The sound is
+  the clock. tests/video/judge.py compares every picture with ffmpeg's.
+- **Weather** (apps/weather, Python): Open-Meteo. Tested ONLY with
+  tests/weather/fake.py; the real service was not reachable from the build
+  machine. A file DATA/server with an address replaces it.
+- **Camera** (shell/camera.c, built in): usb/uvc.c over the isochronous IN
+  stream of usb/xhci_hc.c (one per controller; xHCI only, no UHCI/OHCI/EHCI).
+  MJPEG and YUY2, no bulk cameras. The stream is stopped, then alternate
+  setting 0. tests/webcam/fake.py is a webcam over usbredir for QEMU;
+  harness/camera_0921.py. NOT run with a real webcam.
+- **Alarms** (shell/alarms.c), HOME/<name>/ALARMS.TXT. **Zip** (shell/ziparc.c).
+  **JPEG/GIF** (kernel/jpeg.c, kernel/png.c), **picture editing** (shell/photoedit.c
+  is the arithmetic, shell/images.c the window). **Terminal tabs**:
+  shell/chrome.c and drivers/wm_core.inc.
+- pxui: toast_push() in a pixel window is pxui_toast(), a pill over the
+  picture that is never in the app's canvas.
+- drivers/mouse.c mouse_takes(): with the absolute pointer of a virtual
+  machine, a key pressed in the middle of a PS/2 packet is a key.
+- usb/xhci_hc.c: a stall on endpoint 0 is recovered (it halted it for good).
+- Table 4 (HAVEN_ABI 4): path_read_at, is_fullscreen.
+- Tests: harness/apps_0921.py and camera_0921.py on 32 and 64-bit.
+
 ## v0.9.20.4, ClassiCube, faster 3D, Betas (24 Dec 2026)
 
 - apps/cube: ClassiCube (BSD-3, state of 22 Dec 2026) on the built-in 3D.

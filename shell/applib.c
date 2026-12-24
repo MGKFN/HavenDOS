@@ -196,8 +196,10 @@ static void scan_cb(const char *name, int is_dir, uint32_t size)
    Start from the same table. So the new table is made beside the old one,
    nothing switches in between, and only the icons that changed are read. */
 static char g_fresh[12];     /* the app whose files are new: its icon too */
+static int g_scanned;
 void applib_scan(void)
 {
+    g_scanned = 1;
     inst_t *nw = (inst_t *)kmalloc(sizeof(inst_t) * MAXI);
     if (!nw) return;
     memset(nw, 0, sizeof(inst_t) * MAXI);
@@ -248,7 +250,8 @@ void applib_scan(void)
     kfree(nw);
 }
 
-int applib_count(void) { return g_nrun; }
+/* v0.9.20.3: Shell only never starts the desktop, which scans at boot */
+int applib_count(void) { if (!g_scanned) applib_scan(); return g_nrun; }
 const char *applib_regid(int i)    { return i >= 0 && i < g_nin ? g_in[i].regid : ""; }
 const char *applib_name(int i)     { return i >= 0 && i < g_nin ? g_in[i].name : ""; }
 const char *applib_category(int i) { return i >= 0 && i < g_nin ? g_in[i].category : ""; }

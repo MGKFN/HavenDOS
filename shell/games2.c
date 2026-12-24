@@ -59,7 +59,9 @@ static void put_centre(int y,const char *s,vga_color_t fg){
 static void fill(int x,int y,int w,int h,vga_color_t bg){
     for(int r=0;r<h;r++) for(int c=0;c<w;c++) vga_putchar_at(' ',x+c,y+r,VGA_WHITE,bg);
 }
-/* "Score 120" on the right of the app bar. */
+/* "Score 120" in the app bar, beside the name in its middle: v0.9.20.3. */
+#define BAR_L 14
+#define BAR_R (vga_cols()/2+8)
 static void bar_stat(int x,const char *label,uint32_t v){
     theme_t *th=ui_theme();
     char b[12]; utoa_s(v,b);
@@ -122,8 +124,8 @@ static void g2_draw(int over, int won){
                                        VGA_RED, VGA_BROWN, VGA_LIGHT_GREY };
     vga_begin_frame();
     ui_kit_begin("2048", "Arrows slide the tiles   R new game   Q quit");
-    bar_stat(28,"Score",g2_score);
-    bar_stat(44,"Best",g2_best);
+    bar_stat(BAR_L,"Score",g2_score);
+    bar_stat(BAR_R,"Best",g2_best);
     const int TW=9, TH=4, X0=(80-(G_N*(TW+1)+1))/2, Y0=3;
     fill(X0,Y0,G_N*(TW+1)+1,G_N*(TH+1)+1,VGA_DARK_GREY);
     for(int r=0;r<G_N;r++) for(int c=0;c<G_N;c++){
@@ -247,10 +249,10 @@ void app_breakout(void){
                 vga_begin_frame();
                 ui_kit_begin("Breakout", launched?"Left/Right move the paddle   Q quit"
                                                  :"Space launches the ball   Left/Right move   Q quit");
-                bar_stat(20,"Score",score);
-                bar_stat(34,"Best",best);
+                bar_stat(BAR_L,"Score",score);
+                bar_stat(BAR_R,"Best",best);
                 {   char lv[16]="Lives  "; lv[6]=(char)('0'+lives);
-                    put(48,0,lv,ui_theme()->bar_fg,ui_theme()->bar_bg); }
+                    put(BAR_R+14,0,lv,ui_theme()->bar_fg,ui_theme()->bar_bg); }
                 for(int r=0;r<BK_ROWS;r++) for(int c=0;c<BK_COLS;c++)
                     if(bricks[r][c]) fill(BK_X0+c*(BK_W+1),BK_Y0+r*2,BK_W,1,rowcol[r]);
                 vga_color_t sf,sb; ui_sel_colors(&sf,&sb); (void)sf;
@@ -412,8 +414,8 @@ void app_memory(void){
         for(;;){
             vga_begin_frame();
             ui_kit_begin("Memory", "Arrows choose   Enter turns a card over   R new game   Q quit");
-            bar_stat(28,"Moves",moves);
-            if(best) bar_stat(44,"Best",best);
+            bar_stat(BAR_L,"Moves",moves);
+            if(best) bar_stat(BAR_R,"Best",best);
             const int CW=9, CH=4, X0=(80-4*(CW+2))/2, Y0=3;
             vga_color_t sf,sb; ui_sel_colors(&sf,&sb);
             for(int i=0;i<16;i++){

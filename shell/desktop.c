@@ -4701,7 +4701,7 @@ void notif_seed(void){
 /* v0.9.19.3: the apps the 0.9.19 makeover draws in pixels. With the
    Classic look (boot menu, style=classic) none of them gets a pixel
    window, and each runs the text version it always had. */
-extern int  classic_stage_begin(const char *name);   /* shell/classicapps.c */
+extern int  classic_stage_begin(const char *name, int esc);   /* shell/classicapps.c */
 extern void classic_stage_end(void);
 /* no text version at all: v0.9.10, v0.9.11, and v0.9.19.1's App Library */
 static int app_only_px(void (*fn)(void)){
@@ -5180,7 +5180,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         if(!boot_is_classic() && app_made_over(fn)) cf |= CHF_PIXEL;   /* v0.9.19+: the makeover, not with the Classic look */
         if(app_only_px(fn)) cf |= CHF_PIXEL;
         /* v0.9.19.7: the Classic look has no windows: the whole screen */
-        if(boot_is_classic() && app_only_px(fn)) stage = classic_stage_begin(name);
+        if(boot_is_classic() && app_only_px(fn)) stage = classic_stage_begin(name, !applib_is_fn(fn));
         if(!stage && chrome_begin_ex(name ? name : "App", want_box, cf)){
             win = 1;
             boxed = vga_viewport_active() && want_box;

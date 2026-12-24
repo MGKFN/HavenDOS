@@ -178,7 +178,7 @@ extern void     wm_pointer_update(void);
 extern uint32_t vga_palette_rgb(int i);
 
 static const char *g_name;             /* the app on the stage, or 0 */
-static int         g_min, g_down;
+static int         g_min, g_down, g_esc;
 
 static void strip(void)
 {
@@ -189,7 +189,7 @@ static void strip(void)
     rtc_get_time(&h, &m, &s);
     g_min = m;
     memset(t, ' ', (size_t)W); memset(acc, 0, (size_t)W);
-    memcpy(t, " ESC=Close", 10);
+    memcpy(t, g_esc ? " ESC=Close" : " Close    ", 10);
     if (x < 12) x = 12;
     for (int i = 0; i < n && x + i < W - 7; i++) { t[x + i] = g_name[i]; acc[x + i] = 1; }
     char c[9]; hms(c, h, m, 0);
@@ -197,11 +197,13 @@ static void strip(void)
     vga_stage_set_strip(t, W, acc, vga_palette_rgb(th->bar_fg), vga_palette_rgb(th->accent), vga_palette_rgb(th->bar_bg));
 }
 
-int classic_stage_begin(const char *name)
+/* esc: Esc closes it. An app from the App Library has Esc for itself (DOOM's
+   menu, a piece put back in Chess), so its bar only says Close. */
+int classic_stage_begin(const char *name, int esc)
 {
     if (g_name || !vga_stage_begin()) return 0;
     task_lock();
-    g_name = name ? name : "App"; g_down = 1;
+    g_name = name ? name : "App"; g_down = 1; g_esc = esc;
     strip();
     /* until its first picture: Images looks through the disks first */
     int w, h; uint32_t *cv = vga_wm_canvas(&w, &h);
@@ -222,8 +224,7 @@ void classic_stage_end(void)
 }
 int classic_stage_on(void){ return g_name != 0 && vga_stage_on(); }
 
-/* Every keyboard poll of that app (shell/chrome.c). 27: ESC=Close was
-   clicked. */
+/* Every keyboard poll of that app (shell/chrome.c). 27: Close was clicked. */
 int classic_stage_poll(void)
 {
     int x, y, hit;

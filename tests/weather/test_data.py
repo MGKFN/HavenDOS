@@ -6,6 +6,7 @@ import json
 import os
 import random
 import sys
+sys.dont_write_bytecode = True      # a folder in the app would break the catalogue
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "apps", "weather"))

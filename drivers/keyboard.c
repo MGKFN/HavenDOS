@@ -8,7 +8,7 @@ extern void sleep_ms(uint32_t ms);
 extern void irq_register(int, void(*)(void));
 extern void vga_flush(void);
 extern void mouse_feed(uint8_t data);
-extern int  mouse_mid_packet(void);
+extern int  mouse_takes(uint8_t sc);
 
 #define KBD_BUF 256
 /* Drained from the two read paths below: no interrupt, no timer,
@@ -399,7 +399,7 @@ static void kbc_drain(int from_irq){
         if(kbd_diag)
             klog(KLOG_INFO, "kbd: %2x from %s", (uint32_t)sc,
                  from_irq ? "irq" : "poll");
-        if((status&0x20)||mouse_mid_packet()){ mouse_feed(sc); }
+        if((status&0x20)||mouse_takes(sc)){ mouse_feed(sc); }
         else process_sc(sc);
         if(--guard <= 0) break;
     }

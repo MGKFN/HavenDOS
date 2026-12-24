@@ -64,6 +64,8 @@ These three need this version. Install them in the App Library, or with
   that are drawn in pixels. Now they do.
 - A click in a menu that came together with the pointer's movement chose the
   first line instead of the one under the pointer.
+- In a virtual machine, letters typed right after a click could go missing or
+  come out small.
 - `cp` of a folder made an empty file and said "Copied". It now says that it's
   a folder.
 - A USB 3 device that refused one question didn't answer any more until it was

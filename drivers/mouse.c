@@ -665,6 +665,15 @@ int  mouse_mid_packet(void){
         mouse_cycle = 0;                 /* v0.9.7.7: a half packet expires */
     return mouse_cycle > 0;
 }
+/* v0.9.21: a byte the controller calls the keyboard's, in the middle of a
+   packet: is it the mouse's all the same (see mouse_feed)? In a virtual
+   machine with the absolute pointer, PS/2 packets only say "look", with a
+   movement of 0 or 1, and every click sends some. A key pressed just then was
+   taken for the rest of one: after a click into a text, letters went missing
+   or came out small. There, a byte that can't be such a movement is a key. */
+int  mouse_takes(uint8_t sc){
+    return mouse_mid_packet() && !(vmm_on && sc > 8);
+}
 /* Pumped for the same reason mouse_get() is: a caller that only ever
    asks "was there a click" is a caller that never reads the keyboard,
    and shell/chat.c is one. */

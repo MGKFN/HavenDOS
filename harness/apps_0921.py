@@ -102,17 +102,23 @@ def video():
 
 
 def weather():
-    img, vm = boot("weather", ["weather"])
-    srv = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "tests/weather/fake.py"), str(WEATHER)])
+    """A Python app has no .hap: it comes from a test catalogue, and the ISO has to trust its key (applib_0919.py says how)."""
+    A.ONLY, A.WORK = ("weather",), os.path.join(OUT, "www-weather")
+    www = os.path.join(A.WORK, "www"); os.makedirs(A.WORK, exist_ok=True)
+    A.build(www, A.TEST_SEED, extra_app=False); lib = A.serve(www)
+    img, vm = boot("weather", extra=["-nic", "user,model=e1000"])
+    srv = subprocess.Popen([sys.executable, "-I", os.path.join(ROOT, "tests/weather/fake.py"), str(WEATHER)], stderr=subprocess.DEVNULL)
     try:
         with vm as q:
-            P.demo_desktop(q); d = O.Desk(q, "weather"); install(q, "weather")
-            line(q, "ifconfig dhcp", 5); line(q, "mkdir /APPS/WEATHER/DATA"); line(q, "echo http://10.0.2.2:%d > /APPS/WEATHER/DATA/server" % WEATHER)
-            line(q, "ls /APPS/WEATHER"); d.shot("folder"); line(q, "app open weather", 6); d.shot("open")
+            P.demo_desktop(q); d = O.Desk(q, "weather")
+            W9.open_app(q, "terminal", settle=3)
+            line(q, "ifconfig dhcp", 6); line(q, "mkdir /APPS"); line(q, "echo http://10.0.2.2:%d/ > /APPS/SOURCE" % A.PORT)
+            line(q, "app install weather", 6); line(q, "mkdir /APPS/weather/DATA"); line(q, "echo http://10.0.2.2:%d > /APPS/weather/DATA/server" % WEATHER)
+            line(q, "ls /APPS/weather"); d.shot("folder"); line(q, "app open weather", 6); d.shot("open")
             talk_or(d, lambda: None)
             quiet(q, "weather")
     finally:
-        srv.terminate()
+        srv.terminate(); lib.shutdown()
 
 
 def desk():

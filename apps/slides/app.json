@@ -4,7 +4,7 @@
   "author": "Tech Haven",
   "category": "Apps",
   "summary": "Presentations, also for PowerPoint",
-  "description": "Make a presentation and show it full screen: ten designs, layouts, lists, pictures, tables, 47 shapes, drawing by hand and notes for the speaker.\nOpens and saves PowerPoint presentations (.pptx), also straight from a USB stick, and keeps what it doesn't know in a presentation instead of throwing it away. Charts from PowerPoint show as a grey box and stay in the file.\nSave as PDF to print it or hand it in. An unsaved presentation is there again if the computer goes off.",
+  "description": "Make a presentation and show it full screen: ten designs, layouts, lists, pictures, tables, 47 shapes, drawing by hand and notes for the speaker.\nOpens and saves PowerPoint presentations (.pptx), also straight from a USB stick. What it doesn't know in a presentation stays in the file: charts from PowerPoint show as a grey box.\nSave as PDF to print it or hand it in. An unsaved presentation is there again if the computer goes off.",
   "kind": "native",
   "permissions": [],
   "min_havendos": "0.9.21",

@@ -146,6 +146,7 @@ extern void app_system(void);       /* shell/sysapp.c, v0.9.5 */
 extern void app_images(void);       /* shell/images.c, v0.9.10 */
 extern void app_updates(void);      /* shell/updates.c, v0.9.11 */
 extern void app_hcode(void);        /* shell/hcode.c, v0.9.13 */
+extern void app_camera(void);       /* shell/camera.c, v0.9.21 */
 #include "../include/trash.h"        /* v0.9.13: app_trash, trash_move */
 extern void hcode_set_open(const char *path);
 extern void app_wallpapers(void);    /* shell/wallpapers.c, v0.9.15 */
@@ -328,6 +329,7 @@ static appreg_t appreg[]={
     /* v0.9.17: Music -- MP3 and WAV through the sound card (shell/music.c);
        it plays on with the window closed, so it need not run behind */
     {"music",     "Music",            "Mu", app_music,          CAT_MEDIA, 1},
+    {"camera",    "Camera",           "Cm", app_camera,         CAT_MEDIA, 1, TK_RUN},   /* v0.9.21; TK_RUN: its packets have to be fetched */
     {"matrix",    "Matrix",           "Mx", app_matrix,         CAT_MEDIA},
     {"stars",     "Starfield",        "**", appx_stars,         CAT_MEDIA},
     {"pipes",     "Pipes",            "Pi", app_pipes,          CAT_MEDIA},
@@ -4746,7 +4748,7 @@ extern int  classic_stage_begin(const char *name, int esc);   /* shell/classicap
 extern void classic_stage_end(void);
 /* no text version at all: v0.9.10, v0.9.11, and v0.9.19.1's App Library */
 static int app_only_px(void (*fn)(void)){
-    return fn == app_images || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord ||
+    return fn == app_images || fn == app_camera || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord ||
            fn == app_applib || fn == app_ring3demo || fn == app_events || fn == app_diskutil || applib_is_fn(fn);
 }
 static int app_made_over(void (*fn)(void)){

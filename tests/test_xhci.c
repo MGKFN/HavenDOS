@@ -999,6 +999,9 @@ int uhci_hc_register(void){ return 0; }
    this suite compiles -- see tests/kpollguard.inc. */
 #include "kpollguard.inc"
 
+/* v0.9.21: a webcam's buffers; harness/camera_0921.py is what tests them */
+void *pmm_alloc_contig(uint32_t n) { (void)n; return 0; }
+void pmm_free_contig(void *p, uint32_t n) { (void)p; (void)n; }
 #include "../usb/core.c"
 /* v0.8.6: usb_enumerate() ends with the hub pass, so the hub class is in
    this binary too. The simulated controller reports no hub, so the pass
@@ -1177,21 +1180,22 @@ int main(void)
     {
         const usb_dev_t *d = usb_device(0);
         int i, ok = 1, r = 0, done = 0;
-        /* 80 transfers: more than twice the transfer ring's usable
-           entries, and more than the 64-entry EVENT ring, so both cycle
+        enum { MANY = XHCI_EVT_TRBS + 16 };
+        /* MANY transfers: more than twice the transfer ring's usable
+           entries, and more than the EVENT ring, so both cycle
            bits have to toggle. Before this loop was long enough, the
            harness proved the event-ring toggle could be deleted without
            the suite noticing. */
-        for(i = 0; i < 80; i++){
+        for(i = 0; i < MANY; i++){
             uint8_t rep[8];
             r = usb_interrupt(d, 0x81, 1, rep, 8, 8);
             if(r != 8){ ok = 0; break; }
             done++;
         }
-        ck("all 80 transfers completed", ok && done == 80, done);
+        ck("all of them completed", ok && done == MANY, done);
         ck("which is past the transfer ring",
-           80 > (XHCI_RING_TRBS - 1), 0);
-        ck("and past the event ring", 80 > XHCI_EVT_TRBS, 0);
+           MANY > (XHCI_RING_TRBS - 1), 0);
+        ck("and past the event ring", MANY > XHCI_EVT_TRBS, 0);
     }
 
     /* ════════════════════════════════════════════════════════════════
@@ -1253,28 +1257,29 @@ int main(void)
            g_x[0].ep_busy[slot][ring_slot_for_dci(&g_x[0], slot, 3)] == 1, 0);
     }
 
-    head("a hundred polls and ten keypresses, across every ring wrap");
+    head("polls with a keypress in every tenth, across every ring wrap");
     {
         const usb_dev_t *d = usb_device(0);
         uint8_t rep[8];
         int slot = d ? (int)d->slot : 0;
+        enum { MANY = (XHCI_EVT_TRBS / 100 + 1) * 1000 };      /* a tenth of them makes an event */
         int i, got = 0, bad = 0;
 
-        for(i = 0; i < 100; i++){
+        for(i = 0; i < MANY; i++){
             int r;
             if(i % 10 == 0){
                 uint8_t k[8] = { 0,0, 0x04,0,0,0,0,0 };
-                k[2] = (uint8_t)(0x04 + (i / 10));
+                k[2] = (uint8_t)(0x04 + (i / 10) % 26);
                 sim_ep_report(slot, 3, k, 8);
             }
             r = usb_intr_poll(d, 0x81, 1, rep, 8, 8);
             if(r > 0) got++;
             else if(r < 0) bad++;
         }
-        ck("every report was collected", got == 10, got);
+        ck("every report was collected", got == MANY / 10, got);
         ck("and no poll failed", bad == 0, bad);
-        ck("which is past the transfer ring", 100 > (XHCI_RING_TRBS - 1), 0);
-        ck("and past the event ring", 100 > XHCI_EVT_TRBS, 0);
+        ck("which is past the transfer ring", MANY / 10 > (XHCI_RING_TRBS - 1), 0);
+        ck("and past the event ring", MANY / 10 > XHCI_EVT_TRBS, 0);
     }
 
     head("a poll leaves an event it does not own where it found it");

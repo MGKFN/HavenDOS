@@ -375,6 +375,9 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_thda tests/test_hda.c && \
 	  python3 tools/run_suite.py --name test_hda --min 31 -- /tmp/hd_thda
+	@echo "── test_uvc ───────────────────────────────"
+	@$(TESTCC) -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch -o /tmp/hd_tuvc tests/test_uvc.c && \
+	  python3 tools/run_suite.py --name test_uvc --min 17 -- /tmp/hd_tuvc
 	@echo "── test_uaudio ────────────────────────────"
 	@echo "  a USB headset: which of its settings plays"
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \

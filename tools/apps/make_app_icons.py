@@ -283,15 +283,6 @@ def video(i):
     i.flat(poly([(106, 98), (106, 158), (158, 128)], 7), "#ffffff")
 
 
-@icon("camera", zoom=.92)
-def camera(i):
-    i.glass(plus(rr(34, 80, 222, 204, 26), rr(88, 56, 168, 110, 16)), "#e3e9f5", "#8a97b5")
-    i.glass(disc(128, 142, 48), "#5b6785", "#1c2438", shadow=.25)
-    i.glass(disc(128, 142, 33), "#7fd6ff", "#1f5dff", shadow=.1)
-    i.flat(disc(116, 130, 9), "#e8f8ff", a=.9)
-    i.flat(disc(196, 106, 8), "#ff5470")
-
-
 def make(aid):
     fn, tile, zoom = DRAW[aid]
     i = Icon(tile, zoom)

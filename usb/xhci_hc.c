@@ -70,6 +70,8 @@
 #include "../include/mmio.h"
 #include "../include/klog.h"
 #include "../include/highfb.h"
+extern void *pmm_alloc_contig(uint32_t nblocks);
+extern void pmm_free_contig(void *p, uint32_t nblocks);
 
 extern void sleep_ms(uint32_t ms);
 extern uint32_t get_ticks(void);   /* v0.9.17: the isochronous stream's watchdog */
@@ -281,7 +283,7 @@ static const char *cc_name(int cc)
 #define XHCI_MAX_SLOTS    8      /* devices per controller              */
 #define XHCI_RING_TRBS   16      /* per transfer ring, incl. the Link   */
 #define XHCI_CMD_TRBS    16
-#define XHCI_EVT_TRBS    64
+#define XHCI_EVT_TRBS  2048    /* v0.9.21: a webcam finishes 8000 packets a second */
 #define XHCI_MAX_SCRATCH 32
 #define XHCI_CTX_MAX     64      /* biggest a context can be            */
 #define XHCI_EP_RINGS     5      /* ep0 + four more, per slot           */
@@ -353,6 +355,17 @@ typedef struct {
     uint32_t iso_tail;      /* first TRB not known to be finished         */
     uint32_t iso_errs;      /* completions with an error code             */
     uint32_t iso_last;      /* get_ticks() of the last completion seen    */
+    /* ── v0.9.21: the one isochronous IN stream (a webcam) ───────── */
+    uint8_t  in_slot;       /* 0: none */
+    uint8_t  in_dci;
+    uint8_t  in_cycle;
+    uint8_t  in_held;       /* the caller still reads packet in_tail      */
+    uint32_t in_head;       /* next TRB to write                          */
+    uint32_t in_fin;        /* first one the controller has not finished  */
+    uint32_t in_tail;       /* next one for the caller                    */
+    uint32_t in_want;       /* bytes asked for per service interval       */
+    uint32_t in_flags;      /* the burst fields of every TRB              */
+    uint32_t in_errs;
 } xhci_t;
 
 static xhci_t g_x[XHCI_MAX_HC];
@@ -365,7 +378,7 @@ static int    g_nx;
    harness can follow. */
 static uint64_t g_dcbaa [XHCI_MAX_HC][XHCI_MAX_SLOTS + 1] __attribute__((aligned(64)));
 static trb_t    g_cmdr  [XHCI_MAX_HC][XHCI_CMD_TRBS]      __attribute__((aligned(64)));
-static trb_t    g_evtr  [XHCI_MAX_HC][XHCI_EVT_TRBS]      __attribute__((aligned(64)));
+static trb_t    g_evtr  [XHCI_MAX_HC][XHCI_EVT_TRBS]      __attribute__((aligned(32768)));   /* a segment may not cross 64 KB */
 static uint8_t  g_erst  [XHCI_MAX_HC][16]                 __attribute__((aligned(64)));
 static uint8_t  g_devctx[XHCI_MAX_HC][XHCI_MAX_SLOTS + 1][32 * XHCI_CTX_MAX]
                                                           __attribute__((aligned(64)));
@@ -431,6 +444,14 @@ static uint8_t  g_abuf[XHCI_MAX_HC][XHCI_MAX_SLOTS + 1][XHCI_EP_RINGS]
 #define XHCI_ISO_PKT  256
 static trb_t    g_isor  [XHCI_MAX_HC][XHCI_ISO_TRBS] __attribute__((aligned(64)));
 static uint8_t  g_isobuf[XHCI_MAX_HC][XHCI_ISO_TRBS][XHCI_ISO_PKT] __attribute__((aligned(256)));
+/* v0.9.21: and one isochronous IN ring, for a webcam: a page for each
+   packet (a buffer may not cross 64 KB), about an eighth of a second at one
+   packet every 125 us. 4 MB, so it exists only while a camera runs. */
+#define XHCI_IN_TRBS 1024
+static trb_t    g_inr  [XHCI_MAX_HC][XHCI_IN_TRBS] __attribute__((aligned(16384)));
+static uint8_t *g_inbuf[XHCI_MAX_HC];
+static uint16_t g_inlen[XHCI_MAX_HC][XHCI_IN_TRBS];
+static void iso_in_gone(xhci_t *x, int hcno);
 #define TRB_ISOCH         5
 #define TRB_SIA          (1u << 31)   /* start isoch ASAP                 */
 
@@ -636,6 +657,17 @@ static int evt_pump(xhci_t *x, int hcno)
                 x->iso_tail = t >= XHCI_ISO_TRBS - 1 ? 0 : t;
             }
             x->iso_last = get_ticks();
+            continue;
+        }
+        if (x->in_slot && slot == x->in_slot && dci == x->in_dci) {      /* v0.9.21 */
+            uint32_t cc = st >> 24, base = pa(g_inr[hcno]), left = st & 0xFFFFFFu;
+            if (cc != CC_SUCCESS && cc != CC_SHORT_PACKET) x->in_errs++;
+            if (cc == 14u || cc == 15u || lo < base || lo >= base + (XHCI_IN_TRBS - 1) * 16u) continue;
+            /* packets before this one that said nothing were missed */
+            uint32_t t = (lo - base) / 16u, k = x->in_fin;
+            for (int g = 0; k != t && g < XHCI_IN_TRBS; g++) { g_inlen[hcno][k] = 0; if (++k == XHCI_IN_TRBS - 1) k = 0; }
+            g_inlen[hcno][t] = (cc == CC_SUCCESS || cc == CC_SHORT_PACKET) && left <= x->in_want ? (uint16_t)(x->in_want - left) : 0;
+            x->in_fin = t + 1 == XHCI_IN_TRBS - 1 ? 0 : t + 1;
             continue;
         }
         ri = ring_slot_for_dci(x, slot, dci);
@@ -934,7 +966,7 @@ static int xhci_start(xhci_t *x, int hcno, uint32_t bar, const char **why)
         uint32_t p = pa(g_evtr[hcno]);
         g_erst[hcno][0] = (uint8_t)p;        g_erst[hcno][1] = (uint8_t)(p >> 8);
         g_erst[hcno][2] = (uint8_t)(p >> 16);g_erst[hcno][3] = (uint8_t)(p >> 24);
-        g_erst[hcno][8] = (uint8_t)XHCI_EVT_TRBS;
+        g_erst[hcno][8] = (uint8_t)XHCI_EVT_TRBS; g_erst[hcno][9] = (uint8_t)(XHCI_EVT_TRBS >> 8);
     }
     mmio_write32(x->rt, XRT_ERSTSZ(0), 1);
     mmio_write32(x->rt, XRT_ERDP(0),     pa(g_evtr[hcno]) | ERDP_EHB);
@@ -1530,6 +1562,7 @@ static void slot_give_back(xhci_t *x, int hcno, int slot)
 
     x->slot_used[slot] = 0;
     if (x->iso_slot == slot) x->iso_slot = 0;      /* v0.9.17 */
+    if (x->in_slot == slot) iso_in_gone(x, hcno);  /* v0.9.21 */
     for (i = 0; i < XHCI_EP_RINGS; i++) {
         x->ep_dci[slot][i]    = 0;
         x->ep_idx[slot][i]    = 0;
@@ -1763,6 +1796,11 @@ static int x_control(usb_hc_t *h, const usb_dev_t *d, uint8_t rtype,
         if (len && in && data) memcpy(data, g_bounce[hcno], got ? got : len);
         return (int)(len ? (got ? got : len) : 0);
     }
+    /* v0.9.21: also a refused request halts the default pipe on the
+       CONTROLLER's side (xHCI 4.8.3), and everything after it would time
+       out. The device needs nothing: its next SETUP clears the stall. A
+       webcam refuses requests as a matter of course. */
+    ep_recover(x, hcno, slot, ri);
     if (cc == 6) return USB_ESTALL;        /* Stall Error */
     /* Control transfers are rare -- a descriptor fetch, a
        SET_CONFIGURATION -- so this is logged every time rather than
@@ -1964,6 +2002,73 @@ static void x_reset_toggle(usb_hc_t *h, const usb_dev_t *d, uint8_t ep,
     }
 }
 
+/* ── v0.9.21: the isochronous IN stream ───────────────────────────────
+   A webcam sends one packet of up to 3 KB in every service interval,
+   mostly 125 us. The ring is kept full of requests, the controller fills
+   them in order, and x_iso_in() hands them out in order; each comes back
+   to the ring when the caller asks for the next one. */
+static void iso_in_gone(xhci_t *x, int hcno)
+{
+    x->in_slot = 0;
+    if (g_inbuf[hcno]) { pmm_free_contig(g_inbuf[hcno], XHCI_IN_TRBS); g_inbuf[hcno] = 0; }
+}
+static void iso_in_queue(xhci_t *x, int hcno)
+{
+    uint32_t i = x->in_head;
+    trb_t   *t = &g_inr[hcno][i];
+    t->lo = pa(g_inbuf[hcno] + i * 4096u); t->hi = 0; t->status = x->in_want;
+    t->control = TRB_TYPE(TRB_ISOCH) | TRB_SIA | TRB_ISP | TRB_IOC | x->in_flags | (x->in_cycle ? TRB_C : 0);
+    if (++x->in_head == XHCI_IN_TRBS - 1) {
+        trb_t *lnk = &g_inr[hcno][XHCI_IN_TRBS - 1];
+        lnk->lo = pa(g_inr[hcno]); lnk->hi = 0; lnk->status = 0;
+        lnk->control = TRB_TYPE(TRB_LINK) | TRB_TC | (x->in_cycle ? TRB_C : 0);
+        x->in_head = 0; x->in_cycle ^= 1;
+    }
+}
+static int iso_in_setup(xhci_t *x, int hcno, int slot, int dci, uint8_t speed, const usb_ep_t *e, uint8_t *iec)
+{
+    /* wMaxPacketSize: the size, and at high speed how many more of them fit
+       into one microframe (bits 11 and 12) */
+    uint32_t mps = e->mps & 0x7FFu, more = speed == USB_SPEED_HIGH ? (e->mps >> 11) & 3u : 0;
+    uint32_t b = e->interval ? e->interval : 1u, ivl = speed == USB_SPEED_FULL || speed == USB_SPEED_LOW ? b + 2u : b - 1u;
+    if (more > 2u) more = 2u;
+    if (!mps || mps > 1024u || ivl > 15u) return 0;
+    if (x->in_slot) return 0;                /* one stream; to change its setting, alternate 0 comes first */
+    g_inbuf[hcno] = (uint8_t *)pmm_alloc_contig(XHCI_IN_TRBS);
+    if (!g_inbuf[hcno]) return 0;
+    memset(g_inr[hcno], 0, XHCI_IN_TRBS * 16);
+    x->in_slot = (uint8_t)slot; x->in_dci = (uint8_t)dci; x->in_cycle = 1; x->in_held = 0;
+    x->in_head = x->in_fin = x->in_tail = 0; x->in_errs = 0;
+    x->in_want = mps * (more + 1u);
+    x->in_flags = more << 16;                /* one burst (TBC 0), its last packet number (TLBPC) */
+    ctx_set32(iec, 0, ivl << 16);
+    ctx_set32(iec, 1, (5u << 3) | (more << 8) | (mps << 16));
+    ctx_set32(iec, 2, pa(g_inr[hcno]) | 1u);
+    ctx_set32(iec, 3, 0);
+    ctx_set32(iec, 4, (x->in_want << 16) | x->in_want);
+    return 1;
+}
+/* the next packet: 1, 0 none yet. *data is good until the next call */
+static int x_iso_in(usb_hc_t *h, const usb_dev_t *d, uint8_t ep, const uint8_t **data, int *len)
+{
+    int hcno = h->index;
+    xhci_t *x = &g_x[hcno];
+    if (!x->valid || !x->in_slot || (int)d->slot != x->in_slot || dci_of(ep, 1) != x->in_dci) return USB_EPARAM;
+    if (x->in_held) { x->in_held = 0; if (++x->in_tail == XHCI_IN_TRBS - 1) x->in_tail = 0; }
+    /* one stays empty, so that full and empty differ */
+    int free_ = (int)x->in_tail - (int)x->in_head - 1;
+    if (free_ < 0) free_ += XHCI_IN_TRBS - 1;
+    if (x->in_tail == x->in_fin) evt_pump(x, hcno);
+    if (free_ >= 16 || (free_ && x->in_tail == x->in_fin)) {
+        while (free_-- > 0) iso_in_queue(x, hcno);
+        ring_doorbell(x, (uint32_t)x->in_slot, x->in_dci);
+    }
+    if (x->in_tail == x->in_fin) return 0;
+    *data = g_inbuf[hcno] + x->in_tail * 4096u; *len = g_inlen[hcno][x->in_tail];
+    x->in_held = 1;
+    return 1;
+}
+
 /* Configure Endpoint: the step with no UHCI counterpart at all, and
    without which every endpoint beyond the default pipe returns
    USB_ENODEV above.
@@ -2104,6 +2209,11 @@ static int x_configure(usb_hc_t *h, usb_dev_t *d)
             add |= (1u << dci);
             continue;
         }
+        if (eptype == 5) {                                  /* v0.9.21: a webcam */
+            iec = in_ep_ctx(x, hcno, dci);
+            if (iso_in_setup(x, hcno, slot, dci, d->speed, e, iec)) add |= (1u << dci);
+            continue;
+        }
 
         iec = in_ep_ctx(x, hcno, dci);
         ctx_set32(iec, 0, ((uint32_t)e->interval << 16));
@@ -2163,6 +2273,7 @@ static int x_configure(usb_hc_t *h, usb_dev_t *d)
             if (dci < 2 || dci > 31)          continue;
             if (!(drop & (1u << dci)))        continue;
             if (x->iso_slot == slot && x->iso_dci == dci) x->iso_slot = 0;   /* v0.9.17 */
+            if (x->in_slot == slot && x->in_dci == dci) iso_in_gone(x, hcno);
             ring_free(x, slot, i);
         }
     }
@@ -2265,6 +2376,7 @@ static const usb_hc_ops_t XHCI_OPS = {
     .hub_info       = x_hub_info,
     .iso_out        = x_iso_out,
     .iso_queued     = x_iso_queued,
+    .iso_in         = x_iso_in,
 };
 
 /* ── discovery ─────────────────────────────────────────────────────── */

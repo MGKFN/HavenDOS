@@ -123,6 +123,7 @@ ICONS = [
     ("_bright",   "brightness_6",        "settings"),    # v0.9.15
     ("_mem",      "memory",              "hardware"),    # v0.9.15
     ("_cpu",      "speed",               "hardware"),    # v0.9.15
+    ("camera",    "photo_camera",        "media"),       # v0.9.21
     ("wallpapers","wallpaper",           "media"),       # v0.9.15 the Wallpapers app
 ]
 

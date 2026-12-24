@@ -400,6 +400,13 @@ int usb_iso_out(const usb_dev_t *d, uint8_t ep, const void *data, int len)
     return h->ops->iso_out(h, d, ep, data, len);
 }
 
+int usb_iso_in(const usb_dev_t *d, uint8_t ep, const uint8_t **data, int *len)
+{
+    usb_hc_t *h = hc_of(d);
+    if (!h || !h->ops->iso_in) return USB_ENODEV;
+    return h->ops->iso_in(h, d, ep, data, len);
+}
+
 int usb_iso_queued(const usb_dev_t *d, uint8_t ep)
 {
     usb_hc_t *h = hc_of(d);
@@ -441,7 +448,7 @@ int usb_clear_halt(const usb_dev_t *d, uint8_t ep, int in)
    Ethernet adapter with room over; a composite device with more
    interfaces than that is read short, and the walk stops cleanly at the
    last descriptor that fits rather than reading past it. */
-static uint8_t g_cfgbuf[512];
+static uint8_t g_cfgbuf[4096];     /* v0.9.21: a webcam lists every picture size it has */
 
 /* ── usb_survey_config, v0.8.6.4 ─────────────────────────────────────
    Fetch configuration descriptor INDEX idx -- not bConfigurationValue,

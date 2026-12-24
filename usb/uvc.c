@@ -201,7 +201,7 @@ void uvc_stop(void)
     usb_dev_t *d = dev();
     if (!g_on) return;
     g_on = 0;
-    if (d) { int r = usb_set_interface(d, g_d.vs_if, 0); klog(r < 0 ? KLOG_WARN : KLOG_INFO, "camera off, %u pictures, %u broken%s", g_a.seq, g_a.broken, r < 0 ? ": it did not answer" : ""); }
+    if (d) { usb_iso_in(d, (uint8_t)g_ep, 0, 0); int r = usb_set_interface(d, g_d.vs_if, 0); klog(r < 0 ? KLOG_WARN : KLOG_INFO, "camera off, %u pictures, %u broken%s", g_a.seq, g_a.broken, r < 0 ? ": it did not answer" : ""); }
     if (g_a.buf[0]) pmm_free_contig(g_a.buf[0], g_pages);
     memset(&g_a, 0, sizeof g_a);
 }

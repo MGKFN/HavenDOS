@@ -58,14 +58,15 @@ class Qemu:
     def start(self):
         if os.path.exists(self.sockpath):
             os.unlink(self.sockpath)
+        err = os.environ.get("QEMU_ERR")                 # a file for what QEMU itself has to say
         self.proc = subprocess.Popen(self.cmd, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.PIPE)
+                                     stderr=open(err, "wb") if err else subprocess.PIPE)
         for _ in range(100):
             if os.path.exists(self.sockpath):
                 break
             if self.proc.poll() is not None:
                 raise RuntimeError("qemu exited at startup:\n"
-                                   + self.proc.stderr.read().decode())
+                                   + (self.proc.stderr.read().decode() if self.proc.stderr else open(err).read()))
             time.sleep(0.1)
         else:
             raise RuntimeError("qmp socket never appeared")
@@ -84,7 +85,7 @@ class Qemu:
                 except Exception: pass
                 if self.proc.poll() is not None:
                     raise RuntimeError("qemu exited:\n"
-                                       + self.proc.stderr.read().decode())
+                                       + (self.proc.stderr.read().decode() if self.proc.stderr else open(err).read()))
                 time.sleep(0.25)
         else:
             raise RuntimeError("could not reach the qemu monitor: %r" % (last,))

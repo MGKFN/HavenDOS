@@ -87,6 +87,7 @@ static void toast_blank(void){
 }
 
 void toast_push(toast_type_t type, const char *msg){
+    { extern int pxui_toast(int, const char *) __attribute__((weak)); if (pxui_toast && pxui_toast((int)type, msg)) return; }   /* v0.9.21 */
     toast_active=1;
     toast_born=get_ticks();
     toast_type=type;

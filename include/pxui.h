@@ -27,6 +27,7 @@ void pxui_present(void);                          /* the whole canvas to the scr
 void pxui_present_rect(prect_t r);
 void pxui_end(void);
 void pxui_poll(pxui_in_t *in);                    /* does not wait */
+int  pxui_toast(int kind, const char *s);         /* v0.9.21: toast_push() in a pixel window; use that */
 int  pxui_wait(pxui_in_t *in);                    /* waits for a key or a change of the pointer */
 
 int  pxui_wait_max(pxui_in_t *in, uint32_t ms);   /* v0.9.20.2: ... or until ms have passed (0) */

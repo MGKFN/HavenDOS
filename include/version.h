@@ -34,7 +34,7 @@
 
 #define HAVENDOS_VER_MAJOR  0
 #define HAVENDOS_VER_MINOR  9
-#define HAVENDOS_VER_PATCH  20
+#define HAVENDOS_VER_PATCH  21
 /* A fourth number, for a patch release that fixes the release before it
    without adding a feature.  ver_cmp() in fs/update.c already parses four
    components, so 0.8.5.1 compares as newer than 0.8.5 and `update`
@@ -234,17 +234,18 @@
 /* v0.9.20.2: the big one -- updates, downloads, Wi-Fi and Bluetooth in the background; 3D drawn by the processor; Bluetooth mice and keyboards; windows snap like Windows does; glass icons; Writer and Sheets, Castle 3D and GB Player as downloads. */
 /* v0.9.20.3: an install on an empty disk starts with UEFI too; clicks no longer get lost; a live session has room for more than 64 files. */
 /* v0.9.20.4: ClassiCube, Bluetooth headphones, more Ethernet cards and more of Discord; Betas can stand beside Stable releases. */
-#define HAVENDOS_VER_BUILD  4
+/* v0.9.21: Haven Office and apps. Beta first: Kyan, 24 Dec 2026: "make that beta channel ... and make 0.9.21 stable when I say so". */
+#define HAVENDOS_VER_BUILD  0
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.20.4"
+#define HAVENDOS_VER_NUM    "0.9.21"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
-#define HAVENDOS_CHANNEL    "Stable"
+#define HAVENDOS_CHANNEL    "Beta"
 /* "Gaia", v0.9.3: the earth -- the ground an install stands on, and now
    all of it rather than the first 2047 MB. RM-1003 named it for 0.9.1;
    the display series ("Janus", 0.9.0-0.9.2.2) took those numbers first,
@@ -315,7 +316,9 @@
 /* v0.9.16.1 (14 Dec): Kyan: "from now on everything is stable release".
    Stable (CH50) again from here: GitHub's "Latest", no pre-release flag.
    A Beta system takes a Stable update, so nothing is cut off. */
-#define HAVENDOS_CHANNEL_ID  50
+/* v0.9.21 (24 Dec 2026): Beta (CH20), beside the Stable 0.9.20.4. Back to
+   "Stable" and 50 when Kyan says so: the same number then counts as newer. */
+#define HAVENDOS_CHANNEL_ID  20
 #define HAVENDOS_LEVEL       2      /* 1 maintenance, 2 feature update, 3 the half-year release */
 #define HAVENDOS_VENDOR     "TechHaven Studios"
 

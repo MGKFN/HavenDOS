@@ -505,7 +505,7 @@ int  usb_interrupt(const usb_dev_t *d, uint8_t ep, int in, void *data,
    controller that cannot stream (UHCI). */
 int  usb_iso_out(const usb_dev_t *d, uint8_t ep, const void *data, int len);
 int  usb_iso_queued(const usb_dev_t *d, uint8_t ep);
-int  usb_iso_in(const usb_dev_t *d, uint8_t ep, const uint8_t **data, int *len);   /* v0.9.21 */
+int  usb_iso_in(const usb_dev_t *d, uint8_t ep, const uint8_t **data, int *len);   /* v0.9.21; data 0: stop it, before alternate setting 0 */
 void usb_reset_toggle(const usb_dev_t *d, uint8_t ep, int in);
 
 /* Clear a halted endpoint: CLEAR_FEATURE(ENDPOINT_HALT) and then put the

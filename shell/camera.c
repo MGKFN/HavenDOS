@@ -148,7 +148,7 @@ static int save_photo(void)
     kfree(f);
     if (!ok) { g_photo[0] = 0; toast_error("The photo could not be saved: is the disk full?"); return 0; }
     if (!g_thumb) g_thumb = (uint32_t *)kmalloc(TW * TH * 4);
-    if (g_thumb) { memset(g_thumb, 0, TW * TH * 4); prect_t r = { 0, 0, TW, TH }; show(g_thumb, TW, r, g_px, g_w, g_h, g_mirror_photo); }
+    if (g_thumb) { for (int i = 0; i < TW * TH; i++) g_thumb[i] = 0x1B1E25; prect_t r = { 0, 0, TW, TH }; show(g_thumb, TW, r, g_px, g_w, g_h, g_mirror_photo); }
     char msg[120]; strcpy(msg, "Saved in Pictures: "); strcat(msg, name);
     if (boot_is_live()) strcat(msg, " (live: gone when it restarts)");
     toast_success(msg);
@@ -191,7 +191,7 @@ void app_camera(void)
     for (;;) {
         uint32_t now = boot_ms(); int fresh = 0;
         int seen = !vga_wm_is_min(task_current()) && !vga_wm_solo_on();
-        if (!seen) { if (uvc_running()) off(); count = 0; pxui_wait_max(&in, 300); if (in.key == 0x1B) { if (chrome_take_close()) break; } continue; }
+        if (!seen) { if (uvc_running()) off(); count = 0; pxui_wait_max(&in, 300); if (in.key == 0x1B && chrome_take_close()) break; continue; }
 
         if (!uvc_running() && (!searched || now - searched > 1000)) { searched = now ? now : 1; have = uvc_find(); if (have != was_have) { g_mode = -1; g_why = 0; was_have = have; } }
         if (have && !uvc_running() && !g_why) {
@@ -211,7 +211,7 @@ void app_camera(void)
         const pxui_theme_t *t = pxui_theme();
         int W = pxui_w(), H = pxui_h(), lh = pxui_line_h(), bh = lh + 16, bar = 76, act = 0;
         prect_t view = { 0, 0, W, H - bar };
-        const uint32_t dark = 0x101216, card = 0x1B1E25;
+        const uint32_t dark = 0x101216, pill = 0x1B1E25, card = t->bg, ring = t->text, dull = t->border;
         px_fill(0, 0, W, H, dark);
         if (g_px && uvc_running()) show(vga_wm_canvas(0, 0), W, view, g_px, g_w, g_h, 1);
         else {
@@ -225,7 +225,7 @@ void app_camera(void)
         /* the countdown, over the picture */
         if (count) {
             int left = (int)(count - now); char s[8]; s[0] = 0;
-            if (left > 0) { num(s, (uint32_t)(left + 999) / 1000); int cw = 96; px_round(W / 2 - cw / 2, view.h / 2 - cw / 2, cw, cw, cw / 2, card, dark); px_text(W / 2 - px_text_w(s, 44, 1) / 2, view.h / 2 - px_text_h(44, 1) / 2, s, 44, 1, 0xFFFFFF, card, 0); }
+            if (left > 0) { num(s, (uint32_t)(left + 999) / 1000); int cw = 96; px_round(W / 2 - cw / 2, view.h / 2 - cw / 2, cw, cw, cw / 2, pill, dark); px_text(W / 2 - px_text_w(s, 44, 1) / 2, view.h / 2 - px_text_h(44, 1) / 2, s, 44, 1, 0xFFFFFF, pill, 0); }
         }
         if (flash && now - flash < 120) px_fill(0, 0, W, view.h, 0xFFFFFF);
         /* the bar: the last photo, the button, the size and the timer */
@@ -239,9 +239,9 @@ void app_camera(void)
             if (hot && in.pressed) act = 3;
         }
         prect_t sh = { cx - 29, by + bar / 2 - 29, 58, 58 };
-        px_round(sh.x, sh.y, 58, 58, 29, live ? 0xFFFFFF : 0x555B67, card);
-        px_round(sh.x + 4, sh.y + 4, 50, 50, 25, card, live ? 0xFFFFFF : 0x555B67);
-        px_round(sh.x + 7, sh.y + 7, 44, 44, 22, !live ? 0x555B67 : count ? 0xFF453A : pxui_hit(sh, &in) ? 0xFFFFFF : 0xE9ECF2, card);
+        px_round(sh.x, sh.y, 58, 58, 29, live ? ring : dull, card);
+        px_round(sh.x + 4, sh.y + 4, 50, 50, 25, card, live ? ring : dull);
+        px_round(sh.x + 7, sh.y + 7, 44, 44, 22, !live ? dull : count ? 0xFF453A : pxui_hit(sh, &in) ? t->accent : ring, card);
         if (live && in.pressed && pxui_hit(sh, &in)) act = 1;
         {
             const char *l2 = g_timer ? "Timer: 3 s" : "Timer: off"; char l1[48]; l1[0] = 0;
@@ -254,7 +254,7 @@ void app_camera(void)
             if (c.x + c.w < cx - 40) pxui_checkbox(c, "Mirror photos", &g_mirror_photo, &in);
             if (act == 2) { pxui_present(); size_menu(b1.x, b1.y - 8); }
         }
-        if (live && fps > 0 && W > 560) { char s[90]; s[0] = 0; strcpy(s, uvc_name()); strcat(s, "   "); num(s, (uint32_t)fps); strcat(s, " pictures a second"); int w = pxui_text_w(s) + 16; px_round(8, 8, w, lh + 8, 6, card, dark); pxui_text(16, 12, s, 0xC9CED8, card, 0); }
+        if (live && fps > 0 && W > 560) { char s[90]; s[0] = 0; strcpy(s, uvc_name()); strcat(s, "   "); num(s, (uint32_t)fps); strcat(s, " pictures a second"); int w = pxui_text_w(s) + 16; px_round(8, 8, w, lh + 8, 6, pill, dark); pxui_text(16, 12, s, 0xC9CED8, pill, 0); }
         pxui_present(); pxui_end();
         in.pressed = 0;
 
@@ -270,8 +270,12 @@ void app_camera(void)
 
         if (act) memset(&in, 0, sizeof in);
         /* a short wait: the camera's packets have to be fetched */
-        k = pxui_wait_max(&in, uvc_running() ? (fresh ? 2 : 6) : 300);
-        if (k == 0x1B) break;
+        pxui_wait_max(&in, !uvc_running() ? 300 : fresh ? 2 : 10);
+        if (in.key == 0x1B) {                                 /* Esc ends the countdown first */
+            int shut = chrome_take_close();
+            if (shut || !count) break;
+            count = 0; in.key = -1;
+        }
     }
     off();
     if (g_thumb) { kfree(g_thumb); g_thumb = 0; }

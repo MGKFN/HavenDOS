@@ -117,7 +117,7 @@ class Webcam(threading.Thread):
     # ---- the wire
     def send(self, t, data=b"", ident=0):
         with self.lock:
-            self.c.sendall(struct.pack("<III", t, len(data), ident) + data)
+            self.c.sendall(struct.pack("<III" if t == HELLO else "<IIQ", t, len(data), ident) + data)
 
     def recv(self, n):
         b = b""
@@ -157,17 +157,17 @@ class Webcam(threading.Thread):
             self.c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             self.streaming = False
             try:
-                self.send(HELLO, b"HavenDOS test webcam".ljust(64, b"\0") + struct.pack("<I", 1 << 1 | 1 << 4))
+                self.send(HELLO, b"HavenDOS test webcam".ljust(64, b"\0") + struct.pack("<I", 1 << 1 | 1 << 4 | 1 << 5 | 1 << 6))
                 self.serve()
             except (EOFError, OSError):
                 self.streaming = False
 
     def serve(self):
         while True:
-            t, n, i = struct.unpack("<III", self.recv(12))
+            t, n = struct.unpack("<II", self.recv(8)); i = struct.unpack("<I", self.recv(4))[0] if t == HELLO else struct.unpack("<Q", self.recv(8))[0]
             d = self.recv(n)
             if self.log and t != CONTROL:
-                print("cam <-", t, d[:16].hex())
+                print("cam <-", t, d[:16].hex(), flush=True)
             if t == HELLO:
                 self.plug()
             elif t == SET_CONF:
@@ -211,7 +211,7 @@ class Webcam(threading.Thread):
                 self.probe = struct.pack("<HBBIHHHHHII", hint, f, fr, iv, 0, 0, 0, 0, 0, w * h * 2, pay)
                 self.mode = (f, w, h, iv); a = b""
         if self.log:
-            print("cam ctl %02x %02x %04x %04x %d -> %s" % (rt, req, val, idx, ln, "stall" if a is None else len(a)))
+            print("cam ctl %02x %02x %04x %04x %d -> %s" % (rt, req, val, idx, ln, "stall" if a is None else len(a)), flush=True)
         if a is None:
             return self.send(CONTROL, struct.pack("<BBBBHHH", e, req, rt, STALL, val, idx, 0), i)
         if rt & 0x80:
@@ -251,7 +251,7 @@ class Webcam(threading.Thread):
                 if self.drop and packets % self.drop == 0:
                     head = body = b""
                 p = head + body
-                out += struct.pack("<III", ISO_PACKET, 4 + len(p), packets) + struct.pack("<BBH", 0x81, 0, len(p)) + p
+                out += struct.pack("<IIQ", ISO_PACKET, 4 + len(p), packets) + struct.pack("<BBH", 0x81, 0, len(p)) + p
             try:
                 with self.lock:
                     self.c.sendall(out)

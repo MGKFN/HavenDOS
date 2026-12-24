@@ -2054,6 +2054,10 @@ static int x_iso_in(usb_hc_t *h, const usb_dev_t *d, uint8_t ep, const uint8_t *
     int hcno = h->index;
     xhci_t *x = &g_x[hcno];
     if (!x->valid || !x->in_slot || (int)d->slot != x->in_slot || dci_of(ep, 1) != x->in_dci) return USB_EPARAM;
+    if (!data) {                              /* stop, before the device is told to: its endpoint is about to go */
+        cmd_run(x, hcno, 0, 0, 0, TRB_TYPE(TRB_STOP_EP) | ((uint32_t)x->in_slot << 24) | ((uint32_t)x->in_dci << 16), 0);
+        return 0;
+    }
     if (x->in_held) { x->in_held = 0; if (++x->in_tail == XHCI_IN_TRBS - 1) x->in_tail = 0; }
     /* one stays empty, so that full and empty differ */
     int free_ = (int)x->in_tail - (int)x->in_head - 1;

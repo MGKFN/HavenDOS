@@ -2946,6 +2946,8 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     else if(!strcmp(cmd,"cp")||!strcmp(cmd,"copy")){
         if(!arg1[0]||!arg2[0]){vga_puts("Usage: cp <src> <dst>\n");return;}
         char fp1[64],fp2[64]; make_path(fp1,arg1); make_path(fp2,arg2);
+        /* v0.9.21: a folder came out as an empty file, "Copied (0 bytes)" */
+        if(vfs_is_dir(fp1)){ vga_printf("%s is a folder: copy it in File Manager, or pack it with zip\n",fp1); return; }
         /* v0.9.7.1: any size up to 16 MB. This copied into a 4 KB buffer
            on the stack and wrote what fitted, so `cp` of a floppy image
            made a 4095-byte file and said "Copied". The buffer now grows

@@ -96,8 +96,67 @@ int  pxui_h(void){ return g_h; }
 void pxui_end(void){ px_canvas_end(); }
 /* v0.9.11: present keeps the canvas as it was -- it used to begin one
    whether or not one had been begun */
-void pxui_present(void){ int a = px_canvas_active(); px_canvas_end(); vga_wm_present(0, 0, g_w, g_h); if (a) px_canvas_begin(g_cv, g_w, g_h); }
-void pxui_present_rect(prect_t r){ int a = px_canvas_active(); px_canvas_end(); vga_wm_present(r.x, r.y, r.w, r.h); if (a) px_canvas_begin(g_cv, g_w, g_h); }
+static void put(int x, int y, int w, int h){ int a = px_canvas_active(); px_canvas_end(); vga_wm_present(x, y, w, h); if (a) px_canvas_begin(g_cv, g_w, g_h); }
+/* v0.9.21: "Saved as ...", "Not enough memory": toast_push() draws a row of
+   text, and under an app that draws in pixels nobody ever saw it. Here it is
+   a pill over the window, for each task its own, laid over the picture only
+   while that is copied to the screen: the app's canvas stays as it drew it. */
+static int slot_here(void);
+extern void *kmalloc(uint32_t);
+extern void kfree(void *);
+#define TOAST_TICKS 300u
+static struct { char s[128]; uint8_t kind, on; uint32_t until; } g_toast[8];
+static prect_t toast_box(int me)
+{
+    int h = px_text_h(g_th.px, 0) + 18, w = px_text_w(g_toast[me].s, g_th.px, 0) + 52;
+    if (w > g_w - 24) w = g_w - 24;
+    prect_t r = { (g_w - w) / 2, g_h - h - 92, w, h };
+    if (r.y < 8) r.y = 8;
+    return r;
+}
+static void present(prect_t r)
+{
+    int me = slot_here();
+    if (!g_toast[me].on || !g_cv) { put(r.x, r.y, r.w, r.h); return; }
+    prect_t b = toast_box(me);
+    if (r.x >= b.x + b.w || r.y >= b.y + b.h || b.x >= r.x + r.w || b.y >= r.y + r.h) { put(r.x, r.y, r.w, r.h); return; }
+    uint32_t *keep = b.w > 40 && b.y + b.h <= g_h ? (uint32_t *)kmalloc((uint32_t)b.w * (uint32_t)b.h * 4u) : 0;
+    if (!keep) { put(r.x, r.y, r.w, r.h); return; }
+    static const uint32_t dot[4] = { 0x4C9DFF, 0x34C759, 0xFFB020, 0xFF5050 };
+    uint32_t bg = 0x23262D, at = g_cv[(size_t)(b.y + b.h / 2) * (size_t)g_w + b.x];
+    int a = px_canvas_active();
+    for (int y = 0; y < b.h; y++) memcpy(keep + (size_t)y * (size_t)b.w, g_cv + (size_t)(b.y + y) * (size_t)g_w + b.x, (size_t)b.w * 4u);
+    if (!a) px_canvas_begin(g_cv, g_w, g_h);
+    px_round(b.x, b.y, b.w, b.h, b.h / 2, 0x4A4F5A, at);
+    px_round(b.x + 1, b.y + 1, b.w - 2, b.h - 2, b.h / 2 - 1, bg, 0x4A4F5A);
+    px_round(b.x + 16, b.y + b.h / 2 - 5, 10, 10, 5, dot[g_toast[me].kind & 3], bg);
+    px_text(b.x + 34, b.y + 9, g_toast[me].s, g_th.px, 0, 0xF4F6FA, bg, b.w - 50);
+    if (!a) px_canvas_end();
+    put(r.x, r.y, r.w, r.h);
+    for (int y = 0; y < b.h; y++) memcpy(g_cv + (size_t)(b.y + y) * (size_t)g_w + b.x, keep + (size_t)y * (size_t)b.w, (size_t)b.w * 4u);
+    kfree(keep);
+}
+void pxui_present(void){ prect_t r = { 0, 0, g_w, g_h }; present(r); }
+void pxui_present_rect(prect_t r){ present(r); }
+/* 1: shown here. 0: this task has no pixel window (shell/toast.c goes on) */
+int pxui_toast(int kind, const char *s)
+{
+    int me = slot_here(), a = px_canvas_active();
+    if (!me || !vga_wm_has_surface(me)) return 0;
+    if (!a) { if (!pxui_begin()) return 0; px_canvas_end(); }
+    strncpy(g_toast[me].s, s, sizeof g_toast[me].s - 1); g_toast[me].s[sizeof g_toast[me].s - 1] = 0;
+    g_toast[me].kind = (uint8_t)kind; g_toast[me].on = 1; g_toast[me].until = get_ticks() + TOAST_TICKS;
+    pxui_present();
+    return 1;
+}
+static void toast_over(void)
+{
+    int me = slot_here();
+    if (!g_toast[me].on || (int32_t)(get_ticks() - g_toast[me].until) < 0) return;
+    g_toast[me].on = 0;
+    g_cv = vga_wm_canvas(&g_w, &g_h);
+    if (g_cv) pxui_present();
+}
 
 /* ── input ── */
 extern void mouse_press_px(int *x, int *y);
@@ -218,6 +277,7 @@ static int wait_core(pxui_in_t *in, uint32_t until, int *out)
         pxui_poll(in);
         if (g_wake >= 0 && task_current && g_wake == task_current()) { g_wake = -1; break; }
         if (job_news()) { in->bg = 1; break; }
+        toast_over();
         if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my))) break;
         if (in->in && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my)) break;     /* hover */
         if (out && (int32_t)(get_ticks() - until) >= 0) { *out = 1; break; }
@@ -494,8 +554,11 @@ static int pxui_menu_(int x, int y, const char *const *items, int n)
             sel = (in.my - y - 4) / lh;
         ox = in.mx; oy = in.my;
         if (in.released) {
-            if (in.in && in.mx >= x && in.mx < x + w && in.my >= y && in.my < y + h) return sel;
-            return -1;
+            if (!in.in || in.mx < x || in.mx >= x + w || in.my < y || in.my >= y + h) return -1;
+            /* v0.9.21: what is under the pointer. A click that came with its
+               movement in one step chose the first line. */
+            if (in.my >= y + 4 && in.my < y + 4 + n * lh) sel = (in.my - y - 4) / lh;
+            return sel;
         }
     }
 }

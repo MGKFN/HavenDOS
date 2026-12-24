@@ -67,6 +67,17 @@ void toast_info(const char *m){ (void)m; }
 #include "../include/wm.h"
 void vga_wm_ghost(int s, int x, int y, int w, int h){ (void)s;(void)x;(void)y;(void)w;(void)h; }
 void vga_wm_quiet(int s){ (void)s; }
+/* v0.9.21: tabs */
+void vga_wm_raise(int s){ (void)s; }
+int  vga_wm_mode_of(int s){ (void)s; return 0; }
+
+int  keyboard_key_mods(void){ return 0; }
+void vga_wm_set_tabs(int s, const int *l, int n){ (void)s; (void)l; (void)n; }
+void vga_wm_tab_name(int s, const char *n){ (void)s; (void)n; }
+void vga_wm_tab_hide(int s, int on){ (void)s; (void)on; }
+int  vga_wm_tab_hidden(int s){ (void)s; return 0; }
+int  vga_wm_tab_at(int s, int x){ (void)s; (void)x; return 0; }
+int  vga_wm_tab_slot(int s, int k){ (void)s; (void)k; return 0; }
 void vga_wm_tile_edges(int s, int m){ (void)s;(void)m; }
 void vga_wm_thumb(int s, int x, int y, int w, int h, uint32_t c){ (void)s;(void)x;(void)y;(void)w;(void)h;(void)c; }
 int  vga_wm_btn_at(int s, int p, int *a, int *b, int *c, int *d){ (void)s;(void)p;(void)a;(void)b;(void)c;(void)d; return 0; }

@@ -57,6 +57,8 @@ static int mru_list(int *out)
     int n = 0;
     for(int s = 0; s < TASK_MAX; s++){
         int st = task_state(s);
+        { extern int vga_wm_tab_hidden(int slot) __attribute__((weak));       /* v0.9.21: a tab that is not shown */
+          if(s > 0 && vga_wm_tab_hidden && vga_wm_tab_hidden(s)) continue; }
         if(st == TS_READY || st == TS_WAIT) out[n++] = s;
     }
     for(int i = 1; i < n; i++){               /* insertion sort, n <= 8 */

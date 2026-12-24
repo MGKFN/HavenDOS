@@ -76,6 +76,13 @@ static block_t *heap_head = NULL;
 extern void    *pmm_alloc_contig(uint32_t n);
 extern uint32_t pmm_free_blocks(void);
 
+/* big blocks: see "Big blocks" below */
+#define BIG_MIN  (1024u * 1024u)
+#define BIG_MAX  (512u * 1024u * 1024u)
+#define BIG_N    32
+extern void pmm_free_contig(void *p, uint32_t n);
+static struct { void *p; uint32_t pages, size; } big[BIG_N];
+
 void heap_init(void)
 {
     uint32_t want, pages;
@@ -95,6 +102,7 @@ void heap_init(void)
     heap_mem      = heap_static;
     HEAP_SIZE     = HEAP_STATIC;
     heap_from_pmm = 0;
+    memset(big, 0, sizeof big);
 
     /* Try the physical allocator first. kernel/main.c calls pmm_init()
        before this, which is the only reason it can be asked. */
@@ -123,6 +131,30 @@ void heap_init(void)
 uint32_t heap_pool_bytes(void) { return HEAP_SIZE; }
 int      heap_pool_is_pmm(void){ return heap_from_pmm; }
 
+/* ── Big blocks (v0.9.21) ─────────────────────────────────────────
+   A photo of 12 megapixels is 48 MB of pixels, and turning it needs that
+   twice: more than the whole pool, on machines with gigabytes free. What
+   the pool has no room for and is at least 1 MB gets its own run of pages,
+   listed here so that kfree() and krealloc() know it. Only once the pool
+   itself came from the PMM: before that nothing big is asked for. */
+static void *big_alloc(size_t size)
+{
+    if(!heap_from_pmm || size < BIG_MIN || size > BIG_MAX) return NULL;
+    for(int i = 0; i < BIG_N; i++) if(!big[i].p) {
+        uint32_t pages = ((uint32_t)size + 4095u) / 4096u;
+        void *p = pmm_alloc_contig(pages);
+        if(!p) return NULL;
+        big[i].p = p; big[i].pages = pages; big[i].size = (uint32_t)size;
+        return p;
+    }
+    return NULL;
+}
+static int big_find(const void *p)
+{
+    for(int i = 0; i < BIG_N; i++) if(p && big[i].p == p) return i;
+    return -1;
+}
+
 /* ── Alloc ──────────────────────────────────────────────────────── */
 void *kmalloc(size_t size)
 {
@@ -131,6 +163,8 @@ void *kmalloc(size_t size)
     /* Sanity: reject requests larger than the entire heap payload.
        Catches integer overflows in callers (e.g. size = -1 as size_t). */
     if(size > HEAP_SIZE - sizeof(block_t)) {
+        void *bp = big_alloc(size);
+        if(bp) return bp;
         kernel_log(ERR_MEM_OOM, "kmalloc: requested size exceeds heap");
         return NULL;
     }
@@ -161,6 +195,7 @@ void *kmalloc(size_t size)
         b = b->next;
     }
 
+    { void *bp = big_alloc(size); if(bp) return bp; }
     kernel_log(ERR_MEM_OOM, "kmalloc: out of heap memory");
     return NULL;
 }
@@ -176,6 +211,8 @@ void kfree(void *p)
 
     /* BUG FIX: bounds check before dereferencing as block header */
     if(pp < heap_start || pp >= heap_end) {
+        int bi = big_find(p);
+        if(bi >= 0) { pmm_free_contig(p, big[bi].pages); big[bi].p = NULL; return; }
         kernel_log(ERR_MEM_BAD_PTR, "kfree: pointer outside heap");
         return;
     }
@@ -221,6 +258,13 @@ void *krealloc(void *p, size_t sz)
        dereferenced at p-12 before any validation could reject it. */
     uint8_t *pp = (uint8_t *)p;
     if(pp < heap_mem + sizeof(block_t) || pp >= heap_mem + HEAP_SIZE) {
+        int bi = big_find(p);
+        if(bi >= 0) {
+            if(sz <= (size_t)big[bi].pages * 4096u) { big[bi].size = (uint32_t)sz; return p; }
+            void *q = kmalloc(sz);
+            if(q) { memcpy(q, p, big[bi].size); kfree(p); }
+            return q;
+        }
         kernel_log(ERR_MEM_BAD_PTR, "krealloc: pointer outside heap");
         return NULL;
     }

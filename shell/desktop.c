@@ -5220,6 +5220,7 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         if(fn == app_mines) cf |= CHF_ZOOM;                       /* the board is sized once */
         if(!boot_is_classic() && app_made_over(fn)) cf |= CHF_PIXEL;   /* v0.9.19+: the makeover, not with the Classic look */
         if(app_only_px(fn)) cf |= CHF_PIXEL;
+        if(fn == app_shell) cf |= CHF_TABS;                       /* v0.9.21 */
         /* v0.9.19.7: the Classic look has no windows: the whole screen */
         if(boot_is_classic() && app_only_px(fn)) stage = classic_stage_begin(name, !applib_is_fn(fn));
         if(!stage && chrome_begin_ex(name ? name : "App", want_box, cf)){
@@ -5405,6 +5406,21 @@ static void desktop_run_app(void (*fn)(void), const char *name, int fits)
         }
     }
     app_run_inline(fn, name, fits);
+}
+
+/* v0.9.21: another Terminal, for a new tab (shell/chrome.c). Like the
+   above, but a command that is running in this one goes on. Its slot, or
+   -1 when no more windows can be open. */
+int desktop_new_terminal(void)
+{
+    if(!task_ready() || task_locked()) return -1;
+    app_launch_t *L = (app_launch_t *)kmalloc(sizeof *L);
+    if(!L) return -1;
+    L->fn = app_shell; L->name = "Terminal"; L->fits = 1;
+    int s = task_spawn("Terminal", app_task_entry, L, app_tasking(app_shell) == TK_RUN ? TP_RUN : TP_PAUSE);
+    if(s < 0){ kfree(L); return -1; }
+    slot_fn[s] = app_shell; slot_id[s] = task_id(s);
+    return s;
 }
 
 /* Bring an open task forward from the desktop, and wait to be brought

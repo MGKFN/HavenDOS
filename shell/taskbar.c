@@ -206,7 +206,7 @@ static void layout(void)
     int bx1 = kx0, bx0 = bx1 - (bpct >= 0 ? isz_tray() * 7 / 4 + bh / 3 : 0);
     int sx0 = bx0 - tc, wx0 = sx0 - tc, qx0 = wx0 - (bt_seen() ? tc : 0);
     for (i = 1; i < TASK_MAX && g_nit < TB_MAXI - 5; i++) {
-        if (!vga_wm_is_open(i) || pin_of_slot(i) >= 0) continue;
+        if (!vga_wm_is_open(i) || vga_wm_tab_hidden(i) || pin_of_slot(i) >= 0) continue;
         if (x + cell > qx0 - bh / 3) break;
         g_it[g_nit++] = (tb_item_t){ TI_WIN, i, x, x + cell };
         x += cell;
@@ -404,7 +404,7 @@ uint32_t taskbar_sig(void)
     sig = sig * 31u + (uint32_t)(power_battery_percent() + 2) * 4u + (uint32_t)power_charging() * 2u
                     + (uint32_t)(power_on_ac() == 1);
     for (int i = 1; i < TASK_MAX; i++)
-        sig = sig * 31u + (uint32_t)(vga_wm_is_open(i) * 2 + vga_wm_is_min(i) + vga_wm_icon_of(i) * 4);
+        sig = sig * 31u + (uint32_t)(vga_wm_is_open(i) * 2 + vga_wm_is_min(i) + vga_wm_icon_of(i) * 4 + vga_wm_tab_hidden(i) * 4096);
     int lv = 0, g = net_glyph(&lv), v = snd_volume();
     sig = sig * 31u + (uint32_t)(g * 8 + lv);
     sig = sig * 31u + (uint32_t)(snd_ready() * 8 + snd_muted() * 4 + (v > 50 ? 2 : v > 0));

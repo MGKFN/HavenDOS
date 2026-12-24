@@ -25,7 +25,7 @@ extern int  keyboard_getchar_raw(void);
 
 static ch_task_t *ct(int s)
 {
-    if(s <= 0 || s >= TASK_MAX || g_t[s].id != task_id(s) || !g_t[s].on || !vga_wm_is_open(s)) return 0;
+    if(s <= 0 || s >= TASK_MAX || g_t[s].id != task_id(s) || !g_t[s].on || !vga_wm_is_open(s) || vga_wm_tab_hidden(s)) return 0;
     return &g_t[s];
 }
 

@@ -67,6 +67,12 @@ typedef struct {
     int       own;
     int       edges;               /* v0.9.20.2: WMT_*, snapped only      */
     int       stale;               /* ... its pixels are of its last size   */
+    /* v0.9.21: tabs. Each tab is a window of its own (its own task and
+       console); one of them shows, with all of their names in its title
+       bar, the others are hidden. ntab 0: a window without tabs. */
+    int       ntab, hid;
+    signed char tab[12];
+    char      tabname[24];
 } wm_win_t;
 
 static int wm_lite;                                        /* v0.9.10 */
@@ -1269,6 +1275,87 @@ static void wm_btn_rect(const wm_win_t *w, int part, int *x0, int *y0, int *x1, 
     *x1 = tx1 - (k - 1) * bw; *x0 = *x1 - bw; *y0 = ty0; *y1 = ty1;
 }
 
+void vga_wm_repaint_title(int slot);
+/* v0.9.21: tab k in the title bar; k == ntab is the + after the last */
+static int tab_title_x(const wm_win_t *w)
+{
+    int tx0, ty0, tx1, ty1, cx0, cy0, cx1, cy1, th = vga_wm_title_h();
+    win_content(w, &cx0, &cy0, &cx1, &cy1);
+    win_title(w, &tx0, &ty0, &tx1, &ty1);
+    return (w->mode == WM_MAXED ? (cx0 > tx0 ? cx0 : tx0) : tx0) + th / 4;
+}
+static void tab_rect(const wm_win_t *w, int k, int *x0, int *x1)
+{
+    int th = vga_wm_title_h(), bx0, by0, bx1, by1, at = tab_title_x(w), isz = px_icon_size(th * 2 / 3);
+    wm_btn_rect(w, WMP_MIN, &bx0, &by0, &bx1, &by1);
+    int end = bx0 - th * 2, tw;                       /* the +, and a place to drag by */
+    at += isz + th / 4;
+    if (w->ntab == 1) { tw = px_text_w(w->title, vga_wm_font_px(), 1) + th / 3; if (tw > end - at) tw = end - at; }
+    else { tw = (end - at) / w->ntab; if (tw > th * 6) tw = th * 6; }
+    if (tw < 1) tw = 1;
+    *x0 = at + k * tw; *x1 = *x0 + (k == w->ntab ? th : tw);
+}
+/* 0: none. 1..n: that tab. -1..-n: its x. 100: the + */
+int vga_wm_tab_at(int slot, int x)
+{
+    if (!vga_wm_is_open(slot) || !wm_w[slot].ntab) return 0;
+    const wm_win_t *w = &wm_w[slot];
+    for (int k = 0; k <= w->ntab; k++) {
+        int a, b; tab_rect(w, k, &a, &b);
+        if (x < a || x >= b) continue;
+        if (k == w->ntab) return 100;
+        if (w->ntab == 1) return 0;
+        return x >= b - vga_wm_title_h() * 3 / 4 ? -(k + 1) : k + 1;
+    }
+    return 0;
+}
+int vga_wm_tab_slot(int slot, int k) { return vga_wm_is_open(slot) && k > 0 && k <= wm_w[slot].ntab ? wm_w[slot].tab[k - 1] : 0; }
+void vga_wm_set_tabs(int slot, const int *slots, int n)
+{
+    if (!vga_wm_is_open(slot)) return;
+    wm_win_t *w = &wm_w[slot]; int same = w->ntab == n;
+    if (n > (int)sizeof w->tab) n = (int)sizeof w->tab;
+    for (int k = 0; k < n; k++) { if (w->tab[k] != slots[k]) same = 0; w->tab[k] = (signed char)slots[k]; }
+    w->ntab = n;
+    if (!same && !w->hid) vga_wm_repaint_title(slot);
+}
+void vga_wm_tab_name(int slot, const char *name)
+{
+    if (!vga_wm_is_open(slot)) return;
+    wm_win_t *w = &wm_w[slot]; int n = 0, same = 1;
+    for (; name[n] && n < (int)sizeof w->tabname - 1; n++) { if (w->tabname[n] != name[n]) same = 0; w->tabname[n] = name[n]; }
+    if (w->tabname[n]) same = 0;
+    w->tabname[n] = 0;
+    for (int s = 1; s < WM_SLOTS && !same; s++)
+        if (wm_w[s].on && !wm_w[s].hid && wm_w[s].ntab > 1) for (int k = 0; k < wm_w[s].ntab; k++) if (wm_w[s].tab[k] == slot) vga_wm_repaint_title(s);
+}
+/* hidden: like minimised, and in no list of windows */
+void vga_wm_tab_hide(int slot, int on)
+{
+    if (!vga_wm_is_open(slot)) return;
+    wm_w[slot].hid = on;
+    vga_wm_minimize(slot, on);
+}
+int vga_wm_tab_hidden(int slot) { return vga_wm_is_open(slot) && wm_w[slot].hid; }
+
+static void paint_tabs(const wm_win_t *w, int slot, int ty0, int h, uint32_t bg, uint32_t fg)
+{
+    int fpx = vga_wm_font_px(), th = vga_wm_title_h(), g = th / 8 < 3 ? 3 : th / 8, my = ty0 + h / 2, a, b;
+    for (int k = 0; k < w->ntab && w->ntab > 1; k++) {
+        tab_rect(w, k, &a, &b);
+        const wm_win_t *o = &wm_w[(int)w->tab[k]]; int on = w->tab[k] == slot;
+        uint32_t c = on ? lighten(bg, 45) : bg;
+        if (on) { px_round(a + 1, ty0 + h / 8, b - a - 2, h - h / 8, th / 5, c, bg); px_fill(a + 1, ty0 + h - th / 4, b - a - 2, th / 4, c); }
+        else if (w->tab[k + 1 < w->ntab ? k + 1 : k] != slot) px_fill(b - 1, ty0 + h / 4, 1, h / 2, lighten(bg, 45));
+        px_text(a + th / 3, ty0 + (h - px_text_h(fpx, 0)) / 2, o->tabname[0] ? o->tabname : o->title, fpx, 0, on ? fg : mix(fg, bg, 190), c, b - a - th - th / 6);
+        int mx = b - th * 3 / 8 - 1;
+        px_line(mx - g, my - g, mx + g, my + g, 1, fg, c); px_line(mx + g, my - g, mx - g, my + g, 1, fg, c);
+    }
+    tab_rect(w, w->ntab, &a, &b);
+    int mx = (a + b) / 2, p = g + 1;
+    px_line(mx - p, my, mx + p, my, 1, fg, bg); px_line(mx, my - p, mx, my + p, 1, fg, bg);
+}
+
 static void wm_paint_title(int i, const wm_win_t *w, int slot)
 {
     int cx0, cy0, cx1, cy1, tx0, ty0, tx1, ty1, b = win_border(w);
@@ -1304,7 +1391,8 @@ static void wm_paint_title(int i, const wm_win_t *w, int slot)
         px_icon(tx, ty0 + (h - isz) / 2, w->icon, isz, bg);
         tx += isz + th / 4;
         wm_btn_rect(w, WMP_MIN, &bx0, &by0, &bx1, &by1);
-        px_text(tx, ty0 + (h - px_text_h(fpx, 1)) / 2, w->title, fpx, 1, fg, bg, bx0 - tx - th / 4);
+        if (w->ntab < 2) px_text(tx, ty0 + (h - px_text_h(fpx, 1)) / 2, w->title, fpx, 1, fg, bg, bx0 - tx - (w->ntab ? th * 2 : th / 4));
+        if (w->ntab) paint_tabs(w, slot, ty0, h, bg, fg);        /* v0.9.21 */
         /* the three buttons: minimise, full screen, close */
         for (int part = WMP_MIN; part <= WMP_CLOSE; part++) {
             wm_btn_rect(w, part, &bx0, &by0, &bx1, &by1);

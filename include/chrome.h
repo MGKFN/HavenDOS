@@ -41,6 +41,10 @@ int  chrome_begin(const char *name, int boxed);   /* 1: the window is up  */
 /* v0.9.10: the app draws its window in pixels (vga_wm_canvas, shell/pxui.c)
    -- any size in pixels, not cells; KEY_RESIZE after a change */
 #define CHF_PIXEL       4
+/* v0.9.21: a Terminal: its window can hold several, as tabs */
+#define CHF_TABS        8
+void chrome_tab_new(void);      /* another beside this one */
+void chrome_tab_label(const char *what);
 int  chrome_begin_ex(const char *name, int boxed, int flags);
 void chrome_note_header(void);  /* v0.9.9: row 0 is the app's own title */
 void chrome_end(void);

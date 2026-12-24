@@ -1,0 +1,11 @@
+{
+  "name": "Weather",
+  "version": "1.0.0",
+  "author": "Tech Haven Studios",
+  "category": "Apps",
+  "summary": "The weather now, by the hour and for the next days",
+  "description": "Pick a place and see its weather now, hour by hour and for the next seven days.\nKeep several places, and choose Celsius or Fahrenheit.\nWithout a connection it shows what it got last, and when that was.\nThe places you look up are sent to Open-Meteo.com, which the weather comes from (CC BY 4.0, free for non-commercial use). Place names: GeoNames.",
+  "permissions": ["net"],
+  "min_havendos": "0.9.21",
+  "main": "main.py"
+}

@@ -51,6 +51,7 @@ extern void     rtc_get_time(uint8_t *h, uint8_t *m, uint8_t *s);
 extern void     keyboard_inject(int c);
 extern void     keyboard_set_chrome_hook(int (*fn)(int));
 extern void     toast_info(const char *m);
+extern void     toast_warning(const char *m) __attribute__((weak));
 
 /* ── the layout, pure ────────────────────────────────────────────────── */
 /* v0.9.8: how many rows the title bar and the taskbar take. One, except
@@ -160,6 +161,8 @@ typedef struct {
     int         lw, lh;         /* the size the app last laid out for      */
     int         lpw, lph;       /* v0.9.10: ... in pixels, for a pixel app */
     uint32_t    click_t;        /* a double click on the title bar         */
+    int         group;          /* v0.9.21: tabs with the same number share a window */
+    uint32_t    tabseq;         /* their order                             */
 } ch_task_t;
 static ch_task_t g_t[TASK_MAX];
 static void (*g_surround)(int vx, int vy, int vw, int vh, const char *name);
@@ -171,6 +174,95 @@ static ch_task_t *me(void)
     if(s < 0 || s >= TASK_MAX) return 0;
     if(g_t[s].id != task_id(s)){ memset(&g_t[s], 0, sizeof g_t[s]); g_t[s].id = task_id(s); }
     return &g_t[s];
+}
+
+/* ── tabs (v0.9.21) ──────────────────────────────────────────────────
+   A tab is a window like any other, with its own task and console, so a
+   command in one goes on while another is looked at. Windows with the
+   same group number are tabs of one: one of them shows, where and as big
+   as the one before it, and the others are hidden. */
+static int g_groups, g_tab_from, g_close_slot;     /* g_close_slot: see WMP_CLOSE */
+static uint32_t g_tabseq, g_close_t;
+static int g_close_group;                          /* the X of a window with tabs: all of them */
+static void wm_bring(int slot);
+static int wm_managed(void);
+
+static int tabs_of(int group, int *out)
+{
+    int n = 0;
+    for(int s = 1; s < TASK_MAX && group; s++){
+        if(!g_t[s].on || g_t[s].group != group || g_t[s].id != task_id(s) || !vga_wm_is_open(s)) continue;
+        int j = n++;
+        while(j > 0 && g_t[out[j - 1]].tabseq > g_t[s].tabseq){ out[j] = out[j - 1]; j--; }
+        out[j] = s;
+    }
+    return n;
+}
+/* s takes the place of the tab that shows now; the caller brings it */
+static void tab_swap(int s)
+{
+    int l[TASK_MAX], n = tabs_of(g_t[s].group, l), from = 0;
+    for(int i = 0; i < n; i++) if(l[i] != s && !vga_wm_tab_hidden(l[i])) from = l[i];
+    if(from){
+        ch_task_t *a = &g_t[from], *b = &g_t[s]; int x, y, w, h, W, H;
+        b->has_rect = a->has_rect; b->rx = a->rx; b->ry = a->ry; b->rw = a->rw; b->rh = a->rh;
+        b->maxed = a->maxed; b->snap = a->snap; b->z = a->z; b->moved = a->moved;
+        vga_wm_rect(from, &x, &y, &w, &h);
+        vga_wm_rect(s, 0, 0, &W, &H);
+        if(w != W || h != H || vga_wm_mode_of(from) != vga_wm_mode_of(s)) b->resync = 1;    /* its own task lays it out again */
+        if(!W) return;                                  /* just opened: chrome_begin_ex() comes back when it has a place */
+        vga_wm_move(s, x, y);
+    }
+    for(int i = 0; i < n; i++) vga_wm_set_tabs(l[i], l, n);
+    vga_wm_raise(s);
+    vga_wm_tab_hide(s, 0);
+    for(int i = 0; i < n; i++) if(l[i] != s) vga_wm_tab_hide(l[i], 1);
+}
+static void tab_show(int s)
+{
+    if(s <= 0 || s == task_current()) return;
+    chrome_leave_front();
+    tab_swap(s);
+    wm_bring(s);
+}
+static void tab_step(ch_task_t *t, int by)
+{
+    int l[TASK_MAX], n = tabs_of(t->group, l), i = 0;
+    while(i < n && l[i] != task_current()) i++;
+    if(n > 1) tab_show(l[(i + by + n) % n]);
+}
+void chrome_tab_new(void)
+{
+    extern int desktop_new_terminal(void) __attribute__((weak));
+    ch_task_t *t = me();
+    if(!t || !t->on || !t->group || !desktop_new_terminal) return;
+    int s = desktop_new_terminal();
+    if(s < 0){ if(toast_warning) toast_warning("No more windows or tabs can be open: close one first"); return; }
+    chrome_leave_front();
+    g_tab_from = task_current();
+    if(task_set_front(s) == 0 && task_policy() != TP_RUN) task_wait_front();
+}
+/* what this tab is doing: the folder at the prompt, or the command */
+void chrome_tab_label(const char *what)
+{
+    ch_task_t *t = me();
+    if(t && t->on && t->group && wm_managed()) vga_wm_tab_name(task_current(), what);
+}
+/* this one closes: the next one shows, not the desktop */
+static void tab_leave(ch_task_t *t)
+{
+    int l[TASK_MAX], n = tabs_of(t->group, l), i = 0, cur = task_current(), g = t->group;
+    while(i < n && l[i] != cur) i++;
+    if(n < 2 || i == n){ if(g_close_group == g) g_close_group = 0; t->group = 0; return; }
+    int s = l[i + 1 < n ? i + 1 : i - 1], hid = vga_wm_tab_hidden(cur);
+    for(int k = i; k + 1 < n; k++) l[k] = l[k + 1];
+    n--;
+    if(!hid) tab_swap(s);
+    t->group = 0;
+    for(int k = 0; k < n; k++) vga_wm_set_tabs(l[k], l, n);
+    if(hid) return;
+    if(g_close_group == g){ g_close_slot = s; g_close_t = get_ticks(); }
+    if(task_front() == cur) task_set_front(s);
 }
 
 void chrome_set_surround(void (*fn)(int, int, int, int, const char *)){ g_surround = fn; }
@@ -592,8 +684,21 @@ int chrome_begin_ex(const char *name, int boxed, int flags)
             g_cascade--;
         }
         vga_wm_open(task_current(), name, desktop_app_icon_id(name));
+        t->group = 0;
+        if((flags & CHF_TABS)){                          /* v0.9.21 */
+            int from = g_tab_from, l[TASK_MAX], n;
+            t->tabseq = ++g_tabseq;
+            if(from > 0 && from < TASK_MAX && g_t[from].on && g_t[from].id == task_id(from) && g_t[from].group){
+                t->group = g_t[from].group;
+                tab_swap(task_current());
+            } else t->group = ++g_groups;
+            n = tabs_of(t->group, l);
+            for(int i = 0; i < n; i++) vga_wm_set_tabs(l[i], l, n);
+        }
     }
+    g_tab_from = 0;
     apply_layout(t, 0);
+    if(t->group && wm_managed()) tab_swap(task_current());
     return 1;
 }
 
@@ -634,6 +739,7 @@ void chrome_end(void)
 {
     ch_task_t *t = me();
     vga_deco_clear(0);                     /* v0.9.7.10: the window is gone */
+    if(t && t->on && t->group) tab_leave(t);            /* v0.9.21 */
     if(t) t->solo = 0;                                  /* v0.9.8 */
     vga_wm_close(task_current());
     if(t && t->grown) shrink(t, 0);        /* v0.9.6.6: the grid the person chose */
@@ -967,8 +1073,6 @@ static void wm_taskbar_click(int x, int y)
     }
 }
 
-static int g_close_slot;               /* v0.9.18.8: see WMP_CLOSE below */
-static uint32_t g_close_t;
 /* v0.9.20.2: the X of this window was taken by a command that is not the
    one that closes it (kernel/bgjob.c): it comes again at the next wait */
 void chrome_close_again(void){ g_close_slot = task_current(); g_close_t = get_ticks(); g_close_req = 0; }
@@ -980,6 +1084,14 @@ static int wm_hook(ch_task_t *t, int key)
     if(g_close_slot > 0 && key == -1){
         if(get_ticks() - g_close_t > 300u) g_close_slot = 0;          /* 3 s: never taken */
         else if(g_close_slot == task_current()){ g_close_slot = 0; g_close_req = 1; return 27; }
+    }
+    /* v0.9.21: a hidden tab that came to the front some other way shows itself */
+    if(t && t->on && t->group && task_current() == task_front() && vga_wm_tab_hidden(task_current())) tab_swap(task_current());
+    if(t && t->on && t->group && key > 0 && (keyboard_key_mods() & KMOD_CTRL)){
+        int sh = keyboard_key_mods() & KMOD_SHIFT;
+        if(key == '\t'){ tab_step(t, sh ? -1 : 1); return -1; }
+        if(key == 20 && sh){ chrome_tab_new(); return -1; }                    /* Ctrl+Shift+T */
+        if(key == 23 && sh){ g_close_req = 1; return 27; }                     /* Ctrl+Shift+W */
     }
     if(key == KEY_SUPER){ startmenu_run(); return -1; }
     if(key == KEY_LOCK){ extern void desktop_lock_screen(void) __attribute__((weak)); if(desktop_lock_screen) desktop_lock_screen(); return -1; }   /* v0.9.19.2: Windows+L */   /* it guards itself (wm_busy) */
@@ -1071,6 +1183,16 @@ static int wm_hook(ch_task_t *t, int key)
     case WMP_TITLE:
     case WMP_EDGE:
         if(s != task_current()){ mouse_repost_clicks(0); wm_bring(s); break; }
+        if(part == WMP_TITLE && t && t->on && t->group){         /* v0.9.21 */
+            int k = vga_wm_tab_at(s, x);
+            if(k == 100){ chrome_tab_new(); break; }
+            if(k < 0){
+                int o = vga_wm_tab_slot(s, -k);
+                if(o == s){ g_close_req = 1; return 27; }
+                g_close_slot = o; g_close_t = get_ticks(); tab_show(o); break;
+            }
+            if(k > 0 && vga_wm_tab_slot(s, k) != s){ tab_show(vga_wm_tab_slot(s, k)); break; }
+        }
         if(part == WMP_TITLE && t && t->on && !t->solo){
             /* v0.9.9: a double click maximises, or puts it back */
             uint32_t now = get_ticks();
@@ -1102,6 +1224,7 @@ static int wm_hook(ch_task_t *t, int key)
         break;
     case WMP_CLOSE:
         vga_wm_buttons(s, WMP_CLOSE, WMP_CLOSE);
+        { int l[TASK_MAX]; if(s > 0 && s < TASK_MAX && g_t[s].group && tabs_of(g_t[s].group, l) > 1) g_close_group = g_t[s].group; }   /* v0.9.21 */
         if(s != task_current()){
             /* v0.9.18.8: the X of a window that is not the one running
                this -- after a click on the desktop, the desktop is. The

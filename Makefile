@@ -509,6 +509,10 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  JPEG and GIF, read and written, against libjpeg (v0.9.21)"
 	@$(TESTCC) -g -O1 -fsanitize=address -Iinclude -w -o /tmp/hd_tjpg tests/test_jpeg.c && \
 	  python3 tools/run_suite.py --name test_jpeg --min 25 -- python3 tests/jpeg_judge.py /tmp/hd_tjpg
+	@echo "── test_photoedit ─────────────────────────"
+	@echo "  turning, cutting and resizing in Images (v0.9.21)"
+	@$(TESTCC) -g -fsanitize=address,undefined -Iinclude -w -o /tmp/hd_tpe tests/test_photoedit.c && \
+	  python3 tools/run_suite.py --name test_photoedit --min 16 -- /tmp/hd_tpe
 	@echo "── test_tiles ─────────────────────────────"
 	@$(TESTCC) -o /tmp/hd_tti tests/test_tiles.c && \
 	  python3 tools/run_suite.py --name test_tiles --min 64 -- /tmp/hd_tti
@@ -882,7 +886,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@# fixes in its own header, every one found by reading.
 	@$(TESTCC) -Iinclude -Itests -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_theap tests/test_heap.c && \
-	  python3 tools/run_suite.py --name test_heap --min 62 -- /tmp/hd_theap
+	  python3 tools/run_suite.py --name test_heap --min 71 -- /tmp/hd_theap
 	@echo "── test_mines ─────────────────────────────"
 	@echo "  the minefield's rules, against the board -- no seams"
 	@# No stubs and no simulated hardware: shell/mines_model.c calls

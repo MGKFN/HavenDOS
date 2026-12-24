@@ -99,6 +99,13 @@ void vga_wm_tile_edges(int slot, int mask);     /* the edges a snapped window is
 void vga_wm_thumb(int slot, int x, int y, int w, int h, uint32_t bg);
 /* where a title bar button is on the screen; 0 if the window is not open */
 int  vga_wm_btn_at(int slot, int part, int *x0, int *y0, int *x1, int *y1);
+/* v0.9.21: tabs (drivers/wm_core.inc draws them, shell/chrome.c decides) */
+void vga_wm_set_tabs(int slot, const int *slots, int n);
+void vga_wm_tab_name(int slot, const char *name);
+void vga_wm_tab_hide(int slot, int on);
+int  vga_wm_tab_hidden(int slot);
+int  vga_wm_tab_at(int slot, int x);       /* 1..n a tab, -1..-n its x, 100 the +, 0 none */
+int  vga_wm_tab_slot(int slot, int k);     /* 1..n */
 void vga_wm_solo(int on);
 int  vga_wm_solo_on(void);
 void vga_wm_full(int slot, int on);

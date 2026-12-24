@@ -73,10 +73,27 @@ static int  pipe_mode     = 0;
 static int  pipe_read_pos = 0;
 
 /* Current working directory — empty string = root */
-static char shell_cwd[64] = "";
+/* v0.9.21: every Terminal (and tab) has its own: `cd` in one moved the
+   others too. A new one starts where the one that opened it is. */
+#define SH_SLOTS (TASK_MAX + TASK_JOBS)
+static char     cwd_of[SH_SLOTS][64];
+static uint32_t cwd_id[SH_SLOTS];
+static char   (*cwd_now(void))[64];
+#define shell_cwd (*cwd_now())
 
 /* Per-user home directory — set at login, used for ~ expansion */
 static char shell_home[64] = "HOME";
+static char (*cwd_now(void))[64]
+{
+    int s = task_current();
+    if(s <= 0 || s >= SH_SLOTS) return &cwd_of[0];
+    if(cwd_id[s] != task_id(s)){
+        int o = task_opener(s);
+        cwd_id[s] = task_id(s);
+        strcpy(cwd_of[s], o > 0 && o < SH_SLOTS && cwd_id[o] == task_id(o) ? cwd_of[o] : cwd_of[0]);
+    }
+    return &cwd_of[s];
+}
 
 /* Called from login.c after login to set this user's home dir */
 void shell_set_home(const char *username) {
@@ -87,6 +104,7 @@ void shell_set_home(const char *username) {
     /* Start shell in user's home directory */
     strncpy(shell_cwd, shell_home, sizeof(shell_cwd)-1);
     shell_cwd[sizeof(shell_cwd)-1] = 0;
+    if(shell_cwd != cwd_of[0]) strcpy(cwd_of[0], shell_cwd);      /* v0.9.21: and what is opened next */
 }
 
 /* Build a full RAMFS path from CWD + name.
@@ -3885,7 +3903,7 @@ void shell_run(void){
                  (vga_wm_on() && chrome_on()) ? "Terminal" : "Shell", current_username()); }
     vga_set_color(VGA_DARK_GREY,VGA_BLACK);
     vga_set_color(VGA_DARK_GREY,VGA_BLACK);
-    vga_puts("  Tab=complete  Up/Dn=history  Left/Right/Home/End=edit  ^R=search\n");
+    vga_puts("  Tab=complete  Up/Dn=history  ^R=search  Ctrl+Shift+T=new tab\n");
     vga_puts("  |=pipe   try: neofetch  disk  usb  selftest  help\n\n");
     vga_set_color(VGA_WHITE,VGA_BLACK);
     vga_set_color(VGA_WHITE,VGA_BLACK);
@@ -3910,10 +3928,16 @@ void shell_run(void){
            no right-click; a command it runs (settings, gfx try, the
            pager) gets the whole mouse */
         um_set_mode(UM_ZONES | UM_HINTS | UM_POINTER);
+        { extern void chrome_tab_label(const char *what) __attribute__((weak));      /* v0.9.21 */
+          const char *w = shell_cwd, *b = w;
+          for(; *w; w++) if(*w == '/') b = w + 1;
+          if(chrome_tab_label) chrome_tab_label(!strcmp(shell_cwd, shell_home) ? "~" : *b ? b : "/"); }
         shell_read_line(line,127,prompt);
         um_set_mode(UM_ALL);
         task_set_policy(TP_RUN);
         if(!line[0]) continue;
+        { extern void chrome_tab_label(const char *what) __attribute__((weak));
+          if(chrome_tab_label) chrome_tab_label(line); }
         hist_add(line);
 
         /* Alias expansion FIRST — so 'q' -> 'exit' works */

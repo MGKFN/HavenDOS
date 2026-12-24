@@ -69,6 +69,8 @@ void *pmm_alloc_contig(uint32_t n)
     return p;
 }
 uint32_t pmm_free_blocks(void){ return sim_free_blocks; }
+static uint32_t sim_given_back;                 /* pages, v0.9.21 */
+void pmm_free_contig(void *p, uint32_t n){ (void)p; sim_given_back += n; }
 
 /* errors.h's logger, which the allocator calls on every refusal. The
    count is how a refusal is told apart from a silent wrong answer. */
@@ -232,8 +234,8 @@ int main(void)
     fresh(SIM_BLOCKS, 0);
     ck("kmalloc(0) returns NULL", kmalloc(0) == NULL, 0);
     log_n = 0;
-    ck("a size larger than the pool is refused",
-       kmalloc(heap_pool_bytes() + 1) == NULL, 0);
+    ck("a size larger than the machine is refused",       /* v0.9.21: than the pool is not */
+       kmalloc((size_t)SIM_BLOCKS * 4096u) == NULL, 0);
     ck("  and it is LOGGED, not silent", log_n == 1, log_n);
     log_n = 0;
     ck("(size_t)-1 is refused rather than wrapping",
@@ -439,6 +441,28 @@ int main(void)
         ck("  and after freeing it all", heap_check() == 1, 0);
         ck("  a big allocation works again once freed",
            (ptr[0] = kmalloc(BIG_ALLOC)) != NULL, 0);
+    }
+
+    /* ══ v0.9.21: a photo is bigger than the pool ══════════════════ */
+    head("what the pool has no room for gets its own pages");
+    fresh(SIM_BLOCKS, 0);
+    {
+        uint32_t before = sim_used, mb20 = 20u * 1024u * 1024u;
+        sim_given_back = 0;
+        uint8_t *a = kmalloc(mb20), *b = kmalloc(mb20);
+        ck("two of 20 MB from a 10 MB pool", a && b && a != b, 0);
+        ck("  each its own run of pages", sim_used - before == 2 * 5120, sim_used - before);
+        ck("  nothing is logged", log_n == 0, log_n);
+        if(a && b) { memset(a, 1, mb20); memset(b, 2, mb20); }
+        uint8_t *c = krealloc(a, mb20 + 100);
+        ck("  one grows, its bytes come along", c && c != a && c[0] == 1 && c[mb20 - 1] == 1, 0);
+        ck("  and the old run went back", sim_given_back == 5120, sim_given_back);
+        kfree(b); kfree(c);
+        ck("  all of it goes back", sim_given_back == 5120 * 2 + 5121, sim_given_back);
+        log_n = 0; kfree(b);
+        ck("  freeing it twice is refused", log_n == 1 && log_last == ERR_MEM_BAD_PTR, log_last);
+        ck("  a size of -1 is still refused", kmalloc((size_t)-1) == NULL, 0);
+        ck("  the pool is untouched", heap_check() == 1, 0);
     }
 
     printf("\n%d/%d passed\n", total - fails, total);

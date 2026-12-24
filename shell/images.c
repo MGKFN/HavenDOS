@@ -1,4 +1,5 @@
-/* shell/images.c -- Images: look at PNG and BMP pictures (v0.9.10).
+/* shell/images.c -- Images: look at pictures (v0.9.10), and turn, cut and
+ * resize them (v0.9.21). PNG, BMP, and since v0.9.21 JPEG and GIF.
  *
  * Kyan, 25 Nov: "maybe add image and screenshot support". The first app
  * made only of the pixel building blocks (shell/pxui.c): its window is
@@ -15,6 +16,11 @@
  *
  * Keys: Up/Down choose (with the list focused), Tab between the list and
  * the picture, + - 0 (fit) 1 (1:1), W wallpaper, R refresh, Esc closes.
+ *
+ * Edit (E): the toolbar changes to Turn left, Turn right, Flip, Crop,
+ * Resize, Undo, and Save a copy. The file itself is never written to: what
+ * was done is a list, and undo is the picture read again and the list done
+ * again without its last step.
  */
 #include "../include/pxui.h"
 #include "../include/png.h"
@@ -23,9 +29,15 @@
 #include "../include/keys.h"
 #include "../include/toast.h"
 #include "../include/string.h"
+#include "../include/jpeg.h"
+#include "../include/photoedit.h"
 
-extern void *kmalloc(uint32_t size);
+extern void *kmalloc(size_t size);
+extern int   vfs_write(const char *name, const char *data, uint32_t size);
+extern int   vfs_exists(const char *name);
+extern int   vfs_mkdir(const char *name);
 extern void  kfree(void *p);
+extern int   chrome_take_close(void);
 extern int   vfs_read(const char *name, char *buf, uint32_t bufsz);
 extern void  vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t));
 extern int   usbv_present(void);
@@ -126,6 +138,154 @@ static void load(int i)
     if (!g_img) { strcpy(g_err, "Cannot show it: "); strncat(g_err, png_error ? png_error : "unknown", 70); }
 }
 
+/* ── Edit ────────────────────────────────────────────────────────────── */
+#define OPS 64
+static int     g_edit, g_ops, g_crop, g_saved;     /* g_saved: how many steps the last copy has */
+static pe_op_t g_op[OPS];
+static prect_t g_cut;                              /* what Crop keeps, in the picture's pixels */
+static prect_t g_at; static int64_t g_k = 1024;    /* where blit() put the picture, and its scale */
+
+static void step(int what, int a, int b, int c, int d)
+{
+    if (!g_img) return;
+    if (g_ops >= OPS) { toast_warning("That is 64 steps: save a copy, then go on with it"); return; }
+    pe_op_t o = { what, a, b, c, d };
+    if (pe_do(&g_img, &g_iw, &g_ih, &o)) { toast_error("Not enough memory for that"); return; }
+    if (g_saved > g_ops) g_saved = -1;
+    g_op[g_ops++] = o; g_zoom = 0;
+}
+static void undo(void)
+{
+    if (!g_ops) return;
+    int n = g_ops - 1;
+    load(g_cur);
+    for (int i = 0; i < n && g_img; i++) if (pe_do(&g_img, &g_iw, &g_ih, &g_op[i])) { n = i; toast_error("Not enough memory to undo just one step"); break; }
+    g_ops = g_img ? n : 0;
+}
+static int numtext(char *o, int v) { char r[12]; int j = 0, k = 0; do { r[j++] = (char)('0' + v % 10); v /= 10; } while (v); while (j) o[k++] = r[--j]; o[k] = 0; return k; }
+static void resize_menu(int x, int y)
+{
+    static const int pct[] = { 75, 50, 25 };
+    char t[5][48]; const char *m[5];
+    for (int i = 0; i < 3; i++) {
+        int k = numtext(t[i], pct[i]); strcpy(t[i] + k, "%   "); k += 4;
+        k += numtext(t[i] + k, pe_other(g_iw, 100, pct[i])); strcpy(t[i] + k, " x "); k += 3; numtext(t[i] + k, pe_other(g_ih, 100, pct[i]));
+        m[i] = t[i];
+    }
+    m[3] = "Another width..."; m[4] = "Another height...";
+    int c = pxui_menu(x, y, m, 5);
+    if (c < 0) return;
+    if (c < 3) { step(PE_RESIZE, pe_other(g_iw, 100, pct[c]), pe_other(g_ih, 100, pct[c]), 0, 0); return; }
+    char b[8]; int v = 0;
+    numtext(b, c == 3 ? g_iw : g_ih);
+    if (!pxui_prompt("Resize", c == 3 ? "Width in pixels. The height follows." : "Height in pixels. The width follows.", b, sizeof b, 0)) return;
+    for (char *p = b; *p >= '0' && *p <= '9'; p++) v = v * 10 + *p - '0';
+    int nw = c == 3 ? v : pe_other(g_iw, g_ih, v), nh = c == 3 ? pe_other(g_ih, g_iw, v) : v;
+    if (v < 1 || nw > 8192 || nh > 8192) { toast_warning("A side is 1 to 8192 pixels"); return; }
+    step(PE_RESIZE, nw, nh, 0, 0);
+}
+/* "photo (edited).jpg" beside it; in Pictures when that place can't be
+   written to. A JPEG stays one, everything else becomes a PNG. */
+static int save_copy(void)
+{
+    extern void screenshot_dir(char *out);
+    extern int vfs_using_fat16(void);
+    static char p[FM_PATH + 32]; static char pics[64];
+    if (!g_img) return 0;
+    const char *from = g_path[g_cur];
+    int jpg = ends_with(from, ".jpg") || ends_with(from, ".jpeg");
+    uint32_t n = 0; uint8_t *f = jpg ? jpeg_encode(g_img, g_iw, g_ih, g_iw, 92, &n) : png_encode(g_img, g_iw, g_ih, g_iw, &n);
+    if (!f) { toast_error("Not enough memory to save it"); return 0; }
+    int done = 0, base = 0;
+    for (int i = 0; from[i]; i++) if (from[i] == '/') base = i + 1;
+    screenshot_dir(pics);
+    for (int place = 0; place < 2 && !done; place++) {
+        int short83 = !place ? strncmp(from, "/usb", 4) && vfs_using_fat16() : vfs_using_fat16();
+        if (place) vfs_mkdir(pics);
+        for (int t = 1; t < 1000; t++) {
+            int k = 0;
+            if (place) { strcpy(p, pics); k = (int)strlen(p); p[k++] = '/'; } else { memcpy(p, from, (size_t)base); k = base; }
+            if (short83) { memcpy(p + k, "EDIT", 4); k += 4; k += numtext(p + k, t); }
+            else {
+                int e = (int)strlen(from); while (e > base && from[e] != '.') e--;
+                if (e == base) e = (int)strlen(from);
+                if (k + e - base > FM_PATH - 24) break;
+                memcpy(p + k, from + base, (size_t)(e - base)); k += e - base;
+                strcpy(p + k, " (edited"); k += 8;
+                if (t > 1) { p[k++] = ' '; k += numtext(p + k, t); }
+                p[k++] = ')';
+            }
+            strcpy(p + k, jpg ? ".jpg" : ".png");
+            if (vfs_exists(p) > 0) continue;
+            done = vfs_write(p, (const char *)f, n) == (int)n;
+            break;
+        }
+    }
+    kfree(f);
+    if (!done) { toast_error("Could not write the copy: is there room?"); return 0; }
+    char m[FM_PATH + 48]; strcpy(m, "Saved as "); strncat(m, p, FM_PATH + 32); toast_success(m);
+    g_saved = g_ops;
+    return 1;
+}
+/* 1: gone on without the changes, or there are none that no copy has */
+static int may_leave(void)
+{
+    static const char *const b[] = { "Save a copy", "Don't save", "Go back" };
+    if (!g_edit || !g_ops || g_saved == g_ops) return 1;
+    int c = pxui_dialog("Images", "Save a copy with your changes?", b, 3);
+    return c == 0 ? save_copy() : c == 1;
+}
+static void edit_end(void) { g_edit = g_ops = g_crop = 0; g_saved = 0; }
+
+/* the frame of Crop: eight handles, and the whole of it moves */
+static int g_grab = -1, g_gx, g_gy; static prect_t g_was;
+static void crop_frame(uint32_t *cv, int cw, prect_t v, const pxui_in_t *in)
+{
+    const pxui_theme_t *t = pxui_theme();
+    int x0 = g_at.x + (int)(g_cut.x * g_k / 1024), y0 = g_at.y + (int)(g_cut.y * g_k / 1024);
+    int x1 = g_at.x + (int)((g_cut.x + g_cut.w) * g_k / 1024), y1 = g_at.y + (int)((g_cut.y + g_cut.h) * g_k / 1024);
+    if (in->pressed && pxui_hit(v, in)) {
+        int near = 12, l = in->mx > x0 - near && in->mx < x0 + near, r = in->mx > x1 - near && in->mx < x1 + near;
+        int u = in->my > y0 - near && in->my < y0 + near, d = in->my > y1 - near && in->my < y1 + near;
+        int inx = in->mx > x0 - near && in->mx < x1 + near, iny = in->my > y0 - near && in->my < y1 + near;
+        if (l && r) l = in->mx < (x0 + x1) / 2, r = !l;
+        if (u && d) u = in->my < (y0 + y1) / 2, d = !u;
+        g_grab = inx && iny ? (l ? 1 : 0) | (r ? 2 : 0) | (u ? 4 : 0) | (d ? 8 : 0) : -1;
+        g_gx = in->mx; g_gy = in->my; g_was = g_cut;
+    }
+    if (!in->down) g_grab = -1;
+    if (g_grab >= 0) {
+        int dx = (int)((int64_t)(in->mx - g_gx) * 1024 / g_k), dy = (int)((int64_t)(in->my - g_gy) * 1024 / g_k);
+        int l = g_was.x, r = l + g_was.w, u = g_was.y, d = u + g_was.h;
+        if (!g_grab) {
+            if (l + dx < 0) dx = -l;
+            if (r + dx > g_iw) dx = g_iw - r;
+            if (u + dy < 0) dy = -u;
+            if (d + dy > g_ih) dy = g_ih - d;
+            l += dx; r += dx; u += dy; d += dy;
+        }
+        if (g_grab & 1) { l += dx; if (l > r - 1) l = r - 1; if (l < 0) l = 0; }
+        if (g_grab & 2) { r += dx; if (r < l + 1) r = l + 1; if (r > g_iw) r = g_iw; }
+        if (g_grab & 4) { u += dy; if (u > d - 1) u = d - 1; if (u < 0) u = 0; }
+        if (g_grab & 8) { d += dy; if (d < u + 1) d = u + 1; if (d > g_ih) d = g_ih; }
+        g_cut = (prect_t){ l, u, r - l, d - u };
+        x0 = g_at.x + (int)(l * g_k / 1024); x1 = g_at.x + (int)(r * g_k / 1024);
+        y0 = g_at.y + (int)(u * g_k / 1024); y1 = g_at.y + (int)(d * g_k / 1024);
+    }
+    for (int y = g_at.y; y < g_at.y + g_at.h; y++) {               /* what goes is darker */
+        if (y < v.y || y >= v.y + v.h) continue;
+        uint32_t *row = cv + (size_t)y * (size_t)cw; int in_y = y >= y0 && y < y1;
+        for (int x = g_at.x; x < g_at.x + g_at.w; x++) if (!(in_y && x >= x0 && x < x1)) row[x] = row[x] >> 2 & 0x3F3F3F;
+    }
+    px_fill(x0, y0, x1 - x0, 2, 0xFFFFFF); px_fill(x0, y1 - 2, x1 - x0, 2, 0xFFFFFF);
+    px_fill(x0, y0, 2, y1 - y0, 0xFFFFFF); px_fill(x1 - 2, y0, 2, y1 - y0, 0xFFFFFF);
+    for (int i = 0; i < 9; i++) {
+        if (i == 4) continue;
+        int hx = i % 3 == 0 ? x0 : i % 3 == 1 ? (x0 + x1) / 2 : x1, hy = i / 3 == 0 ? y0 : i / 3 == 1 ? (y0 + y1) / 2 : y1;
+        px_fill(hx - 5, hy - 5, 10, 10, t->accent); px_fill(hx - 3, hy - 3, 6, 6, 0xFFFFFF);
+    }
+}
+
 /* the picture into the view rectangle of the canvas, scaled */
 static void blit(uint32_t *cv, int cw, prect_t v, int *shown_scale)
 {
@@ -152,6 +312,7 @@ static void blit(uint32_t *cv, int cw, prect_t v, int *shown_scale)
     if (g_pany > maxy) g_pany = maxy;
     int ox = dw < v.w ? v.x + (v.w - dw) / 2 : v.x - g_panx;
     int oy = dh < v.h ? v.y + (v.h - dh) / 2 : v.y - g_pany;
+    g_at = (prect_t){ ox, oy, dw, dh }; g_k = k;
     int y0 = oy < v.y ? v.y : oy, y1 = oy + dh > v.y + v.h ? v.y + v.h : oy + dh;
     int x0 = ox < v.x ? v.x : ox, x1 = ox + dw > v.x + v.w ? v.x + v.w : ox + dw;
     int shrink = k < 1024;
@@ -220,14 +381,31 @@ void app_images(void)
         px_fill(0, 0, W, H, t->bg);
         /* the toolbar */
         int x = pad, act = 0;
-        const char *labels[] = { "Refresh", "Fit", "-", "+", "1:1" };
-        for (int i = 0; i < 5; i++) {
+        const char *labels[] = { "Refresh", "Fit", "-", "+", "1:1", "Edit" };
+        int menux = 0;
+        if (g_edit) {                            /* v0.9.21 */
+            static const char *const tools[] = { "Turn left", "Turn right", "Flip", "Crop", "Resize", "Undo" };
+            static const char *const crop[] = { "Cut", "Cancel" };
+            for (int i = 0; i < (g_crop ? 2 : 6); i++) {
+                const char *l = g_crop ? crop[i] : tools[i];
+                int w = pxui_text_w(l) + (W < 900 ? 16 : 28); prect_t b = { x, pad, w, bh };
+                if (pxui_button(b, l, g_crop && !i, g_img != 0 && (g_crop || i != 5 || g_ops > 0), &in)) { act = (g_crop ? 30 : 20) + i; menux = x; }
+                x += w + 6;
+            }
+            if (!g_crop) {
+                int w = pxui_text_w("Save a copy") + 28, w2 = pxui_text_w("Done") + 28;
+                prect_t b = { W - pad - w, pad, w, bh }, b2 = { b.x - 6 - w2, pad, w2, bh };
+                if (b2.x < x) { b2.x = x; b.x = x + w2 + 6; }
+                if (pxui_button(b2, "Done", 0, 1, &in)) act = 40;
+                if (pxui_button(b, "Save a copy", 1, g_img != 0 && g_ops > 0, &in)) act = 41;
+            }
+        } else for (int i = 0; i < 6; i++) {
             int w = pxui_text_w(labels[i]) + 28; if (w < bh) w = bh;
             prect_t b = { x, pad, w, bh };
-            if (pxui_button(b, labels[i], 0, i == 0 || g_img != 0, &in)) act = i + 1;
+            if (pxui_button(b, labels[i], 0, i == 0 || g_img != 0, &in)) act = i == 5 ? 8 : i + 1;
             x += w + 6;
         }
-        {
+        if (!g_edit) {
             int has = vga_wm_has_wallpaper();
             const char *l = has && cfg_wall_img()[0] && g_cur >= 0 && !strcmp(cfg_wall_img(), g_path[g_cur]) ? "Remove wallpaper" : "Set as wallpaper";
             int w = pxui_text_w(l) + 28;
@@ -238,8 +416,9 @@ void app_images(void)
         /* the list */
         if (g_n) {
             int was = sel;
-            if (pxui_list(side, g_label, g_n, &sel, &top, focus == 0, &in)) focus = 1;
-            if (sel != was || g_cur != sel) load(sel);
+            if (pxui_list(side, g_label, g_n, &sel, &top, focus == 0 && !g_crop, &in)) focus = 1;
+            if (g_cur != sel && g_crop) sel = was;
+            if (g_cur != sel) { if (may_leave()) { edit_end(); load(sel); } else sel = g_cur; pxui_end(); memset(&in, 0, sizeof in); continue; }
         } else {
             px_fill(side.x, side.y, side.w, side.h, t->field);
             pxui_text(side.x + 10, side.y + 10, "No pictures yet.", t->text, t->field, side.w - 20);
@@ -251,9 +430,10 @@ void app_images(void)
         {
             uint32_t *cv = vga_wm_canvas(0, 0);
             blit(cv, W, view, &scale);
+            if (g_crop && g_img) crop_frame(cv, W, view, &in);
             if (!g_img && g_err[0]) pxui_text(view.x + 16, view.y + 16, g_err, t->text, t->panel, view.w - 32);
         }
-        if (in.pressed && pxui_hit(view, &in)) { focus = 1; dragging = 1; dx0 = in.mx; dy0 = in.my; px0 = g_panx; py0 = g_pany; }
+        if (!g_crop && in.pressed && pxui_hit(view, &in)) { focus = 1; dragging = 1; dx0 = in.mx; dy0 = in.my; px0 = g_panx; py0 = g_pany; }
         if (!in.down) dragging = 0;
         if (dragging) { g_panx = px0 - (in.mx - dx0); g_pany = py0 - (in.my - dy0); }
         /* the status line */
@@ -274,6 +454,7 @@ void app_images(void)
                     strcat(s, num);
                     if (!g_zoom) strcat(s, " (fit)");
                 }
+                if (g_crop) { strcpy(s, "Cut out "); numtext(s + strlen(s), g_cut.w); strcat(s, " x "); numtext(s + strlen(s), g_cut.h); strcat(s, "    Drag the frame or its corners. Enter cuts, Esc goes back."); }
             } else strcat(s, "Pictures, the top folder and a USB stick are looked in");
             pxui_text(pad * 2, status.y + pad, s, t->muted, t->panel, W - 4 * pad);
         }
@@ -287,16 +468,39 @@ void app_images(void)
         if (act == 5) { g_zoom = 100; continue; }
         if (act == 6) { set_wallpaper(); continue; }
         if (act == 7) { clear_wallpaper(); continue; }
+        if (act == 8) { edit_end(); g_edit = 1; focus = 1; continue; }
+        if (act >= 20 && act <= 22) { step(act == 22 ? PE_FLIP : PE_TURN, act == 21, 0, 0, 0); continue; }
+        if (act == 23) { g_crop = 1; g_zoom = 0; g_grab = -1; g_cut = (prect_t){ g_iw / 10, g_ih / 10, g_iw - g_iw / 10 * 2, g_ih - g_ih / 10 * 2 }; continue; }
+        if (act == 24) { resize_menu(menux, pad + bh); continue; }
+        if (act == 25) { undo(); continue; }
+        if (act == 30) { g_crop = 0; step(PE_CROP, g_cut.x, g_cut.y, g_cut.w, g_cut.h); continue; }
+        if (act == 31) { g_crop = 0; continue; }
+        if (act == 40) { if (may_leave()) { int had = g_ops; edit_end(); if (had) load(g_cur); } continue; }
+        if (act == 41) { if (save_copy()) { char keep[FM_PATH]; strcpy(keep, g_path[g_cur]); scan(); for (sel = 0; sel < g_n && strcmp(g_path[sel], keep); sel++) ; if (sel == g_n) { images_set_open(keep); sel = open_next_index(); } g_cur = sel; } continue; }
 
         int k = pxui_wait(&in);
-        if (k == 0x1B) break;
+        int shut = k == 0x1B && chrome_take_close();      /* the window's X, not the key */
+        if (g_crop && !shut) {
+            if (k == '\n' || k == '\r') { g_crop = 0; step(PE_CROP, g_cut.x, g_cut.y, g_cut.w, g_cut.h); }
+            else if (k == 0x1B) { g_crop = 0; in.key = -1; }
+            continue;
+        }
+        if (k == 0x1B) {
+            if (!may_leave()) { memset(&in, 0, sizeof in); continue; }
+            if (g_edit && !shut) { int had = g_ops; edit_end(); if (had) load(g_cur); in.key = -1; continue; }
+            break;
+        }
+        if (g_edit) {
+            if (k == 26) { undo(); continue; }                          /* Ctrl+Z */
+            if (k == 19) { act = 0; if (g_ops) save_copy(); continue; }  /* Ctrl+S */
+        } else if ((k == 'e' || k == 'E') && g_img) { edit_end(); g_edit = 1; focus = 1; continue; }
         if (k == '\t') { focus = !focus; continue; }
         if (k == '+' || k == '=') { int z = g_zoom ? g_zoom : scale; z = z * 5 / 4 + 1; g_zoom = z > 1600 ? 1600 : z; }
         else if (k == '-') { int z = g_zoom ? g_zoom : scale; z = z * 4 / 5; g_zoom = z < 5 ? 5 : z; }
         else if (k == '0') g_zoom = 0;
         else if (k == '1') g_zoom = 100;
         else if ((k == 'w' || k == 'W') && !boot_is_classic()) set_wallpaper();
-        else if ((k == 'r' || k == 'R') && focus == 0) { scan(); sel = 0; top = 0; load(g_n ? 0 : -1); }
+        else if ((k == 'r' || k == 'R') && focus == 0 && !g_edit) { scan(); sel = 0; top = 0; load(g_n ? 0 : -1); }
         else if (focus == 1) {
             int st = 64;
             if (k == KEY_LEFT) g_panx -= st;
@@ -308,7 +512,7 @@ void app_images(void)
            `in` when it is drawn next */
     }
     if (g_img) { kfree(g_img); g_img = 0; }
-    g_cur = -1;
+    g_cur = -1; edit_end();
 }
 
 /* v0.9.10: at the desktop's start -- Best performance, or the picture

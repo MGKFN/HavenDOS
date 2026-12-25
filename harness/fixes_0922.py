@@ -4,7 +4,7 @@
   caps     the light, asked of QEMU itself (a VNC client is told about it):
            on the PS/2 keyboard, and on a USB one in a machine without PS/2
   banner   "Full screen -- F11 ..." goes away again: in a game that never
-           waits (Pinball), and in a text app (the Terminal's `top`)
+           waits (Pinball), and in a text app (the Terminal)
   trash    the Trash as a folder of File Manager
 
   python3 harness/fixes_0922.py [havendos.iso] [--only=caps,trash] [--port=N] [-i]
@@ -101,6 +101,17 @@ def banner():
         X.install(q, "pinball")
         if "-i" in sys.argv:
             return O.talk(d)
+        # F11 in the Terminal: in 0.9.21 its text was gone, for good, and the message stayed
+        text = lambda n: Image.open(d.shot(n)).convert("RGB")
+        ink = lambda im: sum(max(im.getpixel((x, y))) > 120 for x in range(4, 500, 3) for y in range(36, 600, 3))
+        q.line("cls"); q.line("ver"); time.sleep(1); one = text("text-window")
+        q.key("f11"); time.sleep(1.2); said = text("text-1s"); time.sleep(4); after = text("text-5s")
+        bar = [sum(im.getpixel((x, y))[2] > 100 for x in range(700, 1270, 10) for y in range(640, 790, 5)) for im in (said, after)]
+        A.check("the Terminal says it too, and it goes away", bar[0] > 50 and bar[1] == 0, bar)
+        q.line("ver"); time.sleep(1); two = text("text-typed")
+        q.key("f11"); time.sleep(1.5); back = text("text-back")
+        n = [ink(i) for i in (one, after, two, back)]
+        A.check("... its text stays, and what is typed there shows", n[1] > 20 and n[2] > 1.5 * n[1] and n[3] > 1.5 * n[0], n)
         q.line("cls"); q.line("app open pinball"); time.sleep(5)
         q.key("f11"); time.sleep(1.2)
         A.check("the game says how to leave full screen", pill(Image.open(d.shot("game-1s"))) > 100)

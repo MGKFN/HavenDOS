@@ -148,7 +148,10 @@ void pxui_present_rect(prect_t r){ present(r); }
 int pxui_toast(int kind, const char *s)
 {
     int me = slot_here(), a = px_canvas_active();
-    if (!me || !vga_wm_has_surface(me)) return 0;
+    /* v0.9.22: not under a text app. Asking for its canvas makes a window one
+       of pixels for good: F11 in the Terminal left an empty window with
+       "Full screen -- F11 ..." in it, and nothing to take that away. */
+    if (!me || !(vga_wm_in_pixels(me) || (vga_wm_has_surface(me) && vga_stage_on()))) return 0;
     if (!a) { if (!pxui_begin()) return 0; px_canvas_end(); }
     strncpy(g_toast[me].s, s, sizeof g_toast[me].s - 1); g_toast[me].s[sizeof g_toast[me].s - 1] = 0;
     g_toast[me].kind = (uint8_t)kind; g_toast[me].on = 1; g_toast[me].until = get_ticks() + TOAST_TICKS;

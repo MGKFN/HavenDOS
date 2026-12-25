@@ -18,6 +18,9 @@ It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
   On USB, Caps Lock did nothing at all before.
 - **Toasts**: a game only calls pxui_poll(), and only pxui_wait() ended the
   pill. Now both do. shell/toast.c gives back the row it covered.
+  Under a text app there is no pill: pxui_toast() asked for the window's
+  canvas, which makes it a window of pixels for good, so in 0.9.21 F11 left
+  the Terminal black. vga_wm_in_pixels() says which kind a window is.
 - **Trash** is the folder TRASH in File Manager (trash_rows() and
   trash_action() in shell/desktop.c); shell/trash.c only keeps the index
   TRASH.CFG. app_trash is still in the app list, so shortcuts and search

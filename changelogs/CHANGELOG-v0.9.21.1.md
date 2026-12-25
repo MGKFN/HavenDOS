@@ -2,7 +2,7 @@
 
 Released 25 December 2026. **Stable.** Tested in QEMU, not on a real PC.
 
-<!-- faster games and 3D; Caps Lock, banner, Trash: from their threads -->
+<!-- faster games and 3D: from its thread -->
 
 ## Updates and downloads
 
@@ -18,6 +18,18 @@ Released 25 December 2026. **Stable.** Tested in QEMU, not on a real PC.
 - A Calculator key you press on the keyboard goes dark again by itself.
 - For testers: `perf lag` in the Terminal shows how long the desktop kept you
   waiting while something ran in the background.
+
+## Repairs
+
+- **Caps Lock's light works**, on built-in, USB and Bluetooth keyboards. On a
+  USB keyboard Caps Lock itself did nothing before; it does now.
+- **The full screen message goes away** after a few seconds, in games too.
+- The Terminal no longer turns black after F11.
+- **Trash is a folder in File Manager**, with Put back and Empty Trash. The
+  Trash shortcuts open it.
+- A minimised app comes back when you open it from the desktop or Start.
+- The snap choices no longer open by themselves under a pointer that rests on
+  the maximise button.
 
 ## Settings
 

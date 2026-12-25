@@ -1,11 +1,13 @@
 # HavenDOS — handoff, 25 December 2026
 
-Current release: **v0.9.21** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.1** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.1 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
-It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
+0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
+25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
+after 0.9.21 is 0.9.21.1.
 
 ## v0.9.21.1: no lag during updates and downloads (25 Dec 2026)
 
@@ -71,7 +73,7 @@ two looks at its keys while a job ran, and samples who had the processor.
 - Tests: tests/test_gamekit.c, tests/test_pxgames.c (bots, with the
   sanitizers), harness/games_rounds.py on 32 and 64-bit. By hand in QEMU: a
   2048 game is still there after a restart from an installed disk.
-## After v0.9.21: Settings in categories, Reset, Security (branch settings-reset-security)
+## v0.9.21.1: Settings in categories, Reset, Security (25 Dec 2026)
 
 - **Settings** (shell/settings.c): five categories, `cat_first[]`; the pages in
   the S_ enum are in the order of the list, a category's together. In pixels a
@@ -96,9 +98,10 @@ two looks at its keys while a job ran, and samples who had the processor.
   screensaver uses it too, it used to start when a window was closed after a
   long time.
 - Tested in QEMU, 32 and 64-bit, on an installed FAT32 disk. NOT on the HP.
-## Next version: App Library apps in ring 3 (branch ring3-apps, 25 Dec 2026)
 
-- NOT on main. A native app's .hx runs in ring 3 as it is: docs/RING3.md,
+## v0.9.21.1: App Library apps in ring 3 (25 Dec 2026)
+
+- A native app's .hx runs in ring 3 as it is: docs/RING3.md,
   "App Library apps". shell/appgate.inc is the kernel's side of the table,
   kernel/userland.c has the canvas (user_canvas/user_unshare) and the limits,
   drivers/wm_core.inc frees window pixels only through px_free().

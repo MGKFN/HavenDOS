@@ -1,6 +1,6 @@
 # HavenDOS architecture
 
-Every system in HavenDOS, each in its own box, as of 0.9.20.4. Arrows point from the system that asks to the system that answers. GitHub draws the diagram below from its Mermaid source.
+Every system in HavenDOS, each in its own box, as of 0.9.21.1. Arrows point from the system that asks to the system that answers. GitHub draws the diagram below from its Mermaid source.
 
 ```mermaid
 flowchart TB
@@ -109,11 +109,12 @@ flowchart TB
 | Apps | `shell/settings.c`, `music.c`, `radio.c`, `hcode.c`, `discord.c`, `pythoncmd.c`, `tetris.c`, `retro.c` and more | Settings, Music and internet radio, Haven Code, Discord, Python, games, Retro PC | Works on the HP |
 | Terminal & shell | `shell/shell.c`, `help.c`, `man.c` | Commands, pipes, `>` and `save` | Works on the HP |
 | App Library | `shell/applib.c`, `kernel/apploader.c`, `shell/nativeapp.c`, `sdk/`, `third_party/micropython/port/modhaven.c`, `apps/`, `tools/apps/build_catalog.py`, `.github/workflows/apps-catalog.yml` | A catalogue signed like updates (branch `apps-catalog`): install, update, remove, the `app` command. Python apps in a sandbox (the `haven` module), programs in C made with the SDK (32 and 64-bit, no sandbox), and chip firmware into `/FIRMWARE` | QEMU only |
+| Accounts, lock & reset | `shell/login.c`, `passhash.c`, `powermgr.c`, `sysreset.c` | Sign-in with PBKDF2 passwords and a wait after five wrong ones, lock when away, Reset in three sizes at the next start | Works in QEMU |
 | Boot, 32-bit | `boot/boot.S`, `fs/esp.c` | GRUB2 Multiboot, one ISO for BIOS and UEFI | Works on the HP |
 | 64-bit | `boot/boot64.S`, `boot/linker64.ld`, `Makefile.x64` | Same source in long mode, RAM above 4 GB, Stable since 0.9.20 (`x64-` releases; the ISO holds both kernels) | Works on the HP |
 | Memory | `kernel/pmm.c`, `heap.c`, `hmem.c` | Pages, heap, memory above 4 GB | Works on the HP |
-| Ring 3 | `kernel/vmm.c`, `userland.c`, `userelf.c`, `shell/ring3cmd.c`, `ring3demo.c`, `sdk/ring3/` | Programs in their own address space, walled off from the kernel; `ring3 <file.elf>` and Ring 3 Demo. Other apps do not use it yet | Works in QEMU |
-| Tasks & timers | `kernel/task.c`, `bgjob.c`, `kpoll.c`, `idt.c`, `msi.c`, `pit.c` | Scheduler, background jobs, interrupts, MSI/MSI-X, APIC timer takeover | Works on the HP |
+| Ring 3 | `kernel/vmm.c`, `userland.c`, `userelf.c`, `shell/ring3cmd.c`, `ring3demo.c`, `sdk/ring3/` | Programs in their own address space, walled off from the kernel; `ring3 <file.elf>` and Ring 3 Demo. Of the App Library apps Chess runs in it, eight more can (`app ring3`, `shell/appgate.inc`) | Works in QEMU |
+| Tasks & timers | `kernel/task.c`, `bgjob.c`, `lag.c`, `kpoll.c`, `idt.c`, `msi.c`, `pit.c` | Scheduler, background jobs, interrupts, MSI/MSI-X, APIC timer takeover | Works on the HP |
 | Power & ACPI | `kernel/acpi.c`, `power.c`, `cpuidle.c`, `shell/powermgr.c`, `third_party/uacpi/` | Battery, charger, lid, power key, sleep, deep idle | Battery on the HP; sleep not confirmed |
 | Kernel log & safety | `kernel/klog.c`, `errors.c`, `appguard.c`, `entropy.c` | `dmesg`, error screens, app guard, randomness | Works on the HP |
 | Install & updates | `fs/install.c`, `update.c`, `update_net.c`, `upd_sig.c`, `safeboot.c`, `migrate.c`, `uninstall.c` | Install beside Windows, signed online updates, rollback | Works on the HP |

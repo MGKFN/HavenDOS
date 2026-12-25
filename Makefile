@@ -499,6 +499,14 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  the Calculator's Convert: every pair of units, there and back"
 	@$(TESTCC) -Iinclude -w -o /tmp/hd_tcv tests/test_convert.c && \
 	  python3 tools/run_suite.py --name test_convert --min 40 -- /tmp/hd_tcv
+	@echo "── test_gamekit ───────────────────────────"
+	@echo "  the scores the games keep, and the rules of 2048"
+	@$(TESTCC) -g -fsanitize=address,undefined -Iinclude -w -o /tmp/hd_tgk tests/test_gamekit.c && \
+	  python3 tools/run_suite.py --name test_gamekit --min 43 -- /tmp/hd_tgk
+	@echo "── test_pxgames ───────────────────────────"
+	@echo "  bots play the built-in games for hours of game time (half a minute here)"
+	@$(TESTCC) -g -O1 -fsanitize=address,undefined -Iinclude -w -o /tmp/hd_tpg tests/test_pxgames.c && \
+	  python3 tools/run_suite.py --name test_pxgames --min 123 -- /tmp/hd_tpg
 	@echo "── test_alarms ────────────────────────────"
 	@echo "  when an alarm rings, and ALARMS.TXT (v0.9.21)"
 	@$(TESTCC) -Iinclude -w -o /tmp/hd_tal tests/test_alarms.c && \

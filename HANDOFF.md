@@ -7,6 +7,24 @@ chat, with the bundle zip, to pick up where this left off.
 
 It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 
+## For 0.9.22: a round for the built-in games (25 Dec 2026)
+
+- docs/APP-ROUNDS.md: every app gets its turn, a round with each version.
+- shell/gamekit.c: what the games keep, HOME/<name>/GAMES.TXT, at most 64
+  names of 11 letters. Read once per user, written by gk_save() at the end
+  of a game and on leaving, never during one.
+- shell/pxgames.c: 2048 (slide, undo, the game goes on after a restart),
+  Tetris (hold, three to come, cleared rows light up), Snake (speeds, walls or
+  none, golden apples), Breakout (six walls, power-ups, up to three balls),
+  Pong (levels, two players), Tic-Tac-Toe (two players), Memory (three
+  sizes). shell/pxmore.c: Minefield keeps its best times and a number with
+  its flags opens the rest.
+- held_read() there reads which keys are DOWN (kbd_raw_get), so two people
+  can hold a key each. A keyboard that only sends characters still works.
+- Tests: tests/test_gamekit.c, tests/test_pxgames.c (bots, with the
+  sanitizers), harness/games_rounds.py on 32 and 64-bit. By hand in QEMU: a
+  2048 game is still there after a restart from an installed disk.
+
 ## v0.9.21, Haven Office and apps (Beta 24 Dec, Stable 25 Dec 2026)
 
 - **Slides** (apps/slides, native): deck.c the model, pptin.c/pptout.c the

@@ -74,7 +74,7 @@ jobs:
           # gets no BIOS boot image, which shipped silently once.
           # grub-efi-ia32-bin: BOOTIA32.EFI, for a 32-bit UEFI.
           sudo apt-get install -y -qq --no-install-recommends \
-            gcc-multilib make python3 python3-pip \
+            gcc-multilib make python3 python3-pip python3-pil \
             grub-common grub-pc-bin grub-efi-amd64-bin grub-efi-ia32-bin xorriso mtools \
             dosfstools exfatprogs exfat-fuse fuse3 gdisk openssl zip unzip
           sudo pip3 install --break-system-packages -q hid-parser

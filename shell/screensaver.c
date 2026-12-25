@@ -177,6 +177,11 @@ static void screensaver_pipes(void); /* forward decl */
 void screensaver_reset(void){ last_activity=get_ticks(); }
 
 extern int saver_stage(int kind) __attribute__((weak));
+/* Settings > Security: the password after the screensaver */
+static void saver_over(void){
+    extern void autolock_saver(int on) __attribute__((weak));
+    if(autolock_saver) autolock_saver(0);
+}
 void screensaver_check(void){
     int secs = cfg_screensaver_timeout();
 
@@ -187,11 +192,16 @@ void screensaver_check(void){
     if(secs <= 0) return;
 
     if(get_ticks() - last_activity < (uint32_t)secs * TICKS_PER_SEC) return;
+    /* v0.9.22: last_activity is the desktop's. An hour of work in a window
+       is not an idle hour: it started as soon as the window was closed. */
+    { extern uint32_t user_idle_ticks(void) __attribute__((weak));
+      if(user_idle_ticks && user_idle_ticks() < (uint32_t)secs * TICKS_PER_SEC) return; }
 
     rng_state = get_ticks() ^ 0xABCD1234;
     /* v0.9.19.5: in pixels (shell/pxsaver.c) where the screen has them */
     { extern int cfg_screensaver_kind(void); int k=cfg_screensaver_kind(); if(k) ss_type=k-1; }   /* v0.9.20: chosen in Settings */
-    if(saver_stage && saver_stage(ss_type)){ ss_type=(ss_type+1)%3; last_activity=get_ticks(); return; }
+    { extern void autolock_saver(int on) __attribute__((weak)); if(autolock_saver) autolock_saver(1); }
+    if(saver_stage && saver_stage(ss_type)){ ss_type=(ss_type+1)%3; last_activity=get_ticks(); saver_over(); return; }
     { extern void vga_wm_solo(int on); vga_wm_solo(1); }     /* v0.9.8: over every window */
     if(ss_type==0)      screensaver_matrix();
     else if(ss_type==1) screensaver_stars();
@@ -199,6 +209,7 @@ void screensaver_check(void){
     { extern void vga_wm_solo(int on); vga_wm_solo(0); }
     ss_type=(ss_type+1)%3;
     last_activity = get_ticks();
+    saver_over();
 }
 
 /* v0.9.20: `matrix`, `stars` and `pipes` fill the screen, like the

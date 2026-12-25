@@ -63,6 +63,7 @@ int         bg_pct(int kind);          /* 0..100, or -1                    */
 int         bg_result(int kind);       /* of the last one that ended       */
 uint32_t    bg_runs(int kind);         /* how many have ended              */
 uint32_t    bg_seq(void);              /* goes up with every change        */
+void        bg_poke(void);             /* pages draw again: something else they show changed */
 
 /* From inside a job (they do nothing anywhere else). */
 int  bg_in_job(void);

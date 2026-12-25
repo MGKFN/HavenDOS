@@ -47,7 +47,12 @@ static uint8_t kbd_mod[KBD_BUF], g_key_mods;
 int keyboard_mods(void);
 int keyboard_key_mods(void){ return g_key_mods; }     /* of the key read last */
 
+/* one more for every key, down, held or up: shell/powermgr.c sees from it
+   that somebody is there */
+static volatile uint32_t g_key_seen;
+uint32_t keyboard_seen(void){ return g_key_seen; }
 static void push_key(int c){
+    g_key_seen++;
     kbd_mod[kbd_head]=(uint8_t)keyboard_mods();
     /* v0.9.7.8: Ctrl+A IS 0x01, and 0x01 is this ring's marker for an
        extended key. Pushed bare, the read side took it for a marker and
@@ -94,6 +99,7 @@ static int raw_users;
 int  kbd_raw_start(void){ if(!raw_users++) raw_r = raw_w; return raw_users; }
 void kbd_raw_stop(void){ if(raw_users > 0) raw_users--; }
 void kbd_raw_put(int code, int down){
+    g_key_seen++;
     if(!raw_users) return;
     if(raw_w - raw_r >= RAW_N) raw_r++;            /* the oldest goes */
     raw_q[raw_w % RAW_N] = (uint16_t)((code & 0xFF) | (down ? 0x100 : 0));
@@ -107,6 +113,7 @@ int  kbd_raw_get(int *code, int *down){
 }
 
 static void process_sc(uint8_t sc){
+    g_key_seen++;
     if(sc==0xE0){e0=1;return;}
     /* 0xFA=ACK, 0xFF=reset, 0x00=error - discard these.
        NOTE: 0xAA is the BREAK scancode for left shift (0x2A|0x80)

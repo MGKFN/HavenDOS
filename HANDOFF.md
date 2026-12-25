@@ -7,6 +7,32 @@ chat, with the bundle zip, to pick up where this left off.
 
 It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 
+## After v0.9.21: Settings in categories, Reset, Security (branch settings-reset-security)
+
+- **Settings** (shell/settings.c): five categories, `cat_first[]`; the pages in
+  the S_ enum are in the order of the list, a category's together. In pixels a
+  category has an overview of cards (S_N + its number, `card()`); in cells the
+  categories are headings. A new page needs: S_, sect_names, sect_keys,
+  sect_icon, sect_sub, run_page, and a line in g_setq (shell/startmenu.c).
+  settings_next() wakes a Settings that is open already (bg_poke).
+- **Reset** (shell/sysreset.c): Settings writes /boot/reset.inf and restarts;
+  sysreset_boot() does it in kernel/main.c, after the disk is mounted and
+  before a setting is read. The note goes last, so a power cut goes on where
+  it was. NEW STATE FILES in the root must be added to f_settings or f_memory
+  there, or a reset leaves them. /BOOT, /EFI, /FIRMWARE, firmware packages,
+  USB and CD are never touched. tests/test_sysreset.c.
+- **Passwords** (shell/login.c, shell/passhash.c): .passwd, PBKDF2-HMAC-SHA256
+  with a salt, about 0.2 s; .passwd2 is its copy. An old password (djb2 in
+  .accounts) is moved over at the first sign-in. While /boot/havendos.bak is
+  the version from before, .accounts keeps the old number too, so "Go back to
+  the previous version" locks nobody out; the next update drops it.
+  After five wrong ones a wait of 30 s to 15 min instead of a restart.
+- **Lock when away** (shell/powermgr.c autolock_service, from the idle hook):
+  not in full screen. user_idle_ticks() is the keyboard and mouse; the
+  screensaver uses it too, it used to start when a window was closed after a
+  long time.
+- Tested in QEMU, 32 and 64-bit, on an installed FAT32 disk. NOT on the HP.
+
 ## v0.9.21, Haven Office and apps (Beta 24 Dec, Stable 25 Dec 2026)
 
 - **Slides** (apps/slides, native): deck.c the model, pptin.c/pptout.c the

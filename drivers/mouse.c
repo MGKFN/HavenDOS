@@ -181,6 +181,10 @@ static __attribute__((unused)) void mouse_ratio(int *num_x, int *den_x, int *num
    text being typed is in the way. Cleared by a real key press
    (drivers/keyboard.c, usb/hid.c), never by a key a click injects. */
 static int g_ptr_wanted;
+/* one more for every move, press and turn of the wheel: shell/powermgr.c
+   sees from it that somebody is there */
+static volatile uint32_t g_seen;
+uint32_t mouse_seen(void){ return g_seen; }
 void mouse_note_typing(void){ g_ptr_wanted = 0; }
 /* v0.9.20.2: an app can do without the arrow, or take the mouse to look
    around with (shell/appptr.c). Weak: the host suites link this file alone. */
@@ -204,7 +208,7 @@ static void mouse_apply(int raw_dx, int raw_dy, int new_btn)
     g_mot_x += raw_dx; g_mot_y += raw_dy;
     if((raw_dx || raw_dy) && appptr_frozen && appptr_frozen()) raw_dx = raw_dy = 0;   /* v0.9.20.2 */
 
-    if(raw_dx || raw_dy || new_btn != mouse_btn_prev) g_ptr_wanted = 1;
+    if(raw_dx || raw_dy || new_btn != mouse_btn_prev){ g_ptr_wanted = 1; g_seen++; }
 
     /* v0.9.8.1: IN PIXELS. Kyan, 25 Nov, on the HP: the pointer "feels
        tied to the grid ... blocky", not gliding like on Windows. It was:
@@ -685,6 +689,7 @@ int  mouse_takes(uint8_t sc){
 static int mouse_wheel_acc = 0;
 void mouse_wheel_add(int n)
 {
+    g_seen++;
     mouse_wheel_acc += n;
     if(mouse_wheel_acc >  8) mouse_wheel_acc =  8;
     if(mouse_wheel_acc < -8) mouse_wheel_acc = -8;
@@ -784,6 +789,7 @@ static void vmm_poll(void)
         {
             static long lx = -1, ly;
             if(lx >= 0){ g_mot_x += (int)(px / 16 - lx); g_mot_y += (int)(py / 16 - ly); }
+            if(lx != px / 16 || ly != py / 16) g_seen++;
             lx = px / 16; ly = py / 16;
         }
         if(!(appptr_frozen && appptr_frozen())){

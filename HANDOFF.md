@@ -33,7 +33,7 @@ two looks at its keys while a job ran, and samples who had the processor.
   until it is done (the driver's buffer is shared), so a very slow stick can
   still be felt. The FAT16 driver still goes sector by sector.
 
-## v0.9.21.1: every core draws, benchmarks (branch faster-3d, 25 Dec 2026)
+## v0.9.21.1: every core draws, benchmarks (25 Dec 2026)
 
 - **kernel/smp.c, include/smp.h**: smp_run(fn, arg, n) calls fn(arg, 0..n-1)
   on all cores and waits. Kernel, drivers and apps stay on the first core;

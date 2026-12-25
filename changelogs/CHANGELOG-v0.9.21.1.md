@@ -1,4 +1,4 @@
-# HavenDOS v0.9.21.1 "Dionysus" — Settings with a reset, games that remember, apps walled off
+# HavenDOS v0.9.21.1 "Dionysus" — faster 3D, no lag while updating, Settings with a reset
 
 Released 25 December 2026. **Stable.** Tested in QEMU, not on a real PC.
 
@@ -101,7 +101,7 @@ Art, Hacker Mode and Four in a Row are at 1.1.0.
 
 - **Chess runs in ring 3**, walled off from the system by the processor: if
   it crashes or hangs, only Chess closes and HavenDOS keeps running.
-- Eight more can run that way if you turn it on in the Terminal: DOOM,
-  Pinball, Castle 3D, GB Player, Writer, Sheets, Slides and Video Player.
-  `app ring3 doom on` does it for DOOM, `app ring3 doom auto` sets it back,
-  and `app ring3` lists them all.
+- Ten more can run that way if you turn it on in the Terminal: DOOM, Pinball,
+  Castle 3D, GB Player, Writer, Sheets, Slides, Video Player, and the two with
+  3D of their own, 3D Tour and ClassiCube. `app ring3 doom on` does it for
+  DOOM, `app ring3 doom auto` sets it back, and `app ring3` lists them all.

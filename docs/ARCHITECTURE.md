@@ -113,13 +113,13 @@ flowchart TB
 | Boot, 32-bit | `boot/boot.S`, `fs/esp.c` | GRUB2 Multiboot, one ISO for BIOS and UEFI | Works on the HP |
 | 64-bit | `boot/boot64.S`, `boot/linker64.ld`, `Makefile.x64` | Same source in long mode, RAM above 4 GB, Stable since 0.9.20 (`x64-` releases; the ISO holds both kernels) | Works on the HP |
 | Memory | `kernel/pmm.c`, `heap.c`, `hmem.c` | Pages, heap, memory above 4 GB | Works on the HP |
-| Ring 3 | `kernel/vmm.c`, `userland.c`, `userelf.c`, `shell/ring3cmd.c`, `ring3demo.c`, `sdk/ring3/` | Programs in their own address space, walled off from the kernel; `ring3 <file.elf>` and Ring 3 Demo. Of the App Library apps Chess runs in it, eight more can (`app ring3`, `shell/appgate.inc`) | Works in QEMU |
+| Ring 3 | `kernel/vmm.c`, `userland.c`, `userelf.c`, `shell/ring3cmd.c`, `ring3demo.c`, `sdk/ring3/` | Programs in their own address space, walled off from the kernel; `ring3 <file.elf>` and Ring 3 Demo. Of the App Library apps Chess runs in it, ten more can (`app ring3`, `shell/appgate.inc`, `glgate.inc` for 3D) | Works in QEMU |
 | Tasks & timers | `kernel/task.c`, `bgjob.c`, `lag.c`, `kpoll.c`, `idt.c`, `msi.c`, `pit.c` | Scheduler, background jobs, interrupts, MSI/MSI-X, APIC timer takeover | Works on the HP |
 | Power & ACPI | `kernel/acpi.c`, `power.c`, `cpuidle.c`, `shell/powermgr.c`, `third_party/uacpi/` | Battery, charger, lid, power key, sleep, deep idle | Battery on the HP; sleep not confirmed |
 | Kernel log & safety | `kernel/klog.c`, `errors.c`, `appguard.c`, `entropy.c` | `dmesg`, error screens, app guard, randomness | Works on the HP |
 | Install & updates | `fs/install.c`, `update.c`, `update_net.c`, `upd_sig.c`, `safeboot.c`, `migrate.c`, `uninstall.c` | Install beside Windows, signed online updates, rollback | Works on the HP |
 | Graphics | `drivers/vga.c`, `vesa.c`, `xedisp.c`, `xemode.c`, `edid.c`, `backlight.c` | Framebuffer, Intel Xe display, HDMI, brightness | Works on the HP |
-| 3D | `kernel/gl.c`, `gl_raster.inc`, `sdk/lib/gl.c`, `third_party/micropython/port/modhaven3d.c` | OpenGL 1 drawn by the processor, for apps in C and Python | Works in QEMU |
+| 3D | `kernel/gl.c`, `gl_raster.inc`, `smp.c`, `sdk/lib/gl.c`, `third_party/micropython/port/modhaven3d.c` | OpenGL 1 drawn by all processor cores (`smp_run()`), for apps in C and Python | Works in QEMU |
 | Input | `drivers/keyboard.c`, `mouse.c`, `i2c_hid.c`, `usb/hid.c` | Keyboards, mice, the HP's trackpad | Works on the HP |
 | Sound | `drivers/hda.c`, `usb/uaudio.c`, `kernel/sound.c`, `kernel/mp3.c` | HD Audio, USB headsets, mixer, MP3/WAV, CDs | Works on the HP |
 | Storage | `drivers/nvme.c`, `ahci.c`, `ata.c`, `atapi.c`, `virtio.c`, `usb/msc.c`, `fs/blkdev.c`, `fs/gpt.c` | NVMe, SATA, IDE, VirtIO, USB sticks, GPT | Works on the HP |

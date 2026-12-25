@@ -13,7 +13,8 @@ On QEMU's 1280x800 at 128x50:
   7. the command palette switches the theme and pins the file to the desktop
   8. dragging its tile onto the Trash puts the file in TRASH, and TRASH.CFG
      remembers where it was
-  9. the Trash window lists it; Enter restores it to where it was
+  9. the Trash (a folder of File Manager since v0.9.22) lists it; Enter asks,
+     and "Put back" restores it to where it was
  10. `trash hello.py` from the Terminal does the same
 
 SHOTS=<dir> keeps pictures of each step.
@@ -137,8 +138,8 @@ def main():
         W9.open_app(q, "trash", settle=4.0)
         keep(q, "trashwin")
         f = W9.frame(PM.shot(q))
-        check("the Trash opens as a window", f is not None, f)
-        q.key("ret"); time.sleep(2.0)
+        check("the Trash opens in a window", f is not None, f)
+        q.key("ret"); time.sleep(1.0); q.key("ret"); time.sleep(2.0)     # "Put back" is the first button
         keep(q, "restored")
         close_window(q)
 

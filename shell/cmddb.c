@@ -262,8 +262,8 @@ const cmddoc_t cmddb[] = {
     { "trash", NULL, CDB_FILES,
       "trash [file]",
       "Move a file to the Trash",
-      "Moves a file into the Trash (the folder TRASH), where the Trash "
-      "window on the desktop can put it back or delete it for good. With "
+      "Moves a file into the Trash (the folder TRASH), where File "
+      "Manager can put it back or delete it for good. With "
       "no file, says how many files are in it. rm deletes at once.",
       NULL,
       "rm" },

@@ -151,7 +151,8 @@ static int find_id(const char *id)
 
 /* v0.9.15.1: in Settings > Appearance now, not in the menu (`open
    wallpapers` still opens the picker) */
-static int menu_hidden(int i){ (void)i; return 0; }
+/* v0.9.22: the Trash is a folder in File Manager. The search finds it. */
+static int menu_hidden(int i){ return !strcmp(desktop_app_id(i), "trash"); }
 
 /* v0.9.20: a category with nothing in it is not listed (Hardware emptied
    when its apps went into System). The r-th row's category, or -1. */
@@ -267,6 +268,7 @@ static const char *it_where(int v, char *buf)
         return buf;
     }
     if (v >= V_SET) { char c = g_setq[v - V_SET].sect[0]; return c == '@' ? "System" : c == '!' ? "Calculator" : "Settings"; }
+    if (!strcmp(desktop_app_id(v), "trash")) return "File Manager";
     return "";
 }
 static void open_item(int v)
@@ -279,7 +281,7 @@ static void open_item(int v)
     }
     if (v >= V_SET && g_setq[v - V_SET].sect[0] == '!') { desktop_open_app(g_setq[v - V_SET].sect + 1); return; }
     if (v >= V_SET) { settings_next(g_setq[v - V_SET].sect); desktop_open_app("settings"); return; }
-    remember(desktop_app_id(v));
+    if (!menu_hidden(v)) remember(desktop_app_id(v));
     desktop_open_app(desktop_app_id(v));
 }
 
@@ -289,7 +291,7 @@ static void build(void)
     g_nlist = 0;
     if (g_qn) {
         for (int i = 0; i < n && g_nlist < MAXL; i++)
-            if (!menu_hidden(i) && (contains(desktop_app_name(i), g_q) || (g_qn > 2 && (contains(desktop_app_id(i), g_q) || contains(app_words(desktop_app_id(i)), g_q)))))
+            if ((contains(desktop_app_name(i), g_q) || (g_qn > 2 && (contains(desktop_app_id(i), g_q) || contains(app_words(desktop_app_id(i)), g_q)))))
                 g_list[g_nlist++] = i;
         sort_az();
         /* the name starting with it first */

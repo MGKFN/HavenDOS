@@ -7,6 +7,25 @@ chat, with the bundle zip, to pick up where this left off.
 
 It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 
+## For the version after v0.9.21: Caps Lock light, toasts, Trash (25 Dec 2026)
+
+- **Caps Lock**: one state for every keyboard (drivers/keyboard.c). The light
+  goes out by 0xED on PS/2 (a small state machine; the answers 0xFA/0xFE come
+  in with the keys), SET_REPORT on USB (usb/hid.c), an output report on
+  Bluetooth (usb/bthost.c). The first 0xED is only sent from the getchar
+  path, never from the interrupt: in the middle of mouse_init() the answer
+  was taken for the controller's configuration and the keyboard went dead.
+  On USB, Caps Lock did nothing at all before.
+- **Toasts**: a game only calls pxui_poll(), and only pxui_wait() ended the
+  pill. Now both do. shell/toast.c gives back the row it covered.
+- **Trash** is the folder TRASH in File Manager (trash_rows() and
+  trash_action() in shell/desktop.c); shell/trash.c only keeps the index
+  TRASH.CFG. app_trash is still in the app list, so shortcuts and search
+  work: desktop_run_app() turns it into File Manager.
+- A minimised app comes back when it is opened from the desktop or Start.
+- harness/fixes_0922.py (caps, banner, trash). NOT on a real machine: the
+  HP's light, a real USB or Bluetooth keyboard.
+
 ## v0.9.21, Haven Office and apps (Beta 24 Dec, Stable 25 Dec 2026)
 
 - **Slides** (apps/slides, native): deck.c the model, pptin.c/pptout.c the

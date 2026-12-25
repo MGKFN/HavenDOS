@@ -174,6 +174,15 @@ include/kernel_elf.h: havendos_pass1.elf
 RTW_FW = firmware/realtek/rtw8821c_fw.bin
 drivers/rtw8821cu.o drivers/rtw8821cu.pass1.o: $(RTW_FW) include/rtw8821c_table.h
 
+# 3D for apps in ring 3 (ring3/glwire.h): a small program of its own, linked
+# for its place in an app's memory and carried in the kernel as bytes. The
+# address is GLAPP_AT there; the kernel refuses to use one that is not.
+ring3/build/glapp.bin: ring3/glapp.c ring3/glwire.h ring3/glapp.ld sdk/include/haven_gl.h sdk/include/GL/gl.h
+	@mkdir -p ring3/build
+	$(CC) -m32 -ffreestanding -fno-stack-protector -fno-pie -fno-pic -fno-asynchronous-unwind-tables -mno-sse -Wall -O2 -std=gnu11 -c $< -o ring3/build/glapp.o
+	$(LD) -m elf_i386 --defsym=GLAPP_AT=0x44100000 -T ring3/glapp.ld -o $@ ring3/build/glapp.o
+shell/nativeapp.o shell/nativeapp.pass1.o: ring3/build/glapp.bin
+
 %.o: %.S
 	$(CC) $(CFLAGS) -c $< -o $@
 

@@ -10,6 +10,7 @@
 #include "../include/gl3d.h"
 
 glw_state_t glw_test_state;
+#undef GLSTATE_AT
 #define GLSTATE_AT ((uintptr_t)&glw_test_state)
 
 typedef struct { hv_glctx *gl[GLW_CTX]; } inst_t;
@@ -41,6 +42,7 @@ static void *a_alloc(uint32_t n) { for (int i = 0; i < 24; i++) if (!h_mem[i]) r
 static void a_free(void *q) { for (int i = 0; q && i < 24; i++) if (h_mem[i] == q) { free(q); h_mem[i] = 0; } }
 static uint32_t *a_canvas(int32_t *w, int32_t *h) { *w = h_w; *h = h_h; return h_px; }
 static uintptr_t user_canvas(struct uproc *p, uint32_t *px, uint32_t n) { (void)p; (void)n; return (uintptr_t)px; }
+static int gl_there(struct uproc *p, uintptr_t at, uintptr_t n) { (void)p; return !h_lo || (at >= (uintptr_t)h_lo && n <= h_len && at - (uintptr_t)h_lo <= h_len - n); }
 static int h_full;
 static int gl_room(uint32_t n) { (void)n; return !h_full; }
 static uint32_t h_beats;                                      /* since the app started; a kernel looks at the clock */

@@ -22,7 +22,8 @@
    - The app draws in its window's own pixels, not in a copy: user_canvas()
      lends them, user_unshare() takes them back.
 
-   Not here yet: 3D. gl() says there is none. */
+   3D has a gate of its own, shell/glgate.inc, and is the only thing that
+   does not come here call by call. */
 
 #define NR(f)   ((uint32_t)((__builtin_offsetof(haven_abi_t, f) - __builtin_offsetof(haven_abi_t, frame)) / sizeof(void *)))
 #define NCALLS  ((uint32_t)((sizeof(haven_abi_t) - __builtin_offsetof(haven_abi_t, frame)) / sizeof(void *)))
@@ -127,9 +128,69 @@ static char *g_data(struct uproc *p, uintptr_t buf, uint32_t n)
     return k;
 }
 
+/* ── 3D ───────────────────────────────────────────────────────────── */
+
+/* What it may not take: the rest of the system needs it. */
+static int gl_room(uint32_t n) { return pmm_low_free_blocks() > n / 4096u + 2048u; }
+static int gl_there(struct uproc *p, uintptr_t at, uintptr_t n) { return vmm_user_ok(user_space(p), at, n, 1); }
+static void gl_long(void *arg);
+#include "glgate.inc"
+static gate3_t g_g3[NINST];
+#define G3(m) (&g_g3[(m) - g_i])
+_Static_assert(NGL == GLW_CTX && SYS_APP + NCALLS < GLW_SYS, "ring3/glwire.h");
+_Static_assert(GLAPP_AT == USER_START + (1u << 20) && GLSTATE_AT == USER_START + (2u << 20), "ring3/glwire.h");
+
+__asm__(".section .rodata\n.balign 16\nglapp_bin:\n"
+#ifdef __x86_64__
+        ".incbin \"build64/glapp.bin\"\n"
+#else
+        ".incbin \"ring3/build/glapp.bin\"\n"
+#endif
+        "glapp_end:\n.previous\n");
+extern const uint8_t glapp_bin[], glapp_end[];
+
+/* The app's table of 3D functions; 0: none. */
+static uintptr_t gl_start(struct uproc *p, uint32_t version)
+{
+    gate3_t *g = G3(me());
+    uint32_t n = (uint32_t)(glapp_end - glapp_bin);
+    haven_gl_t t;
+    if (version > HV_GL_VERSION) return 0;
+    if (g->on) return GLAPP_AT;
+    memcpy(&t, glapp_bin, sizeof t);
+    if (t.size != sizeof t || (uintptr_t)t.show - GLAPP_AT >= n) { a_log("3D: ring3/glapp.c was built wrong"); return 0; }
+    if (!gl_room(sizeof(glw_state_t)) || !(g->w = (uint32_t *)a_alloc(GLW_WORDS * 4u))) return 0;
+    if (user_put(p, GLAPP_AT, glapp_bin, n) != 0 || user_put(p, GLSTATE_AT, 0, sizeof(glw_state_t)) != 0) { a_free(g->w); g->w = 0; return 0; }
+    g->on = 1;
+    return GLAPP_AT;
+}
+/* kernel/gl.c, in the middle of a call's drawing. After three seconds the
+   rest of the system gets its turn now and then, or the X of the app's
+   window could not even be clicked. The window may then be another size,
+   and there is no going on in the old pixels. */
+static void gl_long(void *arg)
+{
+    struct uproc *p = (struct uproc *)arg;
+    gate3_t *g = G3(me());
+    uint32_t t = boot_ms();
+    if (t - g->t0 < 3000u || t - g->turn < 50u) return;
+    kpoll_turn();
+    g->turn = boot_ms();
+    if (gl_moved(g)) user_stop(p);
+    user_check(p);
+}
+/* The calls that can neither see a picture nor change one. */
+static int gl_quiet(uint32_t nr)
+{
+    return nr == NR(ms) || nr == NR(key_event) || nr == NR(mods) || nr == NR(buttons) || nr == NR(mouse_motion) || nr == NR(pointer) || nr == NR(date) ||
+           nr == NR(entropy) || nr == NR(audio_write) || nr == NR(audio_queued) || nr == NR(mem_alloc) || nr == NR(mem_free) || nr == NR(gl) || nr == NR(log);
+}
+
 static uintptr_t gate(struct uproc *p, uint32_t nr)
 {
     inst_t *m = me();
+    if (nr == GLW_SYS - SYS_APP) { gl_drain(p, G3(m)); return 0; }
+    if (G3(m)->on && !gl_quiet(nr)) { gl_drain(p, G3(m)); gl_finish(p, G3(m)); }
     char a[TEXTCAP], b[TEXTCAP];
     int32_t x = 0, y = 0, r = 0;
     uintptr_t at, big = 0; int wide = 0;             /* an address as the answer */
@@ -320,7 +381,7 @@ static uintptr_t gate(struct uproc *p, uint32_t nr)
         break; }
 
     case NR(log):  a_log(T(p, 0, a, 256)); break;
-    case NR(gl):   wide = 1; a_log("3D is not there in ring 3 yet"); break;
+    case NR(gl):   wide = 1; big = gl_start(p, U(p, 0)); break;
     case NR(exit): m->code = I(p, 0); user_end(p, m->code);
     default:       r = -1; break;
     }

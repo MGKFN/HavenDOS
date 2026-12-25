@@ -40,7 +40,7 @@ typedef struct {
     int       on;                                /* the app has its table */
     int       cur;                               /* the context of the next call, from 1 */
     uint32_t *w;                                 /* the calls, copied in */
-    uint32_t  t0;                                /* since when it has been at them: gl_long() */
+    uint32_t  t0, turn;                          /* since when it has been at them, and the last look: gl_long() */
     g3_t      c[GLW_CTX];
 } gate3_t;
 
@@ -113,7 +113,7 @@ static void g3_draw(const haven_gl_t *G, hv_glctx *c, g3_t *k, rd_t *r)
     g3arr_t a[4]; uint32_t group[4];
     blob_t ix = { 0, 0, 0 }, g[4] = { { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 }, { 0, 0, 0 } };
 
-    if (how > GLW_ELEMENT || n < 0 || n > GLW_COUNT || (!elements && first < 0) || (elements && !is) || mask > 15 || ng > 4 ||
+    if (how > GLW_ELEMENT || (how == GLW_ELEMENT && n != 1) || n < 0 || n > GLW_COUNT || (!elements && first < 0) || (elements && !is) || mask > 15 || ng > 4 ||
         (how == GLW_ELEMENTS_BUF && mask)) user_bad(r->p, GLSTATE_AT);
     for (uint32_t i = 0; i < 4; i++) {
         if (!(mask >> i & 1)) continue;
@@ -197,6 +197,7 @@ static void g3_copy(struct uproc *p, g3_t *k)
 {
     if (k->to != TO_APP || !k->dirty) return;
     k->dirty = 0;
+    if (!gl_there(p, k->at, ((uintptr_t)(k->h - 1) * (uintptr_t)k->stride + (uintptr_t)k->w) * 4u)) return;       /* it gave that memory back */
     for (int32_t y = 0; y < k->h; y++)
         out(p, k->at + (uintptr_t)y * (uintptr_t)k->stride * 4u, k->px + (uintptr_t)y * (uintptr_t)k->w, (uintptr_t)k->w * 4u);
 }
@@ -374,24 +375,33 @@ static void g3_call(struct uproc *p, gate3_t *g, uint32_t nr, rd_t *r)
     }
 }
 
+/* The window's pixels may be others by now, or gone. 1: they are. */
+static int gl_moved(gate3_t *g)
+{
+    inst_t *m = me();
+    int moved = 0;
+    for (int i = 0; i < GLW_CTX; i++) {
+        int32_t w = 0, h = 0;
+        g3_t *k = &g->c[i];
+        if (!m->gl[i] || k->to != TO_WINDOW || (a_canvas(&w, &h) == k->px && w == k->w && h == k->h)) continue;
+        no_target(gl3d_table(), m->gl[i], k);
+        moved = 1;
+    }
+    return moved;
+}
+
 /* All that the app has written down. */
 static void gl_drain(struct uproc *p, gate3_t *g)
 {
     uint32_t n = 0, zero = 0;
-    g->t0 = boot_ms();
     if (!g->on) return;
+    g->t0 = boot_ms();
+    gl_moved(g);
     in(p, &n, GLSTATE_AT + __builtin_offsetof(glw_state_t, n), 4);
     if (!n) return;
     if (n > GLW_WORDS) user_bad(p, GLSTATE_AT);
     in(p, g->w, GLSTATE_AT + __builtin_offsetof(glw_state_t, w), n * 4u);
     out(p, GLSTATE_AT + __builtin_offsetof(glw_state_t, n), &zero, 4);
-    /* the window's pixels may be others by now, or gone */
-    inst_t *m = me();
-    for (int i = 0; i < GLW_CTX; i++) {
-        int32_t w = 0, h = 0;
-        g3_t *k = &g->c[i];
-        if (m->gl[i] && k->to == TO_WINDOW && (a_canvas(&w, &h) != k->px || w != k->w || h != k->h)) no_target(gl3d_table(), m->gl[i], k);
-    }
     for (uint32_t i = 0; i < n;) {
         uint32_t nr = g->w[i] & 0xFFFFu, k = g->w[i] >> 16;
         rd_t r = { p, (const glw_word_t *)(const void *)&g->w[i + 1], 0 };

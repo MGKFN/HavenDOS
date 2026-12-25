@@ -20,7 +20,7 @@ extern void glw_test_flush(void);
 #else
 #define S ((glw_state_t *)GLSTATE_AT)
 void hand_over(void);
-__asm__(".text\nhand_over:\n   mov $" GLFLUSH_NR ", %eax\n   int $0x80\n   ret\n");
+__asm__(".text\nhand_over:\n   mov $" GLW_SYS_ASM ", %eax\n   int $0x80\n   ret\n");
 void *memcpy(void *d, const void *s, size_t n)
 {
     void *r = d;

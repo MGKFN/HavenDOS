@@ -23,6 +23,22 @@
 #define HV_GL_NO_FUNCTIONS
 #include "../sdk/include/haven_gl.h"
 
+/* Where the two pieces lie in an app's memory: ring3/glapp.c itself, and
+   glw_state_t. In include/vmm.h's window, behind an app's own table
+   (include/userland.h). Makefile and Makefile.x64 link glapp.c for GLAPP_AT;
+   the kernel checks that they did. */
+#ifndef GL_HOSTED
+#ifdef __x86_64__
+#define GLAPP_AT   0x8004100000ull
+#define GLSTATE_AT 0x8004200000ull
+#else
+#define GLAPP_AT   0x44100000u
+#define GLSTATE_AT 0x44200000u
+#endif
+#endif
+#define GLW_SYS     0x200                        /* eax of the int 0x80 that hands over */
+#define GLW_SYS_ASM "0x200"
+
 #define GLW_CTX    4                             /* drawings of one app */
 #define GLW_WORDS  65536u                        /* 256 KB of calls */
 #define GLW_INLINE 16384u                        /* a blob up to here travels along */

@@ -235,14 +235,15 @@
 /* v0.9.20.3: an install on an empty disk starts with UEFI too; clicks no longer get lost; a live session has room for more than 64 files. */
 /* v0.9.20.4: ClassiCube, Bluetooth headphones, more Ethernet cards and more of Discord; Betas can stand beside Stable releases. */
 /* v0.9.21: Haven Office and apps. Beta first: Kyan, 24 Dec 2026: "make that beta channel ... and make 0.9.21 stable when I say so". */
-#define HAVENDOS_VER_BUILD  0
+/* v0.9.21.1: Settings in categories with a reset and Security, games that keep their scores, App Library apps in ring 3. */
+#define HAVENDOS_VER_BUILD  1
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.21"
+#define HAVENDOS_VER_NUM    "0.9.21.1"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

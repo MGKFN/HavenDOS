@@ -307,7 +307,7 @@ int set_user_admin(const char *name, int admin){
 #define ACCOUNTS_FILE ".accounts"
 
 /* .passwd, one line each:
-     since 0.9.22                          the version that made the file
+     since 0.9.21.1                        the version that made the file
      pw <rounds> <salt> <key> <tag> <name>
      bad <n> <name>                        wrong passwords in a row
    The tag is ph_tag() of the account's number in .accounts. If an older

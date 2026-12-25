@@ -2117,7 +2117,7 @@ void vga_wm_get(int slot, int *x, int *y, int *w, int *h)
 void vga_wm_rect(int slot, int *x, int *y, int *pw, int *ph){ vga_wm_get(slot, x, y, pw, ph); }
 int  vga_wm_mode_of(int slot){ return vga_wm_is_open(slot) ? wm_w[slot].mode : -1; }
 int  vga_wm_has_surface(int slot){ return vga_wm_is_open(slot) && wm_w[slot].surf != 0; }
-/* v0.9.22: the app draws it in pixels. A window of text has a surface too. */
+/* v0.9.21.1: the app draws it in pixels. A window of text has a surface too. */
 int  vga_wm_in_pixels(int slot){ return vga_wm_has_surface(slot) && wm_w[slot].own; }
 int vga_wm_is_open(int slot){ return slot > 0 && slot < WM_SLOTS && wm_w[slot].on; }
 int vga_wm_is_min(int slot) { return vga_wm_is_open(slot) && wm_w[slot].min; }

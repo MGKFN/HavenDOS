@@ -130,7 +130,7 @@ typedef struct {
     l2ch_t   avs, avm;
     uint8_t  av, av_label, av_rseid, av_mode, av_bitpool;
     uint8_t  hid_up, proto_sent;
-    uint8_t  leds;           /* v0.9.22: the lights this keyboard was told */
+    uint8_t  leds;           /* v0.9.21.1: the lights this keyboard was told */
     int      kslot;
     uint8_t  rx[1024];
     int      rxn, rxlen;
@@ -942,7 +942,7 @@ static void le_pj_failed(void)
     if (g_li == LI_DIRECT && !g_li_cancelling) { g_li_cancelling = 1; g_li_want_direct = 0; bt_hci_queue(OP_LE_CREATE_CANCEL, 0, 0); }
 }
 
-/* v0.9.22: the Caps Lock light of a Bluetooth keyboard: the boot protocol's
+/* v0.9.21.1: the Caps Lock light of a Bluetooth keyboard: the boot protocol's
    output report, one byte with Caps Lock in bit 1. Classic: DATA, output
    (A2) on the interrupt channel with report id 1. LE: the characteristic
    Boot Keyboard Output Report (2A32), written without an answer. */

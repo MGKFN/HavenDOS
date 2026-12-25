@@ -52,7 +52,7 @@ int vfs_write(const char *name, const char *d, uint32_t n)
 static uint8_t kbd_last[8]; static int kbd_reports, kbd_resets;
 static uint8_t mouse_last[4]; static int mouse_reports, mouse_attached;
 void hid_feed_keyboard(int slot, const uint8_t r[8]) { (void)slot; memcpy(kbd_last, r, 8); kbd_reports++; }
-static int g_caps; int kbd_caps(void) { return g_caps; }          /* v0.9.22 */
+static int g_caps; int kbd_caps(void) { return g_caps; }          /* v0.9.21.1 */
 void hid_feed_keyboard_reset(int slot) { (void)slot; kbd_resets++; }
 void hid_feed_mouse(const uint8_t *r, int len) { memset(mouse_last, 0, 4); memcpy(mouse_last, r, len > 4 ? 4 : len); mouse_reports++; }
 void hid_feed_mouse_attach(void) { mouse_attached = 1; }

@@ -151,7 +151,7 @@ static int find_id(const char *id)
 
 /* v0.9.15.1: in Settings > Appearance now, not in the menu (`open
    wallpapers` still opens the picker) */
-/* v0.9.22: the Trash is a folder in File Manager. The search finds it. */
+/* v0.9.21.1: the Trash is a folder in File Manager. The search finds it. */
 static int menu_hidden(int i){ return !strcmp(desktop_app_id(i), "trash"); }
 
 /* v0.9.20: a category with nothing in it is not listed (Hardware emptied

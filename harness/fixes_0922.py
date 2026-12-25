@@ -6,6 +6,7 @@
   banner   "Full screen -- F11 ..." goes away again: in a game that never
            waits (Pinball), and in a text app (the Terminal)
   trash    the Trash as a folder of File Manager
+  snap     the snap choices don't open under a pointer that didn't move
 
   python3 harness/fixes_0922.py [havendos.iso] [--only=caps,trash] [--port=N] [-i]
 
@@ -157,7 +158,20 @@ def trash():
     A.check("Empty Trash on the shortcut empties it", "HOLDS 0 FILES" in got["AFTER"], got)
 
 
-ALL = {"caps": caps, "banner": banner, "trash": trash}
+def snap():
+    img, vm = X.boot("snap")
+    with vm as q:
+        P.demo_desktop(q); d = O.Desk(q, "snap")
+        # File Manager opens with its maximise button under the pointer
+        d.move(952, 48); time.sleep(1); W9.open_app(q, "files", settle=4)
+        under = lambda n: Image.open(d.shot(n)).convert("RGB").crop((700, 140, 1050, 300)).tobytes()
+        rest = under("resting"); d.play([("move", 600, 450), "wait1"]); free = under("away")
+        A.check("no snap choices under a pointer that rests", rest == free)
+        d.play([("move", 952, 48), "wait1.5"])
+        A.check("... and they do open when it moves there and stays", under("moved") != free)
+
+
+ALL = {"caps": caps, "banner": banner, "trash": trash, "snap": snap}
 
 if __name__ == "__main__":
     os.makedirs(O.OUT, exist_ok=True); os.makedirs(O.SHOTS, exist_ok=True)

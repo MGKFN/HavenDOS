@@ -29,7 +29,7 @@ typedef enum {
 #define TOAST_ROW    (vga_rows()-3)
 #define TOAST_EXPIRE 250         /* ~2.5s at 100Hz */
 
-/* v0.9.22: one for each task, in its own console, with the row that was
+/* v0.9.21.1: one for each task, in its own console, with the row that was
    under it. There was one for all, taken away only by the shell's prompt and
    the desktop: in any other app the "Full screen -- F11 ..." row stayed until
    the app happened to draw there (Kyan, 25 Dec). Now the task it belongs to
@@ -97,7 +97,7 @@ static void toast_draw(void){
     vga_flush();
 }
 
-/* v0.9.22: the row as it was, cell by cell, where the toast is still what
+/* v0.9.21.1: the row as it was, cell by cell, where the toast is still what
    is there: what the app has drawn over it since stays. (It was blanked: a
    black stripe through whatever app it was in.) */
 static void toast_restore(void){

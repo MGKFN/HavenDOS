@@ -13,7 +13,7 @@ On QEMU's 1280x800 at 128x50:
   7. the command palette switches the theme and pins the file to the desktop
   8. dragging its tile onto the Trash puts the file in TRASH, and TRASH.CFG
      remembers where it was
-  9. the Trash (a folder of File Manager since v0.9.22) lists it; Enter asks,
+  9. the Trash (a folder of File Manager since v0.9.21.1) lists it; Enter asks,
      and "Put back" restores it to where it was
  10. `trash hello.py` from the Terminal does the same
 

@@ -117,7 +117,7 @@ static prect_t toast_box(int me)
 static void present(prect_t r)
 {
     int me = slot_here();
-    /* v0.9.22: its time is up, and whoever draws all the time must not go
+    /* v0.9.21.1: its time is up, and whoever draws all the time must not go
        on drawing it. All of it: r may be only a part of the pill. */
     if (g_toast[me].on && (int32_t)(get_ticks() - g_toast[me].until) >= 0) {
         g_toast[me].on = 0;
@@ -148,7 +148,7 @@ void pxui_present_rect(prect_t r){ present(r); }
 int pxui_toast(int kind, const char *s)
 {
     int me = slot_here(), a = px_canvas_active();
-    /* v0.9.22: not under a text app. Asking for its canvas makes a window one
+    /* v0.9.21.1: not under a text app. Asking for its canvas makes a window one
        of pixels for good: F11 in the Terminal left an empty window with
        "Full screen -- F11 ..." in it, and nothing to take that away. */
     if (!me || !(vga_wm_in_pixels(me) || (vga_wm_has_surface(me) && vga_stage_on()))) return 0;
@@ -185,7 +185,7 @@ void pxui_poll(pxui_in_t *in)
 {
     int sx, sy, x, y, w, h, s, part, me = slot_here();
     memset(in, 0, sizeof *in);
-    /* v0.9.22: here, not only in pxui_wait(). A game never waits, so nothing
+    /* v0.9.21.1: here, not only in pxui_wait(). A game never waits, so nothing
        took its "Full screen -- F11 ..." down again (Kyan, 25 Dec). */
     toast_over();
     if (g_p[me].wheel && (!task_ready || !task_ready() || !task_front || task_front() == task_current())) { extern int mouse_get_wheel(void); in->wheel = mouse_get_wheel(); }

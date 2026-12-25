@@ -94,7 +94,7 @@ static int qh, qt;
 static uint8_t sim_cfg = 0x45;
 static int expect_cfg_data;          /* a 0x60 command is awaiting data */
 static int expect_mouse_cmd;
-/* v0.9.22: the lights. 0xED, then a byte; each is answered with 0xFA, or
+/* v0.9.21.1: the lights. 0xED, then a byte; each is answered with 0xFA, or
    not at all (sim_led_mute), or the first ones with 0xFE (sim_led_resend) */
 static int expect_leds, sim_leds = -1, sim_led_cmds, sim_led_mute, sim_led_resend;
 static int sim_mouse_present;   /* 0 is the HP: the aux port never answers */
@@ -652,9 +652,9 @@ int main(void)
         sim_ticks += 1;
     }
 
-    /* ── v0.9.22: CAPS LOCK AND ITS LIGHT (Kyan, 25 Dec: "the light on
+    /* ── v0.9.21.1: CAPS LOCK AND ITS LIGHT (Kyan, 25 Dec: "the light on
        capslock doesn't light when caps lock") ─────────────────────── */
-    head("v0.9.22: Caps Lock, and the light on the key");
+    head("v0.9.21.1: Caps Lock, and the light on the key");
     {
         int c, n;
         /* io_wait(): two looks at an idle keyboard are not one after the other */

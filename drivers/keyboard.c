@@ -22,7 +22,7 @@ static int  shift=0, shift_l=0, shift_r=0, ctrl=0, caps=0, e0=0;
    apart for the same reason the shifts are; USB reports its own in the
    modifier byte (keyboard_usb_mods()). */
 static int  alt_l=0, alt_r=0, alt_usb=0;
-/* v0.9.22: Caps Lock is ONE state for every keyboard (PS/2 here, USB and
+/* v0.9.21.1: Caps Lock is ONE state for every keyboard (PS/2 here, USB and
    Bluetooth through kbd_caps_press()), and the light on each follows it.
    Nothing ever switched the light until now, and on USB and Bluetooth the
    key did nothing at all. caps_held: PS/2 repeats a held key, which must
@@ -305,7 +305,7 @@ static uint8_t kbc_recv(void){
     return inb(0x60);
 }
 
-/* ── v0.9.22: THE CAPS LOCK LIGHT ─────────────────────────────────────
+/* ── v0.9.21.1: THE CAPS LOCK LIGHT ─────────────────────────────────────
    The keyboard does not switch it: the system does, with the command 0xED
    and a second byte (bit 0 Scroll, 1 Num, 2 Caps). The keyboard answers
    each of the two with 0xFA, or 0xFE for "again". The answers arrive
@@ -355,7 +355,7 @@ static int led_answer(uint8_t b){
 static void kbd_irq(void); /* forward declaration */
 void keyboard_init(void){
     /* Reset all modifier state */
-    /* v0.9.22: not Caps Lock -- closing the old editor comes through here,
+    /* v0.9.21.1: not Caps Lock -- closing the old editor comes through here,
        and it is not a key that is held */
     shift=0; shift_l=0; shift_r=0; ctrl=0; caps_held=0; e0=0; alt_l=0; alt_r=0;
     led_forget();
@@ -458,7 +458,7 @@ static void kbc_drain(int from_irq){
         if(kbd_diag)
             klog(KLOG_INFO, "kbd: %2x from %s", (uint32_t)sc,
                  from_irq ? "irq" : "poll");
-        if(!(status&0x20)&&led_answer(sc)) ;      /* v0.9.22 */
+        if(!(status&0x20)&&led_answer(sc)) ;      /* v0.9.21.1 */
         else if((status&0x20)||mouse_takes(sc)){ mouse_feed(sc); }
         else process_sc(sc);
         if(--guard <= 0) break;
@@ -623,7 +623,7 @@ int keyboard_take_ctrl_c(void){
 static int kbd_getchar_raw(void){
     kernel_poll();
     kbd_poll();
-    /* v0.9.22: Caps Lock pressed on a USB keyboard, or a light that was
+    /* v0.9.21.1: Caps Lock pressed on a USB keyboard, or a light that was
        never answered. Two compares when there is nothing to do. */
     { uint32_t fl = kpoll_irq_save(); led_kick(); kpoll_irq_restore(fl); }
     usb_hid_poll();   /* USB keyboards and mice, same queues */

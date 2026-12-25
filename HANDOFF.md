@@ -7,7 +7,7 @@ chat, with the bundle zip, to pick up where this left off.
 
 It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 
-## For the version after v0.9.21: Caps Lock light, toasts, Trash (25 Dec 2026)
+## v0.9.21.1: Caps Lock light, toasts, Trash (25 Dec 2026)
 
 - **Caps Lock**: one state for every keyboard (drivers/keyboard.c). The light
   goes out by 0xED on PS/2 (a small state machine; the answers 0xFA/0xFE come
@@ -26,7 +26,8 @@ It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
   TRASH.CFG. app_trash is still in the app list, so shortcuts and search
   work: desktop_run_app() turns it into File Manager.
 - A minimised app comes back when it is opened from the desktop or Start.
-- harness/fixes_0922.py (caps, banner, trash). NOT on a real machine: the
+- The snap choices need the pointer to move onto the maximise button.
+- harness/fixes_0922.py (caps, banner, trash, snap). NOT on a real machine: the
   HP's light, a real USB or Bluetooth keyboard.
 
 ## v0.9.21, Haven Office and apps (Beta 24 Dec, Stable 25 Dec 2026)

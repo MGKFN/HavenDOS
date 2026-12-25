@@ -1,4 +1,4 @@
-/* include/trash.h -- v0.9.13: the Trash (shell/trash.c). v0.9.22: a folder in
+/* include/trash.h -- v0.9.13: the Trash (shell/trash.c). v0.9.21.1: a folder in
    File Manager, not an app */
 #ifndef TRASH_H
 #define TRASH_H

@@ -7,7 +7,7 @@
 
        <name in TRASH>\t<the path it had>\n
 
-   v0.9.22: the Trash was an app with a window of its own; it is a folder in
+   v0.9.21.1: the Trash was an app with a window of its own; it is a folder in
    File Manager now (Kyan, 25 Dec: "Trash should not be app should be a
    folder on file manager"), and this file only what is under it. Restore
    puts a file back; deleting for good is asked about there, because it

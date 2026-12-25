@@ -286,7 +286,7 @@ static appreg_t appreg[]={
        System beside Updates: Apps holds 18, the most a category shows
        without scrolling (tests/test_menugeom.c). */
     {"applib",    "App Library",      "Lb", app_applib,         CAT_SYSTEM, 1},
-    /* v0.9.13: deleted files wait here (shell/trash.c). v0.9.22: not an app:
+    /* v0.9.13: deleted files wait here (shell/trash.c). v0.9.21.1: not an app:
        a folder in File Manager. The row is what its shortcuts and the search
        find it by; opening it opens the folder (desktop_run_app), and the
        Start menu's lists leave it out. */
@@ -877,7 +877,7 @@ static const char *deskf_icon(int k){
     return "_file";
 }
 static char g_fm_start[FM_PATH];
-static int  g_fm_empty;                     /* v0.9.22: "Empty Trash..." on the shortcut: ask at once */
+static int  g_fm_empty;                     /* v0.9.21.1: "Empty Trash..." on the shortcut: ask at once */
 static void deskf_open(int k){
     if(k<0||k>=deskf_n) return;
     if(!vfs_exists(deskf[k])){
@@ -3329,7 +3329,7 @@ static void fx_up(void){
     if(l > 0) l--;
     fm_cwd[l] = 0;
 }
-/* v0.9.22: THE TRASH, a folder like the others except for what can be done
+/* v0.9.21.1: THE TRASH, a folder like the others except for what can be done
    with a file in it: put it back, or delete it for good. (It was an app.)
    Row k is file fm_count - 1 - k of shell/trash.c: the last one thrown away
    is on top. 1 if the folder changed. */
@@ -3817,7 +3817,7 @@ static int app_files_px(void){
     pxui_watch_jobs(1);
     uint32_t zruns = bg_runs(BG_FILES), tseq = trash_seq();
     for(;;){
-        /* v0.9.22: opened once more, for a folder: a shortcut on the desktop,
+        /* v0.9.21.1: opened once more, for a folder: a shortcut on the desktop,
            Start's search, the Trash. This window was already open and stayed
            in the folder it was in. */
         if(g_fm_start[0] && !g_zip_open[0]){ strcpy(fm_cwd, g_fm_start); g_fm_start[0] = 0; keep[0] = 0; sel = 0; top = 0; reload = 1; }
@@ -3993,7 +3993,7 @@ static int app_files_px(void){
         if(go_up || ((key == '\b' || (key == KEY_LEFT && (mods & KMOD_ALT))) && fm_cwd[0])){
             fx_up(); sel = 0; top = 0; reload = 1; memset(&in, 0, sizeof in); continue;
         }
-        if(tr){                                    /* v0.9.22 */
+        if(tr){                                    /* v0.9.21.1 */
             if(menu_at >= 0){
                 static const char *const it[] = { "Put back", "Delete for good", "Empty Trash" };
                 memset(&in, 0, sizeof in);
@@ -5485,7 +5485,7 @@ static void desktop_run_app(void (*fn)(void), const char *name, int fits)
        "Power is still an app why?". On the desktop they are part of it:
        the bell's flyout, and the power menu, with no window of their own. */
     if(vga_wm_on() && fn == notif_center){ extern void clock_flyout_run(void); clock_flyout_run(); return; }
-    /* v0.9.22: the Trash is a folder in File Manager. In the Classic look,
+    /* v0.9.21.1: the Trash is a folder in File Manager. In the Classic look,
        whose File Manager is text, app_trash() draws the same folder. */
     if(fn == app_trash && !boot_is_classic()){ strcpy(g_fm_start, "TRASH"); fn = app_filemanager; name = "File Manager"; fits = 0; }
     if(vga_wm_on() && fn == app_power){ extern void startmenu_power_menu(void); startmenu_power_menu(); return; }
@@ -5497,7 +5497,7 @@ static void desktop_run_app(void (*fn)(void), const char *name, int fits)
                 hcode_become_code(); slot_fn[open] = app_hcode;
             }
             { extern void pxui_wake(int s); pxui_wake(open); }
-            /* v0.9.22: a minimised window stayed on the taskbar when its
+            /* v0.9.21.1: a minimised window stayed on the taskbar when its
                app was opened from the desktop or the Start menu */
             if(vga_wm_on() && vga_wm_is_min(open)) vga_wm_minimize(open, 0);
             if(open != task_current()){

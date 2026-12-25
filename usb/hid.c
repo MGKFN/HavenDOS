@@ -53,7 +53,7 @@
 
 extern void keyboard_inject(int c);
 extern void keyboard_usb_mods(uint8_t mods);   /* v0.9.6: Alt, for Alt+Tab */
-extern int  kbd_caps(void);                    /* v0.9.22: Caps Lock, one for all keyboards */
+extern int  kbd_caps(void);                    /* v0.9.21.1: Caps Lock, one for all keyboards */
 extern void kbd_caps_press(void);
 extern void mouse_feed(uint8_t data);
 extern void mouse_wheel_add(int notches);
@@ -83,7 +83,7 @@ typedef struct {
     uint8_t  proto;     /* HID_PROTO_*                                */
     uint8_t  last[8];   /* the previous keyboard report               */
     uint8_t  rp;        /* v0.9.7: a mouse in REPORT protocol, g_rd[] */
-    uint8_t  leds;      /* v0.9.22: the lights this keyboard was told     */
+    uint8_t  leds;      /* v0.9.21.1: the lights this keyboard was told     */
 } hid_t;
 
 static hid_t g_hid[HID_MAX];
@@ -108,7 +108,7 @@ static int usage_to_key(uint8_t u, uint8_t mods)
 {
     int shift = (mods & 0x22) ? 1 : 0;      /* either shift          */
     int ctrl  = (mods & 0x11) ? 1 : 0;      /* either control        */
-    if (u <= 0x1D && kbd_caps()) shift = !shift;     /* v0.9.22: a..z  */
+    if (u <= 0x1D && kbd_caps()) shift = !shift;     /* v0.9.21.1: a..z  */
 
     if (u >= 0x04 && u <= 0x38) {
         char c = shift ? K_UPPER[u] : K_LOWER[u];
@@ -223,7 +223,7 @@ static void keyboard_report(hid_t *h, const uint8_t *r)
             keyboard_inject(KEY_FULLSCREEN);
             continue;
         }
-        if (u == 0x39) { kbd_caps_press(); continue; }     /* v0.9.22: Caps Lock */
+        if (u == 0x39) { kbd_caps_press(); continue; }     /* v0.9.21.1: Caps Lock */
         if (r[0] & MOD_GUI) {                  /* Windows + a key */
             gui_used = 1;
             if (u == 0x0F) keyboard_inject(KEY_LOCK);   /* L */
@@ -547,7 +547,7 @@ void usb_hid_poll(void)
     }
     xhci_gate_report(found && !asked);
 
-    /* v0.9.22: the Caps Lock light. A USB keyboard does not switch its own:
+    /* v0.9.21.1: the Caps Lock light. A USB keyboard does not switch its own:
        it is told, with one byte (bit 1 is Caps Lock here; PS/2 has it in
        bit 2). Sent when it changes, once: a receiver that refuses it, or
        doesn't answer, is not asked again until the next change. */

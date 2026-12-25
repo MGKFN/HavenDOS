@@ -65,7 +65,7 @@ void mouse_usb_attach(void){ g_mouse_attach++; }
 void mouse_usb_forget_all(void){ g_mouse_attach = 0; }
 void mouse_note_typing(void){}
 void kbd_raw_put(int code, int down){ (void)code; (void)down; }   /* v0.9.20 */
-static int g_caps;                                               /* v0.9.22 */
+static int g_caps;                                               /* v0.9.21.1 */
 int  kbd_caps(void){ return g_caps; }
 void kbd_caps_press(void){ g_caps = !g_caps; }
 static int g_led_if = -1, g_led_val = -1, g_led_len, g_nled;
@@ -140,7 +140,7 @@ typedef struct {
     const uint8_t *cfg; int len;
     uint16_t vid, pid;
     int refuse_proto_if;          /* SET_PROTOCOL stalls on this, or -1 */
-    int refuse_leds;              /* v0.9.22: SET_REPORT stalls */
+    int refuse_leds;              /* v0.9.21.1: SET_REPORT stalls */
     uint8_t rep[8][8]; int replen[8];   /* a report waiting, per EP n */
     const uint8_t *rdesc; int rdesc_len;  /* v0.9.7: its report descriptor */
 } dev_sim_t;
@@ -450,7 +450,7 @@ int main(void)
            g_nkeys > 3 ? g_keys[3] : -1);
     }
 
-    head("v0.9.22: Caps Lock, and its light, on USB");
+    head("v0.9.21.1: Caps Lock, and its light, on USB");
     {
         static const uint8_t CAPS[8]    = { 0, 0, 0x39, 0, 0, 0, 0, 0 };
         static const uint8_t SHIFT_A[8] = { 2, 0, 0x04, 0, 0, 0, 0, 0 };

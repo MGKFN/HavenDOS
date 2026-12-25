@@ -11,6 +11,8 @@
  *                 moved, 200 lines scrolled, glyphs. The same on two
  *                 machines or two versions is a comparison.
  *
+ *   perf cores    how many processor cores draw, and a test of them.
+ *
  * Time is the processor's own counter (rdtsc), calibrated against the
  * 100 Hz timer the first time it is needed (a tenth of a second).
  */
@@ -18,6 +20,7 @@
 #include "../include/wm.h"
 #include "../include/pit.h"
 #include "../include/string.h"
+#include "../include/smp.h"
 
 extern void vga_wm_stats(uint32_t *calls, uint64_t *cyc, uint64_t *worst, uint32_t *glyphs,
                          uint32_t *px, uint32_t *scrolls, int reset);
@@ -75,6 +78,7 @@ static void report(const char *what)
     vga_printf("  scrolls moved  %u (a line scrolled by moving pixels)\n", scrolls);
 }
 
+static void say(const char *s) { vga_puts(s); vga_putchar('\n'); }
 static void bench(void)
 {
     int s = task_current(), x, y, w, h;
@@ -87,6 +91,13 @@ static void bench(void)
     t = rdtsc();
     for (int i = 0; i < 5; i++) vga_wm_repaint_all();
     vga_puts("  whole screen drawn      "); put_ms((rdtsc() - t) / 5u); vga_puts(" each\n");
+    /* a game's picture: this window, all of it, onto the screen */
+    if (vga_wm_is_open(s) && vga_wm_has_surface(s)) {
+        vga_wm_get(s, &x, &y, &w, &h);
+        t = rdtsc();
+        for (int i = 0; i < 20; i++) vga_wm_present(0, 0, sw, sh);
+        vga_puts("  this window shown       "); put_ms((rdtsc() - t) / 20u); vga_puts(" each\n");
+    }
     /* 2. this window moved 100 px and back, ten times */
     if (vga_wm_is_open(s)) {
         vga_wm_get(s, &x, &y, &w, &h);
@@ -129,6 +140,7 @@ void cmd_perf(const char *arg)
 {
     if (!vga_wm_on()) { vga_puts("perf measures the desktop's drawing: run it in the Terminal on the desktop.\n"); return; }
     if (arg && !strcmp(arg, "bench")) { bench(); return; }
+    if (arg && !strcmp(arg, "cores")) { smp_describe(say); return; }
     report("Drawing since the last `perf`:");
-    vga_puts("Use the desktop for a while, then type `perf` again. `perf bench` times a fixed set.\n");
+    vga_puts("Use the desktop for a while, then type `perf` again. `perf bench` times a fixed set, `perf cores` tests the processor's cores.\n");
 }

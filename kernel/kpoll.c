@@ -24,7 +24,9 @@ static int            g_ncli;
 
 /* v0.9.18.4: what each task costs. kernel/pit.c gives the real clock;
    this weak one (always 0) is what the native tests link against. */
+#ifndef KPOLL_TEST_CLOCK                /* tests/test_kpoll.c has its own */
 __attribute__((weak)) uint32_t kpoll_clock_us(void){ return 0; }
+#endif
 static int            g_ready;
 static int            g_on = 1;
 static int            g_in_poll;
@@ -175,8 +177,16 @@ int kernel_poll(void)
    different names rather than a flag: a flag is something a caller
    gets wrong, a name is something a grep can refuse. */
 extern void     sleep_ms(uint32_t ms);
-extern uint32_t get_ticks(void);
 extern int      bg_any(void) __attribute__((weak));   /* include/bgjob.h */
+
+/* A turn for everybody else, and no rest: for an app that is busy with one
+   picture after the other. */
+void kpoll_turn(void)
+{
+    kernel_poll();
+    if(g_idle_hook) g_idle_hook();
+    if(g_yield) g_yield();
+}
 
 void kpoll_sleep_ms(uint32_t ms)
 {
@@ -185,9 +195,10 @@ void kpoll_sleep_ms(uint32_t ms)
        than one long sleep and a poll at the end: a 4-second DHCP wait
        that polls once at its end has not polled during the only four
        seconds that mattered. */
-    uint32_t start = get_ticks();
-    uint32_t want  = ms / 10u;          /* get_ticks() counts 10 ms units */
-    if(want == 0) want = 1;
+    /* Counted in microseconds. It was in ticks of 10 ms, and an app that
+       asked for 1 ms at the end of its frame got up to 10: a game that
+       needed 12 ms for a picture showed 45 a second instead of 80. */
+    uint32_t start = kpoll_clock_us(), want = ms < 2000000u ? ms * 1000u : 2000000000u;
     for(;;){
         kernel_poll();
         /* v0.9.18: sleep asked for (lid, power key) is entered from an idle
@@ -199,10 +210,12 @@ void kpoll_sleep_ms(uint32_t ms)
            Music Player -- waits here, and that is what keeps it from
            holding the app in front up for a whole frame. */
         if(g_yield) g_yield();
-        if((get_ticks() - start) >= want) return;
+        uint32_t gone = kpoll_clock_us() - start;
+        if(gone >= want) return;
+        uint32_t left = (want - gone + 999u) / 1000u;
         /* v0.9.20.2: with a background job going, a short rest: the job's
            next step (a packet to take in) is due in a millisecond or two */
-        sleep_ms(bg_any && bg_any() ? 1 : 10);
+        sleep_ms(bg_any && bg_any() ? 1 : left < 10u ? left : 10u);
     }
 }
 

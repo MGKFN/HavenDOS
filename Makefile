@@ -920,7 +920,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tkp tests/test_kpoll.c && \
-	  python3 tools/run_suite.py --name test_kpoll --min 186 -- /tmp/hd_tkp
+	  python3 tools/run_suite.py --name test_kpoll --min 187 -- /tmp/hd_tkp
 	@echo "── test_task ──────────────────────────────"
 	@echo "  cooperative tasks, switched for real on real stacks"
 	@# v0.9.6. Built -m32 so kernel/task.c's switch -- eight instructions,
@@ -1009,8 +1009,8 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "── test_gl ────────────────────────────────"
 	@echo "  the built-in 3D (kernel/gl.c) and the SDK's side of it, 32 and 64-bit"
 	@for m in 32 64; do $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -ffreestanding -DGL_HOSTED -Isdk/include -c -o /tmp/hd_glk$$m.o kernel/gl.c && \
-	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -o /tmp/hd_gl$$m tests/test_gl.c sdk/lib/gl.c sdk/lib/glu.c /tmp/hd_glk$$m.o -lm && \
-	  python3 tools/run_suite.py --name test_gl$$m --min 52 -- /tmp/hd_gl$$m || exit 1; done
+	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -o /tmp/hd_gl$$m tests/test_gl.c sdk/lib/gl.c sdk/lib/glu.c /tmp/hd_glk$$m.o -lm -lpthread && \
+	  python3 tools/run_suite.py --name test_gl$$m --min 157 -- /tmp/hd_gl$$m || exit 1; done
 	@echo "── test_chess, test_pinball ───────────────"
 	@echo "  the rules of apps/chess, and apps/pinball's table played 60 times"
 	@$(TESTCC) -O2 -Wall -o /tmp/hd_tchess tests/test_chess.c apps/chess/src/engine.c && \

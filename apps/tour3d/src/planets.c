@@ -82,6 +82,7 @@ static void draw(const tick_t *k)
     yaw += k->dx * 0.3f + (float)k->side * 60 * k->dt + (k->dx || k->side ? 0 : k->dt * 2);
     pitch = clampf(pitch + k->dy * 0.3f, -85, 85);
     away = clampf(away - (float)k->wheel * 1.2f - (float)k->fwd * 10 * k->dt, 5, 45);
+    if (k->show) { yaw = 20 + k->t * 15; pitch = 18; away = 17 - k->t; }
     lens(48, k->aspect, 0.5f, 140);
     glClearColor(0.012f, 0.016f, 0.04f, 1); glClear(GL_COLOR_BUFFER_BIT);
     glEnable(GL_DEPTH_TEST);

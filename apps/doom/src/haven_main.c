@@ -5,7 +5,8 @@
  * id Software's DOOM. GPL 2 or later, like the rest: see LICENSE.
  *
  * Changed in the engine itself, marked HAVENDOS there: i_sound.c (does not
- * ask for SDL) and i_system.c (errors in a dialog). */
+ * ask for SDL), i_system.c (errors in a dialog) and g_game.c (what comes
+ * after a timed demo). */
 #include <haven.h>
 #include <stdlib.h>
 #include <string.h>
@@ -13,6 +14,7 @@
 #include "doomkeys.h"
 #include "doomtype.h"
 #include "d_event.h"
+#include "doomstat.h"
 
 HV_STACK(1024 * 1024);
 
@@ -24,6 +26,40 @@ static hv_input g_in;
 static int      g_down;
 
 void haven_error(const char *msg) { hv_message("DOOM stopped", msg); }
+
+/* ── the benchmark: B on the title. The first minute of DOOM's own first demo
+   (id's -timedemo), one picture for every step of the game, so every PC draws
+   the same 2100 pictures and only the time they take is different. ── */
+#define BENCH_PICTURES 2100
+static enum { B_OFF, B_RUN, B_DONE, B_STOP } g_bench;
+static hv_bench g_b;
+extern boolean timingdemo;
+void G_TimeDemo(char *name);
+boolean G_CheckDemoStatus(void);
+void D_StartTitle(void);
+
+void haven_bench_done(void) { if (g_bench == B_RUN) g_bench = B_DONE; }      /* g_game.c: the demo is over */
+static int on_title(void) { return !usergame && !menuactive && g_bench == B_OFF; }
+static void bench_step(void)
+{
+    static int n;
+    if (g_bench == B_RUN) {
+        /* the first pictures load the level and melt the title away */
+        if (++n == 3) hv_bench_part(&g_b, "Demo 1");
+        hv_bench_frame(&g_b);
+        if (n < BENCH_PICTURES + 3) return;
+    }
+    n = 0;
+    if (timingdemo) { int stop = g_bench == B_STOP; G_CheckDemoStatus(); if (stop) g_bench = B_STOP; }
+    if (g_bench == B_STOP) hv_bench_stop(&g_b);
+    else {
+        int r = hv_bench_result(&g_b, "DOOM");
+        if (r < 0) exit(0);
+        if (r) { hv_bench_begin(&g_b); G_TimeDemo("demo1"); g_bench = B_RUN; return; }
+    }
+    g_bench = B_OFF;
+    D_StartTitle();
+}
 
 void DG_Init(void) { }
 void DG_SetWindowTitle(const char *title) { (void)title; }
@@ -60,7 +96,12 @@ void DG_DrawFrame(void)
         for (int x = 0; x < dw; x++) d[x] = pal[s[xs[x]]];
         last = sy;
     }
+    if (on_title()) {
+        hv_round(x0 + dw - 134, y0 + dh - 40, 122, 28, 8, 0x181818);
+        hv_text_center(x0 + dw - 134, y0 + dh - 35, 122, "B  Benchmark", 14, 0, 0xd8d8d8, 0x181818);
+    }
     hv_sys->present();
+    if (g_bench != B_OFF) return;
 
     /* the mouse turns; up and down do nothing, as people expect today */
     hv_mouse_motion(&mx, &my);
@@ -82,7 +123,6 @@ int DG_GetKey(int *pressed, unsigned char *key)
     static const char plain[] = "\0\0331234567890-=\177\tqwertyuiop[]\r\0asdfghjkl;'`\0\\zxcvbnm,./";
     static unsigned char also;                       /* a second meaning, still to send */
     static int also_down;
-    extern boolean menuactive;
     int code, down;
     if (also) { *key = also; *pressed = also_down; also = 0; return 1; }
     while (hv_key_event(&code, &down)) {
@@ -107,6 +147,8 @@ int DG_GetKey(int *pressed, unsigned char *key)
             else if (code < (int)sizeof plain - 1) k = (unsigned char)plain[code];
         }
         if (!k) continue;
+        if (g_bench != B_OFF) { if (down && k == 27 && g_bench == B_RUN && demoplayback) g_bench = B_STOP; continue; }
+        if (down && k == 'b' && on_title()) { hv_bench_begin(&g_b); G_TimeDemo("demo1"); g_bench = B_RUN; continue; }
         /* WASD walk, and stay letters too: for the menu, and for cheats */
         if (!menuactive || !down) {
             also = k == 'w' ? KEY_UPARROW : k == 's' ? KEY_DOWNARROW : k == 'a' ? KEY_STRAFE_L : k == 'd' ? KEY_STRAFE_R : 0;
@@ -122,5 +164,5 @@ int main(void)
 {
     static char *args[] = { "doom", "-iwad", "doom1.wad", 0 };
     doomgeneric_Create(3, args);
-    for (;;) doomgeneric_Tick();
+    for (;;) { doomgeneric_Tick(); if (g_bench != B_OFF) bench_step(); }
 }

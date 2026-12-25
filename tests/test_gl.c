@@ -3,7 +3,7 @@
 
      test_gl            the checks
      test_gl DIR        also keeps the pictures, for tools/gl_compare.py
-     test_gl --speed    how fast
+     test_gl --speed N  how fast, with N cores
 
    The kernel's memory is malloc here, and counted: a context that is
    thrown away must give back all of it. */
@@ -12,6 +12,7 @@
 #include "gl_scenes.inc"
 #include <haven.h>
 #include <haven_gl.h>
+#include "smp_host.inc"
 
 static long blocks, pages;
 void *kmalloc(size_t n) { blocks++; void *p = malloc(n + 16); memset(p, 0xA5, n + 16); return p; }
@@ -20,6 +21,7 @@ void *pmm_alloc_contig(uint32_t n) { pages += n; void *p = malloc((size_t)n * 40
 void pmm_free_contig(void *p, uint32_t n) { pages -= n; free(p); }
 
 extern const haven_gl_t *gl3d_table(void);
+extern hv_glctx *hv_gl_here(void);
 static uint32_t g_px[1920 * 1080 + 64];
 static int cw = W, ch = H;
 static uint32_t *t_canvas(int32_t *w, int32_t *h) { if (w) *w = cw; if (h) *h = ch; return g_px; }
@@ -29,7 +31,7 @@ const haven_abi_t *hv_sys = &abi;
 
 static int bad, done;
 static void ok(int c, const char *what) { done++; if (!c) { bad++; printf("  FAIL %s\n", what); } }
-static uint32_t at(int x, int y) { return g_px[y * cw + x]; }           /* from the top */
+static uint32_t at(int x, int y) { glFinish(); return g_px[y * cw + x]; }           /* from the top */
 static double now(void) { struct timespec t; clock_gettime(CLOCK_MONOTONIC, &t); return (double)t.tv_sec + (double)t.tv_nsec * 1e-9; }
 
 static void pixels2d(void) { glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, W, H, 0, -1, 1); glMatrixMode(GL_MODELVIEW); glLoadIdentity(); }
@@ -54,6 +56,7 @@ static void t_seams(void)
         P(j, i); P(j, i + 1); P(j + 1, i + 1); P(j, i); P(j + 1, i + 1); P(j + 1, i);
     }
     glEnd();
+    glFinish();
     int none = 0, twice = 0;
     for (int i = 0; i < W * H; i++) { if (!g_px[i]) none++; if (g_px[i] > 0x010101) twice++; }
     ok(!none && !twice, "neighbours share a side without a gap or an overlap");
@@ -100,12 +103,12 @@ static void t_exact(void)
     /* the rows and columns a shape covers */
     glClear(GL_COLOR_BUFFER_BIT); glColor3f(1, 1, 1); glRecti(10, 20, 30, 25);
     int n = 0;
-    for (int i = 0; i < W * H; i++) n += g_px[i] == 0xFFFFFF;
+    glFinish(); for (int i = 0; i < W * H; i++) n += g_px[i] == 0xFFFFFF;
     ok(n == 100 && at(10, 20) == 0xFFFFFF && at(29, 24) == 0xFFFFFF && at(30, 24) != 0xFFFFFF && at(9, 20) != 0xFFFFFF, "a rectangle covers its pixels and no more");
     glClear(GL_COLOR_BUFFER_BIT); glLineWidth(1);
     glBegin(GL_LINES); glVertex2f(10.5f, 10.5f); glVertex2f(110.5f, 60.5f); glEnd();
     n = 0;
-    for (int i = 0; i < W * H; i++) n += g_px[i] == 0xFFFFFF;
+    glFinish(); for (int i = 0; i < W * H; i++) n += g_px[i] == 0xFFFFFF;
     ok(n == 100, "a line has one pixel for each step");
 }
 static void t_rest(void)
@@ -204,11 +207,12 @@ static void speed(void)
             glTexCoord2f(3, 3); glVertex3f(8, 8, -8); glTexCoord2f(0, 3); glVertex3f(-8, 8, -8); glEnd();
             r++;
         }
+        glFinish();
         printf("  %-20s %6.2f ns a pixel, %5.0f full 1280x720 pictures a second\n", n[k], (now() - a) / r / (cw * ch) * 1e9, r / (now() - a));
     }
     glDisable(GL_BLEND); glDisable(GL_TEXTURE_2D);
     double a = now(); int r = 0;
-    while (now() - a < 0.4) glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT), r++;
+    while (now() - a < 0.4) glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT), glFinish(), r++;
     printf("  clear                %6.2f ms\n", (now() - a) / r * 1e3);
     static float v[101 * 101 * 6]; static unsigned short ix[60000]; int n = 0;
     for (int j = 0; j <= 100; j++) for (int i = 0; i <= 100; i++) { float *p = v + (j * 101 + i) * 6; p[0] = (float)i / 50 - 1; p[1] = (float)j / 50 - 1; p[2] = -1.5f; p[3] = p[4] = 0; p[5] = 1; }
@@ -218,6 +222,7 @@ static void speed(void)
         if (k) { glEnable(GL_LIGHTING); glEnable(GL_LIGHT0); }
         a = now(); r = 0;
         while (now() - a < 0.4) glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, ix), r++;
+        glFinish();
         printf("  small triangles%s %5.2f million a second\n", k ? ", lit" : "     ", (double)r * n / 3 / (now() - a) / 1e6);
     }
 }
@@ -275,6 +280,7 @@ static void t_quick(void)
             if (m == 5 && !way) glDrawElements(GL_TRIANGLES, ni, GL_UNSIGNED_SHORT, ix);       /* the rest: nothing, and no crash */
             glDisable(GL_CULL_FACE); glDisable(GL_FOG); glDisable(GL_POLYGON_OFFSET_FILL);
             glMatrixMode(GL_TEXTURE); glLoadIdentity(); glMatrixMode(GL_MODELVIEW);
+            glFinish();
             if (!way) memcpy(keep, g_px, sizeof keep);
         }
         int differ = 0, drawn = 0;
@@ -292,10 +298,11 @@ int main(int argc, char **argv)
     for (int i = 0; i < 64; i++) g_px[1920 * 1080 + i] = 0x5A5A5A5A;
     long b0 = blocks, p0 = pages;
     ok(hv_gl_begin(), "a context");
-    if (argc > 1 && !strcmp(argv[1], "--speed")) { speed(); return 0; }
+    if (argc > 1 && !strcmp(argv[1], "--speed")) { if (argc > 2) t_cores = atoi(argv[2]); speed(); return 0; }
+    static uint32_t one[NSCENES][W * H];
     textures();
     for (int i = 0; i < NSCENES; i++) {
-        scene(i);
+        scene(i); glFinish();
         GLenum e = glGetError();
         char s[80]; snprintf(s, sizeof s, "scene %s without an error (%x)", scenes[i].name, e); ok(!e, s);
         int n = 0;
@@ -310,6 +317,21 @@ int main(int argc, char **argv)
         }
     }
     t_seams(); t_exact(); t_rest(); t_quick();
+    /* The same again, once more with one core and then with four
+       (kernel/smp.c), each shape wanted at once and only at the end: to the
+       bit the same pictures. */
+    for (int way = 0; way < 3; way++) {
+        static const char *const how[] = { "one core", "four cores", "four cores, at the end" };
+        t_cores = way ? 4 : 1;
+        gl3d_table()->late(hv_gl_here(), way == 2);
+        for (int i = 0; i < NSCENES; i++) {
+            scene(i); if (way == 2) glFinish();
+            if (!way) { memcpy(one[i], g_px, sizeof one[i]); continue; }
+            int d = 0; for (int k = 0; k < W * H; k++) d += one[i][k] != g_px[k];
+            char s[96]; snprintf(s, sizeof s, "scene %s with %s (%d differ)", scenes[i].name, how[way], d); ok(!d, s);
+        }
+        t_seams(); t_exact(); t_rest(); t_quick();
+    }
     ok(blocks > b0 && pages > p0, "memory was used");
     const haven_gl_t *G = gl3d_table();
     hv_glctx *c = G->create();

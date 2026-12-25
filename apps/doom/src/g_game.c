@@ -2251,19 +2251,20 @@ boolean G_CheckDemoStatus (void)
 	 
     if (timingdemo) 
     { 
-        float fps;
-        int realtics;
-
+        extern void haven_bench_done(void);
 	endtime = I_GetTime (); 
-        realtics = endtime - starttime;
-        fps = ((float) gametic * TICRATE) / realtics;
-
         // Prevent recursive calls
         timingdemo = false;
         demoplayback = false;
 
-	I_Error ("timed %i gametics in %i realtics (%f fps)",
-                 gametic, realtics, fps);
+        /* HAVENDOS: the result in a window, and back to the title */
+        (void) endtime;
+        W_ReleaseLumpName(defdemoname);
+        netdemo = false;
+        netgame = false;
+        singletics = false;
+        haven_bench_done ();
+        return true;
     } 
 	 
     if (demoplayback) 

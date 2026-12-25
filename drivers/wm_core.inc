@@ -529,6 +529,61 @@ static void wm_show(int x0, int y0, int x1, int y1)
     }
 }
 
+/* ── a whole window at once ──────────────────────────────────────────
+   A game's picture, 60 times a second: from its canvas to the RAM copy and
+   to the screen in one go, 16 rows at a time, on every core there is
+   (kernel/smp.c). Only for a rectangle with nothing on top of it. Rows
+   p0..p1 are left for wm_show(): the pointer is on them. */
+extern void smp_run(void (*fn)(void *arg, int i), void *arg, int n) __attribute__((weak));
+typedef struct { const uint32_t *src; uint32_t stride; int x0, y0, x1, y1, p0, p1; } wm_many_t;
+/* The screen is write-combining memory: it goes there 64 bytes at a time,
+   and writing exactly those is what it likes best. */
+static void fb_stream(uint32_t *dst, const uint32_t *src, size_t n)
+{
+#ifdef __SSE2__
+    while (n && ((uintptr_t)dst & 63)) { *dst++ = *src++; n--; }
+    for (; n >= 16; n -= 16, dst += 16, src += 16)
+        __asm__ volatile("movdqu (%1), %%xmm0\n movdqu 16(%1), %%xmm1\n movdqu 32(%1), %%xmm2\n movdqu 48(%1), %%xmm3\n"
+                         "movntdq %%xmm0, (%0)\n movntdq %%xmm1, 16(%0)\n movntdq %%xmm2, 32(%0)\n movntdq %%xmm3, 48(%0)"
+                         :: "r"(dst), "r"(src) : "memory", "xmm0", "xmm1", "xmm2", "xmm3");
+    while (n--) *dst++ = *src++;
+    __asm__ volatile("sfence" ::: "memory");
+#else
+    memcpy32(dst, src, n);
+#endif
+}
+static void wm_many_rows(void *arg, int b)
+{
+    const wm_many_t *m = (const wm_many_t *)arg;
+    int y = m->y0 + b * 16, e = y + 16 < m->y1 ? y + 16 : m->y1;
+    size_t n = (size_t)(m->x1 - m->x0);
+    for (; y < e; y++) {
+        const uint32_t *src = m->src + (uint32_t)(y - m->y0) * m->stride;
+        if (MIR_ON) memcpy32(wm_mir + (uint32_t)y * wm_mir_w + (uint32_t)m->x0, src, n);
+        if (y >= m->p0 && y < m->p1) continue;
+        uint32_t *dst = fbc_addr + (uint32_t)y * fbc_pitch + (uint32_t)m->x0;
+        if (wm_night) fb_row(dst, src, n); else fb_stream(dst, src, n);
+    }
+}
+/* 0: not this one, the ordinary way does it */
+static int wm_many(int i, const uint32_t *surf, int sx, int sy, int stride, int x0, int y0, int x1, int y1)
+{
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > (int)fbc_w) x1 = (int)fbc_w;
+    if (y1 > (int)fbc_h) y1 = (int)fbc_h;
+    if (!smp_run || wm_gh.on || x1 - x0 < 64 || y1 - y0 < 64 || !clear_above(i, x0, y0, x1, y1)) return 0;
+    wm_many_t m = { surf + (uint32_t)(y0 - sy) * (uint32_t)stride + (uint32_t)(x0 - sx), (uint32_t)stride, x0, y0, x1, y1, 0, 0 };
+    if (TO_MIR && fbc_ptr_on && fbc_ptr_x < x1 && fbc_ptr_x + PTR_W * fbc_ptr_s > x0) {
+        m.p0 = fbc_ptr_y > y0 ? fbc_ptr_y : y0;
+        m.p1 = fbc_ptr_y + PTR_H * fbc_ptr_s < y1 ? fbc_ptr_y + PTR_H * fbc_ptr_s : y1;
+    }
+    smp_run(wm_many_rows, &m, (y1 - y0 + 15) / 16);
+    if (!TO_MIR) wm_show(x0, y0, x1, y1);                      /* the pointer, over it */
+    else if (m.p0 < m.p1) wm_show(x0, m.p0, x1, m.p1);
+    return 1;
+}
+
 static void clip_set(int x0, int y0, int x1, int y1)
 {
     wm_cx0 = x0 < 0 ? 0 : x0; wm_cy0 = y0 < 0 ? 0 : y0;
@@ -2670,8 +2725,18 @@ void vga_wm_present(int x, int y, int w, int h)
         if (w <= 0 || h <= 0) return;
         stat_in();
         clip_set(v->x + x, v->y + y, v->x + x + w, v->y + y + h);
-        blit_surf(i, v);
-        wm_show(v->x + x, v->y + y, v->x + x + w, v->y + y + h);
+        /* the longest run of rows with nothing on top (a menu, the taskbar's
+           shadow) goes all at once; what is above and below it, piece by piece */
+        int cx0 = wm_cx0, cy0 = wm_cy0, cx1 = wm_cx1, cy1 = wm_cy1, a = cy0, b = cy0;
+        for (int y0 = cy0, y1 = cy0; y1 < cy1; ) {
+            int e = y1 + 32 < cy1 ? y1 + 32 : cy1;
+            if (clear_above(i, cx0, y1, cx1, e)) { y1 = e; if (y1 - y0 > b - a) { a = y0; b = y1; } }
+            else y0 = y1 = e;
+        }
+        if (wm_many(i, v->surf, v->x, v->y, v->pw, cx0, a, cx1, b)) wm_stat_px += (uint32_t)((cx1 - cx0) * (b - a));
+        else a = b = cy0;
+        if (a > cy0) { clip_set(cx0, cy0, cx1, a); blit_surf(i, v); wm_show(cx0, cy0, cx1, a); }
+        if (b < cy1) { clip_set(cx0, b, cx1, cy1); blit_surf(i, v); wm_show(cx0, b, cx1, cy1); }
         stat_out();
         return;
     }

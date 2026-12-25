@@ -115,13 +115,18 @@ static inst_t *me(void)
 
 /* ── the window ──────────────────────────────────────────────────── */
 
+extern void cpu_speed_games(void);                       /* kernel/cpuidle.c */
+/* 3D that waits to be drawn, before the picture is looked at */
+static void gl_done(inst_t *m) { for (int i = 0; i < NGL; i++) if (m->gl[i]) gl3d_table()->finish(m->gl[i]); }
 static int32_t a_frame(haven_input_t *out, int32_t wait)
 {
     inst_t *m = me();
+    if (m->open) gl_done(m);
     if (m->open) { if (!m->shown) pxui_present(); pxui_end(); m->open = 0; }   /* what was drawn */
     if (m->retitle) { m->retitle = 0; vga_wm_title(task_current(), m->title); }
     if (wait > 0 && !m->again) { if (wait == 1) pxui_wait(&m->in); else pxui_wait_max(&m->in, (uint32_t)wait); }
     else {
+        cpu_speed_games();                               /* one picture after the other */
         if (wait == 0) {                                 /* about 60 a second */
             uint32_t el = boot_ms() - m->last;
             if (el < 16) kpoll_sleep_ms(16 - el);
@@ -150,7 +155,7 @@ static uint32_t *a_canvas(int32_t *w, int32_t *h)
     if (h) *h = ch;
     return c;
 }
-static void a_present(void) { inst_t *m = me(); if (m->open) { pxui_present(); m->shown = 1; } }   /* sooner than the next frame() */
+static void a_present(void) { inst_t *m = me(); if (m->open) { gl_done(m); pxui_present(); m->shown = 1; } }   /* sooner than the next frame() */
 static int32_t a_is_full(void)
 {
     int cw, ch, w = 0, h = 0;
@@ -266,13 +271,14 @@ static void a_free(void *p)
 }
 static uint32_t a_ms(void) { return boot_ms(); }
 /* Other tasks draw in the meantime, and where px_...() draws is one setting
-   for all: off while waiting, and on again after. */
+   for all: off while waiting, and on again after. 0: only a turn for them. */
+extern void kpoll_turn(void);
 static void a_sleep(uint32_t ms)
 {
     inst_t *m = me();
     int on = px_canvas_active();
     if (on) pxui_end();
-    kpoll_sleep_ms(ms);
+    if (ms) kpoll_sleep_ms(ms); else kpoll_turn();
     if (on && !pxui_begin()) m->open = 0;
 }
 static void a_date(haven_date_t *d)

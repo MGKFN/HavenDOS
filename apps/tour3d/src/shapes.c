@@ -120,6 +120,7 @@ static void draw(const tick_t *k)
     yaw += k->dx * 0.4f + (float)k->side * 90 * k->dt + (k->dx || k->side ? 0 : k->dt * 5);
     pitch = clampf(pitch + k->dy * 0.3f, 3, 85);
     away = clampf(away - (float)k->wheel * 0.6f - (float)k->fwd * 6 * k->dt, 4, 18);
+    if (k->show) { yaw = 25 + k->t * 20; pitch = 14 + k->t * 3; away = 10 - k->t * 0.5f; }
     lens(50, k->aspect, 0.5f, 60);
     sky(0x141a2c, 0x46507a, -0.1f);
     glTranslatef(0, -0.3f, -away); glRotatef(pitch, 1, 0, 0); glRotatef(yaw, 0, 1, 0); glTranslatef(0, -1.4f, 0);

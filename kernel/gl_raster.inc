@@ -129,11 +129,11 @@ static int32_t fog_at(const rs_t *r, float d)
     return f2i(clampf(f, 0, 1) * 16777216.0f);
 }
 /* the mipmap for this spot: from how far one pixel moves in the texture */
-static int level_at(const rs_t *r, float w, float s, float t)
+static int level_at(const rs_t *r, const tri_t *p, float w, float s, float t)
 {
     float tw = (float)r->tex->w, th = (float)r->tex->h;
-    float ux = (r->ax[A_S] - s * r->wx) * w * tw, vx = (r->ax[A_T] - t * r->wx) * w * th;
-    float uy = (r->ay[A_S] - s * r->wy) * w * tw, vy = (r->ay[A_T] - t * r->wy) * w * th;
+    float ux = (p->ax[A_S] - s * p->wx) * w * tw, vx = (p->ax[A_T] - t * p->wx) * w * th;
+    float uy = (p->ay[A_S] - s * p->wy) * w * tw, vy = (p->ay[A_T] - t * p->wy) * w * th;
     float a = ux * ux + vx * vx, b = uy * uy + vy * vy;
     union { float f; uint32_t u; } k;
     k.f = 2.0f * (a > b ? a : b);
@@ -176,7 +176,7 @@ INL int compare(int f, uint32_t a, uint32_t b)
     }
     return 1;
 }
-static uint8_t stencil_op(const hv_glctx *c, int op, uint8_t v)
+static uint8_t stencil_op(const rs_t *c, int op, uint8_t v)
 {
     uint8_t n = v;
     switch (op) {
@@ -190,7 +190,7 @@ static uint8_t stencil_op(const hv_glctx *c, int op, uint8_t v)
     }
     return (uint8_t)((v & ~c->s.swmask) | (n & c->s.swmask));
 }
-INL uint32_t tex_env(const hv_glctx *c, const tex_t *t, uint32_t tx, i4 col)
+INL uint32_t tex_env(const rs_t *c, const tex_t *t, uint32_t tx, i4 col)
 {
     uint32_t f = colour(col), r = 0;
     if (c->s.envmode == GL_MODULATE) return modulate(tx, col);
@@ -211,16 +211,16 @@ INL uint32_t tex_env(const hv_glctx *c, const tex_t *t, uint32_t tx, i4 col)
 }
 
 /* Every question asked for every pixel. */
-static uint32_t *shade_any(const hv_glctx *c, const rs_t *r, uint32_t *cb, uint32_t *zb, uint8_t *sb, uint32_t z, uint32_t src)
+static void shade_any(const rs_t *r, uint32_t *cb, uint32_t *zb, uint8_t *sb, uint32_t z, uint32_t src)
 {
-    const state_t *s = &c->s;
+    const __typeof__(r->s) *s = &r->s;
     int zok = !r->zt || compare(s->zfunc, z, *zb);
-    if ((s->on & ON_ALPHA) && !compare(s->afunc, src >> 24, s->aref)) return cb;
+    if ((s->on & ON_ALPHA) && !compare(s->afunc, src >> 24, s->aref)) return;
     if (sb) {
-        if (!compare(s->sfunc, (uint32_t)s->sref & s->smask, *sb & s->smask)) { *sb = stencil_op(c, s->sfail, *sb); return cb; }
-        *sb = stencil_op(c, zok ? s->spass : s->szfail, *sb);
+        if (!compare(s->sfunc, (uint32_t)s->sref & s->smask, *sb & s->smask)) { *sb = stencil_op(r, s->sfail, *sb); return; }
+        *sb = stencil_op(r, zok ? s->spass : s->szfail, *sb);
     }
-    if (!zok) return cb;
+    if (!zok) return;
     if (r->zw) *zb = z;
     uint32_t d = *cb, o = src;
     if (s->on & ON_BLEND) {
@@ -231,21 +231,20 @@ static uint32_t *shade_any(const hv_glctx *c, const rs_t *r, uint32_t *cb, uint3
         }
     }
     *cb = ((o & s->cmask) | (d & ~s->cmask)) & 0xFFFFFFu;
-    return cb;
 }
 
 enum { M_OPAQUE, M_ALPHA, M_BLEND, M_ANY };
 enum { T_NONE, T_NEAR, T_LIN, T_ANY };
 
-INL void span_t(const hv_glctx *c, const rs_t *r, int y, int x, int n, const int TEX, const int COL, const int FOG, const int MODE)
+INL void span_t(const rs_t *r, const tri_t *p, int y, int x, int n, const int TEX, const int COL, const int FOG, const int MODE)
 {
     uint32_t *cb = r->cb + (intptr_t)y * r->cs + x, *zb = r->zb + (intptr_t)y * r->zs + x;
-    uint8_t *sb = MODE == M_ANY && r->sb && (c->s.on & ON_STENCIL) ? r->sb + (intptr_t)y * r->zs + x : 0;
-    float px = (float)x + 0.5f - r->ox, py = (float)y + 0.5f - r->oy;
-    uint32_t z = (uint32_t)d2ll(r->z0 + px * r->zx + py * r->zy), dz = r->dz;
+    uint8_t *sb = MODE == M_ANY && r->sb && (r->s.on & ON_STENCIL) ? r->sb + (intptr_t)y * r->zs + x : 0;
+    float px = (float)x + 0.5f - p->ox, py = (float)y + 0.5f - p->oy;
+    uint32_t z = (uint32_t)d2ll(p->z0 + px * p->zx + py * p->zy), dz = p->dz;
     const int zt = r->zt, zw = r->zw;
     const uint32_t zk = r->zk;
-    i4 col = { r->flat[0], r->flat[1], r->flat[2], r->flat[3] }, dcol = { 0, 0, 0, 0 };
+    i4 col = { p->flat[0], p->flat[1], p->flat[2], p->flat[3] }, dcol = { 0, 0, 0, 0 };
     uint32_t solid = TEX == T_NONE && !COL ? colour(col) : 0;
 
     if (TEX == T_NONE && !COL && !FOG && MODE == M_OPAQUE) {
@@ -258,13 +257,13 @@ INL void span_t(const hv_glctx *c, const rs_t *r, int y, int x, int n, const int
         return;
     }
 
-    float iw = r->w0 + px * r->wx + py * r->wy, w = 1.0f / iw;
+    float iw = p->w0 + px * p->wx + py * p->wy, w = 1.0f / iw;
     float a[A_N];
     const int from = TEX ? A_S : COL ? A_B : A_FOG, to = FOG ? A_N : COL ? A_FOG : A_B;
-    for (int k = from; k < to; k++) a[k] = r->a0[k] + px * r->ax[k] + py * r->ay[k];
+    for (int k = from; k < to; k++) a[k] = p->a0[k] + px * p->ax[k] + py * p->ay[k];
     int32_t f = 0, df = 0;
     float s = 0, t = 0;
-    if (TEX) { s = clampf(a[A_S] * w, r->slo, r->shi); t = clampf(a[A_T] * w, r->tlo, r->thi); }
+    if (TEX) { s = clampf(a[A_S] * w, p->slo, p->shi); t = clampf(a[A_T] * w, p->tlo, p->thi); }
     if (COL) col = colfx(a, w);
     if (FOG) f = fog_at(r, a[A_FOG] * w);
 
@@ -274,9 +273,9 @@ INL void span_t(const hv_glctx *c, const rs_t *r, int y, int x, int n, const int
         i4 col1 = col;
         int32_t f1 = f;
         if (e) {
-            iw += r->wx * fe; w1 = 1.0f / iw;
-            for (int k = from; k < to; k++) a[k] += r->ax[k] * fe;
-            if (TEX) { s1 = clampf(a[A_S] * w1, r->slo, r->shi); t1 = clampf(a[A_T] * w1, r->tlo, r->thi); }
+            iw += p->wx * fe; w1 = 1.0f / iw;
+            for (int k = from; k < to; k++) a[k] += p->ax[k] * fe;
+            if (TEX) { s1 = clampf(a[A_S] * w1, p->slo, p->shi); t1 = clampf(a[A_T] * w1, p->tlo, p->thi); }
             if (COL) { col1 = colfx(a, w1); dcol = e == STEP ? (col1 - col) >> 4 : (col1 - col) / e; }
             if (FOG) { f1 = fog_at(r, a[A_FOG] * w1); df = e == STEP ? (f1 - f) >> 4 : (f1 - f) / e; }
         }
@@ -287,7 +286,7 @@ INL void span_t(const hv_glctx *c, const rs_t *r, int y, int x, int n, const int
             int l = 0;
             lin = r->maglin;
             if (!r->sametex) {
-                l = level_at(r, w, s, t);
+                l = level_at(r, p, w, s, t);
                 if (l < 0) l = 0;
                 else { lin = r->minlin; if (!r->mips) l = 0; }
                 if (l > r->tex->top) l = r->tex->top;
@@ -322,11 +321,11 @@ INL void span_t(const hv_glctx *c, const rs_t *r, int y, int x, int n, const int
                     iu = wrap(iu, tw, ws);
                     tx = bilerp(tx, r0[ju], r1[iu], r1[ju], u >> 8 & 255, v >> 8 & 255);
                 }
-                src = tex_env(c, r->tex, tx, cc);
+                src = tex_env(r, r->tex, tx, cc);
             } else src = COL ? colour(cc) : solid;
             if (MODE == M_ALPHA && src >> 24 < r->amin) goto next;
             if (FOG) src = (lerp8(r->fogc, src, (uint32_t)ff >> 16) & 0xFFFFFFu) | (src & 0xFF000000u);
-            if (MODE == M_ANY) { shade_any(c, r, cb, zb, sb, z, src); goto next; }
+            if (MODE == M_ANY) { shade_any(r, cb, zb, sb, z, src); goto next; }
             if (MODE == M_BLEND) {
                 if (src >> 24 < r->amin) goto next;
                 src = over(src, *cb);
@@ -344,9 +343,8 @@ INL void span_t(const hv_glctx *c, const rs_t *r, int y, int x, int n, const int
     }
 }
 
-typedef void (*span_fn)(const hv_glctx *c, const rs_t *r, int y, int x, int n);
 #define SPAN(T, C, F, M) \
-    static void span_##T##C##F##M(const hv_glctx *c, const rs_t *r, int y, int x, int n) { span_t(c, r, y, x, n, T, C, F, M); }
+    static void span_##T##C##F##M(const rs_t *r, const tri_t *p, int y, int x, int n) { span_t(r, p, y, x, n, T, C, F, M); }
 #define SPANS4(T, M) SPAN(T, 0, 0, M) SPAN(T, 1, 0, M) SPAN(T, 0, 1, M) SPAN(T, 1, 1, M)
 #define SPANS(M) SPANS4(0, M) SPANS4(1, M) SPANS4(2, M)
 SPANS(0) SPANS(1) SPANS(2)
@@ -362,12 +360,38 @@ static const span_fn g_span[4][4][2][2] = {                    /* mode, texture,
 /* first pixel whose middle is at or past X (1/2^32 pixel) */
 INL int first_px(int64_t X) { return (int)((X - ((int64_t)128 << 24) + (((int64_t)1 << 32) - 1)) >> 32); }
 
+/* the rows y0..y1 of it. The sides are whole numbers, and where one is on a
+   row does not depend on the row the walk began at. */
+static void walk(const tri_t *t, int y0, int y1)
+{
+    const rs_t *r = t->r;
+    int ya = t->ya > y0 ? t->ya : y0, yc = t->yc < y1 ? t->yc : y1;
+    if (ya >= yc) return;
+#define AT(k, grad, row) ((int64_t)t->x[k] * ((int64_t)1 << 24) + ((int64_t)((row) * 256 + 128) - t->y[k]) * (grad))
+    int64_t XL = AT(0, t->gl, ya);
+    for (int part = 0; part < 2; part++) {
+        int from = part && t->yb > ya ? t->yb : ya, to = part || yc < t->yb ? yc : t->yb;
+        if (from >= to || t->y[part] == t->y[part + 1]) continue;
+        int64_t gs = t->gs[part], XS = AT(part, gs, from);
+        for (int y = from; y < to; y++, XL += t->gl * 256, XS += gs * 256) {
+            int x0 = first_px(t->right ? XL : XS), x1 = first_px(t->right ? XS : XL);
+            if (x0 < r->x0) x0 = r->x0;
+            if (x1 > r->x1) x1 = r->x1;
+            if (x0 < x1) t->span(r, t, y, x0, x1 - x0);
+        }
+    }
+#undef AT
+}
+
+static tri_t *next_tri(hv_glctx *g);
+static void keep_tri(hv_glctx *g, int px);
+
 /* a, b, c in any order; the side they show was looked at already */
 static void raster(hv_glctx *g, const sv_t *a, const sv_t *b, const sv_t *c, double zoff_units, double zoff_factor)
 {
-    rs_t *r = &g->r;
-    const sv_t *t;
-#define SWAP(p, q) if (q->y < p->y || (q->y == p->y && q->x < p->x)) { t = p; p = q; q = t; }
+    const rs_t *r = &g->r;
+    const sv_t *h;
+#define SWAP(p, q) if (q->y < p->y || (q->y == p->y && q->x < p->x)) { h = p; p = q; q = h; }
     SWAP(a, b) SWAP(b, c) SWAP(a, b)
 #undef SWAP
     int64_t x10 = b->x - a->x, y10 = b->y - a->y, x20 = c->x - a->x, y20 = c->y - a->y;
@@ -382,64 +406,57 @@ static void raster(hv_glctx *g, const sv_t *a, const sv_t *b, const sv_t *c, dou
     if (c->x > xmax) xmax = c->x;
     if ((xmax + 127) >> SUB <= r->x0 || (xmin + 127) >> SUB >= r->x1) return;
 
+    tri_t *p = next_tri(g);
     /* how everything changes, one pixel right and one down */
     double k = 256.0 / (double)area;
     double fx1 = (double)x10 * k, fy1 = (double)y10 * k, fx2 = (double)x20 * k, fy2 = (double)y20 * k;
     double zz0 = a->z, z1 = b->z - a->z, z2 = c->z - a->z;
-    r->zx = z1 * fy2 - z2 * fy1; r->zy = z2 * fx1 - z1 * fx2;
-    if (r->zx > 1e18 || r->zx < -1e18 || r->zy > 1e18 || r->zy < -1e18) return;            /* a sliver seen from its side */
+    p->zx = z1 * fy2 - z2 * fy1; p->zy = z2 * fx1 - z1 * fx2;
+    if (p->zx > 1e18 || p->zx < -1e18 || p->zy > 1e18 || p->zy < -1e18) return;            /* a sliver seen from its side */
     if (zoff_units != 0 || zoff_factor != 0) {
-        double mx = r->zx < 0 ? -r->zx : r->zx, my = r->zy < 0 ? -r->zy : r->zy;
+        double mx = p->zx < 0 ? -p->zx : p->zx, my = p->zy < 0 ? -p->zy : p->zy;
         zz0 += zoff_units * 64.0 + zoff_factor * (mx > my ? mx : my);
         /* pulled out of range it would wrap: keep all three corners inside */
         double lo = zz0 + (z1 < z2 ? (z1 < 0 ? z1 : 0) : (z2 < 0 ? z2 : 0)), hi = zz0 + (z1 > z2 ? (z1 > 0 ? z1 : 0) : (z2 > 0 ? z2 : 0));
         if (lo < 0) zz0 -= lo; else if (hi > ZBASE * 2 + ZMAX) zz0 -= hi - (ZBASE * 2 + ZMAX);
     }
-    r->z0 = zz0;
-    r->dz = (uint32_t)d2ll(r->zx);
-    r->ox = (float)a->x * (1.0f / 256); r->oy = (float)a->y * (1.0f / 256);
+    p->z0 = zz0;
+    p->dz = (uint32_t)d2ll(p->zx);
+    p->ox = (float)a->x * (1.0f / 256); p->oy = (float)a->y * (1.0f / 256);
     float f1 = (float)fy2, f2 = (float)fy1, g1 = (float)fx1, g2 = (float)fx2;
 #define PLANE(v0, vx, vy, A, B, C) { float d1 = (B) - (A), d2 = (C) - (A); v0 = (A); vx = d1 * f1 - d2 * f2; vy = d2 * g1 - d1 * g2; }
     int tex = g->span_tex, col = g->span_col, fog = r->fog != 0;
     if (tex | col | fog) {
-        PLANE(r->w0, r->wx, r->wy, a->iw, b->iw, c->iw)
+        PLANE(p->w0, p->wx, p->wy, a->iw, b->iw, c->iw)
         if (tex) {
-            PLANE(r->a0[A_S], r->ax[A_S], r->ay[A_S], a->a[A_S], b->a[A_S], c->a[A_S])
-            PLANE(r->a0[A_T], r->ax[A_T], r->ay[A_T], a->a[A_T], b->a[A_T], c->a[A_T])
+            PLANE(p->a0[A_S], p->ax[A_S], p->ay[A_S], a->a[A_S], b->a[A_S], c->a[A_S])
+            PLANE(p->a0[A_T], p->ax[A_T], p->ay[A_T], a->a[A_T], b->a[A_T], c->a[A_T])
             float s0 = a->a[A_S] / a->iw, s1 = b->a[A_S] / b->iw, s2 = c->a[A_S] / c->iw;
             float t0 = a->a[A_T] / a->iw, t1 = b->a[A_T] / b->iw, t2 = c->a[A_T] / c->iw;
-            r->slo = s0 < s1 ? s0 : s1; r->shi = s0 > s1 ? s0 : s1;
-            if (s2 < r->slo) r->slo = s2;
-            if (s2 > r->shi) r->shi = s2;
-            r->tlo = t0 < t1 ? t0 : t1; r->thi = t0 > t1 ? t0 : t1;
-            if (t2 < r->tlo) r->tlo = t2;
-            if (t2 > r->thi) r->thi = t2;
+            p->slo = s0 < s1 ? s0 : s1; p->shi = s0 > s1 ? s0 : s1;
+            if (s2 < p->slo) p->slo = s2;
+            if (s2 > p->shi) p->shi = s2;
+            p->tlo = t0 < t1 ? t0 : t1; p->thi = t0 > t1 ? t0 : t1;
+            if (t2 < p->tlo) p->tlo = t2;
+            if (t2 > p->thi) p->thi = t2;
             /* a corner at s = 1 means "up to 1": never the next tile's first texel */
             float es = r->tex->eps, et = r->tex->ept;
-            if (r->shi - r->slo > 2 * es) r->shi -= es;
-            if (r->thi - r->tlo > 2 * et) r->thi -= et;
+            if (p->shi - p->slo > 2 * es) p->shi -= es;
+            if (p->thi - p->tlo > 2 * et) p->thi -= et;
         }
-        if (col) for (int i = A_B; i <= A_A; i++) PLANE(r->a0[i], r->ax[i], r->ay[i], a->a[i], b->a[i], c->a[i])
-        if (fog) PLANE(r->a0[A_FOG], r->ax[A_FOG], r->ay[A_FOG], a->a[A_FOG], b->a[A_FOG], c->a[A_FOG])
+        if (col) for (int i = A_B; i <= A_A; i++) PLANE(p->a0[i], p->ax[i], p->ay[i], a->a[i], b->a[i], c->a[i])
+        if (fog) PLANE(p->a0[A_FOG], p->ax[A_FOG], p->ay[A_FOG], a->a[A_FOG], b->a[A_FOG], c->a[A_FOG])
     }
 #undef PLANE
-    span_fn span = g_span[g->span_mode][tex][col][fog];
-
-    /* the long side, and the two short ones */
-    int64_t gl = (x20 * ((int64_t)1 << 24)) / y20;
-#define AT(v, grad, row) ((int64_t)(v)->x * ((int64_t)1 << 24) + ((int64_t)((row) * 256 + 128) - (v)->y) * (grad))
-    int64_t XL = AT(a, gl, ya);
-    for (int part = 0; part < 2; part++) {
-        const sv_t *p = part ? b : a, *q = part ? c : b;
-        int from = part ? (yb > ya ? yb : ya) : ya, to = part ? yc : (yb < yc ? yb : yc);
-        if (from >= to || q->y == p->y) continue;
-        int64_t gs = ((int64_t)(q->x - p->x) * ((int64_t)1 << 24)) / (q->y - p->y), XS = AT(p, gs, from);
-        for (int y = from; y < to; y++, XL += gl * 256, XS += gs * 256) {
-            int x0 = first_px(area > 0 ? XL : XS), x1 = first_px(area > 0 ? XS : XL);
-            if (x0 < r->x0) x0 = r->x0;
-            if (x1 > r->x1) x1 = r->x1;
-            if (x0 < x1) span(g, r, y, x0, x1 - x0);
-        }
-    }
-#undef AT
+    if (!col) for (int i = 0; i < 4; i++) p->flat[i] = g->flat[i];
+    p->span = g_span[g->span_mode][tex][col][fog];
+    p->x[0] = a->x; p->x[1] = b->x; p->x[2] = c->x;
+    p->y[0] = a->y; p->y[1] = b->y; p->y[2] = c->y;
+    p->gl = (x20 * ((int64_t)1 << 24)) / y20;
+    p->gs[0] = b->y == a->y ? 0 : (x10 * ((int64_t)1 << 24)) / y10;
+    p->gs[1] = c->y == b->y ? 0 : ((int64_t)(c->x - b->x) * ((int64_t)1 << 24)) / (c->y - b->y);
+    p->ya = ya; p->yb = yb < ya ? ya : yb > yc ? yc : yb; p->yc = yc; p->right = area > 0;
+    if (xmin < r->x0 << SUB) xmin = r->x0 << SUB;
+    if (xmax > r->x1 << SUB) xmax = r->x1 << SUB;
+    keep_tri(g, 64 + (((xmax - xmin) >> SUB) * (yc - ya) >> 1));
 }

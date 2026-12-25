@@ -33,6 +33,7 @@
 #include "../Formats.h"
 #include "../World.h"
 #include "../Deflate.h"
+#include "Bench_HavenDOS.h"
 
 #include <haven.h>
 #include <errno.h>
@@ -57,9 +58,6 @@ cc_bool  Platform_ReadonlyFilesystem;
 #include "../main_impl.h"
 cc_string Launcher_AutoHash;                            /* there is no launcher */
 
-/* The world of last time: kept when the window closes, opened at the start */
-#define LAST_WORLD "maps/last.cw"
-
 static void File_GiveUp(cc_file file);
 static cc_result WriteWorld(const cc_filepath* path) {
 	struct Stream file, comp;
@@ -79,13 +77,16 @@ static cc_result WriteWorld(const cc_filepath* path) {
 	return res;
 }
 
-static void KeepWorld(void) {
-	static const cc_string last = String_FromConst(LAST_WORLD);
+cc_result Haven_KeepWorld(void) {
+	static const cc_string last = String_FromConst(HAVEN_LAST_WORLD);
 	cc_filepath path;
-	if (!World.Loaded || !World.Blocks) return;
+	cc_result res;
+	if (!World.Loaded || !World.Blocks || Haven_Bench) return 0;
 
 	Platform_EncodePath(&path, &last);
-	if (WriteWorld(&path)) hv_toast("ClassiCube could not keep your world");
+	res = WriteWorld(&path);
+	if (res) hv_toast("ClassiCube could not keep your world");
+	return res;
 }
 
 /* A world opened in File Manager: before the start, or since */
@@ -97,7 +98,7 @@ int Haven_Opened(char* path) {
 int main(void) {
 	static char opened[HV_PATH_MAX + 1];
 	static char* args[] = { "cube", DEFAULT_SINGLEPLAYER_ARG, NULL };
-	static const cc_string last = String_FromConst(LAST_WORLD);
+	static const cc_string last = String_FromConst(HAVEN_LAST_WORLD);
 	cc_filepath path;
 
 	SetupProgram(2, args);
@@ -105,14 +106,14 @@ int main(void) {
 		args[1] = opened;
 	} else {
 		Platform_EncodePath(&path, &last);
-		if (File_Exists(&path)) args[1] = LAST_WORLD;
+		if (File_Exists(&path)) args[1] = HAVEN_LAST_WORLD;
 	}
 
 	if (ProcessProgramArgs(2, args) != ARG_RESULT_RUN_GAME) return 1;
 	Game_Setup();
-	while (Game_Running) { Game_RenderFrame(); }
+	while (Game_Running) { Haven_BenchTick(); Game_RenderFrame(); }
 
-	KeepWorld();
+	Haven_KeepWorld();
 	Game_Free();
 	Window_Free();
 	return 0;

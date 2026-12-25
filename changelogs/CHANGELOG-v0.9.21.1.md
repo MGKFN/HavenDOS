@@ -34,8 +34,8 @@ A small feature update to 0.9.21, made of what came up while using it.
   every time, then the pictures a second, the slowest 1% and what it was last
   time. Your ClassiCube world is saved first and comes back.
 - `perf cores` in the Terminal tests the cores and shows how fast each one
-  runs. If a PC does not start with this version, add `nosmp` to the boot
-  line: then only one core works, as before.
+  runs. Safe Mode, or `nosmp` on the boot line, uses only one core, as
+  before.
 
 ## Repairs
 

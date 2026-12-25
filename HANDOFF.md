@@ -42,7 +42,9 @@ two looks at its keys while a job ran, and samples who had the processor.
   1 MB. Pieces are taken one by one, never in fixed shares: the HP's
   i5-1235U has 2 fast cores with 2 threads each and 8 efficient ones. A core that faults
   is recovered and the main core does its piece again. `nosmp` on the boot
-  line switches it off; an APIC left in x2APIC mode does too.
+  line or Safe Mode switches it off; an APIC left in x2APIC mode does too.
+  It starts after safeboot_boot(), so an updated PC that hangs in it twice
+  goes back to the version before.
 - **kernel/gl.c**: triangles are collected and drawn in bands of 16 rows, one
   band a piece. haven_gl_t grew by late, finish and show. The result is the
   same pixel for pixel with 1 and 4 cores (tests/test_gl.c).

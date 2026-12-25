@@ -1629,7 +1629,6 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
             power_init();                /* v0.9.18: ACPI -- battery, lid, power key */
             if (g_force_apic_timer) { extern int lapic_timer_start(uint32_t); lapic_timer_start(1000); }
             { extern void cpu_idle_init(void); cpu_idle_init(); }   /* v0.9.18.4: after the tick is settled */
-            { extern void smp_init(void); smp_init(); }             /* the other cores, for drawing: they rest the same way */
             powermgr_init();             /* ... and what to do about them */
         }
         klog(KLOG_OK, "kpoll: %d periodic task(s) at %d Hz",
@@ -1734,6 +1733,11 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
     /* First-boot after fresh install: run post-install setup wizard */
     extern int cfg_unreadable(void);
     int first_boot = !cfg_setup_done() && !cfg_unreadable() && !g_demo;   /* the web demo skips setup */
+
+    /* The other cores, for drawing (kernel/smp.c). After safeboot_boot(): if
+       a PC hangs in here, the second failed start brings the version before
+       back by itself. */
+    if(boot_mode != MODE_SAFE){ extern void smp_init(void); smp_init(); }
 
     /* v0.9.6: tasks. After the heap and the console, before anything
        that can open an app. Not in safe mode, which keeps the 0.9.5

@@ -71,6 +71,7 @@ void vga_wm_place(int slot, int vx, int vy, int vw, int vh, int skip,
 void vga_wm_rect(int slot, int *x, int *y, int *pw, int *ph);
 int  vga_wm_mode_of(int slot);
 int  vga_wm_has_surface(int slot);
+int  vga_wm_in_pixels(int slot);
 void vga_pointer_kind(int kind);
 void vga_wm_get(int slot, int *x, int *y, int *w, int *h);
 int  vga_wm_is_open(int slot);

@@ -803,6 +803,11 @@ int chrome_hook(int key)
     ch_layout_t L;
     int x, y, clicks, chip, what;
 
+    /* v0.9.21.1: a text app's toast goes away here (shell/toast.c); an app
+       in pixels takes its own down in pxui_poll() */
+    { extern void toast_tick(void) __attribute__((weak));
+      if(toast_tick && t && t->on && task_current() > 0) toast_tick(); }
+
     /* v0.9.19.7: the Classic look. An app on the stage, and Windows+L,
        which the window manager's hook handles otherwise. */
     { extern int  classic_stage_on(void) __attribute__((weak));
@@ -903,8 +908,8 @@ int  wm_busy_now(void){ return g_wm_modal; }
 /* v0.9.21: a panel may come up by itself (an alarm, shell/alarms.c) */
 int  wm_idle_ok(void){ return !g_wm_busy && !g_wm_modal && task_current() == task_front(); }
 void wm_busy(int on){ if(on && appptr_letgo) appptr_letgo(); g_wm_modal += on ? 1 : -1; if(g_wm_modal < 0) g_wm_modal = 0; }
-static int g_hov_slot = -1, g_hov_part, g_hov_done;
-static uint32_t g_hov_t;
+static int g_hov_slot = -1, g_hov_part, g_hov_done, g_hov_x, g_hov_y, g_hov_rest;
+static uint32_t g_hov_t, g_hov_seen;
 static uint32_t g_bar_sig, g_bar_next;
 
 void wm_pointer_update(void)
@@ -1124,9 +1129,19 @@ static int wm_hook(ch_task_t *t, int key)
             if(hs > 0) vga_wm_buttons(hs, hp, 0);
             g_hov_slot = hs; g_hov_part = hp;
             g_hov_t = get_ticks(); g_hov_done = 0;
+            /* v0.9.21.1: the window came to the pointer, not the pointer to
+               the button: an app opened there got the layouts by itself, and
+               they took its keys. It counts from the first move. (On the
+               desktop nobody looks here: where the pointer was is old then.) */
+            g_hov_rest = (x == g_hov_x && y == g_hov_y) || get_ticks() - g_hov_seen > 20u;
+        }
+        g_hov_seen = get_ticks();
+        if(x != g_hov_x || y != g_hov_y){
+            g_hov_x = x; g_hov_y = y;
+            if(g_hov_rest){ g_hov_rest = 0; g_hov_t = get_ticks(); }
         }
         /* v0.9.20.2: held over the maximise button, the layouts */
-        if(hp == WMP_MAX && !g_hov_done && hs == task_current() && hs == task_front() && t && t->on
+        if(hp == WMP_MAX && !g_hov_done && !g_hov_rest && hs == task_current() && hs == task_front() && t && t->on
            && get_ticks() - g_hov_t > 45u && !(mouse_buttons_raw() & 1)){
             g_hov_done = 1; g_wm_busy = 0;
             layouts_run(t, 1);

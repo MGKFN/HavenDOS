@@ -4,6 +4,10 @@
      test_gl            the checks
      test_gl DIR        also keeps the pictures, for tools/gl_compare.py
      test_gl --speed N  how fast, with N cores
+     test_gl --sums     a number for each picture
+
+   With -DGL_RING3 all of it goes the way an app in ring 3 goes
+   (ring3/glwire.h), and must come out the same.
 
    The kernel's memory is malloc here, and counted: a context that is
    thrown away must give back all of it. */
@@ -22,10 +26,20 @@ void pmm_free_contig(void *p, uint32_t n) { pages -= n; free(p); }
 
 extern const haven_gl_t *gl3d_table(void);
 extern hv_glctx *hv_gl_here(void);
-static uint32_t g_px[1920 * 1080 + 64];
+static uint32_t t_px[1920 * 1080 + 64];
 static int cw = W, ch = H;
+#ifdef GL_RING3
+#include "glgate_host.inc"
+/* what every call of the kernel's does first */
+static uint32_t *t_sync(void) { h_px = t_px; h_w = cw; h_h = ch; if (glw_test_state.n) glw_test_flush(); gl_finish(&h_proc, &h_gate); return t_px; }
+#define TABLE (&glapp_table)
+#else
+static uint32_t *t_sync(void) { return t_px; }
+#define TABLE gl3d_table()
+#endif
+#define g_px (t_sync())
 static uint32_t *t_canvas(int32_t *w, int32_t *h) { if (w) *w = cw; if (h) *h = ch; return g_px; }
-static const void *t_gl(uint32_t v) { (void)v; return gl3d_table(); }
+static const void *t_gl(uint32_t v) { (void)v; return TABLE; }
 static haven_abi_t abi;
 const haven_abi_t *hv_sys = &abi;
 
@@ -308,7 +322,11 @@ int main(int argc, char **argv)
         int n = 0;
         for (int k = 1; k < W * H; k++) n += g_px[k] != g_px[0];
         snprintf(s, sizeof s, "scene %s has something in it", scenes[i].name); ok(n > W * H / 20, s);
-        if (argc > 1) {
+        if (argc > 1 && !strcmp(argv[1], "--sums")) {
+            uint32_t sum = 2166136261u;
+            for (int k = 0; k < W * H; k++) sum = (sum ^ g_px[k]) * 16777619u;
+            printf("%s %08x\n", scenes[i].name, sum);
+        } else if (argc > 1) {
             snprintf(s, sizeof s, "%s/own-%s.ppm", argv[1], scenes[i].name);
             FILE *f = fopen(s, "wb");
             fprintf(f, "P6 %d %d 255\n", W, H);
@@ -323,7 +341,7 @@ int main(int argc, char **argv)
     for (int way = 0; way < 3; way++) {
         static const char *const how[] = { "one core", "four cores", "four cores, at the end" };
         t_cores = way ? 4 : 1;
-        gl3d_table()->late(hv_gl_here(), way == 2);
+        (TABLE)->late(hv_gl_here(), way == 2);
         for (int i = 0; i < NSCENES; i++) {
             scene(i); if (way == 2) glFinish();
             if (!way) { memcpy(one[i], g_px, sizeof one[i]); continue; }
@@ -333,15 +351,16 @@ int main(int argc, char **argv)
         t_seams(); t_exact(); t_rest(); t_quick();
     }
     ok(blocks > b0 && pages > p0, "memory was used");
-    const haven_gl_t *G = gl3d_table();
+    const haven_gl_t *G = TABLE;
     hv_glctx *c = G->create();
     long b1 = blocks, p1 = pages;
     G->target(c, g_px, W, H, W); G->Enable(c, GL_STENCIL_TEST);
     G->TexImage2D(c, GL_TEXTURE_2D, 0, GL_RGBA, 128, 128, 0, GL_RGBA, GL_UNSIGNED_BYTE, 0); G->GenerateMipmap(c, GL_TEXTURE_2D);
     G->NewList(c, 5, GL_COMPILE); for (int i = 0; i < 1000; i++) G->Vertex4f(c, 0, 0, 0, 1); G->EndList(c);
     G->PushAttrib(c, 0xFFFFF); G->BindBuffer(c, GL_ARRAY_BUFFER, 3); G->BufferData(c, GL_ARRAY_BUFFER, 100000, 0, GL_STATIC_DRAW);
-    ok(blocks + pages > b1 + p1, "a second context, beside the first");
-    G->GetError(c); G->BufferData(c, GL_ARRAY_BUFFER, 300 << 20, 0, GL_STATIC_DRAW);
+    (void)g_px;
+    ok(blocks + pages > b1 + p1 && !G->GetError(c), "a second context, beside the first");
+    G->BufferData(c, GL_ARRAY_BUFFER, 300 << 20, 0, GL_STATIC_DRAW);
     ok(G->GetError(c) == GL_OUT_OF_MEMORY, "one app does not get all of the memory");
     G->destroy(c);
     ok(blocks == b1 - 2 && pages <= p1, "a context that ends gives everything back");

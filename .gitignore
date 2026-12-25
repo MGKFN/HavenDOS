@@ -45,3 +45,4 @@ sdk/**/__pycache__/
 apps/*/build/
 tests/sdkapp/build/
 tests/ring3app/build/
+ring3/build/

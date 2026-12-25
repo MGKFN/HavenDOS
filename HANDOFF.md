@@ -141,9 +141,16 @@ two looks at its keys while a job ran, and samples who had the processor.
 - Only Chess does by default (ring3_apps[] in shell/nativeapp.c); `app ring3
   <id> on` for another. Checked in QEMU, 32 and 64-bit: Chess, DOOM, Pinball,
   Castle 3D, GB Player, Writer, Sheets, Slides, Video Player.
-- NOT done: 3D (3D Tour, ClassiCube), Python apps, built-in apps, any
-  measurement on a real PC.
-- Tests: harness/ring3apps_0922.py, test_vmm, test_apploader.
+- 3D (branch ring3-3d): 3D Tour and ClassiCube run in ring 3 too, unchanged.
+  The renderer stays in the kernel; the app's side writes its calls down
+  (ring3/glapp.c, ring3/glwire.h) and shell/glgate.inc checks and does them.
+  **A new entry in haven_gl_t needs a line in all three.** gl3d_watch() in
+  kernel/gl.c is what lets a drawing without end be stopped.
+- NOT done: Python apps, built-in apps, any measurement on a real PC.
+- Tests: harness/ring3apps_0922.py (--only=speed compares with ring 0),
+  test_vmm, test_apploader, test_gl through ring 3, test_glgate (nonsense in
+  the list of 3D calls; give it more rounds with -fsanitize=address after a
+  change in glgate.inc).
 
 ## v0.9.21, Haven Office and apps (Beta 24 Dec, Stable 25 Dec 2026)
 

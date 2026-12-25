@@ -65,6 +65,7 @@ const char *userland_strerror(int how);
    place in the table. The kernel's side of that is `gate`. */
 #define SYS_APP       0x100
 #define USER_START    (USER_BASE + (64u << 20))   /* one page: read and run only */
+/* 3D for apps (ring3/glwire.h) lies 1 and 2 MB further. */
 struct uproc;
 typedef struct {
     appimg_t   *img;                      /* appload_at(.., USER_BASE, ..): its memory becomes the program's */
@@ -86,7 +87,11 @@ pte_t    *user_space(struct uproc *p);
 void      user_bad(struct uproc *p, uintptr_t at) __attribute__((noreturn));
 void      user_end(struct uproc *p, int code) __attribute__((noreturn));
 void      user_check(struct uproc *p);    /* in a long wait: ends it if it is hung and closed */
+void      user_stop(struct uproc *p) __attribute__((noreturn));   /* as if it was closed while it hung */
 void      user_seen(struct uproc *p);
+/* n bytes for it at a fixed place: with data, to read and run; without, empty
+   and to write. 0: there. */
+int       user_put(struct uproc *p, uintptr_t at, const void *data, uint32_t n);
 uintptr_t user_mem_alloc(struct uproc *p, uintptr_t bytes);
 void      user_mem_free(struct uproc *p, uintptr_t at);
 /* Pixels of the kernel's that the program may draw in: their address for

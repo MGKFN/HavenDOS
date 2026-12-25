@@ -5,9 +5,9 @@ kernel, another program or the hardware; it asks the kernel for everything.
 If it does something it may not, the program ends and HavenDOS goes on.
 
 Two kinds of program run this way: small programs with text output (below),
-and native apps of the App Library, with their windows, sound, files and
-internet. The desktop's own apps, Python apps and apps that use 3D do **not**
-yet: they are still part of the kernel's world.
+and native apps of the App Library, with their windows, sound, files,
+internet and 3D. The desktop's own apps and Python apps do **not** yet: they
+are still part of the kernel's world.
 
 The first memory manager and ring 3 code are by JSplashh (#70).
 
@@ -50,16 +50,36 @@ How it works:
 - Limits: six apps, 512 MB each and never the last 8 MB of the PC, a stack of
   4 MB at most, 64 MB for one file or download.
 
+### 3D
+
+The renderer (`kernel/gl.c`) stays in the kernel, where the other processor
+cores can draw as well. Its functions are called for every corner of every
+triangle, too often for a switch to the kernel each time, so they are written
+down in the app's own memory and handed over together:
+
+- `ring3/glapp.c` is the app's side: `gl()` gives a table of these functions.
+  It is a small program of its own, carried in the kernel as bytes and put at
+  a fixed place in the app (`GLAPP_AT` in `ring3/glwire.h`).
+- `ring3/glwire.h` says how a call is written down. Pictures and corners over
+  16 KB are not copied into that list, only their address is.
+- `shell/glgate.inc` is the kernel's side. It copies the list first, checks
+  every number and address in it, and calls the renderer. An app that writes
+  nonsense there is stopped like one that touches other memory.
+- Every call that shows, reads or draws in the window first finishes the 3D
+  that waits. **A new function in the 3D table needs a line in all three.**
+- A drawing that takes over three seconds lets the desktop go on, and closes
+  with the X (`gl3d_watch()` in `kernel/gl.c`).
+- One thing is different from ring 0: indices in a buffer together with
+  corners in the app's own memory give `GL_INVALID_OPERATION`. Put both in
+  buffers, or neither.
+
 What is still missing before every app can move:
 
-1. 3D. `gl()` answers 0. Its functions are called for every corner of every
-   triangle, too often for a switch to the kernel each time: they need to be
-   collected and handed over together, or the renderer has to run in the app.
-2. Python apps: the interpreter is part of the kernel. It has to become a
+1. Python apps: the interpreter is part of the kernel. It has to become a
    ring 3 program itself.
-3. The built-in apps call the kernel directly, hundreds of functions. Each
+2. The built-in apps call the kernel directly, hundreds of functions. Each
    has to be moved to the table first.
-4. Measurements on a real PC.
+3. Measurements on a real PC.
 
 ## Make a small program
 
@@ -119,7 +139,8 @@ the system disk.
 - A 32-bit PC without page tables (a text-mode screen, `nohighfb`, or a CPU
   without PSE) has no ring 3. `dmesg` says `ring 3: off`.
 
-Tests: `make test` (test_vmm, test_apploader), `ring3 test`,
+Tests: `make test` (test_vmm, test_apploader, test_gl through ring 3,
+test_glgate), `ring3 test`,
 `harness/ring3_09203.py`, and for apps `harness/ring3apps_0922.py` with
 `tests/ring3app`.
 Not tested on a real PC yet.

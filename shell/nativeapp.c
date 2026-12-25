@@ -61,6 +61,7 @@ extern void  kbd_raw_stop(void);
 extern int   kbd_raw_get(int *code, int *down);
 extern void  mouse_take_motion(int *dx, int *dy);
 extern uint32_t boot_ms(void);
+extern uint32_t pmm_low_free_blocks(void);
 extern void  kpoll_sleep_ms(uint32_t ms);
 extern uint32_t entropy_u32(void);
 extern void  rtc_get_time(uint8_t *h, uint8_t *m, uint8_t *s);
@@ -657,6 +658,7 @@ static void run_ring3(inst_t *m, char *why, int cap)
     a.img = &m->img; a.start = page; a.stack = m->stack_pages * 4096u;
     a.start_bytes = start_page(page, sizeof page, &m->img, &a.entry);
     a.gate = gate; a.hung = gate_hung;
+    memset(G3(m), 0, sizeof *G3(m));
     userland_run_app(&a, &r);
     if (r.how == UR_EXIT) return;
     if (r.how == UR_STOPPED) { klog(KLOG_WARN, "app %s: did not answer, and was closed", m->id); return; }

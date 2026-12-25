@@ -69,6 +69,13 @@ $(B)/boot/boot64.o: boot/boot64.S
 # v0.9.18.7: the built-in Realtek firmware (.incbin, unseen by -MMD)
 $(B)/drivers/rtw8821cu.o $(B)/drivers/rtw8821cu.pass1.o: firmware/realtek/rtw8821c_fw.bin include/rtw8821c_table.h
 
+# 3D for apps in ring 3, see Makefile
+$(B)/glapp.bin: ring3/glapp.c ring3/glwire.h ring3/glapp.ld sdk/include/haven_gl.h sdk/include/GL/gl.h
+	@mkdir -p $(B)
+	$(CC) -m64 -ffreestanding -fno-stack-protector -fpie -fno-asynchronous-unwind-tables -Wall -O2 -std=gnu11 -c $< -o $(B)/glapp.o
+	$(LD) -m elf_x86_64 --defsym=GLAPP_AT=0x8004100000 -T ring3/glapp.ld -o $@ $(B)/glapp.o
+$(B)/shell/nativeapp.o $(B)/shell/nativeapp.pass1.o: $(B)/glapp.bin
+
 $(B)/%.pass1.o: %.c include/version.h $(SHARED_HDRS)
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS64) -c $< -o $@

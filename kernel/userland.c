@@ -23,6 +23,8 @@
    A PROGRAM'S MEMORY, from USER_BASE
      0       the program itself, USER_IMAGE_MAX at most
      64 MB   an app's table of functions, one page (USER_START)
+     65 MB   its table of 3D functions, with their code (ring3/glapp.c)
+     66 MB   the 3D calls it has written down (ring3/glwire.h)
      128 MB  an app's window: the very pixels the window manager shows
      256 MB  what SYS_ALLOC gives, with an empty page after each piece
      1 GB    the top of its stack
@@ -511,7 +513,13 @@ void user_bad(struct uproc *p, uintptr_t at)
     finish(p, UR_FAULT);
 }
 void user_end(struct uproc *p, int code){ p->res.code = code; finish(p, UR_EXIT); }
+void user_stop(struct uproc *p){ finish(p, UR_STOPPED); }
 void user_seen(struct uproc *p){ p->seen = boot_ms(); }
+int user_put(struct uproc *p, uintptr_t at, const void *data, uint32_t n)
+{
+    if(vmm_user_alloc(p->space, at, (n + VMM_PAGE_SIZE - 1u) / VMM_PAGE_SIZE, data ? 0 : VMM_WRITE | VMM_NX) != 0) return -1;
+    return data ? vmm_poke(p->space, at, data, n) : 0;
+}
 void user_check(struct uproc *p)
 {
     if(p->hung && (int32_t)(boot_ms() - p->seen) > (int32_t)HUNG_MS && p->hung(p)) finish(p, UR_STOPPED);

@@ -174,6 +174,15 @@ include/kernel_elf.h: havendos_pass1.elf
 RTW_FW = firmware/realtek/rtw8821c_fw.bin
 drivers/rtw8821cu.o drivers/rtw8821cu.pass1.o: $(RTW_FW) include/rtw8821c_table.h
 
+# 3D for apps in ring 3 (ring3/glwire.h): a small program of its own, linked
+# for its place in an app's memory and carried in the kernel as bytes. The
+# address is GLAPP_AT there; the kernel refuses to use one that is not.
+ring3/build/glapp.bin: ring3/glapp.c ring3/glwire.h ring3/glapp.ld sdk/include/haven_gl.h sdk/include/GL/gl.h
+	@mkdir -p ring3/build
+	$(CC) -m32 -ffreestanding -fno-stack-protector -fno-pie -fno-pic -fno-asynchronous-unwind-tables -mno-sse -Wall -O2 -std=gnu11 -c $< -o ring3/build/glapp.o
+	$(LD) -m elf_i386 --defsym=GLAPP_AT=0x44100000 -T ring3/glapp.ld -o $@ ring3/build/glapp.o
+shell/nativeapp.o shell/nativeapp.pass1.o: ring3/build/glapp.bin
+
 %.o: %.S
 	$(CC) $(CFLAGS) -c $< -o $@
 
@@ -1011,6 +1020,15 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@for m in 32 64; do $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -ffreestanding -DGL_HOSTED -Isdk/include -c -o /tmp/hd_glk$$m.o kernel/gl.c && \
 	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -o /tmp/hd_gl$$m tests/test_gl.c sdk/lib/gl.c sdk/lib/glu.c /tmp/hd_glk$$m.o -lm -lpthread && \
 	  python3 tools/run_suite.py --name test_gl$$m --min 157 -- /tmp/hd_gl$$m || exit 1; done
+	@echo "── 3D through ring 3: the same pictures, and broken calls ──"
+	@for m in 64 32; do \
+	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -DGL_HOSTED -c -o /tmp/hd_glapp$$m.o ring3/glapp.c && \
+	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -DGL_RING3 -o /tmp/hd_gl3$$m tests/test_gl.c sdk/lib/gl.c sdk/lib/glu.c /tmp/hd_glk$$m.o /tmp/hd_glapp$$m.o -lm -lpthread && \
+	  python3 tools/run_suite.py --name test_gl_ring3_$$m --min 157 -- /tmp/hd_gl3$$m || exit 1; \
+	  /tmp/hd_gl$$m --sums | grep ' [0-9a-f]\{8\}$$' > /tmp/hd_gls$$m; /tmp/hd_gl3$$m --sums | grep ' [0-9a-f]\{8\}$$' > /tmp/hd_gl3s$$m; \
+	  test -s /tmp/hd_gls$$m && cmp /tmp/hd_gls$$m /tmp/hd_gl3s$$m && \
+	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -DGL_HOSTED -o /tmp/hd_glgate$$m tests/test_glgate.c ring3/glapp.c kernel/gl.c -lm -lpthread && \
+	  python3 tools/run_suite.py --name test_glgate$$m --min 2 -- /tmp/hd_glgate$$m 1500 || exit 1; done
 	@echo "── test_chess, test_pinball ───────────────"
 	@echo "  the rules of apps/chess, and apps/pinball's table played 60 times"
 	@$(TESTCC) -O2 -Wall -o /tmp/hd_tchess tests/test_chess.c apps/chess/src/engine.c && \

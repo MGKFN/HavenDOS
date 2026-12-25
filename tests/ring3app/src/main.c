@@ -3,6 +3,9 @@
    ring 0 and in ring 3: the answers have to be the same.
    harness/ring3apps_0922.py reads the lines it logs. */
 #include <haven.h>
+#include <haven_gl.h>
+#include <GL/gl.h>
+#include <GL/glu.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -94,13 +97,101 @@ static void checks(void)
     T(hv_http_get("http://10.0.2.2/", back, 100) == -1);
 }
 
+/* 3D: in ring 3 the calls are written down and done together (ring3/glwire.h) */
+static uint32_t px(const uint32_t *c, int w, int x, int y) { return c[y * w + x] & 0xFFFFFF; }
+static void flat2d(int w, int h)
+{
+    glViewport(0, 0, w, h);
+    glMatrixMode(GL_PROJECTION); glLoadIdentity(); glOrtho(0, w, h, 0, -1, 1); glMatrixMode(GL_MODELVIEW); glLoadIdentity();
+}
+static void checks3d(void)
+{
+    hv_input in; int w = 0, h = 0;
+    T(hv_poll(&in) == 1 && hv_gl_begin());
+    uint32_t *c = hv_canvas(&w, &h);
+    if (!c) return;
+    flat2d(w, h);
+    T(strstr((const char *)glGetString(GL_VERSION), "1.5") && glGetError() == GL_NO_ERROR);
+    glClearColor(0, 0, 1, 1); glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glColor3ub(255, 0, 0); glRecti(20, 20, 120, 120); hv_gl_end();
+    T(px(c, w, 5, 5) == 0x0000FF && px(c, w, 70, 70) == 0xFF0000 && px(c, w, 121, 70) == 0x0000FF);
+    /* the kernel's own drawing goes over it, not under it */
+    hv_gl_begin(); glColor3ub(0, 255, 0); glRecti(20, 20, 120, 120); hv_fill(40, 40, 20, 20, 0xABCDEF); hv_gl_end();
+    T(px(c, w, 50, 50) == 0xABCDEF && px(c, w, 30, 30) == 0x00FF00);
+    /* corners in the app's memory, mixed with their colours; changed right after */
+    static struct { float x, y; unsigned char c[4]; } v[40000]; static unsigned short ix[60000];
+    for (int i = 0; i < 40000; i++) { v[i].x = (float)(150 + (i % 4 == 1 || i % 4 == 2 ? 50 : 0)); v[i].y = (float)(20 + (i % 4 >= 2 ? 50 : 0)); v[i].c[0] = 255; v[i].c[1] = 255; v[i].c[2] = 0; v[i].c[3] = 255; }
+    for (int i = 0; i < 10000; i++) { static const int q[6] = { 0, 1, 2, 0, 2, 3 }; for (int k = 0; k < 6; k++) ix[i * 6 + k] = (unsigned short)(i * 4 + q[k]); }
+    glEnableClientState(GL_VERTEX_ARRAY); glEnableClientState(GL_COLOR_ARRAY);
+    glVertexPointer(2, GL_FLOAT, sizeof v[0], &v[0].x); glColorPointer(4, GL_UNSIGNED_BYTE, sizeof v[0], v[0].c);
+    glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_SHORT, ix); glDrawElements(GL_TRIANGLES, 600, GL_UNSIGNED_SHORT, ix + 59400);
+    glDrawArrays(GL_QUADS, 0, 40000);
+    v[0].c[0] = 0; for (int i = 0; i < 40000; i++) v[i].x = 0;
+    hv_gl_end(); T(px(c, w, 170, 40) == 0xFFFF00 && px(c, w, 5, 40) == 0x0000FF);
+    glDisableClientState(GL_COLOR_ARRAY);
+    /* the same from a buffer, and what does not fit in it */
+    static const float tri[8] = { 220, 20, 270, 20, 270, 70, 220, 70 };
+    GLuint b[2], ids[100]; glGenBuffers(2, b); glBindBuffer(GL_ARRAY_BUFFER, b[0]); glBufferData(GL_ARRAY_BUFFER, sizeof tri, tri, GL_STATIC_DRAW);
+    glVertexPointer(2, GL_FLOAT, 0, 0); glColor3ub(0, 255, 255); glDrawArrays(GL_QUADS, 0, 4); glDrawArrays(GL_QUADS, 4, 4000);
+    hv_gl_end(); T(px(c, w, 240, 40) == 0x00FFFF && glGetError() == GL_NO_ERROR);
+    glBufferSubData(GL_ARRAY_BUFFER, 30, 8, tri); T(glGetError() == GL_INVALID_VALUE);
+    glDeleteBuffers(2, b); glDisableClientState(GL_VERTEX_ARRAY);
+    /* a texture that is too big to go along with the calls, and back out */
+    static uint32_t tex[256 * 256], back[64 * 64]; GLuint t;
+    for (int i = 0; i < 65536; i++) tex[i] = 0xFF000000u | (uint32_t)(i & 255) << 16 | (uint32_t)(i >> 8);
+    glGenTextures(1, &t); glGenTextures(100, ids); T(t && ids[99] == ids[0] + 99);
+    glBindTexture(GL_TEXTURE_2D, t); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 256, 256, 0, GL_BGRA, GL_UNSIGNED_BYTE, tex); memset(tex, 0, sizeof tex);
+    glEnable(GL_TEXTURE_2D); glColor3f(1, 1, 1);
+    glBegin(GL_QUADS); glTexCoord2f(0, 0); glVertex2i(0, 0); glTexCoord2f(1, 0); glVertex2i(256, 0); glTexCoord2f(1, 1); glVertex2i(256, 256); glTexCoord2f(0, 1); glVertex2i(0, 256); glEnd();
+    glDisable(GL_TEXTURE_2D);
+    glReadPixels(0, h - 64, 64, 64, GL_BGRA, GL_UNSIGNED_BYTE, back);
+    hv_gl_end(); T(px(c, w, 200, 100) == (200 << 16 | 100) && (back[10 * 64 + 20] & 0xFFFFFF) == (20 << 16 | (63 - 10)));
+    /* a picture of the app's own size, stretched over the window; settings; a list */
+    float m[16]; glLineWidth(3); glGetFloatv(GL_LINE_WIDTH, m); T(m[0] == 3);
+    GLuint l = glGenLists(1); glNewList(l, GL_COMPILE); glRecti(0, 0, 50, 40); glEndList(); T(glIsList(l) && !glIsList(l + 5));
+    hv_gl_resolution(100, 80); T(hv_gl_begin()); flat2d(100, 80); glClear(GL_COLOR_BUFFER_BIT); glColor3ub(255, 0, 255); glCallList(l); hv_gl_end();
+    T(px(c, w, w / 4, h / 4) == 0xFF00FF && px(c, w, w * 3 / 4, h / 4) == 0x0000FF);
+    hv_gl_resolution(0, 0); T(hv_gl_begin() && glGetError() == GL_NO_ERROR);
+}
+/* 100 boxes of 100 corners, one call for each: how fast the calls are */
+static void speed3d(void)
+{
+    hv_input in; int w, h, n = 0; uint32_t t0 = hv_ms();
+    while (n < 20 && hv_poll(&in)) {
+        if (!hv_gl_begin()) break;
+        hv_canvas(&w, &h); flat2d(w, h);
+        for (int i = 0; i < 200; i++) { glBegin(GL_TRIANGLES); for (int k = 0; k < 99; k++) { glColor3ub((GLubyte)k, 9, 9); glVertex2f((float)(300 + k % 3), (float)(300 + (k & 1))); } glEnd(); }
+        hv_gl_end(); n++;
+    }
+    hv_log("3D: 800000 calls took %u ms", (unsigned)(hv_ms() - t0));
+}
+/* what an app must not do with it */
+static void bad3d(int how)
+{
+    const haven_gl_t *G = (const haven_gl_t *)hv_sys->gl(1); hv_glctx *c = G->create();
+    uint32_t *state = (uint32_t *)(((uintptr_t)G & ~(uintptr_t)0xFFFFF) + 0x100000);         /* where the calls lie */
+    int w, h; uint32_t *p = hv_canvas(&w, &h);
+    G->target(c, p, w, h, w);
+    if (how == 1) { hv_log("3D from the kernel's memory"); G->EnableClientState(c, GL_VERTEX_ARRAY); G->ArrayPointer(c, GL_VERTEX_ARRAY, 3, GL_FLOAT, 0, (void *)0x100000); G->DrawArrays(c, GL_TRIANGLES, 0, 30000); G->GetError(c); }
+    if (how == 2) { hv_log("a texture from the kernel's memory"); G->TexImage2D(c, GL_TEXTURE_2D, 0, GL_RGBA, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, (void *)0x100000); G->GetError(c); }
+    if (how == 3) { hv_log("nonsense for 3D calls"); for (int i = 0; i < 60000; i++) state[1000 + i] = (uint32_t)i * 2654435761u; state[0] = 60000; G->GetError(c); }
+    if (how == 4) {
+        hv_log("3D without end");
+        for (int i = 1; i <= 30; i++) { G->NewList(c, (GLuint)i, GL_COMPILE); if (i > 1) { G->CallList(c, (GLuint)i - 1); G->CallList(c, (GLuint)i - 1); } else G->Color4f(c, 1, 1, 1, 1); G->EndList(c); }
+        G->CallList(c, 30); G->GetError(c);
+    }
+    hv_log("it went through");
+}
+
 static __attribute__((noinline)) int deep(int n) { volatile char b[4096]; b[0] = (char)n; return n > 1000000 ? 0 : deep(n + 1) + b[0]; }
 
 int main(void)
 {
-    checks();
+    checks(); checks3d();
     uint32_t t = hv_ms(); for (int i = 0; i < 20000; i++) hv_text_h(16);
     hv_log("20000 calls took %u ms", (unsigned)(hv_ms() - t));
+    speed3d();
     hv_log("checked: %d of %d good", all - bad, all);
     hv_input in; int w, h, n = 0, key = 0, k = 0;
     while (hv_poll(&in)) {
@@ -121,6 +212,7 @@ int main(void)
         case 's': hv_log("a stack without end"); deep(0); hv_log("it ended"); break;
         case 'h': hv_log("hanging"); for (;;) __asm__ volatile("");
         case 'm': while (malloc(40 << 20)) k++; hv_log("memory: %d pieces of 40 MB", k); break;
+        case '1': case '2': case '3': case '4': bad3d(in.key - '0'); break;
         case 'x': hv_log("leaving"); return 7;
         }
     }

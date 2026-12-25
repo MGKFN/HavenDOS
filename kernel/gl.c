@@ -258,6 +258,7 @@ struct hv_glctx {
     tri_t one;                                                 /* without a queue: the one being drawn */
     queue_t *q; int nt, nr, nbin, rnew, late, noq; uint32_t work, batch;
     int zap; uint32_t zapk, zapz;                              /* and before them, the whole picture cleared */
+    void (*watch)(void *arg); void *warg; uint32_t beats;      /* gl3d_watch() */
 };
 typedef hv_glctx C;
 
@@ -339,6 +340,11 @@ static void keep_tri(C *c, int px)
     c->nbin += (t->yc - 1) / BAND - t->ya / BAND + 1;
     c->work += (uint32_t)px;
 }
+
+/* An app can ask for hours of drawing in one call (a list of lists of
+   lists). So whoever runs one that is not trusted can look in now and then,
+   and need not come back: nothing is half done here. */
+static inline void beat(C *c) { if (__builtin_expect(c->watch != 0, 0) && !(++c->beats & 63)) c->watch(c->warg); }
 
 static void err(C *c, GLenum e) { if (!c->err) c->err = e; }
 
@@ -1119,6 +1125,7 @@ static void quick_draw(C *c, const quick_t *q, int each, int first, int n, GLenu
     for (int i = 0; i < NCACHE; i++) cache[i].tag = -1;
     for (int i = 0; i + each <= n; i += each) {
         int ok = 1;
+        beat(c);
         for (int j = 0; j < each; j++) {
             int at = i + j;
             unsigned x = !idx ? (unsigned)(first + at) : type == GL_UNSIGNED_SHORT ? ((const uint16_t *)idx)[at]
@@ -1144,7 +1151,7 @@ static void draw(C *c, GLenum mode, int first, int n, GLenum type, const uint8_t
 #define INDEX(i) (!idx ? first + (i) : type == GL_UNSIGNED_SHORT ? (int)((const uint16_t *)idx)[i] : type == GL_UNSIGNED_BYTE ? (int)idx[i] : (int)((const uint32_t *)idx)[i])
     if (c->rec) {
         g_Begin(c, mode);
-        for (int i = 0; i < n; i++) g_ArrayElement(c, INDEX(i));
+        for (int i = 0; i < n; i++) { beat(c); g_ArrayElement(c, INDEX(i)); }
         g_End(c);
         return;
     }
@@ -1162,6 +1169,7 @@ static void draw(C *c, GLenum mode, int first, int n, GLenum type, const uint8_t
     for (int i = 0; i < NCACHE; i++) tag[i] = -1;
     for (int i = 0; i < n; i++) {
         int k = INDEX(i), h = k & (NCACHE - 1);
+        beat(c);
         if (tag[h] != k || k < 0) {
             element(c, k, p);
             vertex(c, &cache[h], p[0], p[1], p[2], p[3]);
@@ -1857,6 +1865,7 @@ static void g_CallList(C *c, GLuint id)
         const word_t *w = (const word_t *)&l->w[i + 1];
         uint32_t op = l->w[i] & 0xFFFF;
         i += 1 + (l->w[i] >> 16);
+        beat(c);
         switch (op) {
 #define FV(k) &w[k].f
         case OP_VERTEX: g_Vertex4f(c, w[0].f, w[1].f, w[2].f, w[3].f); break;
@@ -2024,3 +2033,4 @@ static const haven_gl_t g_table = {
     gl_late, gl_finish, gl_show,
 };
 const haven_gl_t *gl3d_table(void) { return &g_table; }
+void gl3d_watch(hv_glctx *c, void (*fn)(void *arg), void *arg) { c->watch = fn; c->warg = arg; }

@@ -49,8 +49,7 @@ void hv_gl_end(void)
     int w, h;
     uint32_t *p = hv_canvas(&w, &h);
     int all = C && HV_GL_HAS(G, show);
-    if (all) G->finish(C);
-    if (!g_w || !g_px || !p) return;
+    if (!g_w || !g_px || !p) { if (all) G->finish(C); return; }
     if (all) { G->show(C, p, w, h, w); return; }
     int last = -1;
     uint32_t step = ((uint32_t)g_capw << 16) / (uint32_t)w;

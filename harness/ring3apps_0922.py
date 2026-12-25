@@ -43,12 +43,14 @@ ISO, BITS = sys.argv[1:3]
 ONLY = opt("only", "test,bad,ring0,apps").split(",")
 APPS = [a for a in opt("apps", "chess").split(",") if a]
 TAG = opt("tag", BITS)
+RING = opt("ring", "3")                # --ring=0: the apps in ring 0, to compare
 ELF = os.path.join(ROOT, "havendos.elf" if BITS == "32" else "build64/havendos64.elf")
 AT, SIZE = max(((int(a, 16), int(n, 16)) for a, n in re.findall(
     r"^([0-9a-f]+) ([0-9a-f]+) . g_lines$", subprocess.check_output(["nm", "-S", ELF], text=True), re.M)), key=lambda x: x[1])
 KEYS = {"chess": ["up", "ret", "up", "up", "ret", "wait3"], "doom": ["esc", "ret", "ret", "ret", "ret", "wait4", "up", "ctrl"],
         "pinball": ["down", "wait2", "left", "right"], "castle3d": ["ret", "ret", "ret", "ret", "wait4", "up"],
-        "gbplayer": ["ret", "wait3", "ret"], "writer": ["h", "e", "l", "l", "o"], "sheets": ["1", "2", "ret", "3"], "slides": ["wait1"], "video": ["wait1"]}
+        "gbplayer": ["ret", "wait3", "ret"], "writer": ["h", "e", "l", "l", "o"], "sheets": ["1", "2", "ret", "3"], "slides": ["wait1"], "video": ["wait1"],
+        "tour3d": ["w", "w", "tab", "wait3"], "cube": ["ret", "ret", "wait4", "w", "w"]}
 fails = 0
 
 
@@ -139,7 +141,7 @@ def click(q, x, y):
 
 def main():
     img = "/tmp/hd_r3apps_%s.img" % TAG
-    real = APPS if "apps" in ONLY else []
+    real = APPS if "apps" in ONLY or "speed" in ONLY else []
     paths = [os.path.join(ROOT, "tests", "ring3app")] + [os.path.join(ROOT, "apps", a) for a in real]
     make_stick(img, mb=128, fat=32)
     for p in paths:
@@ -153,7 +155,8 @@ def main():
 
     print("apps in ring 3 on the %s-bit kernel" % BITS)
     with Q.Qemu(iso=ISO, mem=1024, usbstick=img, sock="/tmp/hd_r3apps_%s.sock" % TAG,
-                binary="qemu-system-x86_64" if BITS == "64" else "qemu-system-i386") as q:
+                binary="qemu-system-x86_64" if BITS == "64" else "qemu-system-i386",
+                extra=["-smp", opt("smp", "1")]) as q:
         for _ in range(60):
             time.sleep(1)
             if count(q, "ring 3: ready"):
@@ -190,7 +193,9 @@ def main():
                                    ("n", "reads address 0", "exception 14"), ("i", "turns interrupts off", "exception 13"),
                                    ("t", "changes its table", "exception 14"), ("s", "runs out of stack", "exception 14"),
                                    ("p", "hands the kernel's address to a call that reads", "exception 14"),
-                                   ("q", "hands the kernel's address to a call that writes", "exception 14")):
+                                   ("q", "hands the kernel's address to a call that writes", "exception 14"),
+                                   ("1", "draws 3D from the kernel's memory", "exception 14"), ("2", "makes a texture of the kernel's memory", "exception 14"),
+                                   ("3", "writes nonsense where its 3D calls are kept", "exception 14")):
                 c = count(q, "checked: ")
                 if not start(q, "ring3app"):
                     break
@@ -200,16 +205,25 @@ def main():
                 check("an app that %s is stopped" % what, why in s, s or tail(q))
                 time.sleep(0.8); shot(q, "bad-" + key)
                 q.key("ret"); time.sleep(0.8)
-            if start(q, "ring3app"):
-                time.sleep(8); q.key("m")
-                s = wait(q, r"memory: \d+", limit=40)
-                check("an app that takes all memory gets no more than its share", re.search(r"memory: ([1-9]|1[0-2]) ", s), s or tail(q))
-                n = count(q, "hanging"); q.key("h")
-                check("an app hangs", wait(q, "hanging", n), tail(q))
+            for key, what, line in (("h", "hangs", "hanging"), ("4", "asks for 3D without end", "3D without end")):
+                c = count(q, "checked: ")
+                if not start(q, "ring3app"):
+                    break
+                wait(q, "checked: ", c, 90); time.sleep(1)
+                if key == "h":
+                    q.key("m")
+                    s = wait(q, r"memory: \d+", limit=40)
+                    check("an app that takes all memory gets no more than its share", re.search(r"memory: ([1-9]|1[0-2]) ", s), s or tail(q))
+                if key == "4":
+                    snap(q, "up")
+                n = count(q, line); q.key(key)
+                check("an app " + what, wait(q, line, n), tail(q))
                 time.sleep(4); n = count(q, "did not answer")
-                snap(q, "up"); shot(q, "hanging")
+                if key == "h":
+                    snap(q, "up")
+                shot(q, "hanging-" + key)
                 click(q, 1266, 14)              # the X of a maximised window
-                check("and its X closes it", wait(q, "did not answer", n), tail(q)); shot(q, "hung")
+                check("and its X closes it", wait(q, "did not answer", n), tail(q)); shot(q, "hung-" + key)
             alive(q, "the desktop goes on")
 
         if "ring0" in ONLY:
@@ -220,8 +234,10 @@ def main():
                 check("the same file in ring 0 gives the same answers", re.search(r"checked: (\d+) of \1 good", s), "\n".join(x for x in log(q) if "BAD" in x or "checked" in x))
                 q.key("x"); time.sleep(1)
 
-        for a in real:
-            if not start(q, a):
+        for a in real if "apps" in ONLY else []:
+            if RING == "0":
+                cmd(q, "app ring3 %s off" % a, 0.7)
+            if not start(q, a, RING):
                 continue
             time.sleep(5); shot(q, "app-%s-1" % a)
             if a == "video" and opt("film"):    # Open, Memory stick, the file below its folder, Open (as harness/apps_0921.py)
@@ -241,10 +257,26 @@ def main():
             check("%s runs" % a, not count(q, r"app %s: (stopped|ended|did not)" % a), tail(q))
             snap(q, "left"); shot(q, "app-%s-3" % a); snap(q, "up"); snap(q, "up"); time.sleep(1)
             check("%s runs in a window of another size" % a, not count(q, r"app %s: (stopped|ended|did not)" % a), tail(q))
-            click(q, 1266, 14); time.sleep(1.5)     # a game may ask first
-            if not count(q, r"app %s: ended" % a):
+            time.sleep(2); click(q, 1266, 14)       # a game may ask first
+            if not wait(q, r"app %s: ended" % a, 0, 8):     # the click may only have shut "Put here as well"
+                click(q, 1266, 14)
+            if not wait(q, r"app %s: ended" % a, 0, 8):
                 shot(q, "app-%s-4" % a)
-                q.key("right"); time.sleep(0.5); q.key("ret"); time.sleep(1.5)      # "Don't save"
+                q.key("right"); time.sleep(0.5); q.key("ret")      # "Don't save"
+                check("%s closes" % a, wait(q, r"app %s: ended" % a), tail(q))
+        if "speed" in ONLY:                 # with --only=speed --apps=tour3d, and --smp=4: 3D in ring 0 and in ring 3
+            for ring in ("0", "3", "0", "3")[:int(opt("rounds", "4"))]:
+                cmd(q, "app ring3 ring3app " + ("on" if ring == "3" else "off"), 1.0)
+                n = count(q, "3D: ")
+                if start(q, "ring3app", ring):
+                    print("       ring %s: %s" % (ring, wait(q, "3D: ", n, 90)), flush=True); time.sleep(1); q.key("x"); time.sleep(2)
+            for ring in ("0", "3"):
+                cmd(q, "app ring3 tour3d " + ("on" if ring == "3" else "off"), 1.0)
+                if start(q, "tour3d", ring):
+                    time.sleep(4); q.key("b"); time.sleep(int(opt("bench", "45"))); shot(q, "bench-" + ring)
+                    q.key("esc"); time.sleep(3); snap(q, "up"); snap(q, "up"); time.sleep(2)
+                    n = count(q, "app tour3d: ended"); click(q, 1266, 14)
+                    check("its X closes it", wait(q, "app tour3d: ended", n), tail(q)); shot(q, "bench-%s-end" % ring)
         check("no call needed more than its kernel stack", not count(q, "overran"), tail(q))
     print("%s" % ("all good" if not fails else "%d FAILED" % fails))
     sys.exit(1 if fails else 0)

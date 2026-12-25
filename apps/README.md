@@ -46,7 +46,8 @@ then show **Update**.
 | anything else | more `.py` modules (`import mymod`), pictures, data |
 
 File names are 8.3 and lower case (`main.py`, `tiles.png`, `levels.txt`),
-because HavenDOS may be installed on FAT16. No sub-folders yet (`src/` of a
+because HavenDOS may be installed on FAT16. Not `data.py`: an installed disk
+can't tell it from the app's `DATA` folder. No sub-folders yet (`src/` of a
 native app is the exception, and is not in the package). A Python app is 4 MB
 at most, a native one 40 MB.
 

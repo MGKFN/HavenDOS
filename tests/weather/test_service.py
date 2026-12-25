@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""test_data.py -- apps/weather/data.py: its JSON reader against Python's,
+"""test_service.py -- apps/weather/service.py: its JSON reader against Python's,
 broken answers, and what is made of a good one."""
 import datetime
 import json
@@ -11,7 +11,7 @@ sys.dont_write_bytecode = True      # a folder in the app would break the catalo
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "..", "apps", "weather"))
 sys.path.insert(0, HERE)
-import data as D  # noqa: E402
+import service as D  # noqa: E402
 import fake  # noqa: E402
 
 n = bad = 0

@@ -162,6 +162,11 @@ def load_app(aid):
             raise Bad("%s: no folders inside an app (yet)" % f)
         if not FILE_RE.match(f):
             raise Bad("%s: file names are 8.3, lower case (like main.py, game.py, tiles.png)" % f)
+        if f in ("data", "data.py"):
+            # the app's own files go in a folder DATA beside it; on an
+            # installed disk (FAT) that is the same name, and "import data"
+            # finds the folder
+            raise Bad("%s: another name, DATA is the folder for what the app saves" % f)
         files[f] = open(p, "rb").read()
     if a["kind"] == "native":
         import hvbuild

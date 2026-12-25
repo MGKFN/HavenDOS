@@ -1,8 +1,8 @@
 # Weather, for HavenDOS: now, the next 24 hours, and seven days, for the
-# places you keep. What the service sends is read in data.py.
+# places you keep. What the service sends is read in service.py.
 import haven
 import time
-import data as D
+import service as D
 
 DAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 OLD = 15 * 60                         # seconds until it is asked again

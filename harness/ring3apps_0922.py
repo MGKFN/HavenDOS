@@ -17,11 +17,13 @@ answers from the kernel's log, read out of the guest's memory.
 
 SHOTS=<dir> keeps pictures. Several can run side by side with their own --tag.
 """
+import http.server
 import json
 import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -159,10 +161,26 @@ def click(q, x, y):
         ev(q, [{"type": "btn", "data": {"down": down, "button": "left"}}]); time.sleep(0.15)
 
 
+class Web(http.server.BaseHTTPRequestHandler):
+    """for tests/ring3net"""
+    def do_GET(self):
+        b = bytes(i & 255 for i in range(1000)) * 300 if self.path == "/big" else b"none"
+        self.send_response(200 if self.path == "/big" else 404)
+        self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+
+    def log_message(self, *a):
+        pass
+
+
 def main():
+    if "py" in ONLY:
+        try:                                    # a second run at the same time uses the first one's
+            threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", 8093), Web).serve_forever, daemon=True).start()
+        except OSError:
+            pass
     img = "/tmp/hd_r3apps_%s.img" % TAG
     real = APPS if "apps" in ONLY or "speed" in ONLY else []
-    paths = [os.path.join(ROOT, "tests", "ring3app")] + ([os.path.join(ROOT, "tests", "ring3py")] if "py" in ONLY else []) + [os.path.join(ROOT, "apps", a) for a in real]
+    paths = [os.path.join(ROOT, "tests", "ring3app")] + ([os.path.join(ROOT, "tests", "ring3py"), os.path.join(ROOT, "tests", "ring3net")] if "py" in ONLY else []) + [os.path.join(ROOT, "apps", a) for a in real]
     make_stick(img, mb=128, fat=32)
     for p in paths:
         subprocess.check_call(["mcopy", "-i", img + "@@1M", package(p), "::" + os.path.basename(p).upper() + ".HAP"])
@@ -173,7 +191,7 @@ def main():
     print("apps in ring 3 on the %s-bit kernel" % BITS)
     with Q.Qemu(iso=ISO, mem=1024, usbstick=img, sock="/tmp/hd_r3apps_%s.sock" % TAG,
                 binary="qemu-system-x86_64" if BITS == "64" else "qemu-system-i386",
-                extra=["-smp", opt("smp", "1")]) as q:
+                extra=["-smp", opt("smp", "1"), "-nic", "user,model=e1000"]) as q:
         for _ in range(60):
             time.sleep(1)
             if count(q, "ring 3: ready"):
@@ -292,6 +310,14 @@ def main():
                     s = wait(q, "ring3py stopped", k, 2) and wait(q, "ring3py stopped: [A-Z]\\w*(Error|Exception)|ring3py stopped: Exception", k, 2)
                 check("every call answers, in ring " + ring, re.search(r"stopped: Exception: \d\d good, bad: \[\]", s) and count(q, "ring3py stopped") > k, s or tail(q, 30))
                 print("       " + wait(q, "stopped: loop", 0, 3)); lines[:] = [x for x in lines if "ring3py stopped" not in x]
+                time.sleep(1); q.key("ret"); time.sleep(2)
+            for ring in ("0", "3"):
+                cmd(q, "app ring3 ring3net " + ("on" if ring == "3" else "off"), 1.0)
+                n = count(q, "ring3net stopped: Exception"); cmd(q, "app open ring3net", 1.0)
+                s = wait(q, "ring3net stopped: Exception", n, 90)
+                time.sleep(1); log(q); said = [x.split("stopped: ")[1] for x in lines if "ring3net stopped: " in x]
+                check("the internet, in ring " + ring, any("300000 bytes, True" in x for x in said) and "OSError: HTTP 404" in said and any(x.startswith("ValueError") for x in said), tail(q))
+                print("       " + " | ".join(said[-4:])); lines[:] = [x for x in lines if "ring3net stopped" not in x]
                 time.sleep(1); q.key("ret"); time.sleep(2)
             for key, what, line in (("r", "calls itself without end", "maximum recursion|RuntimeError"), ("m", "takes all memory", "MemoryError"),
                                     ("e", "makes a mistake", "KeyError"), ("q", "ends itself", "app ring3py: ended"), ("h", "hangs", "did not answer")):

@@ -1050,7 +1050,7 @@ const cmddoc_t cmddb[] = {
       "and update brings one app, or all of them, up to date. Every "
       "download is checked against a signed catalogue. add installs a "
       "package you made with the SDK from a disk, and asks first. ring3 "
-      "shows which native apps run with memory of their own, where they "
+      "shows which apps run with memory of their own, where they "
       "cannot reach the rest of HavenDOS, and changes it for one app.",
       "app list\twhat there is\n"
       "app install doom\tget DOOM",

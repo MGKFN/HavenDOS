@@ -6,8 +6,9 @@ If it does something it may not, the program ends and HavenDOS goes on.
 
 Two kinds of program run this way: small programs with text output (below),
 and native apps of the App Library, with their windows, sound, files,
-internet and 3D. The desktop's own apps and Python apps do **not** yet: they
-are still part of the kernel's world.
+internet and 3D, and Python apps. The desktop's own apps do **not** yet, nor
+do the Python prompt and what Haven Code runs: they are still part of the
+kernel's world.
 
 The first memory manager and ring 3 code are by JSplashh (#70).
 
@@ -23,7 +24,7 @@ runs small programs that try to break out, and says whether each was stopped.
 ## App Library apps
 
 An app needs no change and no rebuild. `app ring3` in the Terminal shows for
-each native app where it runs, and changes it:
+each app where it runs, and changes it:
 
     app ring3 doom on       memory of its own, from the next time it opens
     app ring3 doom off      part of the system
@@ -73,10 +74,29 @@ down in the app's own memory and handed over together:
   corners in the app's own memory give `GL_INVALID_OPERATION`. Put both in
   buffers, or neither.
 
+### Python apps
+
+A Python app cannot reach memory by itself, but the interpreter can, and a
+mistake in it was a mistake in the kernel. In ring 3 the interpreter is a
+program like any other, one for each open app:
+
+- `tools/make_pyhost.py` builds `third_party/micropython` a second time, as
+  a native app. The kernel carries it as bytes (about 200 KB).
+- `ring3/pyhost.c` stands in the place of the kernel there: the functions
+  MicroPython and the `haven` module call, made of the native apps' table and
+  the calls of `ring3/pywire.h`, which `py_gate()` in `shell/appgate.inc`
+  answers for the interpreter only.
+- So `haven` is one source for both. **A kernel function that `modhaven.c`
+  did not call before needs a line in `ring3/pyhost.c`**; without it the link
+  fails and names it.
+- Pictures (`haven.load_image()`) are decoded in the app, not in the kernel.
+- Different from ring 0: Ctrl+C does not stop a program that hangs, its X
+  does, after three seconds.
+
 What is still missing before every app can move:
 
-1. Python apps: the interpreter is part of the kernel. It has to become a
-   ring 3 program itself.
+1. The Python prompt, `python file.py` and Haven Code's Run: they use the
+   kernel's own interpreter, in the folder you are in.
 2. The built-in apps call the kernel directly, hundreds of functions. Each
    has to be moved to the table first.
 3. Measurements on a real PC.
@@ -142,5 +162,5 @@ the system disk.
 Tests: `make test` (test_vmm, test_apploader, test_gl through ring 3,
 test_glgate), `ring3 test`,
 `harness/ring3_09203.py`, and for apps `harness/ring3apps_0922.py` with
-`tests/ring3app`.
+`tests/ring3app`, `tests/ring3py` and `tests/ring3net`.
 Not tested on a real PC yet.

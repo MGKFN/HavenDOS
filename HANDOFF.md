@@ -65,7 +65,11 @@ It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
   (ring3/glapp.c, ring3/glwire.h) and shell/glgate.inc checks and does them.
   **A new entry in haven_gl_t needs a line in all three.** gl3d_watch() in
   kernel/gl.c is what lets a drawing without end be stopped.
-- NOT done: Python apps, built-in apps, any measurement on a real PC.
+- Python apps (branch ring3-python): MicroPython a second time as a ring 3
+  program, ring3/pyhost.c, built by tools/make_pyhost.py. **A kernel function
+  that is new to modhaven.c needs a line in ring3/pyhost.c.** The Python
+  prompt, `python file.py` and Haven Code still use the kernel's own.
+- NOT done: built-in apps, any measurement on a real PC.
 - Tests: harness/ring3apps_0922.py (--only=speed compares with ring 0),
   test_vmm, test_apploader, test_gl through ring 3, test_glgate (nonsense in
   the list of 3D calls; give it more rounds with -fsanitize=address after a

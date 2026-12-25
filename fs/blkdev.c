@@ -145,6 +145,46 @@ int blk_write(int i, uint64_t lba, const uint8_t *buf){
     return r;
 }
 
+/* ── v0.9.21.1: many sectors at once ──────────────────────────────────
+   No more than BLK_SPAN in one section, so the music and the network are
+   never shut out longer than that takes. */
+#define BLK_SPAN 128u
+int blk_read_n(int i, uint64_t lba, uint32_t n, uint8_t *buf){
+    if(i < 0 || i >= g_ndev || !buf) return 0;
+    while(n){
+        uint32_t k = n > BLK_SPAN ? BLK_SPAN : n;
+        int r = 0;
+        if(k > 1 && g_dev[i].ops->read_n){
+            kpoll_enter();
+            r = g_dev[i].ops->read_n(g_dev[i].unit, lba, k, buf) ? 1 : 0;
+            kpoll_leave();
+            blk_after();
+        }
+        if(!r) for(uint32_t s = 0; s < k; s++)
+            if(!blk_read(i, lba + s, buf + s * 512u)) return 0;
+        lba += k; buf += k * 512u; n -= k;
+    }
+    return 1;
+}
+int blk_write_n(int i, uint64_t lba, uint32_t n, const uint8_t *buf){
+    if(i < 0 || i >= g_ndev || !buf) return 0;
+    if(blk_readonly(i)) return 0;
+    while(n){
+        uint32_t k = n > BLK_SPAN ? BLK_SPAN : n;
+        int r = 0;
+        if(k > 1 && g_dev[i].ops->write_n){
+            kpoll_enter();
+            r = g_dev[i].ops->write_n(g_dev[i].unit, lba, k, buf) ? 1 : 0;
+            kpoll_leave();
+            blk_after();
+        }
+        if(!r) for(uint32_t s = 0; s < k; s++)
+            if(!blk_write(i, lba + s, buf + s * 512u)) return 0;
+        lba += k; buf += k * 512u; n -= k;
+    }
+    return 1;
+}
+
 /* ── the bus word ─────────────────────────────────────────────────────
    Out of range returns "none" rather than inventing a bus for a disk
    that is not there. A welcome screen that tested two booleans used to
@@ -275,9 +315,15 @@ static int nvme_wr1(int unit, uint64_t lba, const uint8_t *buf){
    512-byte sector means reading the block first or destroying the other
    seven -- so the refusal is the driver's own answer, not a guess. */
 static int nvme_ro(int unit){ return !nvme_writable(unit); }
+/* v0.9.21.1; weak, like the two pairs below: a test that brings its own
+   disk brings only what it needs */
+extern int nvme_read_span (int idx, uint64_t lba, uint32_t count, void *buf) __attribute__((weak));
+extern int nvme_write_span(int idx, uint64_t lba, uint32_t count, const void *buf) __attribute__((weak));
+static int nvme_rdn(int unit, uint64_t lba, uint32_t n, uint8_t *buf){ return nvme_read_span && nvme_read_span(unit, lba, n, buf) == 0; }
+static int nvme_wrn(int unit, uint64_t lba, uint32_t n, const uint8_t *buf){ return nvme_write_span && nvme_write_span(unit, lba, n, buf) == 0; }
 
 static const blk_ops_t nvme_ops = {
-    "NVMe", nvme_rd1, nvme_wr1, nvme_ro, 0
+    "NVMe", nvme_rd1, nvme_wr1, nvme_ro, 0, nvme_rdn, nvme_wrn
 };
 
 /* ── AHCI ─────────────────────────────────────────────────────────── */
@@ -287,6 +333,8 @@ extern uint64_t ahci_sectors(int idx);
 extern int      ahci_is_atapi(int idx);
 extern int      ahci_read_sector (int idx, uint64_t lba, uint8_t *buf);
 extern int      ahci_write_sector(int idx, uint64_t lba, const uint8_t *buf);
+extern int      ahci_read_span  (int idx, uint64_t lba, uint32_t n, uint8_t *buf) __attribute__((weak));
+extern int      ahci_write_span (int idx, uint64_t lba, uint32_t n, const uint8_t *buf) __attribute__((weak));
 
 /* Unreachable by construction -- blk_scan() does not register an ATAPI
    port at all -- and here anyway, because a future scan that stops
@@ -294,7 +342,7 @@ extern int      ahci_write_sector(int idx, uint64_t lba, const uint8_t *buf);
 static int ahci_ro(int unit){ return ahci_is_atapi(unit); }
 
 static const blk_ops_t ahci_ops = {
-    "SATA", ahci_read_sector, ahci_write_sector, ahci_ro, 0
+    "SATA", ahci_read_sector, ahci_write_sector, ahci_ro, 0, ahci_read_span, ahci_write_span
 };
 
 /* ── legacy ATA / SATA in compatibility mode ──────────────────────── */
@@ -331,12 +379,14 @@ extern uint64_t msc_sectors(int idx);
 extern int      msc_readonly(int idx);
 extern int      msc_read_sector (int idx, uint64_t lba, uint8_t *buf);
 extern int      msc_write_sector(int idx, uint64_t lba, const uint8_t *buf);
+extern int      msc_read_span  (int idx, uint64_t lba, uint32_t n, uint8_t *buf) __attribute__((weak));
+extern int      msc_write_span (int idx, uint64_t lba, uint32_t n, const uint8_t *buf) __attribute__((weak));
 
 /* removable = 1. The only field in this file that protects somebody's
    Windows partition: see the note in include/blkdev.h on why a stick
    must register after every fixed disk. */
 const blk_ops_t blk_usb_ops = {
-    "USB", msc_read_sector, msc_write_sector, msc_readonly, 1
+    "USB", msc_read_sector, msc_write_sector, msc_readonly, 1, msc_read_span, msc_write_span
 };
 
 /* ════════════════════════════════════════════════════════════════════

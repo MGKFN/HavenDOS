@@ -135,6 +135,26 @@ static int f32_wr(uint32_t sect, const uint8_t *buf){
     return g_wr(g_ctx, g_part + (uint64_t)sect, buf);
 }
 
+/* v0.9.21.1: many sectors in a row, in as few commands as the disk takes.
+   Only where the volume is on a disk of the block layer; a volume mounted
+   on somebody's own functions gets them one at a time, as ever. */
+static int g_blkdev = -1;        /* which disk that is, or -1 */
+void fat32_on_disk(int blkdev){ if(g_mounted) g_blkdev = blkdev; }
+#pragma weak blk_read_n
+#pragma weak blk_write_n
+static int f32_rd_n(uint32_t sect, uint8_t *buf, uint32_t n){
+    if(g_blkdev >= 0 && blk_read_n) return blk_read_n(g_blkdev, g_part + sect, n, buf);
+    for(uint32_t i = 0; i < n; i++) if(!f32_rd(sect + i, buf + i * SECT_SZ)) return 0;
+    return 1;
+}
+static int f32_wr_n(uint32_t sect, const uint8_t *buf, uint32_t n){
+    if(!g_wr) return 0;
+    if(g_blkdev >= 0 && blk_write_n) return blk_write_n(g_blkdev, g_part + sect, n, buf);
+    for(uint32_t i = 0; i < n; i++) if(!f32_wr(sect + i, buf + i * SECT_SZ)) return 0;
+    return 1;
+}
+#define RUN_SECTS 128u           /* the longest run gathered before it goes */
+
 /* ── FAT window ─────────────────────────────────────────────────────── */
 static int fatw_flush(void){
     if(!g_fatw_valid || !g_fatw_dirty) return 1;
@@ -904,6 +924,7 @@ typedef struct {
     uint32_t spc, rsvd, nfats, fatsz, total, root, fat_start, data_start;
     uint32_t clusters, fsinfo_sect;
     uint32_t free_count, next_free;  int free_known, fsinfo_dirty;
+    int      blkdev;
 } f32_state_t;
 
 static f32_state_t g_sys;         /* the system volume, while parked       */
@@ -914,7 +935,7 @@ static int g_sys_turn;            /* fat32_sys_begin() swapped them        */
 
 static void state_save(f32_state_t *s){
     s->rd = g_rd; s->wr = g_wr; s->ctx = g_ctx; s->part = g_part;
-    s->mounted = g_mounted;
+    s->mounted = g_mounted; s->blkdev = g_blkdev;
     s->spc = g_sects_per_clust; s->rsvd = g_rsvd_sects; s->nfats = g_num_fats;
     s->fatsz = g_fat_sz; s->total = g_total_sects; s->root = g_root_clus;
     s->fat_start = g_fat_start; s->data_start = g_data_start;
@@ -924,7 +945,7 @@ static void state_save(f32_state_t *s){
 }
 static void state_load(const f32_state_t *s){
     g_rd = s->rd; g_wr = s->wr; g_ctx = s->ctx; g_part = s->part;
-    g_mounted = s->mounted;
+    g_mounted = s->mounted; g_blkdev = s->blkdev;
     g_sects_per_clust = s->spc; g_rsvd_sects = s->rsvd; g_num_fats = s->nfats;
     g_fat_sz = s->fatsz; g_total_sects = s->total; g_root_clus = s->root;
     g_fat_start = s->fat_start; g_data_start = s->data_start;
@@ -939,7 +960,7 @@ static void state_load(const f32_state_t *s){
 /* Flush and forget whatever is in the slot. Touches nothing parked. */
 static void slot_drop(void){
     if(g_mounted) fat32_flush();
-    g_mounted = 0; g_rd = 0; g_wr = 0; g_ctx = 0; g_part = 0;
+    g_mounted = 0; g_rd = 0; g_wr = 0; g_ctx = 0; g_part = 0; g_blkdev = -1;
     g_fatw_valid = 0; g_fatw_dirty = 0;
     g_clusters = 0; g_free_known = 0; g_fsinfo_dirty = 0;
     g_cur_is_sys = 0;
@@ -1097,6 +1118,26 @@ static int read_chain(uint32_t start, uint32_t fsize,
         uint32_t s    = inclus / SECT_SZ;
         uint32_t o    = inclus % SECT_SZ;
         for(; s < g_sects_per_clust && done < len; s++, o = 0){
+            /* whole sectors go straight to the caller, together with the
+               clusters after this one that lie behind it on the disk */
+            if(o == 0 && len - done >= SECT_SZ){
+                uint32_t want = (len - done) / SECT_SZ, run = g_sects_per_clust - s;
+                if(want > RUN_SECTS) want = RUN_SECTS;
+                while(run < want){
+                    uint32_t next;
+                    if(!fat_get(c, &next)) return -1;
+                    if(next != c + 1 || !clus_valid(next)) break;
+                    c = next; run += g_sects_per_clust;
+                    if(++steps > g_clusters) return -1;
+                }
+                if(run > want) run = want;
+                if(!f32_rd_n(base + s, (uint8_t *)buf + done, run)) return -1;
+                done += run * SECT_SZ;
+                /* where that ends, in the cluster we are in now */
+                base = clus_to_sect(c);
+                s = (s + run - 1) % g_sects_per_clust;
+                continue;
+            }
             if(!f32_rd(base + s, g_sec)) return -1;
             uint32_t n = SECT_SZ - o;
             if(n > len - done) n = len - done;
@@ -1317,8 +1358,20 @@ static int entry_set_data(const f32_ent_t *e, uint32_t clus, uint32_t size){
 
 /* Lay `len` bytes down a fresh chain.  *start is 0 for an empty file --
    which is correct on FAT32 and is not the same as cluster 0. */
+/* `len` bytes from the sector `sect` on; the last sector is filled up with
+   zeros, and the ones after it are left alone */
+static int put_run(uint32_t sect, const char *buf, uint32_t len){
+    uint32_t n = len / SECT_SZ;
+    if(n && !f32_wr_n(sect, (const uint8_t *)buf, n)) return 0;
+    if(len % SECT_SZ == 0) return 1;
+    memset(g_sec, 0, SECT_SZ);
+    memcpy(g_sec, buf + n * SECT_SZ, len % SECT_SZ);
+    return f32_wr(sect + n, g_sec);
+}
 static int write_chain(const char *buf, uint32_t len, uint32_t *start){
     uint32_t first = 0, cur = 0, done = 0;
+    uint32_t run = 0, run_n = 0;            /* v0.9.21.1: clusters in a row, not written yet */
+    const uint32_t cb = g_sects_per_clust * SECT_SZ;
 
     if(len == 0){ *start = 0; return 1; }
 
@@ -1332,16 +1385,16 @@ static int write_chain(const char *buf, uint32_t len, uint32_t *start){
         else if(!fat_set(cur, nc)){ chain_free(first); return 0; }
         cur = nc;
 
-        uint32_t base = clus_to_sect(nc);
-        for(uint32_t s = 0; s < g_sects_per_clust && done < len; s++){
-            uint32_t n = len - done;
-            if(n > SECT_SZ) n = SECT_SZ;
-            memset(g_sec, 0, SECT_SZ);
-            memcpy(g_sec, buf + done, n);
-            if(!f32_wr(base + s, g_sec)){ chain_free(first); return 0; }
-            done += n;
+        if(run_n && (nc != run + run_n || (run_n + 1) * g_sects_per_clust > RUN_SECTS)){
+            if(!put_run(clus_to_sect(run), buf + done - run_n * cb, run_n * cb)){ chain_free(first); return 0; }
+            run_n = 0;
         }
+        if(!run_n) run = nc;
+        run_n++;
+        done += len - done < cb ? len - done : cb;
     }
+    { uint32_t last = len % cb ? len % cb : cb, part = (run_n - 1) * cb + last;
+      if(!put_run(clus_to_sect(run), buf + len - part, part)){ chain_free(first); return 0; } }
     *start = first;
     return 1;
 }
@@ -1415,9 +1468,17 @@ int fat32_write(const char *path, const char *buf, uint32_t len){
 extern int  bg_in_job(void) __attribute__((weak));
 extern void bg_breathe(void) __attribute__((weak));
 #define PIECE 65536u
+/* v0.9.21.1: how much is a piece? As much as this disk does in a turn of
+   a few milliseconds: bg_fit() (kernel/bgjob.c) makes the next one
+   smaller or larger by how long the last one took. */
+extern uint32_t bg_fit(uint32_t *piece, uint32_t took_us) __attribute__((weak));
+extern uint32_t kpoll_clock_us(void) __attribute__((weak));
+static uint32_t g_piece = PIECE;
+static uint32_t now_us(void){ return kpoll_clock_us ? kpoll_clock_us() : 0; }
+static void piece_took(uint32_t t0){ if(bg_fit) bg_fit(&g_piece, now_us() - t0); }
 static uint32_t piece_bytes(void){
     uint32_t c = g_sects_per_clust * SECT_SZ;
-    return c > PIECE ? c : PIECE;               /* whole clusters: both are powers of two */
+    return c > g_piece ? c : g_piece;           /* whole clusters: both are powers of two */
 }
 static int in_pieces(uint32_t len){
     return bg_in_job && bg_breathe && bg_in_job() && !g_sys_turn && len > PIECE;
@@ -1453,7 +1514,7 @@ int fat32_sys_write_file(const char *path, const char *buf, uint32_t len){
     }
     uint32_t first = 0, last = 0;
     for(uint32_t done = 0; done < len; ){
-        uint32_t st = 0;
+        uint32_t st = 0, t0 = now_us();
         if(!fat32_sys_begin()) return 0;
         uint32_t n = piece_bytes();
         if(n > len - done) n = len - done;
@@ -1471,6 +1532,7 @@ int fat32_sys_write_file(const char *path, const char *buf, uint32_t len){
         }
         fat32_sys_end();
         done += n;
+        piece_took(t0);
         bg_breathe();
     }
     if(!fat32_sys_begin()) return 0;
@@ -1484,14 +1546,16 @@ int fat32_sys_read_file(const char *path, char *buf, uint32_t max){
     uint32_t done = 0;
     for(;;){
         int cut = in_pieces(max);
+        uint32_t t0 = now_us();
         if(!fat32_sys_begin()) return -1;
         uint32_t n = max - done;
-        if(cut && n > PIECE) n = PIECE;
+        if(cut && n > g_piece) n = g_piece;
         int r = fat32_read_at(path, done, buf + done, n);
         fat32_sys_end();
         if(r < 0) return -1;
         done += (uint32_t)r;
         if((uint32_t)r < n || done >= max) return (int)done;
+        piece_took(t0);
         bg_breathe();
     }
 }
@@ -1729,6 +1793,7 @@ static int find_gpt_fat32(void){
             }
         }
         if(fat32_mount_system(local_read, local_write, 0, parts[i].first_lba)){
+            fat32_on_disk(g_f32_dev);
             g_sys_part_lba = parts[i].first_lba;
             return 1;
         }
@@ -1775,6 +1840,7 @@ int fat32_init(void){
                 if(!local_read(0, lba, bs) || !bpb_label_is_ours(bs)) continue;
             }
             if(fat32_mount_system(local_read, local_write, 0, lba)){
+                fat32_on_disk(g_f32_dev);
                 g_sys_part_lba = lba;
                 return 1;
             }

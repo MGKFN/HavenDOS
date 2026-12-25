@@ -120,6 +120,14 @@ typedef struct {
     /* Removable. Decides registration ORDER, not permission: see the
        note above on why a stick must never renumber a fixed disk. */
     int removable;
+
+    /* v0.9.21.1: many sectors in one command, or 0 where the bus has none.
+       They may refuse (return 0) for any reason of their own -- a span
+       that does not start on a device block, a stick that takes only one
+       block at a time: blk_read_n()/blk_write_n() then go sector by
+       sector, and that answer is the one that counts. */
+    int (*read_n )(int unit, uint64_t lba, uint32_t n, uint8_t *buf);
+    int (*write_n)(int unit, uint64_t lba, uint32_t n, const uint8_t *buf);
 } blk_ops_t;
 
 typedef struct {
@@ -176,6 +184,12 @@ uint32_t blk_read_fails(void);      /* reads that failed for good since the star
  * disk, which is the same answer as a failed write, deliberately -- a
  * caller that cannot tell them apart must not proceed either way. */
 int blk_write(int i, uint64_t lba, const uint8_t *buf);
+
+/* v0.9.21.1: n sectors in a row. A 17 MB kernel was 35,000 commands, each
+ * waited for on its own; in one command 64 KB takes hardly longer than
+ * 512 bytes. The same refusals and the same answers as the two above. */
+int blk_read_n (int i, uint64_t lba, uint32_t n, uint8_t *buf);
+int blk_write_n(int i, uint64_t lba, uint32_t n, const uint8_t *buf);
 
 int blk_readonly(int i);
 int blk_removable(int i);

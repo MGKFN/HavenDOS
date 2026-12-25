@@ -90,6 +90,12 @@ typedef int (*fat32_write_fn)(void *ctx, uint64_t lba, const uint8_t *buf);
 int  fat32_mount_dev(fat32_read_fn rd, fat32_write_fn wr, void *ctx,
                      uint64_t part_lba);
 
+/* v0.9.21.1: right after a mount: the volume lies on this disk of
+ * include/blkdev.h, at the same sectors the two functions above use. Files
+ * are then read and written many sectors at a time. Without it, one by
+ * one. Forgotten again at the next mount. */
+void fat32_on_disk(int blkdev);
+
 /* Find the HavenDOS volume on the boot disk and mount it as the SYSTEM
  * volume: on GPT, the partition with the HavenDOS type GUID (never the
  * ESP); on MBR, a 0x0B/0x0C partition labelled HAVENDOS, else the first

@@ -119,6 +119,7 @@ typedef struct {
     uint32_t  bsize;        /* bytes per block, 512..4096              */
     uint32_t  per;          /* 512-byte sectors per device block        */
     int       ra_off;       /* v0.9.7.3: multi-block reads failed once  */
+    int       wr_one;       /* v0.9.21.1: the same for writes           */
     uint32_t  per_shift;    /* log2(per); no 64-bit divide in a kernel  */
     uint64_t  sectors;      /* blocks * per, what the block layer sees  */
     int       big;          /* v0.9.15.12: past 2 TiB -- the 16-byte commands */
@@ -838,4 +839,52 @@ int msc_write_sector(int i, uint64_t lba, const uint8_t *buf)
           else ra_drop();
       }
       return ok; }
+}
+
+/* ── v0.9.21.1: many sectors in a row ─────────────────────────────────
+   Straight to and from the caller, RA_MAX blocks a command. 0 sends
+   fs/blkdev.c back to the two functions above, one sector at a time: a
+   stick with other than 512-byte blocks, or one that refuses the length. */
+int msc_read_span(int i, uint64_t lba, uint32_t n, uint8_t *buf)
+{
+    msc_dev_t *m;
+    if (i < 0 || i >= g_nmsc || !buf) return 0;
+    m = &g_msc[i];
+    if (!m->valid || m->per != 1 || m->ra_off || lba >= m->sectors || n > m->sectors - lba) return 0;
+    while (n) {
+        uint32_t k = n > RA_MAX ? RA_MAX : n;
+        uint8_t key;
+        if (scsi_read_n(m, lba, k, buf, &key) != USB_OK) {
+            if (key) m->ra_off = 1;
+            return 0;
+        }
+        lba += k; buf += k * 512u; n -= k;
+    }
+    return 1;
+}
+int msc_write_span(int i, uint64_t lba, uint32_t n, const uint8_t *buf)
+{
+    msc_dev_t *m;
+    if (i < 0 || i >= g_nmsc || !buf) return 0;
+    m = &g_msc[i];
+    if (!m->valid || m->readonly || m->per != 1 || m->wr_one || lba >= m->sectors || n > m->sectors - lba) return 0;
+    if (g_ra_dev == i && lba < g_ra_lba + g_ra_n && g_ra_lba < lba + n) ra_drop();
+    while (n) {
+        uint32_t k = n > RA_MAX ? RA_MAX : n;
+        uint8_t cmd[16];
+        int cl = rw_cdb(m, cmd, 1, lba, k);
+        uint32_t residue = 0;
+        /* bot_cmd() takes one pointer for both ways; out, it only reads it */
+        int r = bot_cmd(m, cmd, cl, (void *)(uintptr_t)buf, (int)(k * 512u), 0, &residue);
+        if (r != CSW_PASS || residue) {
+            uint8_t s = 0, asc = 0, ascq = 0;
+            if (r >= 0 && r != CSW_PASS) scsi_request_sense(m, &s, &asc, &ascq);
+            klog(KLOG_WARN, "USB MSC: write lba %u x%u failed, sense %1x/%2x/%2x: one block at a time",
+                 (uint32_t)lba, k, (uint32_t)s, (uint32_t)asc, (uint32_t)ascq);
+            m->wr_one = 1;
+            return 0;
+        }
+        lba += k; buf += k * 512u; n -= k;
+    }
+    return 1;
 }

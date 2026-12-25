@@ -1,10 +1,10 @@
 # HavenDOS v0.9.21 "Dionysus" — Slides, films, the camera, weather and alarms
 
-Released 24 December 2026. **Beta.** Tested in QEMU, **not tested on a real machine**.
+Released 25 December 2026. **Stable.** It was a Beta from 24 December; what
+was found in it is repaired, see "Fixed since the Beta". Tested in QEMU. The
+camera has been tested only with a simulated webcam.
 
-This is a Beta: only systems set to Beta in Settings > Updates get it. The
-Stable version is still 0.9.20.4. 0.9.21 becomes Stable after it has been
-tested on a real PC.
+A system that has the 0.9.21 Beta is offered this version too.
 
 ## New in the App Library
 
@@ -71,7 +71,7 @@ These three need this version. Install them in the App Library, or with
 - A USB 3 device that refused one question didn't answer any more until it was
   plugged in again.
 
-### Fixed after the first Beta (25 December 2026)
+### Fixed since the Beta
 
 - Images said "This file is too big (over 48 MB)" about any picture opened
   from a folder other than Pictures, Home or the top of a USB stick.

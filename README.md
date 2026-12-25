@@ -8,11 +8,11 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page is always the newest Stable release. From 0.9.21 on there can be Betas beside it; only systems set to Beta get those.
 
-## Current version: 0.9.20.4 "Dionysus"
+## Current version: 0.9.21 "Dionysus"
 
-> **Beta: 0.9.21.** Slides (PowerPoint files), a Video Player, Weather, the webcam in the new Camera app, alarms that ring, zip files, picture editing and Terminal tabs. For systems set to Beta in Settings > Updates; it becomes Stable after it has been tested on a real PC. [Changelog](changelogs/CHANGELOG-v0.9.21.md).
+Haven Office is complete: **Slides** makes presentations and opens PowerPoint files, beside Writer and Sheets. New too: a Video Player, Weather, the webcam in the Camera app, alarms that ring, zip files, picture editing and Terminal tabs. See [the changelog](changelogs/CHANGELOG-v0.9.21.md).
 
-ClassiCube is in the App Library: a world of blocks to dig and build in, on HavenDOS's own 3D, which got faster. Bluetooth headphones and speakers play HavenDOS's sound, nearly every wired network card has a driver, and Discord does much more. New versions can come out as a Beta first, for those who choose that. See [the changelog](changelogs/CHANGELOG-v0.9.20.4.md).
+In 0.9.20.4 ClassiCube came to the App Library: a world of blocks to dig and build in, on HavenDOS's own 3D, which got faster. Bluetooth headphones and speakers play HavenDOS's sound, nearly every wired network card has a driver, and Discord does much more. See [its changelog](changelogs/CHANGELOG-v0.9.20.4.md).
 
 In 0.9.20.3 an install on an empty disk, such as a new virtual machine's, starts with UEFI as well as with a BIOS, and the ISO starts on 32-bit UEFI too. Python apps from the App Library work again on 64-bit, clicks no longer get lost in apps that draw slowly, and a live session has room for more apps. HavenDOS can also run programs in ring 3, walled off from the system by the processor; Ring 3 Demo (Start > System) shows what that means. Built-in and App Library apps don't run in it yet. JSplashh wrote the first memory manager and ring 3 code. See [its changelog](changelogs/CHANGELOG-v0.9.20.3.md).
 
@@ -27,7 +27,7 @@ The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitair
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
 
-- **0.9.21 (Beta).** Slides, Video Player, Weather, Camera, alarms, zip files, picture editing, Terminal tabs. [Changelog](changelogs/CHANGELOG-v0.9.21.md).
+- **0.9.21.** Slides, Video Player, Weather, Camera, alarms, zip files, picture editing, Terminal tabs. [Changelog](changelogs/CHANGELOG-v0.9.21.md).
 - **0.9.20.4.** ClassiCube, faster 3D, Bluetooth headphones, more wired network cards, more of Discord, Betas beside Stable. [Changelog](changelogs/CHANGELOG-v0.9.20.4.md).
 - **0.9.20.3.** Programs in ring 3 (with thanks to JSplashh), UEFI on an empty disk, clicks that got lost, room in a live session. [Changelog](changelogs/CHANGELOG-v0.9.20.3.md).
 - **0.9.20.2.** The big one, see above. [Changelog](changelogs/CHANGELOG-v0.9.20.2.md).
@@ -232,7 +232,7 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 | 0.9.18 | released 15 Dec, now 0.9.18.11 | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
 | 0.9.19 | released 21 Dec | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
 | 0.9.20 | released 23 Dec | **SDK, Store, games and a cleaner desktop.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball; a shorter Start menu, a new taskbar and icons; 64-bit on Stable |
-| 0.9.21 | Beta since 24 Dec | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
+| 0.9.21 | released 25 Dec | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
 | 0.9.22 | 15–27 Feb | **Online and everywhere.** Five languages and keyboards, C on HavenDOS, Mail, a lite browser, Files and Settings finished. Feature freeze |
 | RC1–RC3 | 28 Feb – 10 Mar | Bug fixing only, with a week of daily use on the HP |
 | **1.0** | **13 Mar 2027** | **HavenDOS 1, 27H1 "Brandaris"**, Stable |

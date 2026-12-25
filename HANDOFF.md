@@ -1,16 +1,13 @@
-# HavenDOS — handoff, 24 December 2026
+# HavenDOS — handoff, 25 December 2026
 
-Current release: **v0.9.20.4** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.20.4 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
-Beside it: **v0.9.21 on the Beta channel** (tags v0.9.21+beta, x64-0.9.21+beta).
-It becomes Stable only when Kyan says so: put HAVENDOS_CHANNEL "Stable" and
-HAVENDOS_CHANNEL_ID 50 back in include/version.h, keep the number, change
-"Beta" in the changelog and the README, push to main.
+It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 
-## v0.9.21, Haven Office and apps, BETA (24 Dec 2026)
+## v0.9.21, Haven Office and apps (Beta 24 Dec, Stable 25 Dec 2026)
 
 - **Slides** (apps/slides, native): deck.c the model, pptin.c/pptout.c the
   file, paint.c the drawing, show.c the show; buf, zip, xml, font, pdf and ui
@@ -38,11 +35,10 @@ HAVENDOS_CHANNEL_ID 50 back in include/version.h, keep the number, change
 - usb/xhci_hc.c: a stall on endpoint 0 is recovered (it halted it for good).
 - Table 4 (HAVEN_ABI 4): path_read_at, is_fullscreen.
 - Tests: harness/apps_0921.py and camera_0921.py on 32 and 64-bit.
-- After the first Beta (dec455e), on main but NOT in the published 0.9.21
-  ISOs: Images reads a size it doesn't know (shell/images.c load()), Camera
-  uses vga_wm_covered() instead of vga_wm_solo_on(), which its own full
-  screen or stage made true. harness/fixes_0921.py. They come out with 0.9.21
-  Stable or with a second Beta, which needs another number.
+- Repaired after the Beta (dec455e): Images reads a size it doesn't know
+  (shell/images.c load()); Camera uses vga_wm_covered() instead of
+  vga_wm_solo_on(), which its own full screen or stage made true.
+  harness/fixes_0921.py.
 - An app's module must not be called data.py: on FAT that is its folder DATA.
 
 ## v0.9.20.4, ClassiCube, faster 3D, Betas (24 Dec 2026)

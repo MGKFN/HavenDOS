@@ -179,6 +179,34 @@ static inline int  hv_opened_path(char *path, int cap) { HV_NEEDS(2); return hv_
 static inline int  hv_mods(void)            { HV_NEEDS(2); return hv_sys->mods(); }
 static inline void hv_title(const char *s)  { HV_NEEDS(2); hv_sys->title(s); }
 
+/* ── a benchmark: the same run every time, so that two PCs or two versions
+      of HavenDOS can be compared. The way through it must come from the time
+      and not from the keys.
+          hv_bench b;
+          do {
+              hv_bench_begin(&b);                  full screen
+              hv_bench_part(&b, "Forest");         once, or for every scene
+              ... draw for ten seconds, after each picture hv_bench_frame(&b)
+          } while (hv_bench_result(&b, "My Game") == 1);
+      Use hv_poll() for it, which does not hold the pictures back. The result
+      (fps, the slowest hundredth, last time's) stays until the person closes
+      it. Works on every HavenDOS that runs the app. ── */
+#define HV_BENCH_PARTS   8
+#define HV_BENCH_SLOWEST 1000
+typedef struct {
+    int parts, running, w, h;
+    uint32_t last;
+    struct { const char *name; uint32_t frames, ms; } part[HV_BENCH_PARTS];
+    uint32_t took[HV_BENCH_SLOWEST];               /* how many pictures took 0 ms, 1 ms ... */
+} hv_bench;
+void hv_bench_begin(hv_bench *b);
+void hv_bench_part(hv_bench *b, const char *name); /* what comes now; the time before its first picture does not count */
+void hv_bench_frame(hv_bench *b);
+void hv_bench_stop(hv_bench *b);                   /* the person had enough: no result */
+int  hv_bench_result(hv_bench *b, const char *game);                                     /* 1: run it again, 0: done, -1: the window was closed */
+int  hv_bench_fps10(const hv_bench *b);            /* the numbers themselves: 598 is 59.8 fps */
+int  hv_bench_low10(const hv_bench *b);
+
 /* ── the rest ── */
 static inline int  hv_copy(const char *s, int n)  { return hv_sys->copy(s, n); }
 static inline int  hv_paste(char *buf, int cap)   { return hv_sys->paste(buf, cap); }

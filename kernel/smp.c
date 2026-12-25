@@ -5,7 +5,9 @@
    nothing of the others. The others do one thing, smp_run() (include/smp.h):
    the same piece of calculation many times over, each core taking the next
    one that is left. 3D (kernel/gl.c) is drawn that way, and big pictures are
-   copied that way.
+   copied that way. Nobody gets a fixed share: in a processor with fast and
+   efficient cores the fast ones simply take more pieces. The two threads of a
+   core with hyper-threading are two cores here.
 
    STARTING ONE. A core wakes in 16-bit mode at an address below 1 MB, so a
    page there is borrowed for as long as it takes. The ap_t0 code goes from
@@ -29,6 +31,8 @@
 #define AP_STACK   32768u
 #define VEC_WAKE   0xF0
 #define CLOSED     0xFFFFu
+#define KIND_FAST  0x40u                   /* CPUID 1Ah, where a processor has two kinds of core */
+#define KIND_EFFI  0x20u
 
 typedef struct {
     uint32_t apic;
@@ -38,6 +42,8 @@ typedef struct {
     volatile uint32_t did;
     uintptr_t         fault_ip, fault_at;
     uint8_t          *stack;
+    uint32_t          kind;                /* KIND_... */
+    uint64_t          a0, m0, a1, m1;      /* the clock counters around its part of the self-test */
 } __attribute__((aligned(64))) cpu_t;
 
 int g_no_smp;
@@ -64,6 +70,7 @@ extern uint32_t acpi_table(const char *sig);
 extern int      cpu_rest_mwait(void);
 extern uint32_t cpu_rest_hint(void);
 extern void     cpu_speed_here(void);
+extern void    *vmm_kernel_space(void);                      /* include/vmm.h */
 
 static inline void pause_(void) { __asm__ volatile("pause"); }
 static inline void fence(void)
@@ -261,6 +268,22 @@ static void rest(cpu_t *c, uint32_t seen)
     c->asleep = 0;
 }
 
+static void cpuid_(uint32_t l, uint32_t *r)
+{
+    __asm__ volatile("cpuid" : "=a"(r[0]), "=b"(r[1]), "=c"(r[2]), "=d"(r[3]) : "a"(l), "c"(0));
+}
+/* of the core this runs on; 0 when they are all alike */
+static uint32_t kind_here(void)
+{
+    uint32_t r[4], most;
+    cpuid_(0, r); most = r[0];
+    if (most < 0x1Au) return 0;
+    cpuid_(7, r);
+    if (!(r[3] & (1u << 15))) return 0;
+    cpuid_(0x1A, r);
+    return r[0] >> 24;
+}
+
 static uint32_t g_fcw_mx[2];
 static uint64_t g_pat;
 static void ap_main(int k) __attribute__((used, noreturn));
@@ -274,6 +297,7 @@ static void ap_main(int k)
     g_apic[AP_LVT0] = 0x10000u;                              /* the old interrupt controller is the main core's */
     g_apic[AP_TPR] = 0;
     c->item = c->lost = -1;
+    c->kind = kind_here();
     ap_loop(c);
 }
 static void ap_loop(cpu_t *c)
@@ -294,7 +318,7 @@ static void ap_loop(cpu_t *c)
         cpu_speed_here();
         uint32_t v = g_next;
         if ((v & 0xFFFFu) == CLOSED || (v & 0xFFFFu) >= g_job.n) { spin = 0; continue; }
-        /* the main core may have changed its page tables since the last job */
+        /* the main core may have changed the kernel's page tables since the last job */
         __asm__ volatile("mov %0, %%cr3" :: "r"(g_job.cr3) : "memory");
         work(c, v >> 16);
         spin = tsc_khz() / 40u;
@@ -321,7 +345,12 @@ void smp_run(void (*fn)(void *arg, int i), void *arg, int n)
     g_busy = 1;
     uint32_t job = ((g_next >> 16) + 1) & 0xFFFFu;
     close_job();
-    g_job.fn = fn; g_job.arg = arg; g_job.n = (uint32_t)n; g_job.cr3 = RD("cr3");
+    g_job.fn = fn; g_job.arg = arg; g_job.n = (uint32_t)n;
+    /* The kernel's own address space, whoever asks. A program in ring 3 has
+       another, and that one is gone when the program ends, while these cores
+       would still be asleep in it. */
+    void *ks = vmm_kernel_space();
+    g_job.cr3 = ks ? (uintptr_t)ks : RD("cr3");
     g_done = 0;
     fence();
     g_next = job << 16;
@@ -423,6 +452,7 @@ void smp_init(void)
     g_apic = (volatile uint32_t *)(uintptr_t)((uint32_t)base & 0xFFFFF000u);
     smp_eoi_reg = &g_apic[AP_EOI];
     g_cpu[0].apic = g_apic[AP_ID] >> 24;
+    g_cpu[0].kind = kind_here();
     find(g_cpu[0].apic);
     if (g_n < 2) { if (g_found < 2 && !strcmp(g_why, "not started")) g_why = "this PC has one"; return; }
 
@@ -486,12 +516,31 @@ void smp_init(void)
 
 /* `perf cores`: the same sum with one core and with all, every piece done
    exactly once, and a core that faults on purpose. */
-static struct { uint32_t hits[1000], sum[1000]; int trap; } g_t;
+static struct { uint32_t hits[1000], sum[1000]; int trap, clock; } g_t;
+static uint32_t mhz(const cpu_t *c)
+{
+    uint64_t a = c->a1 - c->a0, m = c->m1 - c->m0;
+    if (!c->m0 || !m) return 0;
+    while (m >> 18) { a >>= 1; m >>= 1; }
+    return (uint32_t)a * (tsc_khz() / 1000u) / (uint32_t)m;
+}
+static void t_clock(void)
+{
+    uint32_t id = g_apic[AP_ID] >> 24;
+    for (int i = 0; i < g_n; i++) {
+        cpu_t *c = &g_cpu[i];
+        if (c->apic != id) continue;
+        c->m1 = rdmsr_(0xE7); c->a1 = rdmsr_(0xE8);          /* MPERF: steady, APERF: as fast as it really ran */
+        if (!c->m0) { c->m0 = c->m1; c->a0 = c->a1; }
+        return;
+    }
+}
 static void t_none(void *arg, int i) { (void)arg; (void)i; }
 static void t_piece(void *arg, int i)
 {
     (void)arg;
     uint32_t h = (uint32_t)i * 2654435761u + 1;
+    if (g_t.clock) t_clock();
     for (int k = 0; k < 20000; k++) h = (h ^ h >> 15) * 2246822519u + (uint32_t)k;
     if (g_t.trap && g_apic[AP_ID] >> 24 != g_cpu[0].apic) __asm__ volatile("ud2");
     g_t.sum[i] = h; g_t.hits[i]++;
@@ -500,10 +549,16 @@ static void smp_test(void (*line)(const char *s))
 {
     static char b[128];
     static uint32_t one[1000];
+    uint32_t r[4];
+    int clock = 0;
+    cpuid_(0, r);
+    if (r[0] >= 6) { cpuid_(6, r); clock = r[2] & 1; }
+    for (int i = 0; i < g_n; i++) g_cpu[i].m0 = 0;
     uint32_t t0 = kpoll_clock_us();
     for (int i = 0; i < 1000; i++) t_piece(0, i);
     uint32_t t1 = kpoll_clock_us();
     memcpy(one, g_t.sum, sizeof one); memset(&g_t, 0, sizeof g_t);
+    g_t.clock = clock;
     smp_run(t_piece, 0, 1000);
     uint32_t t2 = kpoll_clock_us();
     int bad = 0, trapped = 0;
@@ -526,11 +581,19 @@ static void smp_test(void (*line)(const char *s))
 void smp_describe(void (*line)(const char *s))
 {
     static char b[128];
+    int fast = 0, effi = 0;
+    for (int i = 0; i < g_n; i++) { fast += g_cpu[i].kind == KIND_FAST; effi += g_cpu[i].kind == KIND_EFFI; }
     klog_snprintf(b, (int)sizeof b, "cores         %d of %d%s%s, %u jobs", g_live, g_found, *g_why ? ": " : "", g_why, g_jobs);
     line(b);
+    if (fast && effi) { klog_snprintf(b, (int)sizeof b, "              %d fast (hyper-threads count too), %d efficient", fast, effi); line(b); }
     if (g_live > 1) smp_test(line);
     for (int i = 0; i < g_n && g_live > 1; i++) {
-        klog_snprintf(b, (int)sizeof b, "  core %d      APIC %u, %u pieces%s", i, g_cpu[i].apic, g_cpu[i].did,
+        uint32_t f = mhz(&g_cpu[i]), k = g_cpu[i].kind;
+        static char s[24];
+        s[0] = 0;
+        if (f) klog_snprintf(s, (int)sizeof s, ", %u MHz", f);
+        klog_snprintf(b, (int)sizeof b, "  core %d      APIC %u%s%s, %u pieces%s", i, g_cpu[i].apic,
+                      k == KIND_FAST ? ", fast" : k == KIND_EFFI ? ", efficient" : "", s, g_cpu[i].did,
                       g_cpu[i].dead ? ", not used any more" : "");
         line(b);
     }

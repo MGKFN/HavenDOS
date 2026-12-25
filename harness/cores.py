@@ -20,7 +20,7 @@ import applib_0919 as A
 import qemu as Q
 import windows_099 as W9
 
-CASES = [("4 cores", ["-smp", "4"], "", 4), ("1 core", ["-smp", "1"], "", 1), ("4 cores, nosmp", ["-smp", "4"], " nosmp", 1)]
+CASES = [("4 cores", ["-smp", "4"], "", 4), ("6 cores with 2 threads", ["-smp", "12,sockets=1,cores=6,threads=2"], "", 12), ("1 core", ["-smp", "1"], "", 1), ("4 cores, nosmp", ["-smp", "4"], " nosmp", 1)]
 if "x86_64" in os.environ.get("HAVENDOS_QEMU", ""):
     CASES.insert(1, ("2 cores, MWAIT", ["-smp", "2", "-cpu", "max,vendor=GenuineIntel"], "", 2))
 only = P.opt("only")

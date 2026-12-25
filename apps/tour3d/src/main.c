@@ -1,7 +1,7 @@
 /* main.c -- 3D Tour: the window, the keys and the bar at the bottom. The
    three places are in island.c, shapes.c and planets.c.
 
-   It is also the example for 3D in the SDK (sdk/README.md):
+   It is also the example for 3D and for a benchmark in the SDK (sdk/README.md):
        hv_gl_begin();   gl... calls;   hv_gl_end();   text and buttons */
 #include "tour.h"
 
@@ -59,10 +59,59 @@ void sky(uint32_t top, uint32_t horizon, float middle)
     glMatrixMode(GL_MODELVIEW); glPopMatrix();
 }
 
+static const place_t *const place[3] = { &island, &shapes, &planets };
+static int made[3];
+
+/* One picture of a place. 0: no memory for it. */
+static int picture(int i, const tick_t *k)
+{
+    if (!hv_gl_begin()) return 0;
+    glPushAttrib(GL_ALL_ATTRIB_BITS);                      /* each place starts from the same state */
+    if (!made[i]) { place[i]->make(); made[i] = 1; }
+    glClear(GL_DEPTH_BUFFER_BIT);
+    place[i]->draw(k);
+    glPopAttrib();
+    hv_gl_end();
+    return 1;
+}
+
+/* The benchmark: eight seconds in every place, full screen, in full detail,
+   along a way that only the time decides. 0: the window was closed. */
+static int benchmark(void)
+{
+    static hv_bench b;
+    hv_input in;
+    int again;
+    hv_gl_resolution(0, 0);
+    do {
+        hv_bench_begin(&b);
+        for (int i = 0; i < 3; i++) {
+            tick_t k = { 0 };
+            uint32_t start = 0;
+            k.show = 1;
+            for (int n = 0; ; n++) {
+                if (!hv_poll(&in)) return 0;
+                if (in.key == HV_KEY_ESC) { hv_bench_stop(&b); return 1; }
+                /* the first ones make the place and let the screen settle */
+                if (n == 4) { start = hv_ms(); hv_bench_part(&b, place[i]->name); }
+                k.t = n < 4 ? 0 : (float)(hv_ms() - start) / 1000;
+                if (k.t >= 8) break;
+                k.aspect = hv_height() > 0 ? (float)hv_width() / (float)hv_height() : 1;
+                if (!picture(i, &k)) { hv_bench_stop(&b); return 1; }
+                hv_round(14, 14, 250, 30, 9, 0x16181d);
+                hv_textf(26, 20, 15, 1, 0xffffff, 0x16181d, "Benchmark %d of 3, Esc stops it", i + 1);
+                hv_bench_frame(&b);
+                hv_sleep(0);
+            }
+        }
+        again = hv_bench_result(&b, "3D Tour");
+    } while (again == 1);
+    return again == 0;
+}
+
 int main(void)
 {
-    static const place_t *const place[3] = { &island, &shapes, &planets };
-    int made[3] = { 0, 0, 0 }, now = 0, half = 0, full = 0, mx = 0, my = 0, drag = 0, frames = 0, fps = 0;
+    int now = 0, half = 0, full = 0, mx = 0, my = 0, drag = 0, frames = 0, fps = 0;
     uint8_t held[256] = { 0 };
     uint32_t start = hv_ms(), last = start, since = start;
     hv_input in;
@@ -92,18 +141,12 @@ int main(void)
         if (h > 0) k.aspect = (float)w / (float)h;
 
         hv_gl_resolution(half ? w / 2 : 0, half ? h / 2 : 0);
-        if (!hv_gl_begin()) {
+        if (!picture(now, &k)) {
             hv_clear(0x101014);
             hv_text(20, 20, "There is not enough memory for a 3D picture of this size.", 0, 0, 0xffffff, 0x101014);
             hv_sleep(100);
             continue;
         }
-        glPushAttrib(GL_ALL_ATTRIB_BITS);                  /* each place starts from the same state */
-        if (!made[now]) { place[now]->make(); made[now] = 1; }
-        glClear(GL_DEPTH_BUFFER_BIT);
-        place[now]->draw(&k);
-        glPopAttrib();
-        hv_gl_end();
 
         /* what goes on top */
         frames++;
@@ -117,7 +160,14 @@ int main(void)
             x += 94;
         }
         if (hv_button(x + 10, y, 116, 34, half ? "Half detail" : "Full detail", 0)) half = !half;
-        x += 142;
+        x += 132;
+        if (hv_button(x, y, 106, 34, "Benchmark", 0) || in.key == 'b' || in.key == 'B') {
+            if (!benchmark()) break;
+            memset(held, 0, sizeof held);
+            last = since = hv_ms(); frames = 0;
+            continue;
+        }
+        x += 122;
         if (w > x + 60) hv_text_max(x, y + 9, place[now]->hint, 14, 0, 0xa8adb8, 0x16181d, w - x - 12);
         if (hv_ms() - ms < 8) hv_sleep(8 - (hv_ms() - ms));                  /* 120 a second is plenty */
         else hv_sleep(0);                                                    /* no rest, but the others get their turn */

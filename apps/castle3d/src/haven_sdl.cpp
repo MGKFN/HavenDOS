@@ -74,6 +74,8 @@ static int g_cw, g_ch, g_closed;
 static Uint32 g_polled;
 static void mix(void);
 
+int haven_title;                                 /* the title is shown: B starts the benchmark */
+
 /* The picture as large as fits, in the shape it had on a monitor of 1992 */
 static void draw(void)
 {
@@ -98,6 +100,10 @@ static void draw(void)
         if (dw == g_pw) memcpy(d, s, (size_t)dw * 4);
         else for (int x = 0; x < dw; x++) d[x] = s[xs[x]];
         last = sy;
+    }
+    if (haven_title) {
+        hv_round(x0 + dw - 134, y0 + dh - 40, 122, 28, 8, 0x181818);
+        hv_text_center(x0 + dw - 134, y0 + dh - 35, 122, "B  Benchmark", 14, 0, 0xd8d8d8, 0x181818);
     }
 }
 static void buttons(void);

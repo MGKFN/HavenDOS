@@ -89,6 +89,8 @@ void sleep_ms(uint32_t ms){
     sleep_total_ms += ms;
     sim_ticks10 += ms / 10u ? ms / 10u : 1u;
 }
+uint32_t kpoll_clock_us(void){ return sim_ticks10 * 10000u; }
+#define KPOLL_TEST_CLOCK
 
 #include "../kernel/kpoll.c"
 
@@ -510,6 +512,11 @@ int main(void)
            sleep_calls - before >= 40, sleep_calls - before);
         ck("  ... and the total slept is about 500 ms",
            sleep_total_ms >= 480 && sleep_total_ms <= 520, sleep_total_ms);
+        /* It was rounded up to a tick of 10 ms: a game lost up to that
+           much on every picture. */
+        sleep_total_ms = 0;
+        kpoll_sleep_ms(3);
+        ck("3 ms is asked of the clock as 3 ms, not as 10", sleep_total_ms == 3, sleep_total_ms);
     }
     {
         /* v0.9.6: the polling sleep is also where a task waits while

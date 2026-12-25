@@ -15,6 +15,7 @@ typedef struct {
     int   wheel;
     int   fwd, side, run;        /* keys held: -1, 0, 1 */
     float aspect;
+    int   show;                  /* the benchmark: go where the time says, whatever was seen before */
 } tick_t;
 
 typedef struct { const char *name, *hint; void (*make)(void); void (*draw)(const tick_t *k); } place_t;

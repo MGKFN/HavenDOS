@@ -79,6 +79,7 @@
       "src/src/Widgets.c",
       "src/src/World.c",
       "src/src/haven/Audio_HavenDOS.c",
+      "src/src/haven/Bench_HavenDOS.c",
       "src/src/haven/Platform_HavenDOS.c",
       "src/src/haven/Window_HavenDOS.c"
     ]

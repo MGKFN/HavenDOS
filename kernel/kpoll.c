@@ -24,7 +24,9 @@ static int            g_ncli;
 
 /* v0.9.18.4: what each task costs. kernel/pit.c gives the real clock;
    this weak one (always 0) is what the native tests link against. */
+#ifndef KPOLL_TEST_CLOCK                /* tests/test_kpoll.c has its own */
 __attribute__((weak)) uint32_t kpoll_clock_us(void){ return 0; }
+#endif
 static int            g_ready;
 static int            g_on = 1;
 static int            g_in_poll;

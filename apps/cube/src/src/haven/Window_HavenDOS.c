@@ -24,6 +24,7 @@
 #include "../Stream.h"
 #include "../World.h"
 #include "../Formats.h"
+#include "Bench_HavenDOS.h"
 
 #include <haven.h>
 #include <string.h>
@@ -64,6 +65,7 @@ static void Detail_Tick(void) {
 	cc_uint32 now = hv_ms(), ms = now - since;
 
 	frames++;
+	if (Haven_Bench) { size4 = FULL_SIZE; return; }
 	if (detail != DETAIL_AUTO) {
 		size4 = detail == DETAIL_FULL ? 4 : detail == DETAIL_HALF ? 2 : 1;
 		return;
@@ -86,11 +88,19 @@ static void Detail_Set(int v) {
 	Options_Set(OPT_DETAIL, &str);
 }
 
+static const char* const benchNames[1] = { "Start" };
+static int  Bench_Get(void) { return 0; }
+static void Bench_Set(int v) { Haven_BenchStart(); }
+
 cc_bool Gfx_GetUIOptions(struct MenuOptionsScreen* s) {
 	MenuOptionsScreen_AddEnum(s, "Detail", detailNames, DETAIL_COUNT, Detail_Get, Detail_Set,
 		"&eHow finely the world is drawn. Your processor draws it,\n" \
 		"&eso a large window is smoother with less.\n" \
 		"&eAuto: as much as stays smooth.");
+	MenuOptionsScreen_AddEnum(s, "Benchmark", benchNames, 1, Bench_Get, Bench_Set,
+		"&eHow fast is this PC? The same flight over the same world,\n" \
+		"&ein full screen and full detail. It takes half a minute.\n" \
+		"&eYour own world is saved first and comes back afterwards.");
 	return false;
 }
 
@@ -144,6 +154,14 @@ static void NextFrame(void) {
 	wheel -= input.wheel;
 	ReadSize();
 	Detail_Tick();
+	BeginWorld();
+}
+
+/* Around something else that takes the window for a while */
+void Haven_LeaveFrame(void) { if (!closed) hv_gl_end(); }
+void Haven_EnterFrame(void) {
+	if (closed) return;
+	ReadSize();
 	BeginWorld();
 }
 
@@ -210,12 +228,13 @@ static int MapKey(int code) {
 static void ProcessKeys(void) {
 	int code, down, key, i;
 	while (hv_key_event(&code, &down)) {
+		if (Haven_Bench) { if (down && code == HV_SC_ESC) Haven_BenchStop(); continue; }
 		key = MapKey(code);
 		if (key) Input_Set(key, down);
 	}
 	/* characters come after the key that made them, so the T that opens the
 	   chat is not typed into it: the game skips that one itself */
-	for (i = 0; i < numTyped; i++) {
+	for (i = 0; i < numTyped && !Haven_Bench; i++) {
 		if (typed[i] >= 32 && typed[i] < 256 && typed[i] != 127) Event_RaiseInt(&InputEvents.Press, typed[i]);
 	}
 	numTyped = 0;
@@ -223,6 +242,7 @@ static void ProcessKeys(void) {
 
 static void ProcessMouse(void) {
 	int buttons = hv_buttons(), dx, dy;
+	if (Haven_Bench) { wheel = 0; return; }
 	/* a click that came and went between two pictures */
 	if (input.pressed) buttons |= HV_BTN_LEFT;
 	if (input.right)   buttons |= HV_BTN_RIGHT;

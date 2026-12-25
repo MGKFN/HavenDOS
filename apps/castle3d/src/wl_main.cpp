@@ -1478,6 +1478,9 @@ void Quit (const char *errorStr, ...)
 */
 
 
+extern int haven_title;                         // haven_sdl.cpp
+void HavenBenchmark (void);                     // haven_bench.cpp
+
 static void DemoLoop()
 {
     int LastDemo = 0;
@@ -1522,6 +1525,7 @@ if (!param_demotest)
 
     while (1)
     {
+        haven_title = 1;                        // HAVENDOS: "B  Benchmark" on the picture
         while (!param_nowait)
         {
 //
@@ -1597,6 +1601,14 @@ if (!param_demotest)
             if(screenHeight % 200 != 0)
                 VL_ClearScreen(0);
             StartCPMusic(INTROSONG);
+        }
+        haven_title = 0;
+        if (LastScan == SDLK_B)                 // HAVENDOS
+        {
+            LastScan = 0;
+            HavenBenchmark ();
+            StartCPMusic(INTROSONG);
+            continue;
         }
 
         VW_FadeOut ();

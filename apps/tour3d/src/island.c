@@ -107,7 +107,7 @@ static void draw(const tick_t *k)
     const float fog[4] = { 0.76f, 0.86f, 0.94f, 1 };
     float x, y, z, tx, ty, tz;
     if (k->fwd || k->side || k->dx || k->dy) walking = 1;
-    if (walking) {
+    if (walking && !k->show) {
         float a, s = (k->run ? 11.0f : 5.0f) * k->dt;
         yaw += k->dx * 0.25f; pitch = clampf(pitch + k->dy * 0.25f, -80, 80);
         a = yaw * 0.0174533f;

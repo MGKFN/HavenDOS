@@ -10,8 +10,9 @@
    What fn may do: calculate, and read and write memory that no other call
    writes. What it must NOT do: anything of the kernel's. No kmalloc, klog,
    sleep, file, device, console, and no static variable shared with another
-   call. The kernel has no locks: it was written for one core, and still
-   runs on one.
+   call. It runs in the kernel's own address space: memory of a program in
+   ring 3 is not there, copy it first. The kernel has no locks: it was
+   written for one core, and still runs on one.
 
    Handing out costs a few microseconds: worth it from about 50 up. */
 void smp_run(void (*fn)(void *arg, int i), void *arg, int n);

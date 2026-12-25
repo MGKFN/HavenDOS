@@ -4,10 +4,10 @@ A ring 3 program runs in memory of its own. It cannot read or change the
 kernel, another program or the hardware; it asks the kernel for everything.
 If it does something it may not, the program ends and HavenDOS goes on.
 
-This is the start of app protection. The desktop's apps, and the apps of the
-App Library, do **not** run this way yet: they are still part of the kernel's
-world. A ring 3 program has text output, keys, memory and files. It has no
-windows, no sound and no network.
+Two kinds of program run this way: small programs with text output (below),
+and native apps of the App Library, with their windows, sound, files and
+internet. The desktop's own apps, Python apps and apps that use 3D do **not**
+yet: they are still part of the kernel's world.
 
 The first memory manager and ring 3 code are by JSplashh (#70).
 
@@ -20,7 +20,49 @@ ring 3 and in ring 3, and shows the difference. In the Terminal:
 
 runs small programs that try to break out, and says whether each was stopped.
 
-## Make one
+## App Library apps
+
+An app needs no change and no rebuild. `app ring3` in the Terminal shows for
+each native app where it runs, and changes it:
+
+    app ring3 doom on       memory of its own, from the next time it opens
+    app ring3 doom off      part of the system
+    app ring3 doom auto     what HavenDOS chooses: ring 3 for the apps in
+                            ring3_apps[] in shell/nativeapp.c (now: Chess)
+
+An app that uses memory that is not its own is stopped, and says so in its
+window. One that hangs for three seconds closes with its X. The log
+(`dmesg`) has the exception, the place in the program and the address; the
+program starts at 0x40000000 (32-bit) or 0x8000000000 (64-bit).
+
+How it works:
+
+- An app reaches the system only through the table of functions it is started
+  with (`sdk/include/haven_abi.h`). In ring 3 it gets a table in its own
+  memory, whose functions are `mov eax, 0x100 + place; int 0x80; ret`.
+- `shell/appgate.inc` is where those arrive. It copies text, numbers and data
+  in and out, and calls the same functions of `shell/nativeapp.c` as for an
+  app in ring 0. **A new function in the table needs a case there.**
+- The canvas is not copied: the pages of the window's own pixels are lent to
+  the app (`user_canvas()`). The window manager takes them back before it
+  frees them (`user_unshare()`); an app that still draws then draws in a page
+  nobody sees.
+- Limits: six apps, 512 MB each and never the last 8 MB of the PC, a stack of
+  4 MB at most, 64 MB for one file or download.
+
+What is still missing before every app can move:
+
+1. 3D. `gl()` answers 0. Its functions are called for every corner of every
+   triangle, too often for a switch to the kernel each time: they need to be
+   collected and handed over together, or the renderer has to run in the app.
+2. Python apps: the interpreter is part of the kernel. It has to become a
+   ring 3 program itself.
+3. The built-in apps call the kernel directly, hundreds of functions. Each
+   has to be moved to the table first.
+4. Measurements on a real PC.
+
+## Make a small program
+
 
 `sdk/ring3/hello.c` is the example. On Linux, with `gcc-multilib`:
 
@@ -71,10 +113,13 @@ the system disk.
 - The kernel loads its own page tables on every entry from ring 3
   (`kernel/idt.c`). On 32-bit it has to, because it uses the addresses of the
   window itself; on 64-bit it also keeps the two sides simple.
-- Four programs can run at once, each with a kernel stack of 64 KB.
+- Seven programs can run at once, apps included, each with a kernel stack of
+  96 KB.
 - `kernel/userelf.c`: the loader. Fixed addresses, no shared libraries.
 - A 32-bit PC without page tables (a text-mode screen, `nohighfb`, or a CPU
   without PSE) has no ring 3. `dmesg` says `ring 3: off`.
 
-Tests: `make test` (test_vmm), `ring3 test`, and `harness/ring3_09203.py`.
+Tests: `make test` (test_vmm, test_apploader), `ring3 test`,
+`harness/ring3_09203.py`, and for apps `harness/ring3apps_0922.py` with
+`tests/ring3app`.
 Not tested on a real PC yet.

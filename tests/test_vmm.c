@@ -147,11 +147,27 @@ int main(void)
     ck("leaves no pages", live <= was + 2 && !vmm_user_ok(a, USER_BASE + 0x1000000, 1, 0));
     left = POOL - live;
     ck("outside the window", vmm_user_alloc(a, USER_END - 4096, 2, 0) == -1 && vmm_user_alloc(a, 0x200000, 1, 0) == -1 && vmm_user_alloc(NULL, USER_BASE, 1, 0) == -1);
+
+    /* pages that are only lent (an app's window) */
+    uint8_t *lent = (uint8_t *)pmm_alloc_contig(3), *scrap = (uint8_t *)pmm_alloc();
+    lent[0] = 0xAA;
+    pte_t how = VMM_USER | VMM_WRITE | VMM_NX | VMM_KEEP;
+    ck("pages can be lent", vmm_map_range(a, USER_BASE + 0x8000000, (uintptr_t)lent, 3 * 4096, how) == 0);
+    ck("a program writes in them", vmm_copy_out(a, USER_BASE + 0x8000000 + 4090, "0123456789", 10) == 0 && !memcmp(lent + 4090, "0123456789", 10));
+    ck("and cannot run them", (*user_pte(a, USER_BASE + 0x8000000, 0) & VMM_NX) != 0);
+    was = live;
+    ck("other pages in their place", vmm_map_page(a, USER_BASE + 0x8000000, (uintptr_t)scrap, how) == 0 && vmm_copy_out(a, USER_BASE + 0x8000000, "x", 1) == 0 && lent[0] == 0xAA && scrap[0] == 'x');
+    vmm_user_free(a, USER_BASE + 0x8000000, 1);
+    ck("given back is not freed", live == was && !vmm_user_ok(a, USER_BASE + 0x8000000, 1, 0));
+
     vmm_switch_address_space(a);
     vmm_destroy_address_space(a);
     ck("a space that is loaded is left first", cr3_read() == (uintptr_t)boot_pml4);
     vmm_destroy_address_space(c);
     vmm_destroy_address_space(NULL);
+    ck("lent pages outlive the program", live == base + 4 && lent[4096] == '6');
+    for(int i = 0; i < 3; i++) pmm_free(lent + i * 4096);
+    pmm_free(scrap);
     ck("every page came back", live == base);
 
     /* the loader */

@@ -468,7 +468,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  ring 3: page tables, what a program may hand over, and its loader"
 	@$(TESTCC) -Wall -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tvmm tests/test_vmm.c && \
-	  python3 tools/run_suite.py --name test_vmm --min 80 -- /tmp/hd_tvmm
+	  python3 tools/run_suite.py --name test_vmm --min 86 -- /tmp/hd_tvmm
 	@echo "── test_mbinfo ────────────────────────────"
 	@echo "  the Multiboot structs against the spec -- fbdiag reads its answer here"
 	@$(TESTCC) -o /tmp/hd_tmb tests/test_mbinfo.c && \
@@ -1005,7 +1005,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  native apps: the loader, and an app built with the SDK, 32 and 64-bit"
 	@python3 sdk/hvbuild.py tests/sdkapp > /tmp/hd_sdkapp.log || { cat /tmp/hd_sdkapp.log; exit 1; }
 	@for m in 32 64; do $(TESTCC) -m$$m -Iinclude -Isdk/include -o /tmp/hd_tapl$$m tests/test_apploader.c && \
-	  python3 tools/run_suite.py --name test_apploader$$m --min 8 -- /tmp/hd_tapl$$m || exit 1; done
+	  python3 tools/run_suite.py --name test_apploader$$m --min 11 -- /tmp/hd_tapl$$m || exit 1; done
 	@echo "── test_gl ────────────────────────────────"
 	@echo "  the built-in 3D (kernel/gl.c) and the SDK's side of it, 32 and 64-bit"
 	@for m in 32 64; do $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -ffreestanding -DGL_HOSTED -Isdk/include -c -o /tmp/hd_glk$$m.o kernel/gl.c && \

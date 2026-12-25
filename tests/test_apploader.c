@@ -102,6 +102,20 @@ int main(int argc, char **argv)
         if (appload(at, n, &img) == APPLOAD_OK) { took++; appload_free(&img); }
     }
     CHECK("20000 damaged files did not crash the loader", tries == 20000);
+    /* for ring 3: loaded here, made for there */
+    appimg_t far;
+    const uintptr_t there = 0x40000000u;
+    if (appload(hx, n, &img) == APPLOAD_OK && appload_at(hx, n, there, &far) == APPLOAD_OK) {
+        uintptr_t *a = (uintptr_t *)img.mem, *b = (uintptr_t *)far.mem;
+        int moved = 0, odd = 0, run = 0, both = 0;
+        for (size_t i = 0; i < img.pages * 4096u / sizeof *a; i++)
+            if (a[i] != b[i]) { if (a[i] - (uintptr_t)img.mem == b[i] - there) moved++; else odd++; }
+        for (int i = 0; i < far.nseg; i++) { run += far.seg[i].run; both += far.seg[i].run && far.seg[i].write; }
+        CHECK("an app for another address has every pointer for there", moved > 1 && !odd);
+        CHECK("and starts there", (uintptr_t)far.entry - there == (uintptr_t)img.entry - (uintptr_t)img.mem);
+        CHECK("it says which part is code, and code is not writable", far.nseg > 1 && run == 1 && !both);
+        appload_free(&img); appload_free(&far);
+    } else CHECK("an app loads for another address", 0);
     memcpy(at, hx, n); at[4] = HAVEN_ABI + 1;
     CHECK("an app for a newer system says so", appload(at, n, &img) == APPLOAD_NEWER);
     snprintf(path, sizeof path, "%s/build/app%d.hx", dir, sizeof(void *) == 8 ? 32 : 64);

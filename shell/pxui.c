@@ -409,7 +409,12 @@ void pxui_scrollbar(prect_t r, int total, int shown, int *top, const pxui_in_t *
     px_round(r.x + 2, ty + 2, r.w - 4, th - 4, (r.w - 4) / 2, g_th.hc ? 0xffffffu : g_th.border, g_th.panel);
 }
 
+static const char *item_at(void *ctx, int k) { return ((const char *const *)ctx)[k]; }
 int pxui_list(prect_t r, const char *const *items, int n, int *sel, int *top, int focused, const pxui_in_t *in)
+{
+    return pxui_list_get(r, item_at, (void *)(uintptr_t)items, n, sel, top, focused, in);
+}
+int pxui_list_get(prect_t r, const char *(*get)(void *ctx, int k), void *ctx, int n, int *sel, int *top, int focused, const pxui_in_t *in)
 {
     int lh = pxui_line_h() + 10, sbw = lh / 2 + 4, rows = r.h / lh, opened = 0;
     if (rows < 1) rows = 1;
@@ -437,7 +442,7 @@ int pxui_list(prect_t r, const char *const *items, int n, int *sel, int *top, in
         uint32_t bg = g_th.field, fg = g_th.text;
         if (k == *sel) { bg = focused ? g_th.sel : g_th.raised; fg = focused ? g_th.sel_text : g_th.text; pxui_panel(row, bg); }
         else if (pxui_hit(row, in)) { bg = lift(g_th.field, luma(g_th.field) > 128 ? -10 : 12); px_round(row.x, row.y, row.w, row.h, g_th.rad, bg, g_th.field); }
-        px_text(row.x + 8, y + (lh - pxui_line_h()) / 2, items[k], g_th.px, 0, fg, bg, row.w - 16);
+        px_text(row.x + 8, y + (lh - pxui_line_h()) / 2, get(ctx, k), g_th.px, 0, fg, bg, row.w - 16);
     }
     if (n > rows) {
         prect_t sb = { r.x + r.w - sbw, r.y, sbw, r.h };

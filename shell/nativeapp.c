@@ -271,13 +271,15 @@ static void a_free(void *p)
         if (m->blk[i].p == p) { pmm_free_contig(p, m->blk[i].pages); m->blk[i].p = 0; return; }
 }
 static uint32_t a_ms(void) { return boot_ms(); }
-/* Other tasks draw in the meantime, and where px_...() draws is one setting
-   for all: off while waiting, and on again after. 0: only a turn for them. */
 extern void kpoll_turn(void);
+/* Other tasks draw in the meantime, and where px_...() draws is one setting
+   for all: off while waiting, and on again after. The window's picture may
+   be another one then, so 3D that still waits is drawn first. */
 static void a_sleep(uint32_t ms)
 {
     inst_t *m = me();
     int on = px_canvas_active();
+    if (m->open) gl_done(m);
     if (on) pxui_end();
     if (ms) kpoll_sleep_ms(ms); else kpoll_turn();
     if (on && !pxui_begin()) m->open = 0;

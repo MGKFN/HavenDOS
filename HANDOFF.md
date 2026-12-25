@@ -7,7 +7,7 @@ chat, with the bundle zip, to pick up where this left off.
 
 It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 
-## For 0.9.22: a round for the built-in games (25 Dec 2026)
+## v0.9.21.1: a round for the built-in games (25 Dec 2026)
 
 - docs/APP-ROUNDS.md: every app gets its turn, a round with each version.
 - shell/gamekit.c: what the games keep, HOME/<name>/GAMES.TXT, at most 64

@@ -1,10 +1,10 @@
 {
   "name": "3D Tour",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "Tech Haven",
   "category": "Media",
   "summary": "An island, chrome and planets in 3D",
-  "description": "Three places that show what HavenDOS can draw in 3D without a graphics driver: the processor does it all.\nWalk over an island with W, A, S and D, turn chrome shapes around, or zoom out past the planets. Drag with the mouse to look around.\nThe number in the corner is how many pictures a second your PC draws. Too few? Press R for half the detail.",
+  "description": "Three places that show what HavenDOS can draw in 3D without a graphics driver: the processor does it all.\nWalk over an island with W, A, S and D, turn chrome shapes around, or zoom out past the planets. Drag with the mouse to look around.\nThe number in the corner is how many pictures a second your PC draws. Too few? Press R for half the detail.\nBenchmark shows how fast your PC is: the same 24 seconds every time, then the pictures a second.",
   "kind": "native",
   "permissions": [],
   "min_havendos": "0.9.20.2"

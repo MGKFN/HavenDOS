@@ -74,6 +74,7 @@ void bg_progress(int pct);
    answer in ten minutes is a no. */
 int  bg_ask(const char *question);
 void bg_breathe(void);                 /* a turn for the others, if it is time */
+uint32_t bg_fit(uint32_t *piece, uint32_t took_us);     /* v0.9.21.1: how much to do before the next one */
 void bg_critical(int on);
 
 const char *bg_question(int kind);     /* 0: it asks nothing */

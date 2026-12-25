@@ -529,6 +529,9 @@ int main(void){
            (long)g_prog_last);
 
         head("the checksum the manifest carries is the one zlib computed");
+        ck("the table's sum is gpt_crc32()'s, for every length",
+           ({ int same = 1; for(uint32_t n = 0; n < 600; n++) if(upd_image_crc(got, n) != gpt_crc32(got, n)) same = 0;
+              same && upd_image_crc(got, UPD_FX_SIZE) == gpt_crc32(got, UPD_FX_SIZE); }), 0);
         ck("gpt_crc32 agrees with python3",
            upd_image_crc(got, UPD_FX_SIZE) == UPD_FX_CRC,
            (long)upd_image_crc(got, UPD_FX_SIZE));

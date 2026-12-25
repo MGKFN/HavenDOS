@@ -628,7 +628,10 @@ static void cmd_update_inner(void) {
     step("Reading new kernel...");
     vga_puts("\n");
 
-    memset(g_elf_buf, 0, man.size);
+    for (uint32_t i = 0; i < man.size; i += 262144u) {
+        memset(g_elf_buf + i, 0, man.size - i < 262144u ? man.size - i : 262144u);
+        if (bg_breathe) bg_breathe();
+    }
 
     if (!src->read_image(&man, g_elf_buf, g_elf_cap, draw_progress)) {
         vga_puts("\n");

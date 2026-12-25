@@ -67,9 +67,33 @@ int bg_sleep(uint32_t ms)
     return 1;
 }
 
+/* v0.9.21.1: a job's turn is half as long while the pointer moves: that is
+   when a hand feels it. */
+extern void mouse_now_px(int *x, int *y) __attribute__((weak));
+static uint32_t turn_us(void)
+{
+    static int lx, ly;
+    static uint32_t moved;
+    int x = lx, y = ly;
+    uint32_t now = kpoll_clock_us();
+    if (mouse_now_px) mouse_now_px(&x, &y);
+    if (x != lx || y != ly) { lx = x; ly = y; moved = now; }
+    return now - moved < 500000u ? SLICE_US / 2u : SLICE_US;
+}
+
+/* The size of a piece of work that cannot be interrupted, from how long
+   the last one took: half as much next time, or twice. Powers of two,
+   4 KB to 256 KB. */
+uint32_t bg_fit(uint32_t *piece, uint32_t took_us)
+{
+    if (took_us > SLICE_US + 1000u && *piece > 4096u) *piece /= 2u;
+    else if (took_us < SLICE_US / 3u && *piece < 262144u) *piece *= 2u;
+    return *piece;
+}
+
 void bg_breathe(void)
 {
-    if (!task_in_job() || kpoll_clock_us() - g_slice < SLICE_US || !may_switch()) return;
+    if (!task_in_job() || kpoll_clock_us() - g_slice < turn_us() || !may_switch()) return;
     task_yield();
     g_slice = kpoll_clock_us();
 }

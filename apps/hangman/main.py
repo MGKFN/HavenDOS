@@ -1,4 +1,5 @@
-# Hangman -- guess the word before the balloon runs out of strings.
+# Hangman -- guess the word before the last balloon pops. Alone, or a word
+# somebody else thinks up.
 import haven
 import random
 
@@ -8,6 +9,9 @@ WORDS = {
     "Computers": "keyboard processor firmware compiler network bluetooth password database algorithm bootloader interrupt filesystem terminal graphics variable debugger encryption download partition browser",
     "World": "windmill volcano lighthouse australia amsterdam mountain waterfall pyramid iceland desert island glacier harbour portugal cathedral rainforest peninsula skyscraper antarctica village",
     "Things": "umbrella telescope bicycle microphone suitcase calendar scissors backpack headphones lantern trampoline compass typewriter hourglass toothbrush skateboard notebook envelope thermometer parachute",
+    "Space": "astronaut satellite asteroid telescope galaxy eclipse mercury jupiter saturn gravity spacesuit constellation supernova moonlight crater rocket meteorite universe orbit countdown",
+    "Music": "saxophone accordion orchestra trumpet xylophone melody drummer harmonica symphony violin conductor headphones clarinet keyboardist rhythm concert ukulele tambourine songwriter festival",
+    "Sports": "basketball badminton gymnastics swimming marathon volleyball snowboard wrestling goalkeeper surfing skating archery referee champion hockey triathlon trampolining climbing football stadium",
 }
 TOPICS = list(WORDS)
 MAX = 7
@@ -19,10 +23,19 @@ best = int((haven.read("best") or b"0").decode() or 0)
 state = 0                        # 0 playing, 1 won, 2 lost
 want = -1                        # the topic chosen, -1 any
 bag = []
+friend = False                   # the word is one somebody typed
+entry = ""                       # ... and is typing now, in state 3
+hinted = False
 
 
 def new():
-    global word, topic, used, state, bag
+    global word, topic, used, state, bag, hinted, entry
+    hinted = False
+    if friend:
+        used = set()
+        entry = word = ""
+        state = 3
+        return
     if not bag:
         for i, t in enumerate(TOPICS):
             if want in (-1, i):
@@ -33,19 +46,54 @@ def new():
 
 
 def misses():
-    return len([c for c in used if c not in word])
+    return len([c for c in used if c not in word]) + (1 if hinted else 0)
 
+
+def hint():
+    # a letter for a balloon, once a word
+    global hinted
+    left = [c for c in word if c not in used]
+    if state or hinted or misses() >= MAX - 1 or not left:
+        return
+    hinted = True
+    used.add(left[random.randint(0, len(left) - 1)])
+    judge()
+
+
+def think_up(w, h, k, th):
+    # one player types, the other one looks away
+    global entry, word, topic, state
+    y = h // 2 - 110
+    a = "Think of a word, and don't let the other one see it"
+    haven.text((w - haven.text_w(a, 20, True)) // 2, y, a, size=20, bold=True)
+    a = "3 to 14 letters, a to z"
+    haven.text((w - haven.text_w(a)) // 2, y + 34, a, color=th["muted"])
+    shown, f, entered = haven.textfield(w // 2 - 160, y + 70, 320, 40, entry, True, "Your word")
+    entry = "".join([c for c in shown.lower() if "a" <= c <= "z"])[:14]
+    ok = len(entry) >= 3
+    if (haven.button(w // 2 - 75, y + 126, 150, 40, "Hide it and play", True, ok) or entered) and ok:
+        word = entry
+        topic = "A friend's word"
+        state = 0
 
 def guess(c):
     global state, streak, best
     if state or c in used:
         return
     used.add(c)
+    judge()
+
+
+def judge():
+    global state, streak, best
     if misses() >= MAX:
         state = 2
-        streak = 0
+        if not friend:
+            streak = 0
     elif all([x in used for x in word]):
         state = 1
+        if friend:
+            return
         streak += 1
         if streak > best:
             best = streak
@@ -66,19 +114,28 @@ while haven.frame():
     k = haven.key()
     if ord('A') <= k <= ord('Z'):
         k += 32
-    if ord('a') <= k <= ord('z'):
+    if state == 3:
+        pass
+    elif ord('a') <= k <= ord('z'):
         guess(chr(k))
-    elif k in (haven.KEY_ENTER, 32) and state:
+    elif k in (haven.KEY_ENTER, 32) and state in (1, 2):
         new()
     haven.clear()
     haven.text(20, 14, "Hangman", size=26, bold=True)
     haven.text(20, 48, "%s     streak %d   best %d" % (topic, streak, best), color=th["muted"])
-    if haven.button(w - 170, 16, 150, 34, "Any subject" if want < 0 else TOPICS[want]):
-        i = haven.menu(w - 170, 52, ["Any subject"] + TOPICS)
+    if haven.button(w - 190, 16, 170, 34, "A friend's word" if friend else "Any subject" if want < 0 else TOPICS[want]):
+        i = haven.menu(w - 190, 52, ["Any subject"] + TOPICS + ["A friend's word"])
         if i >= 0:
-            want = i - 1
+            friend = i == len(TOPICS) + 1
+            want = -1 if friend else i - 1
             bag = []
             new()
+    if state == 3:
+        think_up(w, h, k, th)
+        haven.present()
+        continue
+    if haven.button(w - 290, 16, 90, 34, "Hint", False, not state and not hinted and misses() < MAX - 1):
+        hint()
 
     # the basket under seven balloons; every miss pops one
     n = misses()

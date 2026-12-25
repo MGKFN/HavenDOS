@@ -1,10 +1,10 @@
 {
   "name": "Hangman",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Tech Haven Studios",
   "category": "Games",
   "summary": "Guess the word before the last balloon pops",
-  "description": "A hundred words in five subjects. Type letters or click them.",
+  "description": "160 words in eight subjects. Type letters or click them.\nStuck? A hint shows a letter and costs one balloon.\nWith two people, one types a word and the other one guesses it.",
   "permissions": [],
   "min_havendos": "0.9.19.1",
   "main": "main.py"

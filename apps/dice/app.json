@@ -1,10 +1,10 @@
 {
   "name": "Dice",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Tech Haven Studios",
   "category": "Games",
-  "summary": "Roll one to five dice",
-  "description": "Click Roll, or press Space. Pick how many dice with the arrow keys.",
+  "summary": "One to six dice, from four sides to a hundred",
+  "description": "Pick how many dice and how many sides: 4, 6, 8, 10, 12, 20 or 100.\nClick a die to hold it and roll the rest again.\nThe last ten totals stay in view, and the best roll is kept for every kind of dice.",
   "permissions": [],
   "min_havendos": "0.9.19.1",
   "main": "main.py"

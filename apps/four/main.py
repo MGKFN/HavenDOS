@@ -23,6 +23,15 @@ cur = 3
 fall = None                      # (column, row, y, speed)
 level = 1
 score = [0, 0]
+first = 1                        # who begins: they take turns
+done = []                        # the columns played, for Undo
+tip = -1
+try:
+    v = [int(x) for x in (haven.read("score") or b"").decode().split()]
+    if len(v) == 3 and 0 <= v[0] < 4:
+        level, score = v[0], v[1:]
+except ValueError:
+    pass
 
 
 def spot(x):
@@ -37,6 +46,10 @@ def wins(i, p):
         if b[l[0]] == p and b[l[1]] == p and b[l[2]] == p and b[l[3]] == p:
             return l
     return ()
+
+
+def save():
+    haven.write("score", ("%d %d %d" % (level, score[0], score[1])).encode())
 
 
 def value():
@@ -78,6 +91,21 @@ def search(p, depth, lo, hi):
     return lo if any_ else 0
 
 
+def advise():
+    # the best column for whoever is to move
+    best, bx = -99999, -1
+    for x in ORDER:
+        i = spot(x)
+        if i < 0:
+            continue
+        b[i] = turn
+        v = 10000 if wins(i, turn) else -search(3 - turn, 3, -99999, -best)
+        b[i] = 0
+        if v > best:
+            best, bx = v, x
+    return bx
+
+
 def think():
     if level == 0 and random.randint(0, 2) == 0:
         c = [x for x in ORDER if spot(x) >= 0]
@@ -97,16 +125,43 @@ def think():
 
 
 def reset():
-    global b, turn, over, line, fall
+    global b, turn, over, line, fall, first, done, tip, wait
+    if over:
+        first = 3 - first
     b = [0] * 42
-    turn = 1
+    turn = first
     over = 0
     line = ()
     fall = None
+    done = []
+    tip = -1
+    wait = 0
+
+
+def back():
+    # the last disc comes out again; against HavenDOS, up to your own
+    global turn, over, line, tip
+    if fall or not done:
+        return
+    if over in (1, 2):
+        score[over - 1] = max(0, score[over - 1] - 1)
+        save()
+    over = 0
+    line = ()
+    tip = -1
+    while done:
+        x = done.pop()
+        i = spot(x)
+        i = x if i < 0 else i + W
+        turn = b[i]
+        b[i] = 0
+        if level == 3 or turn == 1:
+            break
 
 
 def drop(x):
-    global fall
+    global fall, tip
+    tip = -1
     i = spot(x)
     if i >= 0 and not over and not fall:
         fall = [x, i // W, -1.0, 0.0]
@@ -135,17 +190,23 @@ while haven.frame(fall is None and not (turn == 2 and level < 3 and not over)):
                 drop(cur)
         if 49 <= k <= 55:
             drop(k - 49)
+        if k == ord('h') and not over and not fall:
+            tip = advise()
+    if k in (ord('u'), haven.KEY_BACKSPACE, 26):
+        back()
     if fall:
         fall[3] += 0.03
         fall[2] += fall[3]
         if fall[2] >= fall[1]:
             i = fall[1] * W + fall[0]
             b[i] = turn
+            done.append(fall[0])
             fall = None
             line = wins(i, turn)
             if line:
                 over = turn
                 score[turn - 1] += 1
+                save()
             elif 0 not in b:
                 over = 3
             else:
@@ -171,9 +232,19 @@ while haven.frame(fall is None and not (turn == 2 and level < 3 and not over)):
         if i >= 0 and i != level:
             level = i
             score = [0, 0]
+            over = 0
+            first = 1
             reset()
+            save()
+    mineago = len(done) - (1 if level < 3 and first == 2 else 0)
+    if haven.button(w - 342, 16, 84, 34, "Undo", False, mineago > 0 and not fall and (mine or over > 0)):
+        back()
+    if haven.button(w - 434, 16, 84, 34, "Hint", False, mine and not over and not fall):
+        tip = advise()
     r = c * 40 // 100
     if not over and not fall and mine:
+        if tip >= 0:
+            haven.panel(x0 + tip * c + 2, y0 - c + 2, c - 4, c - 6, 0x35B26A, 12)
         haven.circle(x0 + cur * c + c // 2, y0 - c // 2, r, COLS[turn])
     haven.panel(x0 - 8, y0 - 6, W * c + 16, H * c + 12, BOARD, 16)
     for i in range(42):

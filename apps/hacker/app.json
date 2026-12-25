@@ -1,10 +1,10 @@
 {
   "name": "Hacker Mode",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Tech Haven Studios",
   "category": "Media",
   "summary": "Mash the keyboard and look like a film",
-  "description": "Whatever you type, code comes out. Tab types by itself. Nothing it shows is real.",
+  "description": "Whatever you type, code comes out. Tab types by itself.\nThree kinds of code, and four colours with Left and Right. Nothing it shows is real.",
   "permissions": [],
   "min_havendos": "0.9.20",
   "main": "main.py"

@@ -1,10 +1,10 @@
 {
   "name": "Fortune",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Tech Haven Studios",
   "category": "Media",
   "summary": "A line of programmer's wisdom",
-  "description": "Space shows another one, Left goes back.",
+  "description": "Space shows another one, Left goes back.\nK keeps a line you like, and Kept shows only those.",
   "permissions": [],
   "min_havendos": "0.9.20",
   "main": "main.py"

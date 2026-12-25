@@ -3,6 +3,7 @@ import haven
 import random
 from lines import L
 
+HEART = 0xF2607A
 TONES = (0x5B4FD8, 0x2F62C9, 0x1C8C74, 0xB0476B, 0xA8632A)
 left = []
 
@@ -28,14 +29,51 @@ def wrap(s, size, maxw):
     return out
 
 
+def load():
+    # the kept lines, as text: a later version may have them in another order
+    out = []
+    for r in (haven.read("kept") or b"").decode().split("\n"):
+        if r in L:
+            out.append(L.index(r))
+    return out
+
+
+def keep():
+    if cur in kept:
+        kept.remove(cur)
+    else:
+        kept.append(cur)
+        haven.toast("Kept", "success")
+    haven.write("kept", "\n".join([L[i] for i in kept]).encode())
+
+
+def heart(x, y, c, bg):
+    haven.circle(x + 6, y + 6, 6, c)
+    haven.circle(x + 16, y + 6, 6, c)
+    for i in range(12):
+        haven.fill(x + i, y + 7 + i, 23 - 2 * i, 1, c)
+
+
+def another():
+    global cur
+    seen.append(cur)
+    if only and kept:
+        cur = kept[(kept.index(cur) + 1) % len(kept)] if cur in kept else kept[0]
+    else:
+        cur = pick()
+
+
+kept = load()
+only = False                     # just the kept ones
 seen = []
 cur = pick()
 while haven.frame():
     w, h = haven.size()
     k = haven.key()
     if k in (32, haven.KEY_ENTER, haven.KEY_RIGHT):
-        seen.append(cur)
-        cur = pick()
+        another()
+    if k == ord('k'):
+        keep()
     if k == haven.KEY_LEFT and seen:
         cur = seen.pop()
     c = TONES[cur % len(TONES)]
@@ -51,12 +89,22 @@ while haven.frame():
     for r in rows:
         haven.text(70, y, r, color=0xFFFFFF, bg=c, size=size, bold=True)
         y += lh
+    if cur in kept:
+        heart(w - 72, 44, HEART if c != 0xB0476B else 0xFFFFFF, c)
     if haven.button(w - 170, h - 58, 150, 38, "Another", True):
-        seen.append(cur)
-        cur = pick()
+        another()
     if haven.button(20, h - 58, 110, 38, "Copy"):
         haven.copy(L[cur])
         haven.toast("Copied", "success")
     if haven.button(140, h - 58, 110, 38, "Back", False, len(seen) > 0):
         cur = seen.pop()
+    if haven.button(260, h - 58, 110, 38, "Let go" if cur in kept else "Keep"):
+        keep()
+        if only and not kept:
+            only = False
+    if haven.button(380, h - 58, 130, 38, "Kept (%d)" % len(kept), only, len(kept) > 0):
+        only = not only
+        if only and cur not in kept:
+            seen.append(cur)
+            cur = kept[0]
     haven.present()

@@ -1,10 +1,10 @@
 {
   "name": "Four in a Row",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Tech Haven Studios",
   "category": "Games",
   "summary": "Against HavenDOS, on three levels, or with a friend",
-  "description": "Drop your discs and get four in a row before the other one does.\nClick a column, use the arrows, or press 1 to 7.",
+  "description": "Drop your discs and get four in a row before the other one does.\nClick a column, use the arrows, or press 1 to 7. H gives a hint and U takes a move back.\nWho begins changes every game, and the score is kept.",
   "permissions": [],
   "min_havendos": "0.9.19.1",
   "main": "main.py"

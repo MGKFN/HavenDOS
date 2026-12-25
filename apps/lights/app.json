@@ -1,10 +1,10 @@
 {
   "name": "Lights Out",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "author": "Tech Haven Studios",
   "category": "Games",
   "summary": "A press flips a light and its neighbours. Turn them all off",
-  "description": "Every level can be solved and gets a little harder. Your level is kept.",
+  "description": "Every level can be solved and gets a little harder. Fewer presses earn more stars.\nGo back to any level you have solved, undo a press, or ask for a hint.\nYour level and stars are kept.",
   "permissions": [],
   "min_havendos": "0.9.19.1",
   "main": "main.py"

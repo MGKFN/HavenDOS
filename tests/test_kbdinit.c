@@ -94,6 +94,9 @@ static int qh, qt;
 static uint8_t sim_cfg = 0x45;
 static int expect_cfg_data;          /* a 0x60 command is awaiting data */
 static int expect_mouse_cmd;
+/* v0.9.22: the lights. 0xED, then a byte; each is answered with 0xFA, or
+   not at all (sim_led_mute), or the first ones with 0xFE (sim_led_resend) */
+static int expect_leds, sim_leds = -1, sim_led_cmds, sim_led_mute, sim_led_resend;
 static int sim_mouse_present;   /* 0 is the HP: the aux port never answers */
 static int cmds_seen;
 static int sim_dead;            /* answers nothing, ever */
@@ -156,6 +159,13 @@ static void outb(uint16_t p, uint8_t v){
                 qpush(0xFA);                      /* ACK             */
                 if(v == 0xFF){ qpush(0xAA); qpush(0x00); }  /* BAT, id */
             }
+        }
+        else if(expect_leds){ expect_leds = 0; sim_leds = v; qpush(0xFA); }
+        else if(v == 0xED){
+            sim_led_cmds++;
+            if(sim_led_mute) ;
+            else if(sim_led_resend){ sim_led_resend--; qpush(0xFE); }
+            else { expect_leds = 1; qpush(0xFA); }
         }
         else if(v == 0xF4)  qpush(0xFA);          /* enable scanning -> ACK */
     }
@@ -639,6 +649,52 @@ int main(void)
         keyboard_inject(0x01);
         c = keyboard_getchar();
         ck("an injected 0x01 arrives as 0x01 too", c == 0x01, c);
+        sim_ticks += 1;
+    }
+
+    /* ── v0.9.22: CAPS LOCK AND ITS LIGHT (Kyan, 25 Dec: "the light on
+       capslock doesn't light when caps lock") ─────────────────────── */
+    head("v0.9.22: Caps Lock, and the light on the key");
+    {
+        int c, n;
+        /* io_wait(): two looks at an idle keyboard are not one after the other */
+        keyboard_init(); n = sim_led_cmds;
+        qpush(0xC4); kbd_irq(); kbd_irq();
+        ck("a key let go while the machine starts: nothing is sent, mouse_init() has the controller", sim_led_cmds == n, sim_led_cmds - n);
+        sim_ticks += 200;
+        #define DRAIN() do { io_wait(); } while(keyboard_getchar() != -1)
+        sim_dead = 0;
+        DRAIN(); DRAIN();
+        ck("the light is told to be off to begin with", sim_leds == 0, sim_leds);
+        reset_log();
+        qpush(0x3A); qpush(0xBA); DRAIN(); DRAIN(); DRAIN();
+        ck("Caps Lock switches it on: 0xED, then bit 2", sim_leds == 4, sim_leds);
+        ck("  ... its answers are not keys, and the controller gets its delays", delay_violations(1) == 0, delay_violations(0));
+        qpush(0x1E); qpush(0x9E); c = keyboard_getchar();
+        ck("  ... and a is A", c == 'A', c);
+        qpush(0x02); qpush(0x82); c = keyboard_getchar();
+        ck("  ... but 1 is still 1", c == '1', c);
+        n = sim_led_cmds; DRAIN(); DRAIN();
+        ck("nothing more is sent while nothing changes", sim_led_cmds == n, sim_led_cmds - n);
+        qpush(0x3A); qpush(0x3A); qpush(0x3A); qpush(0x3A); qpush(0xBA); DRAIN(); DRAIN(); DRAIN();
+        ck("held down, with the keyboard repeating it: one press, so off", kbd_caps() == 0 && sim_leds == 0, sim_leds);
+        qpush(0x3A); qpush(0xBA); kbd_irq(); kbd_irq(); kbd_irq();
+        ck("through the interrupt alone, with no program reading keys", sim_leds == 4, sim_leds);
+        sim_ticks += 200;                          /* no interrupts from here: the poll takes over */
+        kbd_caps_press(); DRAIN(); DRAIN(); DRAIN();
+        ck("pressed on a USB keyboard: this one's light follows", sim_leds == 0, sim_leds);
+        sim_led_resend = 1; kbd_caps_press(); DRAIN(); DRAIN(); DRAIN(); DRAIN();
+        ck("\"again\" (0xFE) is said again", sim_leds == 4, sim_leds);
+        sim_led_mute = 1; kbd_caps_press(); n = sim_led_cmds;
+        for(int i = 0; i < 40; i++){ sim_ticks += 25; DRAIN(); }
+        ck("a keyboard that never answers is asked three times, then left alone", sim_led_cmds - n == 3, sim_led_cmds - n);
+        sim_led_mute = 0; kbd_caps_press(); DRAIN(); DRAIN(); DRAIN();
+        kbd_caps_press(); DRAIN(); DRAIN(); DRAIN();
+        ck("  ... until the next press", sim_leds == 0, sim_leds);
+        kbd_caps_press(); DRAIN(); DRAIN(); DRAIN();
+        keyboard_init(); DRAIN(); DRAIN(); DRAIN();
+        ck("closing the old editor starts the keyboard again: Caps Lock stays, and its light", kbd_caps() && sim_leds == 4, sim_leds);
+        kbd_caps_press(); DRAIN(); DRAIN(); DRAIN();
         sim_ticks += 1;
     }
 

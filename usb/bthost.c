@@ -130,6 +130,7 @@ typedef struct {
     l2ch_t   avs, avm;
     uint8_t  av, av_label, av_rseid, av_mode, av_bitpool;
     uint8_t  hid_up, proto_sent;
+    uint8_t  leds;           /* v0.9.22: the lights this keyboard was told */
     int      kslot;
     uint8_t  rx[1024];
     int      rxn, rxlen;
@@ -808,10 +809,12 @@ void bthost_down(void)
     if (g_pj.stage != PJ_IDLE && g_pj.stage != PJ_DONE) { g_pj.stage = PJ_DONE; g_pj.result = -1; say("Bluetooth went off."); }
 }
 
+static void leds_tick(void);     /* at the end: it speaks LE too */
 void bthost_tick(void)
 {
     if (g_pj.stage != PJ_IDLE && g_pj.stage != PJ_DONE && boot_ms() - g_pj.t0 > 45000u)
         pj_fail("it took too long. Is it in pairing mode?");
+    leds_tick();
     acl_flush();
     av_tick();
 }
@@ -937,4 +940,29 @@ int bthost_connected_count(void)
 static void le_pj_failed(void)
 {
     if (g_li == LI_DIRECT && !g_li_cancelling) { g_li_cancelling = 1; g_li_want_direct = 0; bt_hci_queue(OP_LE_CREATE_CANCEL, 0, 0); }
+}
+
+/* v0.9.22: the Caps Lock light of a Bluetooth keyboard: the boot protocol's
+   output report, one byte with Caps Lock in bit 1. Classic: DATA, output
+   (A2) on the interrupt channel with report id 1. LE: the characteristic
+   Boot Keyboard Output Report (2A32), written without an answer. */
+static void leds_tick(void)
+{
+    extern int kbd_caps(void);
+    uint8_t want = kbd_caps() ? 0x02 : 0x00;
+    for (int i = 0; i < MAXCONN; i++) {
+        conn_t *c = &g_conn[i];
+        if (!c->used || !c->hid_up || c->leds == want) continue;
+        c->leds = want;
+        if ((c->dev >= 0 ? g_dev[c->dev].kind : g_pj.kind) == BTK_MOUSE) continue;
+        if (c->le) {
+            int k = ch_find(c, 0x2A32);
+            if (k < 0) continue;
+            uint8_t q[4]; q[0] = 0x52; w16(q + 1, c->g.ch[k].val); q[3] = want;
+            att_send(c, q, 4);
+        } else if (c->intr.st == CH_OPEN) {
+            uint8_t q[3] = { 0xA2, 0x01, want };
+            l2_send(c, c->intr.rcid, q, 3);
+        }
+    }
 }

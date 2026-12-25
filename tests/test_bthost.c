@@ -52,6 +52,7 @@ int vfs_write(const char *name, const char *d, uint32_t n)
 static uint8_t kbd_last[8]; static int kbd_reports, kbd_resets;
 static uint8_t mouse_last[4]; static int mouse_reports, mouse_attached;
 void hid_feed_keyboard(int slot, const uint8_t r[8]) { (void)slot; memcpy(kbd_last, r, 8); kbd_reports++; }
+static int g_caps; int kbd_caps(void) { return g_caps; }          /* v0.9.22 */
 void hid_feed_keyboard_reset(int slot) { (void)slot; kbd_resets++; }
 void hid_feed_mouse(const uint8_t *r, int len) { memset(mouse_last, 0, 4); memcpy(mouse_last, r, len > 4 ? 4 : len); mouse_reports++; }
 void hid_feed_mouse_attach(void) { mouse_attached = 1; }
@@ -272,13 +273,13 @@ static int le_device_gatt(uint16_t h, int keyboard)
     uint8_t r[5] = { 0x07, 0x10, 0x00, 0x30, 0x00 }; dev_le(h, 4, r, 5);
     d = le_next(4, &n);
     if (!d || d[0] != 0x08 || g16(d + 1) != 0x10 || g16(d + 5) != 0x2803) { printf("    (no characteristic search)\n"); return 0; }
-    uint8_t c[2 + 4 * 7]; int o = 2; c[0] = 0x09; c[1] = 7;
+    uint8_t c[2 + 5 * 7]; int o = 2; c[0] = 0x09; c[1] = 7;
     #define CH(decl, val, uuid) do { c[o] = decl; c[o+1] = 0; c[o+2] = 0x12; c[o+3] = val; c[o+4] = 0; c[o+5] = (uint8_t)(uuid); c[o+6] = (uint8_t)((uuid) >> 8); o += 7; } while (0)
-    CH(0x11, 0x12, 0x2A4E); CH(0x13, 0x14, 0x2A33); CH(0x16, 0x17, 0x2A4B); CH(0x18, 0x19, 0x2A22);
+    CH(0x11, 0x12, 0x2A4E); CH(0x13, 0x14, 0x2A33); CH(0x16, 0x17, 0x2A4B); CH(0x18, 0x19, 0x2A22); CH(0x1B, 0x1C, 0x2A32);
     dev_le(h, 4, c, o);
     d = le_next(4, &n);
-    if (!d || d[0] != 0x08 || g16(d + 1) != 0x19) { printf("    (search not continued after 0x18)\n"); return 0; }
-    uint8_t er[5] = { 0x01, 0x08, 0x19, 0x00, 0x0A }; dev_le(h, 4, er, 5);
+    if (!d || d[0] != 0x08 || g16(d + 1) != 0x1C) { printf("    (search not continued after 0x1B)\n"); return 0; }
+    uint8_t er[5] = { 0x01, 0x08, 0x1C, 0x00, 0x0A }; dev_le(h, 4, er, 5);
     d = le_next(4, &n);
     if (!d || d[0] != 0x52 || g16(d + 1) != 0x12 || d[3] != 0) { printf("    (protocol mode not set to boot)\n"); return 0; }
     uint16_t val = keyboard ? 0x19 : 0x14, cccd = keyboard ? 0x1A : 0x15;
@@ -413,6 +414,13 @@ static void le_tests(void)
     int k0 = kbd_reports;
     { uint8_t nt[11] = { 0x1B, 0x19, 0x00, 0x00, 0x00, 0x0B, 0, 0, 0, 0, 0 }; dev_le(K, 4, nt, 11); }
     CHECK(kbd_reports == k0 + 1 && kbd_last[2] == 0x0B, "a key notification: H");
+    { int n; const uint8_t *d;
+      bthost_tick(); CHECK(!le_next(4, &n), "no word about its lights while Caps Lock is off");
+      g_caps = 1; bthost_tick(); d = le_next(4, &n);
+      CHECK(d && n == 4 && d[0] == 0x52 && g16(d + 1) == 0x1C && d[3] == 2, "Caps Lock: its light on (boot keyboard output, 2A32)");
+      bthost_tick(); CHECK(!le_next(4, &n), "... said once");
+      g_caps = 0; bthost_tick(); d = le_next(4, &n);
+      CHECK(d && n == 4 && d[3] == 0, "... and off again"); }
 
     /* ── a wrong passkey ── */
     handle_ev(0x05, K, 0, 0x13);
@@ -831,6 +839,10 @@ int main(void)
     CHECK(bthost_pair_state() == 1 && bthost_count() == 2, "keyboard paired; two devices now");
     { uint8_t r[10] = { 0xA1, 0x01, 0x02, 0x00, 0x04, 0, 0, 0, 0, 0 }; dev_l2(K, kintr, r, 10); }
     CHECK(kbd_reports == 1 && kbd_last[0] == 2 && kbd_last[2] == 4, "a key report: Shift + A");
+    { uint16_t cid = 0; int n = 0; const uint8_t *d, *last = 0;
+      g_caps = 1; bthost_tick(); while ((d = l2_next(&cid, &n, 0))) if (cid == 0x0071) { last = d; break; }
+      CHECK(last && n == 3 && last[0] == 0xA2 && last[1] == 1 && last[2] == 2, "Caps Lock: its light on, over the interrupt channel");
+      g_caps = 0; bthost_tick(); }
     handle_ev(0x05, K, 0, 0x13);
     CHECK(kbd_resets >= 1, "keyboard gone: every key let go");
 

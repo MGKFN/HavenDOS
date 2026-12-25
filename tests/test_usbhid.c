@@ -65,6 +65,10 @@ void mouse_usb_attach(void){ g_mouse_attach++; }
 void mouse_usb_forget_all(void){ g_mouse_attach = 0; }
 void mouse_note_typing(void){}
 void kbd_raw_put(int code, int down){ (void)code; (void)down; }   /* v0.9.20 */
+static int g_caps;                                               /* v0.9.22 */
+int  kbd_caps(void){ return g_caps; }
+void kbd_caps_press(void){ g_caps = !g_caps; }
+static int g_led_if = -1, g_led_val = -1, g_led_len, g_nled;
 
 /* ════════════════════════════════════════════════════════════════════
    The devices
@@ -136,6 +140,7 @@ typedef struct {
     const uint8_t *cfg; int len;
     uint16_t vid, pid;
     int refuse_proto_if;          /* SET_PROTOCOL stalls on this, or -1 */
+    int refuse_leds;              /* v0.9.22: SET_REPORT stalls */
     uint8_t rep[8][8]; int replen[8];   /* a report waiting, per EP n */
     const uint8_t *rdesc; int rdesc_len;  /* v0.9.7: its report descriptor */
 } dev_sim_t;
@@ -200,6 +205,10 @@ static int s_control(struct usb_hc *h, const usb_dev_t *d, uint8_t rtype,
         if(n > (int)len) n = (int)len;
         if(data) memcpy(data, s->cfg, (size_t)n);
         return n;
+    }
+    if(rtype == (USB_DIR_OUT | USB_TYPE_CLASS | USB_RECIP_INTERFACE) && req == 0x09 && value == 0x0200){
+        g_nled++; g_led_if = index; g_led_len = len; g_led_val = *(const uint8_t *)data;
+        return s->refuse_leds ? USB_ESTALL : 1;
     }
     if(!(rtype & 0x80u) && req == USB_REQ_SET_CONFIGURATION){ g_setcfg++; return 0; }
     if(rtype == (USB_DIR_IN | USB_TYPE_STANDARD | USB_RECIP_INTERFACE) &&
@@ -439,6 +448,36 @@ int main(void)
         report(1, 0x81, TAB, 8); usb_hid_poll();
         ck("Tab without Alt is still a Tab", g_nkeys == 4 && g_keys[3] == '\t',
            g_nkeys > 3 ? g_keys[3] : -1);
+    }
+
+    head("v0.9.22: Caps Lock, and its light, on USB");
+    {
+        static const uint8_t CAPS[8]    = { 0, 0, 0x39, 0, 0, 0, 0, 0 };
+        static const uint8_t SHIFT_A[8] = { 2, 0, 0x04, 0, 0, 0, 0, 0 };
+        static const uint8_t ONE[8]     = { 0, 0, 0x1E, 0, 0, 0, 0, 0 };
+        sim_reset(); plug(0, RECEIVER, sizeof RECEIVER, 0x046D, 0xC52B); plug(1, KEYBOARD, sizeof KEYBOARD, 0x04D9, 0x1503);
+        usb_enumerate(); usb_hid_init();
+        g_nkeys = 0; g_nled = 0; usb_hid_poll();
+        ck("nothing is sent while Caps Lock is off", g_nled == 0, g_nled);
+        report(1, 0x81, CAPS, 8); usb_hid_poll();
+        ck("the key types nothing and switches Caps Lock on", g_nkeys == 0 && g_caps == 1, g_nkeys);
+        ck("  ... both keyboards are told: one byte, bit 1", g_nled == 2 && g_led_val == 2 && g_led_len == 1, g_nled);
+        ck("  ... on their own interface, and the mouse isn't", g_led_if == 0, g_led_if);
+        usb_hid_poll(); report(1, 0x81, CAPS, 8); usb_hid_poll();
+        ck("held: on once, told once", g_caps == 1 && g_nled == 2, g_nled);
+        report(1, 0x81, REP_NONE, 8); usb_hid_poll();
+        report(1, 0x81, REP_A, 8); usb_hid_poll();
+        report(1, 0x81, REP_NONE, 8); usb_hid_poll();
+        report(1, 0x81, SHIFT_A, 8); usb_hid_poll();
+        report(1, 0x81, REP_NONE, 8); usb_hid_poll();
+        report(1, 0x81, ONE, 8); usb_hid_poll();
+        ck("a is A, Shift+a is a, 1 is 1", g_nkeys == 3 && g_keys[0] == 'A' && g_keys[1] == 'a' && g_keys[2] == '1', g_nkeys);
+        g_sim[0].refuse_leds = 1; g_caps = 0; g_nled = 0;
+        usb_hid_poll(); usb_hid_poll(); usb_hid_poll();
+        ck("a receiver that refuses is not asked again and again", g_nled == 2 && g_led_val == 0, g_nled);
+        g_caps = 1; usb_hid_init(); g_nled = 0; usb_hid_poll();
+        ck("a keyboard plugged in with Caps Lock on gets its light", g_nled == 2 && g_led_val == 2, g_nled);
+        g_caps = 0;
     }
 
     head("more boot interfaces than the table holds");

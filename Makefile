@@ -662,7 +662,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tkbd tests/test_kbdinit.c && \
-	  python3 tools/run_suite.py --name test_kbdinit --min 57 -- /tmp/hd_tkbd
+	  python3 tools/run_suite.py --name test_kbdinit --min 73 -- /tmp/hd_tkbd
 	@echo "── test_theme ─────────────────────────────"
 	@echo "  previewing a theme is not choosing one"
 	@# shell/ui.c is COMPILED here, not copied: the stubs are only the
@@ -796,7 +796,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  v0.9.20.4: headphones -- AVDTP both ways, SBC in RTP packets, pause, reconnect, back to the speakers"
 	@$(TESTCC) -m32 -Wall -Wno-unused-function -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
 	           -no-pie -o /tmp/hd_tbth tests/test_bthost.c third_party/bearssl/build/libbearssl.a && \
-	  python3 tools/run_suite.py --name test_bthost --min 151 -- /tmp/hd_tbth
+	  python3 tools/run_suite.py --name test_bthost --min 156 -- /tmp/hd_tbth
 	@echo "── test_sbc ───────────────────────────────"
 	@echo "  v0.9.20.4: the SBC encoder for Bluetooth headphones, decoded by ffmpeg when it is there"
 	@$(TESTCC) -O2 -m32 -Wall -Iinclude -no-pie -o /tmp/hd_tsbc tests/test_sbc.c -lm && \
@@ -987,7 +987,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -no-pie -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tuh tests/test_usbhid.c && \
-	  python3 tools/run_suite.py --name test_usbhid --min 49 -- /tmp/hd_tuh
+	  python3 tools/run_suite.py --name test_usbhid --min 57 -- /tmp/hd_tuh
 	@echo "── test_apploader ─────────────────────────"
 	@echo "  native apps: the loader, and an app built with the SDK, 32 and 64-bit"
 	@python3 sdk/hvbuild.py tests/sdkapp > /tmp/hd_sdkapp.log || { cat /tmp/hd_sdkapp.log; exit 1; }

@@ -14,7 +14,7 @@ const pxui_theme_t *pxui_theme(void);
    getting it as arrow keys. Set by the app, cleared by pxui_end_app(). */
 void pxui_take_wheel(int on);
 /* v0.9.20.2: 1 -- pxui_wait() also returns (key -1, in->bg 1) when a
-   background job says something, moves on or ends, at most ten times a
+   background job says something, moves on or ends, at most four times a
    second. For this task's app; 0 before it closes. */
 void pxui_watch_jobs(int on);
 
@@ -33,6 +33,12 @@ int  pxui_wait(pxui_in_t *in);                    /* waits for a key or a change
 int  pxui_wait_max(pxui_in_t *in, uint32_t ms);   /* v0.9.20.2: ... or until ms have passed (0) */
 
 int  pxui_hit(prect_t r, const pxui_in_t *in);
+/* v0.9.21.1: said once in each frame, after pxui_begin(): nothing in this
+   window follows the pointer except through pxui_hit() (the controls below
+   use it too). Moves that change none of its answers then do not bring
+   pxui_wait() back. Not for an app that reads in->mx or in->my to draw. */
+void pxui_hover_hits(void);
+int  pxui_hover_news(const pxui_in_t *in);        /* the same question, for a loop with pxui_poll() */
 
 /* drawing */
 void pxui_fill(prect_t r, uint32_t c);

@@ -3569,6 +3569,7 @@ static int app_calc_px(void){
     int pressed_k = -1; uint32_t pressed_t = 0;
     for(;;){
         if(!pxui_begin()) break;
+        pxui_hover_hits();
         const pxui_theme_t *t = pxui_theme();
         int W = pxui_w(), H = pxui_h(), fp = t->px;
         int dark = ((t->bg >> 16 & 255) * 3 + (t->bg >> 8 & 255) * 6 + (t->bg & 255)) / 10 < 128;
@@ -3735,7 +3736,10 @@ static int app_calc_px(void){
             memset(&in, 0, sizeof in);
             continue;
         }
-        pxui_wait(&in);
+        /* v0.9.21.1: a key pressed goes dark again by itself; that used to
+           wait for the pointer to move */
+        if(pressed_k >= 0 && get_ticks() - pressed_t < 12u) pxui_wait_max(&in, 130);
+        else pxui_wait(&in);
     }
     pxui_take_wheel(0);
     return 1;
@@ -3776,6 +3780,7 @@ static int app_files_px(void){
             reload = 0;
         }
         if(!pxui_begin()) break;
+        pxui_hover_hits();
         const pxui_theme_t *t = pxui_theme();
         int W = pxui_w(), H = pxui_h(), fp = t->px, rh = fp * 2 + 4;
         int dark = ((t->bg >> 16 & 255) * 3 + (t->bg >> 8 & 255) * 6 + (t->bg & 255)) / 10 < 128;
@@ -4352,6 +4357,7 @@ static int app_todo_px(void){
     char nb[REM_TEXT]=""; int focus=1, sel=-1, top=0;
     for(;;){
         if(!gx_begin(&g,"Reminders","Type and press Enter to add   Click the circle to tick it off   Delete removes   Esc closes")) break;
+        pxui_hover_hits();
         int open=0; for(int i=0;i<rem_count;i++) if(!reminders[i].done) open++;
         gx_chipn(&g,"To do",(uint32_t)open);
         int fh=px_text_h(g.fp,0)+16;

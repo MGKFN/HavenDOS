@@ -237,6 +237,7 @@ void app_trash(void)
     static const char *items[TR_MAX];
     for (;;) {
         if (!pxui_begin()) break;
+        pxui_hover_hits();
         const pxui_theme_t *t = pxui_theme();
         int W = pxui_w(), H = pxui_h(), lh = pxui_line_h(), pad = 12, bh = lh + 16;
         px_fill(0, 0, W, H, t->bg);

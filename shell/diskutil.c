@@ -191,6 +191,7 @@ void app_diskutil(void)
         if (cur >= n) cur = n - 1;
         if (cur >= 0 && !g_known[cur]) look(cur);
         if (!gx_begin(&g, "Disk Utility", "Up/Down picks a disk   S times it   R looks again   Esc closes   Nothing here changes a disk")) break;
+        pxui_hover_hits();
         int lh = px_text_h(g.fp, 0), ls = px_text_h(g.fp - 1, 0);
         int lw = g.fp * 15; if (lw > g.W * 2 / 5) lw = g.W * 2 / 5;
         int ch = lh + ls + 24, isz = px_icon_size(ch - 20);

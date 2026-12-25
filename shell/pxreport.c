@@ -82,6 +82,7 @@ int px_report(const char *title, const char *hint, void (*gen)(void))
     pxui_take_wheel(1);
     for(;;){
         if(!gx_begin(&g, title, hint ? hint : "Wheel or arrows scroll   R runs it again   Esc closes")) break;
+        pxui_hover_hits();
         char nl[12]; gx_u2s((uint32_t)R->nl, nl); gx_chip(&g, "Lines", nl);
         int bw = gx_button_w(&g, "Refresh");
         int again = gx_button(&g, g.chip_x - bw, 10, "Refresh", 0, &in);

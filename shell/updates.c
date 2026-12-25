@@ -156,6 +156,7 @@ static int g_act;
 
 static void render(void) {
     if (!pxui_begin()) return;
+    pxui_hover_hits();
     const pxui_theme_t *t = pxui_theme();
     int W = pxui_w(), H = pxui_h(), lh = pxui_line_h(), pad = 16, bh = lh + 16;
     g_W = W; g_H = H;

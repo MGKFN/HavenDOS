@@ -615,6 +615,7 @@ int app_clock_px(int tab){
                                         : "Space starts and stops   Up/Down a minute more or less   R resets   Esc closes";
             int at = tab == 0 ? 0 : tab == 3 ? 1 : tab + 1;
             if(!gx_begin(&g, tabs[at], hint)) break;
+            pxui_hover_hits();
             int tw = 0; for(int i = 0; i < 4; i++) tw += px_text_w(tabs[i], g.fp, 1) + 28;
             if(gx_tabs(&g, (g.W - tw - 8) / 2, g.top - 4, tabs, 4, &at, &in)){ tab = shown[at]; dirty = 1; A_edit = -1; memset(&in, 0, sizeof in); in.key = -1; }
             int top = g.top + px_text_h(g.fp, 0) + 34, avail = g.bot - top;
@@ -688,7 +689,7 @@ int app_clock_px(int tab){
         if(k < 0){
             pxui_poll(&in); k = in.key;
             if(k < 0 && !in.pressed && !in.released){
-                static int lmx, lmy; if(in.mx != lmx || in.my != lmy){ lmx = in.mx; lmy = in.my; dirty = 1; }
+                if(pxui_hover_news(&in)) dirty = 1;
                 else kpoll_sleep_ms(30);
                 continue;
             }
@@ -728,6 +729,7 @@ int app_notes_px(void){
     const char *msg = 0;
     for(;;){
         if(!gx_begin(&g, "Notes", "Type and press Enter to add   Double-click a note to change it   Delete removes   Esc closes")) break;
+        pxui_hover_hits();
         char cnt[8]; gx_u2s((uint32_t)nnotes, cnt); gx_chip(&g, "Notes", cnt);
         int fh = px_text_h(g.fp, 0) + 16;
         prect_t f = { 18, g.top, g.W - 36, fh };
@@ -806,6 +808,7 @@ int app_calendar_px(void){
     int y = ty, m = tm, pick = td;
     for(;;){
         if(!gx_begin(&g, "Calendar", "Left/Right a month   Up/Down a year   T today   Esc closes")) break;
+        pxui_hover_hits();
         char title[24]; strcpy(title, mn[m - 1]); strcat(title, " "); char yb[8]; gx_u2s((uint32_t)y, yb); strcat(title, yb);
         int ty0 = g.top;
         px_text(18, ty0, title, 32, 1, g.tx, g.bg, g.W - 200);

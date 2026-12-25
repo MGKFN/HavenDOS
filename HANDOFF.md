@@ -38,6 +38,12 @@ HAVENDOS_CHANNEL_ID 50 back in include/version.h, keep the number, change
 - usb/xhci_hc.c: a stall on endpoint 0 is recovered (it halted it for good).
 - Table 4 (HAVEN_ABI 4): path_read_at, is_fullscreen.
 - Tests: harness/apps_0921.py and camera_0921.py on 32 and 64-bit.
+- After the first Beta (dec455e), on main but NOT in the published 0.9.21
+  ISOs: Images reads a size it doesn't know (shell/images.c load()), Camera
+  uses vga_wm_covered() instead of vga_wm_solo_on(), which its own full
+  screen or stage made true. harness/fixes_0921.py. They come out with 0.9.21
+  Stable or with a second Beta, which needs another number.
+- An app's module must not be called data.py: on FAT that is its folder DATA.
 
 ## v0.9.20.4, ClassiCube, faster 3D, Betas (24 Dec 2026)
 

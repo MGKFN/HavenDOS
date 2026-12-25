@@ -178,6 +178,7 @@ uint32_t zip_finish(zipw_t *z)
 #include "../include/klog.h"
 #include "../include/rtc.h"
 #include "../include/pxui.h"
+#include "../include/wm.h"
 #include "../include/keys.h"
 extern int  vfs_file_size(const char *), vfs_read(const char *, char *, uint32_t), vfs_write(const char *, const char *, uint32_t);
 extern int  vfs_exists(const char *), vfs_mkdir(const char *), vfs_is_dir(const char *), vfs_delete(const char *);

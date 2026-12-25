@@ -108,6 +108,7 @@ int  vga_wm_tab_at(int slot, int x);       /* 1..n a tab, -1..-n its x, 100 the 
 int  vga_wm_tab_slot(int slot, int k);     /* 1..n */
 void vga_wm_solo(int on);
 int  vga_wm_solo_on(void);
+int  vga_wm_covered(int slot);         /* something else has the whole screen */
 void vga_wm_full(int slot, int on);
 void vga_wm_desk_icons_begin(void);
 void vga_wm_desk_icon(int x0, int y0, int x1, int y1, const char *icon, const char *name, int sel);

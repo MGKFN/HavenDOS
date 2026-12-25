@@ -2254,6 +2254,14 @@ void vga_wm_solo(int on)
     vga_wm_repaint_all();
 }
 int vga_wm_solo_on(void){ return wm_solo_depth > 0 || wm_stage_depth > 0 || front_full(); }
+/* v0.9.21: something else has the whole screen, so nobody sees the window
+   `slot`. Its own full screen, or its own stage, does not count. */
+int vga_wm_covered(int slot)
+{
+    if (wm_stage_depth) return wm_stage_cells != shadow;       /* drawn over a solo console too */
+    if (wm_solo_depth) return 1;
+    return front_full() && wm_front != slot;
+}
 
 /* 1: the current console has the stage; pxui_begin() draws on it. 0: no
    pixels here or no memory -- the caller shows its text screen. The window

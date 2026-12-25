@@ -55,6 +55,8 @@ extern int  fat16_delete_path(const char*);
    "boot/grub.cfg" to name_to_83() and create a root-directory file with a
    slash in its name. */
 extern int  fat32_init(void);
+extern uint32_t fat32_file_size(const char *path);
+extern int  fat32_read_at(const char *path, uint32_t off, char *buf, uint32_t len);
 extern int  fat32_detected(void);
 extern int  fat32_sys_write_file(const char*, const char*, uint32_t);
 extern int  fat32_sys_read_file(const char*, char*, uint32_t);

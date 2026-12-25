@@ -39,6 +39,7 @@ extern int   vfs_mkdir(const char *name);
 extern void  kfree(void *p);
 extern int   chrome_take_close(void);
 extern int   vfs_read(const char *name, char *buf, uint32_t bufsz);
+extern int   vfs_file_size(const char *name);
 extern void  vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t));
 extern int   usbv_present(void);
 extern void  cfg_set_wall_img(const char *p);
@@ -127,7 +128,9 @@ static void load(int i)
     if (g_img) { kfree(g_img); g_img = 0; }
     g_err[0] = 0; g_cur = i; g_zoom = 0; g_panx = g_pany = 0;
     if (i < 0 || i >= g_n) return;
-    uint32_t n = g_size[i] ? g_size[i] : 64u * 1024u * 1024u;
+    int have = g_size[i] ? (int)g_size[i] : vfs_file_size(g_path[i]);      /* 0: opened from a folder that scan() does not list */
+    if (have <= 0) { strcpy(g_err, have ? "Could not read this file." : "This file is empty."); return; }
+    uint32_t n = (uint32_t)have;
     if (n > 48u * 1024u * 1024u) { strcpy(g_err, "This file is too big (over 48 MB)."); return; }
     uint8_t *f = (uint8_t *)kmalloc(n + 1);
     if (!f) { strcpy(g_err, "Not enough memory to read this file."); return; }

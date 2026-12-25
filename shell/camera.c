@@ -190,7 +190,7 @@ void app_camera(void)
     g_why = 0; g_timer = 0;
     for (;;) {
         uint32_t now = boot_ms(); int fresh = 0;
-        int seen = !vga_wm_is_min(task_current()) && !vga_wm_solo_on();
+        int seen = !vga_wm_is_min(task_current()) && !vga_wm_covered(task_current());
         if (!seen) { if (uvc_running()) off(); count = 0; pxui_wait_max(&in, 300); if (in.key == 0x1B && chrome_take_close()) break; continue; }
 
         if (!uvc_running() && (!searched || now - searched > 1000)) { searched = now ? now : 1; have = uvc_find(); if (have != was_have) { g_mode = -1; g_why = 0; was_have = have; } }

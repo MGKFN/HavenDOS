@@ -71,6 +71,15 @@ These three need this version. Install them in the App Library, or with
 - A USB 3 device that refused one question didn't answer any more until it was
   plugged in again.
 
+### Fixed after the first Beta (25 December 2026)
+
+- Images said "This file is too big (over 48 MB)" about any picture opened
+  from a folder other than Pictures, Home or the top of a USB stick.
+- Camera stayed on "Opening..." in the Classic look and couldn't be closed,
+  and went dark when it had the whole screen (F11).
+- Weather 1.0.1 (App Library): on an installed system it found no places
+  any more after its first use.
+
 ## For developers
 
 - `hv_path_read_at()` reads a piece from the middle of a big file, and

@@ -2,7 +2,21 @@
 
 Released 25 December 2026. **Stable.** Tested in QEMU, not on a real PC.
 
-<!-- faster games and 3D; smoother updates and downloads; Caps Lock, banner, Trash: from their threads -->
+<!-- faster games and 3D; Caps Lock, banner, Trash: from their threads -->
+
+## Updates and downloads
+
+- **The desktop stays smooth while HavenDOS updates or an app downloads.**
+  The pointer, the keys and your windows no longer stop for a moment each
+  time a file is read or written.
+- Updating from a USB stick is much faster, and the search for disks at the
+  start of an update no longer stops everything.
+- Windows draw themselves again only when the pointer reaches something that
+  changes, such as a button. That makes them quicker all the time, not only
+  during a download.
+- A Calculator key you press on the keyboard goes dark again by itself.
+- For testers: `perf lag` in the Terminal shows how long the desktop kept you
+  waiting while something ran in the background.
 
 ## Settings
 

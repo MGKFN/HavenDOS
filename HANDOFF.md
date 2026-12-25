@@ -7,6 +7,53 @@ chat, with the bundle zip, to pick up where this left off.
 
 It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 
+## v0.9.21.1: no lag during updates and downloads (25 Dec 2026)
+
+Kyan: "still some lag while updating and downloading apps". `perf lag`
+(kernel/lag.c, include/lag.h) counts how long the front window waited between
+two looks at its keys while a job ran, and samples who had the processor.
+
+- Files moved one 512-byte sector per command. blk_read_n()/blk_write_n()
+  (fs/blkdev.c) take up to 64 KB; NVMe, AHCI and USB sticks have span
+  functions, a driver that refuses gets them one by one. fs/fat32.c uses them
+  when the mount says fat32_on_disk().
+- usb/xhci_hc.c looks for 300 us before it sleeps a whole millisecond.
+- The new kernel's checksum (from a table) and SHA-512 give turns in between.
+- Pieces between two turns: bg_fit() makes them as large as the disk does in
+  a few ms. A job's turn is 2 ms while the pointer moves, else 4.
+- An update maps the kernel's place once (fat32_map(), exfat_map()) and reads
+  from there; it mounted the stick again for every piece before.
+- blk_scan() in a job does not start the SATA and IDE controllers over.
+- pxui_hover_hits(), said in each frame: this window follows the pointer only
+  through pxui_hit(). pxui_wait() then returns for a move only when one of
+  those answers changes. NOT for an app that draws from in->mx or in->my.
+- Measured in QEMU, not on the HP. A USB transfer still holds the processor
+  until it is done (the driver's buffer is shared), so a very slow stick can
+  still be felt. The FAT16 driver still goes sector by sector.
+
+## v0.9.21.1: Caps Lock light, toasts, Trash (25 Dec 2026)
+
+- **Caps Lock**: one state for every keyboard (drivers/keyboard.c). The light
+  goes out by 0xED on PS/2 (a small state machine; the answers 0xFA/0xFE come
+  in with the keys), SET_REPORT on USB (usb/hid.c), an output report on
+  Bluetooth (usb/bthost.c). The first 0xED is only sent from the getchar
+  path, never from the interrupt: in the middle of mouse_init() the answer
+  was taken for the controller's configuration and the keyboard went dead.
+  On USB, Caps Lock did nothing at all before.
+- **Toasts**: a game only calls pxui_poll(), and only pxui_wait() ended the
+  pill. Now both do. shell/toast.c gives back the row it covered.
+  Under a text app there is no pill: pxui_toast() asked for the window's
+  canvas, which makes it a window of pixels for good, so in 0.9.21 F11 left
+  the Terminal black. vga_wm_in_pixels() says which kind a window is.
+- **Trash** is the folder TRASH in File Manager (trash_rows() and
+  trash_action() in shell/desktop.c); shell/trash.c only keeps the index
+  TRASH.CFG. app_trash is still in the app list, so shortcuts and search
+  work: desktop_run_app() turns it into File Manager.
+- A minimised app comes back when it is opened from the desktop or Start.
+- The snap choices need the pointer to move onto the maximise button.
+- harness/fixes_0922.py (caps, banner, trash, snap). NOT on a real machine: the
+  HP's light, a real USB or Bluetooth keyboard.
+
 ## v0.9.21.1: a round for the built-in games (25 Dec 2026)
 
 - docs/APP-ROUNDS.md: every app gets its turn, a round with each version.

@@ -7,16 +7,17 @@
 
        <name in TRASH>\t<the path it had>\n
 
-   The Trash window lists them; Restore puts one back, Delete forever and
-   Empty Trash really delete -- each asks first, because that cannot be
-   undone. Folders are not trashed (Files deletes only empty ones anyway).
+   v0.9.21.1: the Trash was an app with a window of its own; it is a folder in
+   File Manager now (Kyan, 25 Dec: "Trash should not be app should be a
+   folder on file manager"), and this file only what is under it. Restore
+   puts a file back; deleting for good is asked about there, because it
+   cannot be undone. Folders are not trashed (Files deletes only empty ones
+   anyway).
 
    Names in TRASH stay 8.3-legal, because the HP's system disk is FAT16:
    a clash becomes TRSH0001.EXT, TRSH0002.EXT, ... */
-#include "../include/pxui.h"
-#include "../include/wm.h"
+#include "../include/types.h"
 #include "../include/string.h"
-#include "../include/toast.h"
 #include "../include/trash.h"
 
 extern void *kmalloc(uint32_t size);
@@ -29,7 +30,7 @@ extern int   vfs_is_dir(const char *name);
 extern int   vfs_rename(const char *old, const char *newname);
 extern int   vfs_mkdir(const char *name);
 extern void  vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t));
-extern int   chrome_take_close(void) __attribute__((weak));
+extern const char *current_username(void);
 
 #define TR_DIR   "TRASH"
 #define TR_INDEX "TRASH.CFG"
@@ -37,16 +38,26 @@ extern int   chrome_take_close(void) __attribute__((weak));
 #define TR_BIG   (8u * 1024u * 1024u)
 
 #include "../include/fmpath.h"
-typedef struct { char name[16]; char from[FM_PATH]; uint32_t size; } tr_item_t;
+/* from "": not put there by us (`mv` in the Terminal) */
+typedef struct { char name[FM_NAME]; char from[FM_PATH]; uint32_t size; } tr_item_t;
+#define TR_FULL (sizeof TR_DIR + FM_NAME)
 static tr_item_t g_it[TR_MAX];
 static int g_n;
+static uint32_t g_seq;                 /* changes when what is in the Trash does */
+static char g_buf[TR_MAX * (FM_PATH + 18)];
 
 /* ── the index ──────────────────────────────────────────────────── */
 
+static char lc(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
+static int same(const char *a, const char *b)      /* FAT16 lists its names in capitals */
+{
+    while (*a && lc(*a) == lc(*b)) a++, b++;
+    return !*a && !*b;
+}
 static uint32_t g_sz_seen; static const char *g_sz_want; static int g_sz_hit;
 static void size_cb(const char *name, int isdir, uint32_t size)
 {
-    if (!isdir && g_sz_want && !strcmp(name, g_sz_want)) { g_sz_seen = size; g_sz_hit = 1; }
+    if (!isdir && g_sz_want && same(name, g_sz_want)) { g_sz_seen = size; g_sz_hit = 1; }
 }
 static uint32_t file_size(const char *dir, const char *name)
 {
@@ -56,12 +67,23 @@ static uint32_t file_size(const char *dir, const char *name)
     return g_sz_hit ? g_sz_seen : 0xFFFFFFFFu;
 }
 
+/* what is in the folder: the size of each, and what the index doesn't know
+   of -- it took room on the disk and could not be seen or emptied */
+static void dir_cb(const char *name, int isdir, uint32_t size)
+{
+    if (isdir || name[0] == '.' || strlen(name) >= FM_NAME) return;
+    for (int i = 0; i < g_n; i++) if (same(g_it[i].name, name)) { g_it[i].size = size; return; }
+    if (g_n >= TR_MAX) return;
+    memset(&g_it[g_n], 0, sizeof g_it[0]);
+    strcpy(g_it[g_n].name, name); g_it[g_n].size = size;
+    g_n++;
+}
 static void index_load(void)
 {
-    static char buf[TR_MAX * (FM_PATH + 18)];
+    char *buf = g_buf;
     g_n = 0;
-    int n = vfs_read(TR_INDEX, buf, sizeof buf - 1);
-    if (n <= 0) return;
+    int n = vfs_read(TR_INDEX, buf, sizeof g_buf - 1);
+    if (n < 0) n = 0;
     buf[n] = 0;
     char *p = buf;
     while (*p && g_n < TR_MAX) {
@@ -74,23 +96,26 @@ static void index_load(void)
             strncpy(t->name, p, sizeof t->name - 1); t->name[sizeof t->name - 1] = 0;
             strncpy(t->from, tab + 1, sizeof t->from - 1); t->from[sizeof t->from - 1] = 0;
             { int l = (int)strlen(t->from); if (l && t->from[l - 1] == '\r') t->from[l - 1] = 0; }
-            char full[40]; strcpy(full, TR_DIR "/"); strcat(full, t->name);
+            char full[TR_FULL]; strcpy(full, TR_DIR "/"); strcat(full, t->name);
             /* an entry whose file is gone (deleted from the Shell) is dropped */
-            if (vfs_exists(full)) { t->size = file_size(TR_DIR, t->name); g_n++; }
+            if (vfs_exists(full)) { t->size = 0; g_n++; }
             *tab = '\t';
         }
         *e = save;
         p = *e ? e + 1 : e;
     }
+    if (vfs_is_dir(TR_DIR)) vfs_list_dir(TR_DIR, dir_cb);
 }
 
 static void index_save(void)
 {
-    static char buf[TR_MAX * (FM_PATH + 18)];
+    char *buf = g_buf;
     int o = 0;
+    g_seq++;
     for (int i = 0; i < g_n; i++) {
+        if (!g_it[i].from[0]) continue;
         int a = (int)strlen(g_it[i].name), b = (int)strlen(g_it[i].from);
-        if (o + a + b + 2 >= (int)sizeof buf) break;
+        if (o + a + b + 2 >= (int)sizeof g_buf) break;
         memcpy(buf + o, g_it[i].name, (size_t)a); o += a; buf[o++] = '\t';
         memcpy(buf + o, g_it[i].from, (size_t)b); o += b; buf[o++] = '\n';
     }
@@ -155,7 +180,7 @@ int trash_move(const char *path, const char **why)
     *why = "";
     if (!path || !path[0] || !vfs_exists(path)) { *why = "it is not there"; return 0; }
     if (vfs_is_dir(path)) { *why = "folders are not put in the Trash"; return 0; }
-    if (!strncmp(path, TR_DIR "/", 6)) { *why = "it is already in the Trash"; return 0; }
+    if (trash_is(path) || !strncmp(path, TR_DIR "/", 6) || !strncmp(path, "/" TR_DIR "/", 7)) { *why = "it is already in the Trash"; return 0; }
     if (!vfs_exists(TR_DIR)) vfs_mkdir(TR_DIR);
     index_load();
     if (g_n >= TR_MAX) { *why = "the Trash is full -- empty it first"; return 0; }
@@ -178,6 +203,7 @@ int trash_move(const char *path, const char **why)
     }
     if (!move_file(path, to, why)) return 0;
     tr_item_t *t = &g_it[g_n++];
+    memset(t, 0, sizeof *t);
     strncpy(t->name, nm, sizeof t->name - 1); t->name[sizeof t->name - 1] = 0;
     strncpy(t->from, path, sizeof t->from - 1); t->from[sizeof t->from - 1] = 0;
     index_save();
@@ -186,7 +212,15 @@ int trash_move(const char *path, const char **why)
 
 static int restore_at(int i, const char **why)
 {
-    char from[40]; strcpy(from, TR_DIR "/"); strcat(from, g_it[i].name);
+    char from[TR_FULL]; strcpy(from, TR_DIR "/"); strcat(from, g_it[i].name);
+    if (!g_it[i].from[0]) {                        /* nobody knows: your home folder */
+        char h[64]; strcpy(h, "HOME/"); strncat(h, current_username(), 40);
+        if (vfs_is_dir(h)) { strcpy(g_it[i].from, h); strcat(g_it[i].from, "/"); }
+        strncat(g_it[i].from, g_it[i].name, FM_PATH - 1 - strlen(g_it[i].from));
+        int r = restore_at(i, why);
+        if (!r) g_it[i].from[0] = 0;
+        return r;
+    }
     if (vfs_exists(g_it[i].from)) { *why = "something with that name is back in its place"; return 0; }
     /* its folder may have gone meanwhile */
     char dir[FM_PATH]; strncpy(dir, g_it[i].from, sizeof dir - 1); dir[sizeof dir - 1] = 0;
@@ -201,7 +235,7 @@ static int restore_at(int i, const char **why)
 
 static int delete_at(int i)
 {
-    char f[40]; strcpy(f, TR_DIR "/"); strcat(f, g_it[i].name);
+    char f[TR_FULL]; strcpy(f, TR_DIR "/"); strcat(f, g_it[i].name);
     vfs_delete(f);
     if (vfs_exists(f)) return 0;
     memmove(&g_it[i], &g_it[i + 1], (size_t)(g_n - i - 1) * sizeof(tr_item_t));
@@ -210,91 +244,32 @@ static int delete_at(int i)
     return 1;
 }
 
-/* ── the window ─────────────────────────────────────────────────── */
+/* ── for File Manager's Trash folder (shell/desktop.c) ───────────── */
 
-static void size_str(uint32_t v, char *out)
+static const char *base_of(const char *p)
 {
-    if (v == 0xFFFFFFFFu) { strcpy(out, "?"); return; }
-    if (v < 1024) { utoa(v, out, 10); strcat(out, " B"); return; }
-    if (v < 1024u * 1024u) { utoa((v + 512) / 1024, out, 10); strcat(out, " KB"); return; }
-    utoa(v / (1024u * 1024u), out, 10); strcat(out, " MB");
+    const char *b = p;
+    for (; *p; p++) if (*p == '/') b = p + 1;
+    return b;
 }
-
-void app_trash(void)
+int         trash_load(void)  { index_load(); return g_n; }
+const char *trash_name(int i) { return g_it[i].from[0] ? base_of(g_it[i].from) : g_it[i].name; }
+const char *trash_from(int i) { return g_it[i].from; }
+uint32_t    trash_size(int i) { return g_it[i].size; }
+int         trash_restore(int i, const char **why) { return i >= 0 && i < g_n && restore_at(i, why); }
+int         trash_delete(int i) { return i >= 0 && i < g_n && delete_at(i); }
+int         trash_empty(void)
 {
-    pxui_in_t in; memset(&in, 0, sizeof in);
-    if (!pxui_begin()) {
-        extern void vga_clear(void); extern void vga_puts(const char *);
-        extern int keyboard_waitchar(void);
-        vga_clear(); vga_puts("The Trash draws in pixels: open it from the desktop. Press a key.");
-        keyboard_waitchar();
-        return;
-    }
-    pxui_end();
-    index_load();
-    int sel = 0, top = 0;
-    static char rows[TR_MAX][FM_PATH + 24];
-    static const char *items[TR_MAX];
-    for (;;) {
-        if (!pxui_begin()) break;
-        pxui_hover_hits();
-        const pxui_theme_t *t = pxui_theme();
-        int W = pxui_w(), H = pxui_h(), lh = pxui_line_h(), pad = 12, bh = lh + 16;
-        px_fill(0, 0, W, H, t->bg);
-        pxui_text_px(pad, pad, "Trash", lh + 8, 1, t->text, t->bg, W / 2);
-        {
-            char s[64]; utoa((uint32_t)g_n, s, 10);
-            strcat(s, g_n == 1 ? " file" : " files");
-            pxui_text(pad, pad + lh + 14, s, t->muted, t->bg, W - 2 * pad);
-        }
-        int by = pad + 2 * lh + 26;
-        prect_t b_res = { pad, by, 120, bh }, b_del = { pad + 130, by, 150, bh }, b_emp = { W - pad - 140, by, 140, bh };
-        int act_res = pxui_button(b_res, "Restore", 1, g_n > 0, &in);
-        int act_del = pxui_button(b_del, "Delete forever", 0, g_n > 0, &in);
-        int act_emp = pxui_button(b_emp, "Empty Trash", 0, g_n > 0, &in);
-        prect_t lr = { pad, by + bh + pad, W - 2 * pad, H - (by + bh + pad) - lh - 2 * pad };
-        for (int i = 0; i < g_n; i++) {
-            char sz[16]; size_str(g_it[i].size, sz);
-            strcpy(rows[i], g_it[i].from); strcat(rows[i], "      "); strcat(rows[i], sz);
-            items[i] = rows[i];
-        }
-        int opened = 0;
-        if (g_n) opened = pxui_list(lr, items, g_n, &sel, &top, 1, &in);
-        else pxui_text(pad, lr.y + 10, "The Trash is empty. Files you delete in Files or drag onto the Trash icon land here.",
-                       t->muted, t->bg, W - 2 * pad);
-        pxui_text(pad, H - lh - pad, "Enter restores   Del deletes forever   Esc closes", t->muted, t->bg, W - 2 * pad);
-        pxui_present();
-        pxui_end();
-
-        int key = in.key;
-        int act = act_res || opened ? 1 : (act_del || key == 0x153) ? 2 : act_emp ? 3 : 0;
-        memset(&in, 0, sizeof in);              /* used: not again next frame */
-        if (sel >= g_n) sel = g_n ? g_n - 1 : 0;
-        const char *why = "";
-        if (act == 1 && g_n) {
-            char from[FM_PATH]; strcpy(from, g_it[sel].from);
-            if (restore_at(sel, &why)) {
-                char m[160]; strcpy(m, "Restored "); strncat(m, from, 140); toast_info(m);
-            } else {
-                char m[160]; strcpy(m, "Could not restore: "); strncat(m, why, 140);
-                static const char *const ok[] = { "OK" };
-                pxui_dialog("Trash", m, ok, 1);
-            }
-        } else if (act == 2 && g_n) {
-            static const char *const b[] = { "Delete forever", "Cancel" };
-            char q[200]; strcpy(q, "Delete "); strncat(q, g_it[sel].from, 120); strcat(q, " for good? This cannot be undone.");
-            if (pxui_dialog("Trash", q, b, 2) == 0 && !delete_at(sel)) toast_error("Trash: it would not delete");
-        } else if (act == 3 && g_n) {
-            static const char *const b[] = { "Empty Trash", "Cancel" };
-            char q[96]; char n[12]; utoa((uint32_t)g_n, n, 10);
-            strcpy(q, "Delete all "); strcat(q, n); strcat(q, " files in the Trash for good? This cannot be undone.");
-            if (pxui_dialog("Trash", q, b, 2) == 0) {
-                while (g_n && delete_at(g_n - 1)) {}
-                if (g_n) toast_error("Trash: some files would not delete");
-            }
-        }
-        if (act) { if (sel >= g_n) sel = g_n ? g_n - 1 : 0; continue; }
-        if (pxui_wait(&in) == 0x1B) break;
-        if (sel >= g_n) sel = g_n ? g_n - 1 : 0;
-    }
+    int k = g_n;
+    while (k-- > 0) delete_at(k);          /* one that won't go does not keep the others */
+    return g_n;
+}
+uint32_t    trash_seq(void) { return g_seq; }
+int         trash_is(const char *path)
+{
+    static const char d[] = TR_DIR;
+    int k = 0;
+    if (path[0] == '/') path++;
+    while (d[k] && (path[k] & ~32) == d[k]) k++;
+    return !d[k] && (!path[k] || (path[k] == '/' && !path[k + 1]));
 }

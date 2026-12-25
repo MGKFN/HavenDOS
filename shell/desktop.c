@@ -78,6 +78,7 @@ static void app_shell(void);
 static void app_calculator(void);
 static void app_texteditor(void);
 static void app_filemanager(void);
+static void app_trash(void);
 static void app_clock(void);
 static void app_todo(void);
 extern void app_settings_v2(void);   /* shell/settings.c, v0.9.5 */
@@ -147,7 +148,7 @@ extern void app_images(void);       /* shell/images.c, v0.9.10 */
 extern void app_updates(void);      /* shell/updates.c, v0.9.11 */
 extern void app_hcode(void);        /* shell/hcode.c, v0.9.13 */
 extern void app_camera(void);       /* shell/camera.c, v0.9.21 */
-#include "../include/trash.h"        /* v0.9.13: app_trash, trash_move */
+#include "../include/trash.h"        /* v0.9.13: trash_move and the rest */
 extern void hcode_set_open(const char *path);
 extern void app_wallpapers(void);    /* shell/wallpapers.c, v0.9.15 */
 extern void images_set_open(const char *path);
@@ -285,7 +286,10 @@ static appreg_t appreg[]={
        System beside Updates: Apps holds 18, the most a category shows
        without scrolling (tests/test_menugeom.c). */
     {"applib",    "App Library",      "Lb", app_applib,         CAT_SYSTEM, 1},
-    /* v0.9.13: deleted files wait here (shell/trash.c) */
+    /* v0.9.13: deleted files wait here (shell/trash.c). v0.9.21.1: not an app:
+       a folder in File Manager. The row is what its shortcuts and the search
+       find it by; opening it opens the folder (desktop_run_app), and the
+       Start menu's lists leave it out. */
     {"trash",     "Trash",            "Tr", app_trash,          CAT_SYSTEM, 1},
     /* v0.9.15: the built-in wallpapers (shell/wallpapers.c) */
     {"wallpapers","Wallpapers",       "Wp", app_wallpapers,     CAT_SYSTEM, 1},
@@ -873,6 +877,7 @@ static const char *deskf_icon(int k){
     return "_file";
 }
 static char g_fm_start[FM_PATH];
+static int  g_fm_empty;                     /* v0.9.21.1: "Empty Trash..." on the shortcut: ask at once */
 static void deskf_open(int k){
     if(k<0||k>=deskf_n) return;
     if(!vfs_exists(deskf[k])){
@@ -1559,7 +1564,7 @@ static int ctx_menu_activate(int sel){
         if(ctx_app>=DESKF_BASE) desk_trash_file(ctx_app-DESKF_BASE);
         return 0;
     case CTXA_TRASHAPP:
-        /* the Trash window has Empty Trash, with its question */
+        g_fm_empty=1;                       /* File Manager asks, in the folder */
         desktop_open_app("trash");
         return 0;
     case CTXA_DESKTOP: {
@@ -3324,12 +3329,64 @@ static void fx_up(void){
     if(l > 0) l--;
     fm_cwd[l] = 0;
 }
+/* v0.9.21.1: THE TRASH, a folder like the others except for what can be done
+   with a file in it: put it back, or delete it for good. (It was an app.)
+   Row k is file fm_count - 1 - k of shell/trash.c: the last one thrown away
+   is on top. 1 if the folder changed. */
+enum { TRA_ASK, TRA_BACK, TRA_DEL, TRA_EMPTY };
+static void trash_rows(void){
+    int n = trash_load();
+    fm_count = n < FM_MAX ? n : FM_MAX;
+    for(int k = 0; k < fm_count; k++){
+        int i = fm_count - 1 - k;
+        strncpy(fm_names[k], trash_name(i), FM_NAME - 1); fm_names[k][FM_NAME - 1] = 0;
+        fm_dirs[k] = 0; fm_sizes[k] = trash_size(i);
+    }
+}
+/* the folder a file in the Trash came from */
+static void trash_where(int k, char *out){
+    const char *f = trash_from(fm_count - 1 - k); int c = -1;
+    strcpy(out, f[0] ? f : "?");
+    for(int i = 0; out[i]; i++) if(out[i] == '/') c = i;
+    if(c >= 0) out[c] = 0; else if(f[0]) strcpy(out, "This computer");
+}
+static int trash_action(int act, int k){
+    static const char *const b_ask[] = { "Put back", "Delete for good", "Cancel" }, *const b_del[] = { "Delete for good", "Cancel" },
+                      *const b_emp[] = { "Empty Trash", "Cancel" };
+    const char *why = "";
+    char q[FM_NAME + FM_PATH + 64], n[12];
+    int was = fm_count, i = fm_count - 1 - k, asked = act == TRA_ASK;
+    /* the Terminal may have been in the folder since it was drawn */
+    if(trash_load() != was || (act != TRA_EMPTY && (k < 0 || k >= was || strcmp(trash_name(i), fm_names[k])))){ fx_say("The Trash has changed: this is what is in it now"); return 1; }
+    if(!was) return 0;
+    if(act == TRA_ASK){
+        char w[FM_PATH]; trash_where(k, w);
+        strcpy(q, fm_names[k]); strcat(q, " is in the Trash. It was in "); strcat(q, w[0] == '?' ? "a folder that is not known: it goes to your home folder" : w); strcat(q, ".");
+        act = pxui_dialog("Trash", q, b_ask, 3) + 1;           /* TRA_BACK, TRA_DEL */
+        if(act != TRA_BACK && act != TRA_DEL) return 0;
+    }
+    if(act == TRA_BACK){
+        if(!trash_restore(i, &why)){ strcpy(q, "Not put back: "); strcat(q, why); fx_say(q); return 1; }
+        fx_say("Put back where it was"); return 1;
+    }
+    if(act == TRA_DEL){
+        strcpy(q, "Delete "); strcat(q, fm_names[k]); strcat(q, " for good? This cannot be undone.");
+        if(!asked && pxui_dialog("Trash", q, b_del, 2) != 0) return 0;
+        fx_say(trash_delete(i) ? "Deleted" : "It would not delete"); return 1;
+    }
+    utoa((uint32_t)was, n, 10);
+    strcpy(q, was == 1 ? "Delete the file in the Trash for good?" : "Delete all "); if(was != 1){ strcat(q, n); strcat(q, " files in the Trash for good?"); }
+    strcat(q, " This cannot be undone.");
+    if(pxui_dialog("Empty Trash", q, b_emp, 2) != 0) return 0;
+    fx_say(trash_empty() ? "Some files would not delete" : "The Trash is empty"); return 1;
+}
 /* a menu action on item idx (-1: the folder); 1 if the folder changed */
 static int fx_action(int act, int idx){
     char full[FM_PATH], dest[FM_PATH], name[FM_NAME];
     const char *why = "";
     int isdir = idx >= 0 && fm_dirs[idx];
     if(idx >= 0) fm_path(full, sizeof full, fm_cwd, fm_names[idx]);
+    if(isdir && act && trash_is(full)){ fx_say("The Trash stays where it is"); return 0; }
     switch(act){
     case 0:                                             /* Open */
         if(idx < 0) return 0;
@@ -3762,8 +3819,12 @@ static int app_files_px(void){
     uint32_t usb_seen = usb_hotplug_settled();
     char keep[FM_NAME] = "";                        /* the selected name, across a reload */
     pxui_watch_jobs(1);
-    uint32_t zruns = bg_runs(BG_FILES);
+    uint32_t zruns = bg_runs(BG_FILES), tseq = trash_seq();
     for(;;){
+        /* v0.9.21.1: opened once more, for a folder: a shortcut on the desktop,
+           Start's search, the Trash. This window was already open and stayed
+           in the folder it was in. */
+        if(g_fm_start[0] && !g_zip_open[0]){ strcpy(fm_cwd, g_fm_start); g_fm_start[0] = 0; keep[0] = 0; sel = 0; top = 0; reload = 1; }
         if(g_zip_open[0]){ char z[FM_PATH]; strcpy(z, g_zip_open); g_zip_open[0] = 0; g_fm_start[0] = 0; zip_view(z); memset(&in, 0, sizeof in); reload = 1; }
         if(zruns != bg_runs(BG_FILES)){              /* a zip made or extracted */
             zruns = bg_runs(BG_FILES); fx_say(bg_status(BG_FILES));
@@ -3773,12 +3834,15 @@ static int app_files_px(void){
         if(reload){
             reload_pl = 1;
             fm_count = 0;
-            vfs_list_dir(fm_cwd, fm_collect_cb);
-            fx_sort();
+            tseq = trash_seq();
+            if(trash_is(fm_cwd)) trash_rows();
+            else { vfs_list_dir(fm_cwd, fm_collect_cb); fx_sort(); }
             if(keep[0]){ for(int i = 0; i < fm_count; i++) if(!strcmp(fm_names[i], keep)){ sel = i; break; } keep[0] = 0; }
             if(sel >= fm_count) sel = fm_count ? fm_count - 1 : 0;
             reload = 0;
         }
+        int tr = trash_is(fm_cwd), tract = -1;
+        if(g_fm_empty){ g_fm_empty = 0; if(tr){ memset(&in, 0, sizeof in); if(trash_action(TRA_EMPTY, 0)) reload = 1; if(reload) continue; } }
         if(!pxui_begin()) break;
         pxui_hover_hits();
         const pxui_theme_t *t = pxui_theme();
@@ -3804,13 +3868,13 @@ static int app_files_px(void){
         }
         if(has_usb){ pl[npl].label = "Memory stick"; pl[npl].icon = "_usbdrive"; strcpy(pl[npl].path, "/usb"); npl++; }
         if(has_cd){ pl[npl].label = "CD"; pl[npl].icon = "_hdd"; strcpy(pl[npl].path, "/cd"); npl++; }
-        pl[npl].label = "Trash"; pl[npl].icon = "trash"; strcpy(pl[npl].path, "\x01"); npl++;
+        pl[npl].label = "Trash"; pl[npl].icon = "trash"; strcpy(pl[npl].path, "TRASH"); npl++;
         int py = 14, isz = px_icon_size(fp + 8);
         px_text(14, py, "Places", fp - 1, 1, t->muted, side, sb - 20); py += fp + 12;
         int click_place = -1;
         for(int i = 0; i < npl; i++, py += rh){
             prect_t r = { 6, py, sb - 12, rh - 2 };
-            int on = pl[i].path[0] != 1 && !strcmp(fm_cwd, pl[i].path);
+            int on = !strcmp(fm_cwd, pl[i].path) || (tr && trash_is(pl[i].path));
             uint32_t b = on ? t->raised : side;
             if(on || pxui_hit(r, &in)) px_round(r.x, r.y, r.w, r.h, fp / 2, on ? t->raised : (dark ? side + 0x0c0c0c : t->raised), side);
             if(!on && pxui_hit(r, &in)) b = dark ? side + 0x0c0c0c : t->raised;
@@ -3831,6 +3895,7 @@ static int app_files_px(void){
             char shown[FM_PATH + 16];
             if(!fm_cwd[0]) strcpy(shown, "This computer");
             else if(!strncmp(fm_cwd, "/usb", 4)){ strcpy(shown, "Memory stick"); strcat(shown, fm_cwd + 4); }
+            else if(tr) strcpy(shown, "Trash");
             else { strcpy(shown, fm_cwd); }
             for(char *c = shown; *c; c++) if(*c == '/') *c = 0x10;   /* drawn as a separator below */
             int x = bb.x + bb.w + 14, y = 8 + (tbh - 16 - px_text_h(fp + 2, 1)) / 2;
@@ -3846,15 +3911,24 @@ static int app_files_px(void){
                 if(k < FM_NAME - 1) seg[k++] = *c;
             }
         }
-        prect_t nb = { W - 12 - (px_text_w("New folder", fp, 0) + 28), 8, px_text_w("New folder", fp, 0) + 28, tbh - 16 };
-        int newf = pxui_button(nb, "New folder", 0, 1, &in);
+        const char *nbl = tr ? "Empty Trash" : "New folder";
+        prect_t nb = { W - 12 - (px_text_w(nbl, fp, 0) + 28), 8, px_text_w(nbl, fp, 0) + 28, tbh - 16 };
+        int newf = pxui_button(nb, nbl, 0, !tr || fm_count, &in);
+        if(tr){
+            if(newf) tract = TRA_EMPTY;
+            newf = 0;
+            int bw = px_text_w("Put back", fp, 0) + 28;
+            prect_t rb = { nb.x - 8 - bw, 8, bw, tbh - 16 };
+            if(pxui_button(rb, "Put back", 1, fm_count > 0, &in)) tract = TRA_BACK;
+        }
         px_fill(sb, tbh, W - sb, 1, t->border);
         /* the list */
         int lx = sb + 8, ly = tbh + 6, lw = W - sb - 16, lhh = H - ly - sth - 4;
         int ksz = px_text_w("Kind of file x", fp, 0), zsz = px_text_w("1023.9 MB", fp, 0) + 12;
+        if(tr) ksz = (lw - zsz) * 45 / 100;                     /* where it was: longer than a kind */
         int cn = lx + 10, ck = lx + lw - zsz - ksz - 16, cz = lx + lw - zsz;
         px_text(cn + rh, ly, "Name", fp - 1, 1, t->muted, t->bg, ck - cn - rh);
-        px_text(ck, ly, "Kind", fp - 1, 1, t->muted, t->bg, ksz);
+        px_text(ck, ly, tr ? "Where it was" : "Kind", fp - 1, 1, t->muted, t->bg, ksz);
         px_text(cz + zsz - px_text_w("Size", fp - 1, 1) - 12, ly, "Size", fp - 1, 1, t->muted, t->bg, zsz);
         ly += fp + 10; lhh -= fp + 10;
         int rows = lhh / rh; if(rows < 1) rows = 1;
@@ -3886,13 +3960,16 @@ static int app_files_px(void){
             else if(i & 1) b = dark ? t->bg + 0x050505 : t->panel;
             if(b != t->bg) px_round(r.x, r.y, r.w, r.h, fp / 2, b, t->bg);
             int is2 = px_icon_size(rh - 8);
-            px_icon(cn, y + (rh - 2 - is2) / 2, wm_icon_find(fx_icon(k)), is2, b);
-            px_text(cn + rh, y + (rh - 2 - px_text_h(fp, 0)) / 2, fm_names[k], fp, 0, fg, b, ck - cn - rh - 8);
-            px_text(ck, y + (rh - 2 - px_text_h(fp, 0)) / 2, fm_kind(fm_names[k], fm_dirs[k]), fp, 0, mu, b, ksz);
+            /* the Trash's folder at the top of the disk is the Trash */
+            int trd = !fm_cwd[0] && fm_dirs[k] && trash_is(fm_names[k]);
+            char wh[FM_PATH]; if(tr) trash_where(k, wh);
+            px_icon(cn, y + (rh - 2 - is2) / 2, wm_icon_find(trd ? "trash" : fx_icon(k)), is2, b);
+            px_text(cn + rh, y + (rh - 2 - px_text_h(fp, 0)) / 2, trd ? "Trash" : fm_names[k], fp, 0, fg, b, ck - cn - rh - 8);
+            px_text(ck, y + (rh - 2 - px_text_h(fp, 0)) / 2, tr ? wh : fm_kind(fm_names[k], fm_dirs[k]), fp, 0, mu, b, ksz);
             if(!fm_dirs[k]){ char z[24]; fm_size_str(fm_sizes[k], z);
                              px_text(cz + zsz - px_text_w(z, fp, 0) - 12, y + (rh - 2 - px_text_h(fp, 0)) / 2, z, fp, 0, mu, b, zsz); }
         }
-        if(!fm_count) px_text(lx + 10, ly + 10, "This folder is empty.", fp, 0, t->muted, t->bg, lw - 20);
+        if(!fm_count) px_text(lx + 10, ly + 10, tr ? "The Trash is empty. Files you delete come here." : "This folder is empty.", fp, 0, t->muted, t->bg, lw - 20);
         { prect_t la = { lx, ly, lw, lhh }; if(in.right && pxui_hit(la, &in) && menu_at == -2) menu_at = -1; }
         if(fm_count > rows){ prect_t sbr = { lx + lw - 6, ly, 6, rows * rh }; pxui_scrollbar(sbr, fm_count, rows, &top, &in); }
         /* the status line */
@@ -3903,7 +3980,8 @@ static int app_files_px(void){
                                    if(pc >= 0){ char b[8]; utoa((uint32_t)pc, b, 10); strcat(st, "   "); strcat(st, b); strcat(st, " %"); } }
             else if(g_fx_msg[0] && get_ticks() - g_fx_msg_t < 600u) strcpy(st, g_fx_msg);
             else { utoa((uint32_t)fm_count, st, 10); strcat(st, fm_count == 1 ? " item" : " items");
-                   if(g_fx_clip[0]){ strcat(st, g_fx_cut ? "     Ctrl+V moves " : "     Ctrl+V pastes ");
+                   if(tr){ if(fm_count) strcat(st, "     They stay here until you empty the Trash"); }
+                   else if(g_fx_clip[0]){ strcat(st, g_fx_cut ? "     Ctrl+V moves " : "     Ctrl+V pastes ");
                                      const char *b = g_fx_clip; for(const char *p = g_fx_clip; *p; p++) if(*p == '/') b = p + 1; strncat(st, b, 40); } }
             px_text(sb + 14, H - sth + (sth - px_text_h(fp - 1, 0)) / 2, st, fp - 1, 0, t->muted, side, W - sb - 28);
         }
@@ -3913,12 +3991,35 @@ static int app_files_px(void){
         /* what happened */
         int key = in.key, mods = keyboard_mods();
         if(click_place >= 0){
-            if(pl[click_place].path[0] == 1) desktop_open_app("trash");
-            else { if(nback < 8){ strcpy(back[nback++], fm_cwd); } strncpy(fm_cwd, pl[click_place].path, 63); fm_cwd[63] = 0; sel = 0; top = 0; reload = 1; }
+            if(nback < 8){ strcpy(back[nback++], fm_cwd); }
+            strncpy(fm_cwd, pl[click_place].path, 63); fm_cwd[63] = 0; sel = 0; top = 0; reload = 1;
             memset(&in, 0, sizeof in); continue;
         }
         if(go_up || ((key == '\b' || (key == KEY_LEFT && (mods & KMOD_ALT))) && fm_cwd[0])){
             fx_up(); sel = 0; top = 0; reload = 1; memset(&in, 0, sizeof in); continue;
+        }
+        if(tr){                                    /* v0.9.21.1 */
+            if(menu_at >= 0){
+                static const char *const it[] = { "Put back", "Delete for good", "Empty Trash" };
+                memset(&in, 0, sizeof in);
+                int mx, my; mouse_get_px(&mx, &my);
+                int wx, wy, ww, wh; vga_wm_rect(task_current(), &wx, &wy, &ww, &wh);
+                int r = pxui_menu(mx - wx, my - wy, it, 3);
+                if(r < 0) continue;
+                tract = r + TRA_BACK;
+            }
+            else if(fm_count && (key == KEY_DEL || key == 127)) tract = TRA_DEL;
+            else if(fm_count && (key == '\n' || key == '\r' || open_it)) tract = TRA_ASK;
+            else if(key == 0x16){                  /* Ctrl+V: a file that was cut goes in */
+                const char *why = "Cut a file first (Ctrl+X)";
+                memset(&in, 0, sizeof in);
+                if(g_fx_clip[0] && g_fx_cut && trash_move(g_fx_clip, &why)){ if(desktop_file_pinned(g_fx_clip)) desktop_unpin_file(g_fx_clip); g_fx_clip[0] = 0; fx_say("Moved to the Trash"); reload = 1; }
+                else fx_say(why);
+                continue;
+            }
+            if(tract >= 0){ memset(&in, 0, sizeof in); if(trash_action(tract, sel)) reload = 1; continue; }
+            menu_at = -2; open_it = 0;
+            if(key == '\n' || key == '\r' || key == 14 || key == 3 || key == 24 || key == 0x13C) key = -1;   /* what a file here can't do */
         }
         if(newf || key == 14){ memset(&in, 0, sizeof in); if(fx_action(6, -1)) reload = 1; continue; }
         if(menu_at != -2){
@@ -3970,7 +4071,8 @@ static int app_files_px(void){
            in the places and in the folder that is open. The list was read
            only when a folder was opened, so This computer showed the stick
            after going to Home and back (Kyan, 23 Dec). */
-        while(!pxui_wait_max(&in, 400) && usb_hotplug_settled() == usb_seen){ }
+        while(!pxui_wait_max(&in, 400) && usb_hotplug_settled() == usb_seen && (!tr || trash_seq() == tseq)){ }
+        if(tr && trash_seq() != tseq) reload = 1;  /* a file dropped on the desktop's Trash */
         if(usb_hotplug_settled() != usb_seen){
             usb_seen = usb_hotplug_settled();
             if(sel < fm_count) strcpy(keep, fm_names[sel]);
@@ -3989,6 +4091,12 @@ static int app_files_px(void){
     return 1;
 }
 
+static void app_trash(void){
+    strcpy(g_fm_start, "TRASH");
+    if(app_files_px()) return;
+    vga_clear(); vga_puts("The Trash draws in pixels: open it from the desktop. Press a key.");
+    keyboard_waitchar();
+}
 static void app_filemanager(void){
     if(app_files_px()) return;                 /* v0.9.19: in pixels when it has a window */
     um_set_mode(0);   /* v0.9.6.3: Files reads the mouse itself */
@@ -5383,6 +5491,9 @@ static void desktop_run_app(void (*fn)(void), const char *name, int fits)
        "Power is still an app why?". On the desktop they are part of it:
        the bell's flyout, and the power menu, with no window of their own. */
     if(vga_wm_on() && fn == notif_center){ extern void clock_flyout_run(void); clock_flyout_run(); return; }
+    /* v0.9.21.1: the Trash is a folder in File Manager. In the Classic look,
+       whose File Manager is text, app_trash() draws the same folder. */
+    if(fn == app_trash && !boot_is_classic()){ strcpy(g_fm_start, "TRASH"); fn = app_filemanager; name = "File Manager"; fits = 0; }
     if(vga_wm_on() && fn == app_power){ extern void startmenu_power_menu(void); startmenu_power_menu(); return; }
     if(task_ready() && !task_locked()){
         int open = app_open_slot(fn);
@@ -5392,6 +5503,9 @@ static void desktop_run_app(void (*fn)(void), const char *name, int fits)
                 hcode_become_code(); slot_fn[open] = app_hcode;
             }
             { extern void pxui_wake(int s); pxui_wake(open); }
+            /* v0.9.21.1: a minimised window stayed on the taskbar when its
+               app was opened from the desktop or the Start menu */
+            if(vga_wm_on() && vga_wm_is_min(open)) vga_wm_minimize(open, 0);
             if(open != task_current()){
                 task_set_front(open);
                 task_wait_front();
@@ -5436,6 +5550,7 @@ int desktop_new_terminal(void)
 int desktop_switch_to(int slot)
 {
     if(!task_ready() || slot == task_current()) return 0;
+    if(vga_wm_on() && vga_wm_is_min(slot)) vga_wm_minimize(slot, 0);
     if(task_set_front(slot) != 0) return -1;
     task_wait_front();
     return 0;

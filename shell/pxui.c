@@ -119,6 +119,12 @@ static void present(prect_t r)
 {
     int me = slot_here();
     hov_end();
+    /* v0.9.21.1: its time is up, and whoever draws all the time must not go
+       on drawing it. All of it: r may be only a part of the pill. */
+    if (g_toast[me].on && (int32_t)(get_ticks() - g_toast[me].until) >= 0) {
+        g_toast[me].on = 0;
+        r.x = r.y = 0; r.w = g_w; r.h = g_h;
+    }
     if (!g_toast[me].on || !g_cv) { put(r.x, r.y, r.w, r.h); return; }
     prect_t b = toast_box(me);
     if (r.x >= b.x + b.w || r.y >= b.y + b.h || b.x >= r.x + r.w || b.y >= r.y + r.h) { put(r.x, r.y, r.w, r.h); return; }
@@ -144,13 +150,17 @@ void pxui_present_rect(prect_t r){ present(r); }
 int pxui_toast(int kind, const char *s)
 {
     int me = slot_here(), a = px_canvas_active();
-    if (!me || !vga_wm_has_surface(me)) return 0;
+    /* v0.9.21.1: not under a text app. Asking for its canvas makes a window one
+       of pixels for good: F11 in the Terminal left an empty window with
+       "Full screen -- F11 ..." in it, and nothing to take that away. */
+    if (!me || !(vga_wm_in_pixels(me) || (vga_wm_has_surface(me) && vga_stage_on()))) return 0;
     if (!a) { if (!pxui_begin()) return 0; px_canvas_end(); }
     strncpy(g_toast[me].s, s, sizeof g_toast[me].s - 1); g_toast[me].s[sizeof g_toast[me].s - 1] = 0;
     g_toast[me].kind = (uint8_t)kind; g_toast[me].on = 1; g_toast[me].until = get_ticks() + TOAST_TICKS;
     pxui_present();
     return 1;
 }
+/* before the app's next look at the keys: the pill goes when its time is up */
 static void toast_over(void)
 {
     int me = slot_here();
@@ -177,6 +187,9 @@ void pxui_poll(pxui_in_t *in)
 {
     int sx, sy, x, y, w, h, s, part, me = slot_here();
     memset(in, 0, sizeof *in);
+    /* v0.9.21.1: here, not only in pxui_wait(). A game never waits, so nothing
+       took its "Full screen -- F11 ..." down again (Kyan, 25 Dec). */
+    toast_over();
     if (g_p[me].wheel && (!task_ready || !task_ready() || !task_front || task_front() == task_current())) { extern int mouse_get_wheel(void); in->wheel = mouse_get_wheel(); }
     /* v0.9.20.3: the layer that makes keys out of clicks for the text apps
        (shell/uimouse.c) runs inside keyboard_getchar() and took every press
@@ -317,7 +330,6 @@ static int wait_core(pxui_in_t *in, uint32_t until, int *out)
         pxui_poll(in);
         if (g_wake >= 0 && task_current && g_wake == task_current()) { g_wake = -1; break; }
         if (job_news()) { in->bg = 1; break; }
-        toast_over();
         if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my))) break;
         if (hover_news(me, in)) break;
         if (out && (int32_t)(get_ticks() - until) >= 0) { *out = 1; break; }

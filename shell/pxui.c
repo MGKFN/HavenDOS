@@ -583,8 +583,13 @@ int pxui_dialog(const char *title, const char *msg, const char *const *buttons, 
     for (int i = 0; i < n; i++) { int t = pxui_text_w(buttons[i]) + 32; if (t > bw) bw = t; }
     if (w < n * (bw + 12) + 48) w = n * (bw + 12) + 48;
     if (w < px_text_w(title, px + 3, 1) + 64) w = px_text_w(title, px + 3, 1) + 64;
+    /* v0.9.22: a long question, or one of several lines, is wrapped */
+    extern int stage_wrap(int x, int y, int w, const char *s, int px, uint32_t fg, uint32_t bg, int draw) __attribute__((weak));
+    int many = stage_wrap && (strchr(msg, '\n') || w > g_w - 16), more = 0;
+    if (many && w > px * 38 + 48) w = px * 38 + 48;
     if (w > g_w - 16) w = g_w - 16;
-    int h = lh * 5 + 48, x = (g_w - w) / 2, y = (g_h - h) / 2, sel = 0;
+    if (many) { more = stage_wrap(0, 0, w - 48, msg, px, 0, 0, 0) - lh; if (more < 0) more = 0; }
+    int h = lh * 5 + 48 + more, x = (g_w - w) / 2, y = (g_h - h) / 2, sel = 0;
     pxui_in_t in; memset(&in, 0, sizeof in);
     /* v0.9.11: drawn into the window's canvas whether or not the caller
        had one begun (the Updates app asks from inside the updater, with
@@ -596,7 +601,8 @@ int pxui_dialog(const char *title, const char *msg, const char *const *buttons, 
         prect_t box = { x, y, w, h };
         boxed(box, g_th.raised, g_th.accent, g_th.bg);
         px_text(x + 24, y + 18, title, px + 3, 1, g_th.text, g_th.raised, w - 48);
-        px_text(x + 24, y + 26 + lh * 3 / 2, msg, px, 0, g_th.muted, g_th.raised, w - 48);
+        if (many) stage_wrap(x + 24, y + 26 + lh * 3 / 2, w - 48, msg, px, g_th.muted, g_th.raised, 1);
+        else px_text(x + 24, y + 26 + lh * 3 / 2, msg, px, 0, g_th.muted, g_th.raised, w - 48);
         for (int i = 0; i < n; i++) {
             prect_t b = { x + w - 24 - (n - i) * (bw + 12) + 12, y + h - lh - 34, bw, lh + 14 };
             if (pxui_button(b, buttons[i], i == sel, 1, &in)) r = i;

@@ -1,6 +1,6 @@
 # The kernel's C sources, one list for both kernels: the 32-bit one
 # (Makefile) and the 64-bit beta (Makefile.x64).
-SRCS_C  = kernel/main.c kernel/highfb.c kernel/entropy.c kernel/config.c kernel/verinfo.c shell/clipboard.c kernel/machine.c kernel/acpi.c shell/login.c shell/bootanim.c shell/screensaver.c shell/tetris.c \
+SRCS_C  = kernel/main.c kernel/highfb.c kernel/entropy.c kernel/config.c kernel/verinfo.c shell/clipboard.c kernel/machine.c kernel/acpi.c shell/login.c shell/passhash.c shell/sysreset.c shell/bootanim.c shell/screensaver.c shell/tetris.c \
           drivers/speaker.c drivers/mode13.c drivers/vesa.c \
           kernel/string.c kernel/idt.c kernel/userland.c kernel/userelf.c kernel/usertest.c kernel/pit.c kernel/kpoll.c kernel/msi.c kernel/cpuidle.c kernel/acpi_host.c kernel/power.c kernel/task.c kernel/bgjob.c kernel/appguard.c kernel/apploader.c kernel/bootsplash.c kernel/png.c kernel/jpeg.c kernel/pmm.c kernel/vmm.c kernel/hmem.c kernel/heap.c kernel/errors.c kernel/klog.c kernel/sound.c kernel/mp3.c kernel/gl.c shell/player.c shell/soundcmd.c shell/music.c shell/radio.c \
           drivers/vga.c drivers/keyboard.c drivers/mouse.c \

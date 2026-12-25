@@ -671,16 +671,17 @@ const cmddoc_t cmddb[] = {
     { "settings", NULL, CDB_SYSTEM,
       "settings [section]",
       "The Settings app",
-      "Every setting in one place, each saved the moment you change it. "
-      "Appearance: theme with a live preview, wallpaper, the desktop info "
-      "strip. Display: console size. Desktop: which apps have icons and "
-      "which are favourites. Shell: prompt and text colour. Accounts: "
-      "passwords, roles, new and deleted accounts, auto-login. Network: "
-      "DHCP, a manual address, DNS. Startup: boot log, screensaver, "
-      "hostname. About.\n\n"
+      "Every setting in one place, each saved the moment you change it, in "
+      "five groups. System: display, sound, power, startup, shell, about. "
+      "Personalization: appearance, desktop, saver. Network and devices: "
+      "wifi, bluetooth, network. Accounts and security: accounts, security "
+      "(the lock when you are away, and who signed in). Updates and reset: "
+      "updates, reset (the settings, or everything but your files, or "
+      "everything).\n\n"
       "Naming a section opens straight on it.",
       "settings\tthe whole app\n"
-      "settings accounts\tstraight to Accounts",
+      "settings accounts\tstraight to Accounts\n"
+      "settings reset\tput HavenDOS back to how it was",
       "theme resolution system" },
 
     { "ver", "version", CDB_SYSTEM,

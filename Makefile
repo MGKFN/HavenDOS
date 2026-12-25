@@ -479,8 +479,13 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	  python3 tools/run_suite.py --name test_menugeom --min 75 -- /tmp/hd_tmg
 	@echo "── test_accounts ──────────────────────────"
 	@$(TESTCC) -Iinclude -Wno-builtin-declaration-mismatch \
-	           -o /tmp/hd_tac tests/test_accounts.c && \
-	  python3 tools/run_suite.py --name test_accounts --min 60 -- /tmp/hd_tac
+	           -m32 -O2 -no-pie -o /tmp/hd_tac tests/test_accounts.c third_party/bearssl/build/libbearssl.a && \
+	  python3 tools/run_suite.py --name test_accounts --min 85 -- /tmp/hd_tac
+	@echo "── test_sysreset ──────────────────────────"
+	@echo "  Settings > Reset: what goes, what stays, and a power cut at any moment"
+	@$(TESTCC) -O1 -Wall -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tsr tests/test_sysreset.c && \
+	  python3 tools/run_suite.py --name test_sysreset --min 31 -- /tmp/hd_tsr
 	@echo "── test_hlang ─────────────────────────────"
 	@echo "  the H language: real programs, and what they print"
 	@$(TESTCC) -w -o /tmp/hd_thl tests/test_hlang.c && \

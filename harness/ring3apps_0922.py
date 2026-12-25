@@ -1,0 +1,254 @@
+#!/usr/bin/env python3
+"""ring3apps_0922.py -- App Library apps in ring 3, on a booted HavenDOS.
+
+    python3 harness/ring3apps_0922.py <iso> 32|64 [--only=test,bad,ring0,apps] [--apps=chess,doom] [--film=x.mp4] [--tag=x]
+
+<iso> has to start the desktop by itself, with `demo` on its command line.
+The apps come from a USB stick as .hap files (sdk/hvbuild.py), and the
+answers from the kernel's log, read out of the guest's memory.
+
+  test   tests/ring3app in ring 3: every call of the table, checked; the
+         window snapped to another size and full screen while it draws
+  ring0  the same file in ring 0: the same answers
+  bad    what an app must not do, one thing after another. Each time the app
+         ends, the log says why, and the desktop goes on; an app that hangs
+         closes with its X
+  apps   the real ones: each opens in ring 3, runs, takes some keys
+
+SHOTS=<dir> keeps pictures. Several can run side by side with their own --tag.
+"""
+import os
+import re
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, HERE)
+import qemu as Q                       # noqa: E402
+import windows_099 as W9               # noqa: E402
+from mouse_apps import ev            # noqa: E402
+from usb_storage import make_stick     # noqa: E402
+from PIL import Image                  # noqa: E402
+
+
+def opt(name, default=""):
+    return next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--%s=" % name)), default)
+
+
+if len(sys.argv) < 3 or sys.argv[2] not in ("32", "64"):
+    sys.exit(__doc__)
+ISO, BITS = sys.argv[1:3]
+ONLY = opt("only", "test,bad,ring0,apps").split(",")
+APPS = [a for a in opt("apps", "chess").split(",") if a]
+TAG = opt("tag", BITS)
+ELF = os.path.join(ROOT, "havendos.elf" if BITS == "32" else "build64/havendos64.elf")
+AT, SIZE = max(((int(a, 16), int(n, 16)) for a, n in re.findall(
+    r"^([0-9a-f]+) ([0-9a-f]+) . g_lines$", subprocess.check_output(["nm", "-S", ELF], text=True), re.M)), key=lambda x: x[1])
+KEYS = {"chess": ["up", "ret", "up", "up", "ret", "wait3"], "doom": ["esc", "ret", "ret", "ret", "ret", "wait4", "up", "ctrl"],
+        "pinball": ["down", "wait2", "left", "right"], "castle3d": ["ret", "ret", "ret", "ret", "wait4", "up"],
+        "gbplayer": ["ret", "wait3", "ret"], "writer": ["h", "e", "l", "l", "o"], "sheets": ["1", "2", "ret", "3"], "slides": ["wait1"], "video": ["wait1"]}
+fails = 0
+
+
+def check(name, ok, got=""):
+    global fails
+    print("  %s %s%s" % ("ok  " if ok else "FAIL", name, "" if ok else "\n" + str(got)), flush=True)
+    fails += not ok
+
+
+LINE = 4 + 1 + int(re.search(r"#define KLOG_LINE_LEN\s+(\d+)", open(os.path.join(ROOT, "include", "klog.h")).read() + open(os.path.join(ROOT, "kernel", "klog.c")).read()).group(1))
+LINE = (LINE + 3) & ~3                 # klog_line_t: ms, level, text
+seen, lines = set(), []
+
+
+def log(q):
+    """Every line so far, oldest first; also those the log has let go of."""
+    f = "/tmp/hd_r3apps_%s.bin" % TAG
+    q.cmd_qmp("pmemsave", val=AT, size=SIZE, filename=f)
+    d = open(f, "rb").read()
+    new = []
+    for i in range(0, SIZE - LINE + 1, LINE):
+        ms, t = int.from_bytes(d[i:i + 4], "little"), d[i + 5:i + LINE].split(b"\0")[0].decode("latin1")
+        if t and (ms, t) not in seen:
+            seen.add((ms, t)); new.append((ms, t))
+    lines.extend(t for _, t in sorted(new, key=lambda x: x[0]))
+    return lines
+
+
+def count(q, pat):
+    return sum(1 for x in log(q) if re.search(pat, x))
+
+
+def wait(q, pat, more_than=0, limit=25):
+    """The last line of the log that has pat, once there are more of them."""
+    end = time.time() + limit
+    while time.time() < end:
+        hit = [x for x in log(q) if re.search(pat, x)]
+        if len(hit) > more_than:
+            return hit[-1]
+        time.sleep(0.4)
+    return ""
+
+
+def tail(q, n=14):
+    return "\n".join("        " + x for x in log(q) if re.search("app|ring|WARN|panic|fault", x))[-1800:]
+
+
+def shot(q, name):
+    if os.environ.get("SHOTS"):
+        f = "/tmp/hd_r3apps_%s.ppm" % TAG
+        q.shot(f); time.sleep(0.4)
+        Image.open(f).convert("RGB").save(os.path.join(os.environ["SHOTS"], "%s-%s.png" % (TAG, name)))
+
+
+def cmd(q, line, settle=1.0):
+    """In the one Terminal, which is in front again when an app has ended."""
+    q.line(line); time.sleep(settle)
+
+
+def start(q, app, ring="3"):
+    n = count(q, r"app %s: .* loaded" % app)
+    cmd(q, "app open " + app, 0.2)
+    s = wait(q, r"app %s: .* loaded" % app, n)
+    check("%s opens in ring %s" % (app, ring), s.endswith("ring " + ring), s or tail(q))
+    return bool(s)
+
+
+def alive(q, what):
+    """the desktop still answers"""
+    n = count(q, "applib")
+    cmd(q, "app open ring3app", 3)
+    check(what, count(q, "applib") > n, tail(q))
+    q.key("x"); time.sleep(1.5)
+
+
+def snap(q, key):
+    q.key("meta_l", key); time.sleep(1.5)
+    if key in ("left", "right"):
+        q.key("esc"); time.sleep(0.7)       # "Put here as well": nothing
+
+
+def click(q, x, y):
+    ev(q, [{"type": "abs", "data": {"axis": "x", "value": int(x * 32767 / 1280)}},
+           {"type": "abs", "data": {"axis": "y", "value": int(y * 32767 / 800)}}]); time.sleep(0.5)
+    for down in (True, False):
+        ev(q, [{"type": "btn", "data": {"down": down, "button": "left"}}]); time.sleep(0.15)
+
+
+def main():
+    img = "/tmp/hd_r3apps_%s.img" % TAG
+    real = APPS if "apps" in ONLY else []
+    paths = [os.path.join(ROOT, "tests", "ring3app")] + [os.path.join(ROOT, "apps", a) for a in real]
+    make_stick(img, mb=128, fat=32)
+    for p in paths:
+        hap = os.path.join(p, "build", os.path.basename(p) + ".hap")
+        if not os.path.exists(hap):
+            subprocess.check_call([sys.executable, os.path.join(ROOT, "sdk", "hvbuild.py"), p], stdout=subprocess.DEVNULL)
+        subprocess.check_call(["mcopy", "-i", img + "@@1M", hap, "::" + os.path.basename(hap).upper()])
+
+    if opt("film"):                             # for the Video Player: H.264 and AAC
+        subprocess.check_call(["mcopy", "-i", img + "@@1M", opt("film"), "::FILM.MP4"])
+
+    print("apps in ring 3 on the %s-bit kernel" % BITS)
+    with Q.Qemu(iso=ISO, mem=1024, usbstick=img, sock="/tmp/hd_r3apps_%s.sock" % TAG,
+                binary="qemu-system-x86_64" if BITS == "64" else "qemu-system-i386") as q:
+        for _ in range(60):
+            time.sleep(1)
+            if count(q, "ring 3: ready"):
+                break
+        time.sleep(float(os.environ.get("BOOT_WAIT", "14"))); shot(q, "desktop")
+        W9.open_app(q, "terminal", settle=2.5)
+        for p in paths:
+            a = os.path.basename(p)
+            cmd(q, "app add /usb/%s.hap" % a, 2.5)
+            q.key("y"); time.sleep(3.0 if len(paths) < 3 else 4.0)
+        cmd(q, "app ring3 ring3app on", 1.0)
+        for a in real:
+            cmd(q, "app ring3 %s on" % a, 0.7)
+        cmd(q, "app ring3", 1.0); shot(q, "ring3-list")
+
+        if "test" in ONLY and start(q, "ring3app"):
+            s = wait(q, r"checked: \d+", limit=60)
+            check("every call of the table gives the right answer", re.search(r"checked: (\d+) of \1 good", s), "\n".join(x for x in log(q) if "BAD" in x or "checked" in x))
+            shot(q, "test")
+            sizes = set()
+            for k in ("left", "right", "up", "left"):
+                snap(q, k)
+                n = count(q, "alive")
+                sizes.add(wait(q, "alive", n, 40).split(",")[-1])
+            shot(q, "snapped")
+            q.key("f11"); time.sleep(2); sizes.add(wait(q, "alive", count(q, "alive"), 60).split(",")[-1]); shot(q, "full")
+            q.key("f11"); time.sleep(2)
+            check("it goes on in windows of other sizes", len(sizes) >= 3 and "" not in sizes, sizes)
+            n = count(q, "ring3app: ended"); q.key("x")
+            check("it ends by itself", wait(q, r"ring3app: ended \(7\)", n), tail(q))
+
+        if "bad" in ONLY:
+            for key, what, why in (("r", "reads the kernel", "exception 14"), ("w", "writes to the kernel", "exception 14"),
+                                   ("n", "reads address 0", "exception 14"), ("i", "turns interrupts off", "exception 13"),
+                                   ("t", "changes its table", "exception 14"), ("s", "runs out of stack", "exception 14"),
+                                   ("p", "hands the kernel's address to a call that reads", "exception 14"),
+                                   ("q", "hands the kernel's address to a call that writes", "exception 14")):
+                c = count(q, "checked: ")
+                if not start(q, "ring3app"):
+                    break
+                wait(q, "checked: ", c, 60); time.sleep(1)
+                n = count(q, "stopped by the CPU"); q.key(key)
+                s = wait(q, "stopped by the CPU", n)
+                check("an app that %s is stopped" % what, why in s, s or tail(q))
+                time.sleep(0.8); shot(q, "bad-" + key)
+                q.key("ret"); time.sleep(0.8)
+            if start(q, "ring3app"):
+                time.sleep(8); q.key("m")
+                s = wait(q, r"memory: \d+", limit=40)
+                check("an app that takes all memory gets no more than its share", re.search(r"memory: ([1-9]|1[0-2]) ", s), s or tail(q))
+                n = count(q, "hanging"); q.key("h")
+                check("an app hangs", wait(q, "hanging", n), tail(q))
+                time.sleep(4); n = count(q, "did not answer")
+                snap(q, "up"); shot(q, "hanging")
+                click(q, 1266, 14)              # the X of a maximised window
+                check("and its X closes it", wait(q, "did not answer", n), tail(q)); shot(q, "hung")
+            alive(q, "the desktop goes on")
+
+        if "ring0" in ONLY:
+            cmd(q, "app ring3 ring3app off", 1.0)
+            n = count(q, r"checked: \d+")
+            if start(q, "ring3app", "0"):
+                s = wait(q, r"checked: \d+", n, 60)
+                check("the same file in ring 0 gives the same answers", re.search(r"checked: (\d+) of \1 good", s), "\n".join(x for x in log(q) if "BAD" in x or "checked" in x))
+                q.key("x"); time.sleep(1)
+
+        for a in real:
+            if not start(q, a):
+                continue
+            time.sleep(5); shot(q, "app-%s-1" % a)
+            if a == "video" and opt("film"):    # Open, Memory stick, the file below its folder, Open (as harness/apps_0921.py)
+                for x, y in ((608, 375), (300, 236), (500, 238), (954, 590)):
+                    click(q, x, y); time.sleep(1.5)
+                time.sleep(3); pics = []
+                for k in "ab":
+                    f = "/tmp/hd_r3apps_%s.ppm" % TAG
+                    q.shot(f); time.sleep(1.2); pics.append(Image.open(f).convert("RGB").crop((160, 100, 1056, 560)).tobytes()); shot(q, "film-" + k)
+                check("a film plays", pics[0] != pics[1], tail(q))
+            for k in KEYS.get(a, []):
+                if k.startswith("wait"):
+                    time.sleep(int(k[4:]))
+                else:
+                    q.key(k); time.sleep(0.6)
+            time.sleep(2); shot(q, "app-%s-2" % a)
+            check("%s runs" % a, not count(q, r"app %s: (stopped|ended|did not)" % a), tail(q))
+            snap(q, "left"); shot(q, "app-%s-3" % a); snap(q, "up"); snap(q, "up"); time.sleep(1)
+            check("%s runs in a window of another size" % a, not count(q, r"app %s: (stopped|ended|did not)" % a), tail(q))
+            click(q, 1266, 14); time.sleep(1.5)     # a game may ask first
+            if not count(q, r"app %s: ended" % a):
+                shot(q, "app-%s-4" % a)
+                q.key("right"); time.sleep(0.5); q.key("ret"); time.sleep(1.5)      # "Don't save"
+        check("no call needed more than its kernel stack", not count(q, "overran"), tail(q))
+    print("%s" % ("all good" if not fails else "%d FAILED" % fails))
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()

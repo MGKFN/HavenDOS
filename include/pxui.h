@@ -51,6 +51,8 @@ int  pxui_checkbox(prect_t r, const char *label, int *on, const pxui_in_t *in);
    opened (double click, Enter), and the selection follows clicks and the
    arrow keys when `focused` */
 int  pxui_list(prect_t r, const char *const *items, int n, int *sel, int *top, int focused, const pxui_in_t *in);
+/* the same, asking for a line when it draws it: only those that show */
+int  pxui_list_get(prect_t r, const char *(*get)(void *ctx, int k), void *ctx, int n, int *sel, int *top, int focused, const pxui_in_t *in);
 void pxui_scrollbar(prect_t r, int total, int shown, int *top, const pxui_in_t *in);
 /* a one-line field; keys edit it while *focus; 1 on Enter */
 int  pxui_textfield(prect_t r, char *buf, int cap, int *focus, const char *hint, const pxui_in_t *in);

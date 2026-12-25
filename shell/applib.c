@@ -73,6 +73,8 @@ enum { K_PYTHON, K_NATIVE, K_FIRMWARE };
 extern void *pmm_alloc_contig(uint32_t n);
 extern void  pmm_free_contig(void *p, uint32_t n);
 extern uint32_t boot_ms(void);
+extern int   nativeapp_ring3(const char *id, const char *root);
+extern int   nativeapp_set_ring3(const char *root, int on);
 extern int   nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap);
 
 extern void kpoll_sleep_ms(uint32_t ms);
@@ -329,9 +331,10 @@ static void applib_run(int slot)
     if (a.kind == K_NATIVE) {
         char opened[256], why[96];
         strcpy(opened, g_opened[slot]); g_opened[slot][0] = 0;
-        if (nativeapp_run(a.id, root, HX_FILE, a.net, opened, why, sizeof why) < 0) {
+        int bad = nativeapp_run(a.id, root, HX_FILE, a.net, opened, why, sizeof why);
+        if (bad) {
             static const char *const ok[] = { "Close" };
-            char title[48]; cat2(title, a.name, " did not open", sizeof title);
+            char title[48]; cat2(title, a.name, bad < 0 ? " did not open" : " stopped", sizeof title);
             if (pxui_begin()) { pxui_dialog(title, why, ok, 1); pxui_end(); }
         }
         return;
@@ -1501,8 +1504,34 @@ int applib_shell_word(const char *w)
     return 1;
 }
 
+/* app ring3 [<id> [on|off|auto]]: which apps have memory of their own, and
+   cannot reach the rest of HavenDOS (shell/nativeapp.c). */
+static void cmd_ring3(const char *arg)
+{
+    char id[16]; int n = 0;
+    while (*arg && *arg != ' ') { if (n < 15) id[n++] = *arg; arg++; }
+    id[n] = 0;
+    while (*arg == ' ') arg++;
+    int k = n ? inst_find(id) : -1, on = !strcmp(arg, "on") ? 1 : !strcmp(arg, "off") ? 0 : !strcmp(arg, "auto") ? -1 : -2;
+    if (n && (k < 0 || g_in[k].kind != K_NATIVE)) { vga_puts(k < 0 ? "That app is not installed: `app` lists the ones that are.\n" : "Only native apps have this choice.\n"); return; }
+    if (n && *arg) {
+        char root[32]; app_dir(root, id);
+        if (on < -1) { vga_puts("app ring3 <id> on|off|auto\n"); return; }
+        if (nativeapp_set_ring3(root, on) < 0) { vga_puts("That could not be saved.\n"); return; }
+    }
+    int any = 0;
+    for (int i = 0; i < g_nin; i++) {
+        if (g_in[i].kind != K_NATIVE || (n && i != k)) continue;
+        char root[32]; app_dir(root, g_in[i].id);
+        put_row(g_in[i].id, g_in[i].name, "", nativeapp_ring3(g_in[i].id, root) ? "ring 3: memory of its own" : "ring 0: part of the system");
+        any = 1;
+    }
+    if (!any) vga_puts("No native apps installed.\n");
+}
+
 /* app [list | search <word> | install <id> | remove <id> | update [<id>] |
-   open <id>] -- the same catalogue, checks and folders as the window. */
+   open <id> | ring3 ...] -- the same catalogue, checks and folders as the
+   window. */
 void app_shell_cmd(const char *verb, const char *arg)
 {
     applib_scan();
@@ -1526,11 +1555,13 @@ void app_shell_cmd(const char *verb, const char *arg)
         return;
     }
     if (!strcmp(verb, "add") && arg[0]) { cmd_add(arg); return; }
+    if (!strcmp(verb, "ring3")) { cmd_ring3(arg); return; }
     int ls = !strcmp(verb, "list"), se = !strcmp(verb, "search"), in = !strcmp(verb, "install"), up = !strcmp(verb, "update");
     if ((!ls && !se && !in && !up) || ((se || in) && !arg[0])) {
         vga_puts("app                 the installed apps\napp list            everything in the App Library\n"
                  "app search <word>\napp install <id>\napp update [<id>]\napp remove <id>\napp open <id>\n"
-                 "app add <file.hap>  a package from a disk\n");
+                 "app add <file.hap>  a package from a disk\n"
+                 "app ring3           which apps run with memory of their own\n");
         return;
     }
     if (cmd_catalog()) return;

@@ -686,7 +686,7 @@ static void create_sysfiles(void){
     ramfs_write("ETC/SYSCONF.TXT", sysconf, strlen(sysconf));
 
     /* SECURITY FIX: do not store plaintext credentials in any file.
-       Passwords are stored as djb2 hashes in login.c (login_init).
+       Passwords are kept salted and hashed in .passwd (shell/login.c).
        This file exists only as a user reference; no actual secrets here. */
     const char *passwd =
         "# HavenDOS user database\r\n"
@@ -1317,6 +1317,8 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
     extern int  cfg_console_cols(void);
     extern int  cfg_console_rows(void);
     extern void run_setup_wizard(void);
+    { extern void sysreset_boot(void);
+      if(!force_install && !g_repair) sysreset_boot(); }   /* Settings > Reset: before a setting is read */
     cfg_load();          /* load config BEFORE boot_animation so verbose/POST flags are respected */
     boot_ui_scale();     /* v0.9.19: before any grid is chosen */
 

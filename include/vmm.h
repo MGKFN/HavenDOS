@@ -40,6 +40,8 @@ typedef uint32_t pte_t;
 #define VMM_PWT     ((pte_t)1 << 3)
 #define VMM_PCD     ((pte_t)1 << 4)
 #define VMM_PS      ((pte_t)1 << 7)
+#define VMM_KEEP    ((pte_t)1 << 9)       /* the CPU ignores it: a page that is only lent to the
+                                             program (its window's pixels), never freed with it */
 
 void vmm_init(void);
 int  vmm_ready(void);

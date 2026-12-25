@@ -86,6 +86,8 @@ static int  g_ui_scale             = 0;    /* v0.9.19: Settings > Display > Size
 static int  g_night                = 0;    /* v0.9.19: night light: 0 off, 1 on, 2 on a schedule */
 static int  g_night_warm           = 50;   /* v0.9.19: how warm, 10..100 */
 static int  g_wall_set             = 0;    /* v0.9.19: the default wallpaper was put once */
+static int  g_lock_after           = 0;    /* Settings > Security: seconds until it locks itself, 0 never */
+static int  g_lock_saver           = 0;    /* ... and after the screensaver */
 /* v0.9.17: sound -- volume 0..100, mute, the system sounds */
 static int  g_snd_volume           = 60;
 static int  g_snd_muted            = 0;
@@ -187,6 +189,10 @@ void cfg_load(void){
             g_night=cfg_val_int(line,"night");
         else if(cfg_startswith(line,"night_warm="))
             g_night_warm=cfg_val_int(line,"night_warm");
+        else if(cfg_startswith(line,"lock_after="))
+            g_lock_after=cfg_val_int(line,"lock_after");
+        else if(cfg_startswith(line,"lock_saver="))
+            g_lock_saver=cfg_val_int(line,"lock_saver")?1:0;
         else if(cfg_startswith(line,"wall_set="))
             g_wall_set=cfg_val_int(line,"wall_set");
         else if(cfg_startswith(line,"shell_fg="))
@@ -246,6 +252,8 @@ void cfg_save(void){
     EMIT_KV("night",                g_night);
     EMIT_KV("night_warm",           g_night_warm);
     EMIT_KV("wall_set",             g_wall_set);
+    EMIT_KV("lock_after",           g_lock_after);
+    EMIT_KV("lock_saver",           g_lock_saver);
     EMIT_KV("snd_volume",           g_snd_volume);
     EMIT_KV("snd_muted",            g_snd_muted);
     EMIT_KV("snd_system",           g_snd_system);
@@ -317,6 +325,10 @@ int         cfg_night(void)                   { return g_night; }
 void        cfg_set_night(int v)              { g_night=v; }
 int         cfg_night_warm(void)              { return g_night_warm<10?10:g_night_warm>100?100:g_night_warm; }
 void        cfg_set_night_warm(int v)         { g_night_warm=v; }
+int         cfg_lock_after(void)              { return g_lock_after<0?0:g_lock_after; }
+void        cfg_set_lock_after(int v)         { g_lock_after=v; }
+int         cfg_lock_saver(void)              { return g_lock_saver; }
+void        cfg_set_lock_saver(int v)         { g_lock_saver=v?1:0; }
 int         cfg_wall_set(void)                { return g_wall_set; }
 void        cfg_set_wall_set(int v)           { g_wall_set=v; }
 int         cfg_desk_info(void)               { return g_desk_info; }

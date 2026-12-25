@@ -15,6 +15,7 @@
 
 #include "types.h"
 #include "vmm.h"
+#include "apploader.h"
 
 #define SYS_PING      0     /* () -> 0x4841564E, "HAVN"                     */
 #define SYS_EXIT      1     /* (code)                                       */
@@ -57,13 +58,50 @@ void userland_run(const uint8_t *elf, uint32_t n, uint32_t limit_ms, user_result
 void userland_run_code(const void *code, uint32_t n, uint32_t limit_ms, user_result_t *out);
 const char *userland_strerror(int how);
 
+/* ── apps (shell/nativeapp.c) ────────────────────────────────────────
+   An app of the App Library in ring 3. It has no numbered calls of its own:
+   what it calls is a table of functions, as in ring 0, that lies in its
+   memory (`start`), and each of those is an int 0x80 with SYS_APP + the
+   place in the table. The kernel's side of that is `gate`. */
+#define SYS_APP       0x100
+#define USER_START    (USER_BASE + (64u << 20))   /* one page: read and run only */
+struct uproc;
+typedef struct {
+    appimg_t   *img;                      /* appload_at(.., USER_BASE, ..): its memory becomes the program's */
+    const void *start;                    /* at most a page of code and data for USER_START */
+    uint32_t    start_bytes, entry;       /* where in it to begin */
+    uint32_t    stack;                    /* bytes */
+    uintptr_t (*gate)(struct uproc *p, uint32_t nr);
+    /* It has not said user_seen() for three seconds. 1: end it. */
+    int       (*hung)(struct uproc *p);
+} user_app_t;
+int  userland_ready(void);
+void userland_run_app(const user_app_t *a, user_result_t *out);
+
+/* For the gate. user_arg(): the call's i-th argument, by the C convention.
+   user_bad() is for an address the program may not use: it ends there, as
+   it would have if it had used the address itself. */
+uintptr_t user_arg(struct uproc *p, int i);
+pte_t    *user_space(struct uproc *p);
+void      user_bad(struct uproc *p, uintptr_t at) __attribute__((noreturn));
+void      user_end(struct uproc *p, int code) __attribute__((noreturn));
+void      user_check(struct uproc *p);    /* in a long wait: ends it if it is hung and closed */
+void      user_seen(struct uproc *p);
+uintptr_t user_mem_alloc(struct uproc *p, uintptr_t bytes);
+void      user_mem_free(struct uproc *p, uintptr_t at);
+/* Pixels of the kernel's that the program may draw in: their address for
+   the program, the same until other pixels are lent; 0 without memory. */
+uintptr_t user_canvas(struct uproc *p, uint32_t *px, uint32_t bytes);
+/* Whoever frees such pixels says so first (drivers/wm_core.inc). A program
+   that still draws there then draws in a page nobody looks at. */
+void      user_unshare(const void *px, uint32_t pages);
+
 /* kernel/usertest.c: `ring3 test`. How many failed; -1 without ring 3. */
 int  userland_selftest(void);
 
 /* kernel/idt.c only. from_ring3() loads the kernel's tables and says which
    program was running; back_to_ring3() is the way back. In between,
    interrupts may be on. */
-struct uproc;
 struct uproc *user_from_ring3(void);
 void user_back_to_ring3(struct uproc *p);
 void user_syscall(struct uproc *p, void *regs);

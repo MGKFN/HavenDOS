@@ -468,7 +468,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  ring 3: page tables, what a program may hand over, and its loader"
 	@$(TESTCC) -Wall -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tvmm tests/test_vmm.c && \
-	  python3 tools/run_suite.py --name test_vmm --min 80 -- /tmp/hd_tvmm
+	  python3 tools/run_suite.py --name test_vmm --min 86 -- /tmp/hd_tvmm
 	@echo "── test_mbinfo ────────────────────────────"
 	@echo "  the Multiboot structs against the spec -- fbdiag reads its answer here"
 	@$(TESTCC) -o /tmp/hd_tmb tests/test_mbinfo.c && \
@@ -479,8 +479,13 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	  python3 tools/run_suite.py --name test_menugeom --min 75 -- /tmp/hd_tmg
 	@echo "── test_accounts ──────────────────────────"
 	@$(TESTCC) -Iinclude -Wno-builtin-declaration-mismatch \
-	           -o /tmp/hd_tac tests/test_accounts.c && \
-	  python3 tools/run_suite.py --name test_accounts --min 60 -- /tmp/hd_tac
+	           -m32 -O2 -no-pie -o /tmp/hd_tac tests/test_accounts.c third_party/bearssl/build/libbearssl.a && \
+	  python3 tools/run_suite.py --name test_accounts --min 85 -- /tmp/hd_tac
+	@echo "── test_sysreset ──────────────────────────"
+	@echo "  Settings > Reset: what goes, what stays, and a power cut at any moment"
+	@$(TESTCC) -O1 -Wall -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tsr tests/test_sysreset.c && \
+	  python3 tools/run_suite.py --name test_sysreset --min 31 -- /tmp/hd_tsr
 	@echo "── test_hlang ─────────────────────────────"
 	@echo "  the H language: real programs, and what they print"
 	@$(TESTCC) -w -o /tmp/hd_thl tests/test_hlang.c && \
@@ -499,6 +504,14 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  the Calculator's Convert: every pair of units, there and back"
 	@$(TESTCC) -Iinclude -w -o /tmp/hd_tcv tests/test_convert.c && \
 	  python3 tools/run_suite.py --name test_convert --min 40 -- /tmp/hd_tcv
+	@echo "── test_gamekit ───────────────────────────"
+	@echo "  the scores the games keep, and the rules of 2048"
+	@$(TESTCC) -g -fsanitize=address,undefined -Iinclude -w -o /tmp/hd_tgk tests/test_gamekit.c && \
+	  python3 tools/run_suite.py --name test_gamekit --min 43 -- /tmp/hd_tgk
+	@echo "── test_pxgames ───────────────────────────"
+	@echo "  bots play the built-in games for hours of game time (half a minute here)"
+	@$(TESTCC) -g -O1 -fsanitize=address,undefined -Iinclude -w -o /tmp/hd_tpg tests/test_pxgames.c && \
+	  python3 tools/run_suite.py --name test_pxgames --min 123 -- /tmp/hd_tpg
 	@echo "── test_alarms ────────────────────────────"
 	@echo "  when an alarm rings, and ALARMS.TXT (v0.9.21)"
 	@$(TESTCC) -Iinclude -w -o /tmp/hd_tal tests/test_alarms.c && \
@@ -992,7 +1005,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  native apps: the loader, and an app built with the SDK, 32 and 64-bit"
 	@python3 sdk/hvbuild.py tests/sdkapp > /tmp/hd_sdkapp.log || { cat /tmp/hd_sdkapp.log; exit 1; }
 	@for m in 32 64; do $(TESTCC) -m$$m -Iinclude -Isdk/include -o /tmp/hd_tapl$$m tests/test_apploader.c && \
-	  python3 tools/run_suite.py --name test_apploader$$m --min 8 -- /tmp/hd_tapl$$m || exit 1; done
+	  python3 tools/run_suite.py --name test_apploader$$m --min 11 -- /tmp/hd_tapl$$m || exit 1; done
 	@echo "── test_gl ────────────────────────────────"
 	@echo "  the built-in 3D (kernel/gl.c) and the SDK's side of it, 32 and 64-bit"
 	@for m in 32 64; do $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -ffreestanding -DGL_HOSTED -Isdk/include -c -o /tmp/hd_glk$$m.o kernel/gl.c && \

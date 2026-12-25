@@ -798,9 +798,18 @@ static void surf_sync(wm_win_t *w, uint16_t *painted)
             painted[idx] = (w->cells == wm_caret_cells && idx == wm_caret_idx) ? 0xFFFF : e;
         }
 }
+/* A ring 3 app draws straight into its window's pixels (kernel/userland.c):
+   take them away from it BEFORE the memory becomes something else. Every
+   surface and the stage are freed here, and nowhere else. */
+extern void user_unshare(const void *px, uint32_t pages) __attribute__((weak));
+static void px_free(uint32_t *px, uint32_t pages)
+{
+    if (user_unshare) user_unshare(px, pages);
+    pmm_free_big(px, pages);
+}
 static void surf_drop(wm_win_t *w)
 {
-    if (w->surf) pmm_free_big(w->surf, w->surf_pg);
+    if (w->surf) px_free(w->surf, w->surf_pg);
     if (w->gl)   pmm_free_big(w->gl, w->gl_pg);
     w->surf = 0; w->surf_pg = 0; w->gl = 0; w->gl_pg = 0; w->gl_w = w->gl_h = 0;
 }
@@ -826,13 +835,13 @@ static void surf_keep(wm_win_t *w, int opw, int oph)
         }
         w->stale = 1;
     }
-    pmm_free_big(o, opg);
+    px_free(o, opg);
 }
 static void surf_make(wm_win_t *w)
 {
     uint32_t pg = ((uint32_t)w->pw * (uint32_t)w->ph * 4u + 4095u) / 4096u;
     if (w->surf && w->surf_pg >= pg) return;
-    if (w->surf) { pmm_free_big(w->surf, w->surf_pg); w->surf = 0; w->surf_pg = 0; }
+    if (w->surf) { px_free(w->surf, w->surf_pg); w->surf = 0; w->surf_pg = 0; }
     if (!pg) return;
     w->surf = (uint32_t *)pmm_alloc_big(pg);
     w->surf_pg = w->surf ? pg : 0;
@@ -2345,7 +2354,7 @@ void vga_stage_end(void)
     if (!wm_stage_depth || wm_stage_cells != shadow) return;
     if (--wm_stage_depth) return;
     wm_strip = 0;
-    pmm_free_big(wm_stage, wm_stage_pg);
+    px_free(wm_stage, wm_stage_pg);
     wm_stage = 0; wm_stage_cells = 0;
     wm_invalidate_all();
     if (!wm_stage_was_on) { vga_wm_enable(0); return; }

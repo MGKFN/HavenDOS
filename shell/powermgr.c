@@ -33,6 +33,8 @@
 #include "../include/klog.h"
 #include "../include/power.h"
 #include "../include/vga.h"
+#include "../include/wm.h"
+#include "../include/task.h"
 #include <uacpi/uacpi.h>
 #include <uacpi/types.h>
 #include <uacpi/utilities.h>
@@ -79,6 +81,49 @@ static uint32_t g_last_btn;
 static int g_warned;                    /* bit 0: 20 %, 1: 10 %, 2: 5 % */
 static uint32_t g_sleeps, g_last_sleep_s;
 static const char *g_last_wake = "never slept";
+
+/* ── nobody there ─────────────────────────────────────────────────────
+   Settings > Security > "Lock when I'm away". Called from idle waits, like
+   sleep, so it runs in the app that is in front; a task behind it leaves it
+   to that one. A game or a film on the whole screen is not "away". */
+extern int  cfg_lock_after(void), cfg_lock_saver(void), login_is_up(void), vga_wm_mode_of(int), vga_wm_front_slot(void);
+extern int  boot_is_classic(void);
+extern uint32_t keyboard_seen(void), mouse_seen(void);
+static uint32_t g_seen_t;
+static int g_in_saver, g_lock_due;
+/* how long nobody has touched the keyboard or the mouse */
+uint32_t user_idle_ticks(void)
+{
+    static uint32_t last;
+    uint32_t now = get_ticks(), seen = keyboard_seen() + mouse_seen();
+    if (seen != last) { last = seen; g_seen_t = now; }
+    return now - g_seen_t;
+}
+static void autolock_now(void)
+{
+    g_lock_due = 0;
+    if (login_is_up() || (!vga_wm_on() && !boot_is_classic())) return;
+    klog(KLOG_INFO, "security: locked, nobody was there");
+    desktop_lock_screen();
+    g_seen_t = get_ticks();
+}
+static void autolock_service(void)
+{
+    uint32_t now = get_ticks(), idle = user_idle_ticks();
+    int secs = cfg_lock_after();
+    if (secs <= 0 || idle < (uint32_t)secs * 100u) return;
+    if (g_in_saver) { g_lock_due = 1; return; }          /* it goes on; the password comes after it */
+    if (login_is_up() || task_current() != task_front()) return;
+    if (vga_wm_on() && vga_wm_mode_of(vga_wm_front_slot()) == WM_FULL) { g_seen_t = now; return; }
+    autolock_now();
+}
+/* shell/screensaver.c: it begins, it is over */
+void autolock_saver(int on)
+{
+    g_in_saver = on;
+    if (on) { g_lock_due = cfg_lock_saver(); return; }
+    if (g_lock_due) autolock_now();
+}
 
 static void load(void)
 {
@@ -236,6 +281,7 @@ void powermgr_service(void)
 {
     alarms_service();                        /* v0.9.21 */
     if (g_want_sleep && !g_in_sleep) powermgr_sleep(g_want_why);
+    if (!g_in_sleep) autolock_service();
 }
 
 /* ── the kpoll client: notice things, ask for sleep, warn ─────────────── */
@@ -294,6 +340,11 @@ void powermgr_init(void)
 }
 
 int powermgr_sleeping(void) { return g_sleeping; }
+/* Settings > Power: 0 sleep, 1 screen off (the lid only), 2 nothing */
+int  powermgr_lid(void) { load(); return g_lid_action; }
+void powermgr_set_lid(int a) { load(); g_lid_action = a; save(); }
+int  powermgr_key(void) { load(); return g_key_action; }
+void powermgr_set_key(int a) { load(); g_key_action = a; save(); }
 
 /* ── `power`, `battery`, `sleep` ─────────────────────────────────────── */
 static void say(const char *s) { vga_puts(s); vga_puts("\n"); }

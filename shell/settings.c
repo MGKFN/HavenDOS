@@ -17,15 +17,11 @@
    changed, and every setting is read by the code it describes --
    that is the bar for an entry being here at all.
 
-     Appearance  theme (with a preview), wallpaper, desktop info strip
-     Display     console size: fit, max, a fixed size, or reset
-     Desktop     which apps have desktop icons and which are favourites
-     Shell       prompt and text colour
-     Accounts    every account: password, role, delete, hide, auto-login,
-                 and new accounts
-     Network     address, DHCP, manual address, DNS
-     Startup     boot log, POST screen, screensaver, hostname
-     About       what this is
+     System                 Display, Sound, Power, Startup, Terminal, About
+     Personalization        Appearance, Desktop, Screensaver
+     Network and devices    Wi-Fi, Bluetooth, Network
+     Accounts and security  Accounts, Security
+     Updates and reset      Updates, Reset
 
    Keys: Up/Down move, Enter or Right opens a section, Left or ESC
    goes back, ESC on the sidebar closes. Each page lists its own keys
@@ -99,14 +95,49 @@ static int W, H;            /* the console                            */
 static int PX, PW;          /* the page: first column and width       */
 #define SIDE_W 16
 
-enum { S_APPEAR, S_DISPLAY, S_DESKTOP, S_SHELL, S_ACCOUNTS, S_WIFI, S_BT, S_NETWORK,
-       S_SOUND, S_SAVER, S_UPDATES, S_STARTUP, S_ABOUT, S_N };
-static const char *sect_names[S_N] = {
-    "Appearance","Display","Desktop","Terminal","Accounts","Wi-Fi","Bluetooth","Network","Sound","Screensaver","Updates","Startup","About"
+/* Kyan, 25 Dec 2026: "settings should be more categorized". The pages are
+   in the order the list shows them, a category's together. A category has
+   an overview of its own in the pixel window: S_N + its number. */
+enum { S_DISPLAY, S_SOUND, S_POWER, S_STARTUP, S_SHELL, S_ABOUT,
+       S_APPEAR, S_DESKTOP, S_SAVER,
+       S_WIFI, S_BT, S_NETWORK,
+       S_ACCOUNTS, S_SECURITY,
+       S_UPDATES, S_RESET, S_N };
+enum { C_SYSTEM, C_PERSONAL, C_DEVICES, C_PEOPLE, C_UPKEEP, C_N };
+#define S_ALL (S_N + C_N)
+static const char *const sect_names[S_ALL] = {
+    "Display","Sound","Power","Startup","Terminal","About",
+    "Appearance","Desktop","Screensaver",
+    "Wi-Fi","Bluetooth","Network",
+    "Accounts","Security",
+    "Updates","Reset",
+    "System","Personalization","Network and devices","Accounts and security","Updates and reset"
 };
-static const char *sect_keys[S_N] = {
-    "appearance","display","desktop","shell","accounts","wifi","bluetooth","network","sound","saver","updates","startup","about"
+static const char *const sect_keys[S_ALL] = {      /* `settings <this>`; at most 15 characters */
+    "display","sound","power","startup","shell","about",
+    "appearance","desktop","saver",
+    "wifi","bluetooth","network",
+    "accounts","security",
+    "updates","reset",
+    "system","personalization","devices","people","upkeep"
 };
+static const char *const cat_text[C_N] = { "System","Personalization","Network/devices","Accounts/safety","Updates, reset" };   /* SIDE_W */
+static const int cat_first[C_N + 1] = { S_DISPLAY, S_APPEAR, S_WIFI, S_ACCOUNTS, S_UPDATES, S_N };
+static int cat_of(int s){
+    if(s >= S_N) return s - S_N;
+    int c = 0; while(s >= cat_first[c + 1]) c++;
+    return c;
+}
+static int sect_find(const char *key){
+    for(int i=0;i<S_ALL;i++) if(!strcmp(sect_keys[i],key)) return i;
+    return -1;
+}
+/* the list from top to bottom, for Up and Down: each category, then its pages */
+static int sect_step(int s, int d, int cats){
+    if(!cats) return (s % S_N + d + S_N) % S_N;
+    if(d > 0) return s >= S_N ? cat_first[s - S_N] : s + 1 == cat_first[cat_of(s) + 1] ? S_N + (cat_of(s) + 1) % C_N : s + 1;
+    return s >= S_N ? cat_first[(s - S_N + C_N - 1) % C_N + 1] - 1 : s == cat_first[cat_of(s)] ? S_N + cat_of(s) : s - 1;
+}
 
 /* ── v0.9.19: SETTINGS IN PIXELS ──────────────────────────────────────
    Kyan, 21 Dec: "it's only bothering me that some apps still use the old
@@ -123,8 +154,8 @@ static const char *sect_keys[S_N] = {
 #include "../include/pxui.h"
 #include "../include/wm.h"
 static int g_px;                 /* drawing into a pixel window */
-enum { SE_ROW, SE_INFO, SE_TEXT, SE_PREVIEW };
-typedef struct { uint8_t kind, sel; int16_t y, x, idx; uint8_t col; char a[84]; char b[64]; } se_t;
+enum { SE_ROW, SE_INFO, SE_TEXT, SE_PREVIEW, SE_CARD };
+typedef struct { uint8_t kind, sel; int16_t y, x, idx; uint8_t col; char a[84]; char b[64]; const char *sub, *icon; } se_t;
 /* idx: the row's number as the page's Up/Down count it, so a click moves
    the right number of steps even when a page shows part of a list */
 static int g_row_next;
@@ -135,7 +166,8 @@ static void se_add(int kind, int y, int x, int sel, const char *a, const char *b
     if(g_nse >= SE_MAX) return;
     se_t *e = &g_se[g_nse++];
     e->kind = (uint8_t)kind; e->y = (int16_t)y; e->x = (int16_t)x; e->sel = (uint8_t)(sel != 0); e->col = (uint8_t)col;
-    e->idx = (int16_t)(kind == SE_ROW ? g_row_next++ : -1);
+    e->idx = (int16_t)(kind == SE_ROW || kind == SE_CARD ? g_row_next++ : -1);
+    e->sub = e->icon = 0;
     int i = 0; if(a) for(; a[i] && i < 83; i++) e->a[i] = a[i]; e->a[i] = 0;
     i = 0; if(b) for(; b[i] && i < 63; i++) e->b[i] = b[i]; e->b[i] = 0;
 }
@@ -190,6 +222,16 @@ static void row(int y, int sel, const char *label, const char *value, vga_color_
     row_draw(y, sel, label, value, vcol);
     um_row(0, PX, y, PW, sel);
 }
+/* A row with a picture and a line that explains it. In cells: that line is
+   under it. */
+static int g_pitch;                             /* pixels from one card to the next (cards_begin) */
+static int cards_begin(int n);
+static void card(int y, int sel, const char *icon, const char *label, const char *sub, const char *value, vga_color_t vcol){
+    if(!g_px){ row(y, sel, label, value, vcol); if(sub) put(PX+3, y+1, sub, VGA_DARK_GREY, VGA_BLACK); return; }
+    int n = g_nse;
+    se_add(SE_CARD, y, g_pitch, sel, label, value, vcol);
+    if(g_nse > n){ g_se[n].sub = sub; g_se[n].icon = icon; }
+}
 /* ...and a line of information is neither */
 static void info(int y, const char *label, const char *value, vga_color_t vcol){
     if(g_px){ se_add(SE_INFO,y,PW,0,label,value,vcol); return; }
@@ -201,11 +243,22 @@ static void info(int y, const char *label, const char *value, vga_color_t vcol){
    own sums (H-6 rows of list, PW>=60 for a preview beside) still work. */
 static int g_pw, g_ph, g_fp, g_rh, g_sb, g_top, g_cw, g_px0, g_pgw;
 static int py(int y){ return g_top + (y - 2) * g_rh; }
+/* a page of cards: they share the window's height when it is low */
+#define CARDS_TOP (g_top + 12)
+static int cards_begin(int n){
+    g_pitch = g_px ? (g_ph - CARDS_TOP - 4) / n : 0;
+    if(g_pitch > g_rh * 2) g_pitch = g_rh * 2;
+    if(g_pitch < g_fp + 18) g_pitch = g_fp + 18;
+    return g_pitch;
+}
 static void frame_px(void){
     const pxui_theme_t *t = pxui_theme();
+    /* pxui_w() is the size of whoever drew last: the Start menu's, when a
+       search opened a page here. Ask for this window's own. */
+    if(pxui_begin()) pxui_end();
     g_pw = pxui_w(); g_ph = pxui_h(); g_fp = t->px;
     g_rh = g_fp * 2 + 6;
-    g_sb = g_fp * 13; if(g_sb > g_pw / 3) g_sb = g_pw / 3;
+    g_sb = g_fp * 15; if(g_sb > g_pw / 3) g_sb = g_pw / 3;
     g_cw = px_text_w("abcdefghijklmnopqrstuvwxyz ABCDEFGHIJ", g_fp, 0) / 37 + 1;
     if(g_cw < 5) g_cw = 5;
     g_top = 24 + g_fp * 2 + 16;
@@ -226,13 +279,14 @@ static void frame(int sect, int focus_page, const char *keys){
        arrows, and opened with Enter. */
     um_frame();
     if(!focus_page){ int k='\n'; um_group_prefix(0,&k,1); }
-    for(int i=0;i<S_N && 2+i<H-2;i++){
+    for(int i=0;i<S_N;i++){
+        int y=3+i+cat_of(i); if(y>=H-2) break;
         int seq[UM_SEQ_MAX], n=0;
         if(focus_page) seq[n++]=27;
         for(int j=sect;j<i && n<UM_SEQ_MAX-1;j++) seq[n++]=KEY_DOWN;
         for(int j=sect;j>i && n<UM_SEQ_MAX-1;j--) seq[n++]=KEY_UP;
         seq[n++]='\n';
-        um_keys(0,2+i,SIDE_W,1,seq,n);
+        um_keys(0,y,SIDE_W,1,seq,n);
     }
     for(int y=0;y<H;y++)
         vga_fill_row(y,' ',VGA_LIGHT_GREY,VGA_BLACK);
@@ -244,12 +298,14 @@ static void frame(int sect, int focus_page, const char *keys){
     if(W>=60) put(W-1-(int)strlen("HavenDOS " HAVENDOS_VER),0,"HavenDOS " HAVENDOS_VER,th->accent,th->bar_bg);
     }
     vga_color_t sf, sb; sel_colors(&sf,&sb);
-    for(int i=0;i<S_N && 2+i<H-2;i++){
-        int on=(i==sect);
+    for(int c=0;c<C_N;c++) if(2+cat_first[c]+c<H-2)
+        put(1,2+cat_first[c]+c,cat_text[c],cat_of(sect)==c?VGA_WHITE:VGA_DARK_GREY,VGA_BLACK);
+    for(int i=0;i<S_N;i++){
+        int on=(i==sect), y=3+i+cat_of(i); if(y>=H-2) break;
         vga_color_t bg = on ? (focus_page?VGA_BLACK:sb) : VGA_BLACK;
-        fill(0,2+i,SIDE_W,bg);
-        put(1,2+i,on?">":" ",on?th->accent:VGA_DARK_GREY,bg);
-        put(3,2+i,sect_names[i], on?(focus_page?th->accent:sf):VGA_LIGHT_GREY, bg);
+        fill(0,y,SIDE_W,bg);
+        put(1,y,on?">":" ",on?th->accent:VGA_DARK_GREY,bg);
+        put(3,y,sect_names[i], on?(focus_page?th->accent:sf):VGA_LIGHT_GREY, bg);
     }
     for(int y=1;y<H-1;y++) vga_putchar_at('|',SIDE_W,y,VGA_DARK_GREY,VGA_BLACK);
     put(PX,1,sect_names[sect],th->accent,VGA_BLACK);
@@ -1352,20 +1408,256 @@ static int page_about(int k, int *sel){
     return 1;
 }
 
+/* ── Power ────────────────────────────────────────────────────────────
+   What `power lid` and `power key` did, and the battery. */
+#include "../include/power.h"
+extern int  powermgr_lid(void), powermgr_key(void);
+extern void powermgr_set_lid(int), powermgr_set_key(int);
+extern void powermgr_request_sleep(const char *why);
+static void battery_say(char *o, int cap){
+    int pct=power_battery_percent(), min=power_minutes_left();
+    if(pct<0){ strcpy(o,"No battery"); return; }
+    if(min>=0 && !power_charging()) klog_snprintf(o,(uint32_t)cap,"%d %%, about %d h %02d min left",pct,min/60,min%60);
+    else klog_snprintf(o,(uint32_t)cap,"%d %%, %s",pct,power_charging()?"charging":power_on_ac()==1?"plugged in":"on battery");
+}
+static int page_power(int k, int *sel){
+    static const char *const does[3] = { "< Sleep >", "< Turn the screen off >", "< Nothing >" };
+    int lid=power_ready()?power_lid_closed():-1;
+    if(k==KEY_UP && *sel>0) (*sel)--;
+    else if(k==KEY_DOWN && *sel<2) (*sel)++;
+    else if(k=='\n'||k=='\r'||k==' '||k==KEY_LEFT||k==KEY_RIGHT){
+        if(!power_ready()) say(VGA_YELLOW,"This PC's firmware does not let HavenDOS do that.");
+        else if(*sel==0 && lid<0) say(VGA_YELLOW,"This PC has no lid.");
+        else if(*sel==0){ powermgr_set_lid((powermgr_lid()+(k==KEY_LEFT?2:1))%3); say(VGA_LIGHT_GREEN,"Saved."); }
+        else if(*sel==1){ powermgr_set_key(powermgr_key()==0?2:0); say(VGA_LIGHT_GREEN,"Saved."); }
+        else if(k!=KEY_LEFT && k!=KEY_RIGHT) powermgr_request_sleep("Settings");
+    }
+    else if(k) return 0;
+    char b[64];
+    battery_say(b,sizeof b);
+    info(3,"Battery",power_ready()?b:"unknown",VGA_WHITE);
+    info(4,"Charger",!power_ready()||power_on_ac()<0?"unknown":power_on_ac()?"connected":"not connected",VGA_WHITE);
+    row(6,*sel==0,"When the lid is closed",lid<0?"no lid":does[powermgr_lid()],lid<0?VGA_DARK_GREY:VGA_WHITE);
+    row(7,*sel==1,"When the power key is pressed",does[powermgr_key()],VGA_WHITE);
+    row(8,*sel==2,"Sleep now",0,VGA_WHITE);
+    put(PX+1,10,"A key, the lid or the power key wakes it up.",VGA_DARK_GREY,VGA_BLACK);
+    if(!power_ready()) put(PX+1,11,"ACPI is not running: no battery, no lid.",VGA_YELLOW,VGA_BLACK);
+    return 1;
+}
+
+/* ── Security ─────────────────────────────────────────────────────────
+   What is not safe yet, the lock, and who signed in. The waiting after
+   wrong passwords and how passwords are kept: shell/login.c. The lock when
+   nobody is there: shell/powermgr.c. */
+extern int  cfg_lock_after(void);  extern void cfg_set_lock_after(int);
+extern int  cfg_lock_saver(void);  extern void cfg_set_lock_saver(int);
+extern int  audit_recent(int n, char *who, char *what, char *when);
+static int g_goto = -1;                 /* a page opens another one */
+static const int lock_steps[] = { 0, 60, 120, 300, 600, 1800 };
+#define NLOCK ((int)(sizeof lock_steps/sizeof lock_steps[0]))
+
+/* how many of the OTHER accounts anybody could open; the built-in ones that
+   the sign-in screen does not offer cannot be */
+static int accounts_open(int *with_default, int *with_none){
+    int me=get_user_current(), d=0, e=0;
+    for(int i=0;i<get_user_count();i++) if(i!=me && !(i<3 && cfg_acct_hidden(i))){ int p=get_user_pwstate(i); if(p==2) d++; else if(!p) e++; }
+    if(with_default) *with_default=d;
+    if(with_none) *with_none=e;
+    return d+e;
+}
+static int safety_open(void){
+    return (get_user_pwstate(get_user_current())!=1) + (accounts_open(0,0)>0) + (cfg_autologin()!=0);
+}
+/* the password of whoever is signed in, before something they would not
+   want a passer-by to do. 1: it is right, or there is none. */
+static int ask_who(void){
+    char pw[16];
+    if(!get_user_pwstate(get_user_current())) return 1;
+    if(!ask("Your password:",pw,16,1)) return 0;
+    int ok=shell_verify_password(current_username(),pw);
+    memset(pw,0,sizeof pw);
+    if(!ok) say(VGA_YELLOW,"That is not your password. Nothing changed.");
+    return ok;
+}
+static void change_mine(void){
+    char pw[16], pw2[16], old[16]="";
+    const char *me=current_username();
+    if(get_user_pwstate(get_user_current())){
+        if(!ask("Your password now:",old,16,1)) return;
+        if(!shell_verify_password(me,old)){ say(VGA_YELLOW,"That is not your password. Nothing changed."); return; }
+    }
+    if(ask("New password:",pw,16,1) && ask("Again:",pw2,16,1)){
+        if(strcmp(pw,pw2)) say(VGA_YELLOW,"The passwords did not match. Nothing changed.");
+        else if(passwd_user(me,old,pw)) say(VGA_YELLOW,"Could not change it.");
+        else say(pw[0]?VGA_LIGHT_GREEN:VGA_YELLOW,pw[0]?"Password changed.":"You have no password now.");
+    }
+    memset(pw,0,sizeof pw); memset(pw2,0,sizeof pw2); memset(old,0,sizeof old);
+}
+static int page_security(int k, int *sel){
+    int admin=current_user_admin();
+    enum { P_MINE, P_OTHERS, P_AUTO, P_AWAY, P_SAVER, P_N };
+    int act = k=='\n'||k=='\r'||k==' ', side = k==KEY_LEFT||k==KEY_RIGHT;
+    if(k==KEY_UP && *sel>0) (*sel)--;
+    else if(k==KEY_DOWN && *sel<P_N-1) (*sel)++;
+    else if(act || side){
+        if(*sel==P_MINE){ if(act) change_mine(); }
+        else if(*sel==P_OTHERS){ if(act){ g_goto=S_ACCOUNTS; return 1; } }
+        else if(!admin) say(VGA_YELLOW,"Only an administrator can change this.");
+        else if(*sel==P_AUTO){
+            if(cfg_autologin()){ cfg_set_autologin(0); say(VGA_LIGHT_GREEN,"HavenDOS asks who you are at every start."); }
+            else if(ask_who()){ cfg_set_autologin(1); cfg_set_autologin_user(current_username());
+                                say(VGA_YELLOW,"On: whoever turns this PC on is in your account."); }
+            cfg_save();
+        }
+        else if(*sel==P_AWAY){
+            int at=0; for(int i=0;i<NLOCK;i++) if(lock_steps[i]<=cfg_lock_after()) at=i;
+            cfg_set_lock_after(lock_steps[(at+(k==KEY_LEFT?NLOCK-1:1))%NLOCK]); cfg_save();
+            say(VGA_LIGHT_GREEN,cfg_lock_after()?"Saved. Games and films keep it open.":"Saved. Windows+L locks it now.");
+        }
+        else { cfg_set_lock_saver(!cfg_lock_saver()); cfg_save();
+               if(cfg_lock_saver() && !cfg_screensaver_timeout()) say(VGA_YELLOW,"Saved, but the screensaver itself is off.");
+               else say(VGA_LIGHT_GREEN,"Saved."); }
+    }
+    else if(k) return 0;
+
+    int ps=get_user_pwstate(get_user_current()), d, e, y=3;
+    char b[64];
+    put(PX+1,2,"How safe is this PC",VGA_DARK_GREY,VGA_BLACK);
+    row(y++,*sel==P_MINE,"Your password",ps==1?"set":ps==2?"the default one: change it":"none: choose one",ps==1?VGA_LIGHT_GREEN:VGA_YELLOW);
+    if(!accounts_open(&d,&e)) strcpy(b,"all have a password");
+    else if(d && e) klog_snprintf(b,sizeof b,"%d with the default password, %d with none",d,e);
+    else klog_snprintf(b,sizeof b,d?"%d with the default password":"%d without a password",d?d:e);
+    row(y++,*sel==P_OTHERS,"Other accounts",b,d||e?VGA_YELLOW:VGA_LIGHT_GREEN);
+    row(y++,*sel==P_AUTO,"Sign in by itself",cfg_autologin()?"on":"off",cfg_autologin()?VGA_YELLOW:VGA_WHITE);
+    put(PX+1,++y-1,"Lock",VGA_DARK_GREY,VGA_BLACK);
+    { int s=cfg_lock_after();
+      if(!s) strcpy(b,"< Never >"); else klog_snprintf(b,sizeof b,"< After %d min >",(s+59)/60);
+      row(y++,*sel==P_AWAY,"Lock when I am away",b,VGA_WHITE); }
+    row(y++,*sel==P_SAVER,"Password after the screensaver",cfg_lock_saver()?"on":"off",VGA_WHITE);
+    { char who[16], what[40], when[20], l[84];
+      int room=(g_px?(g_ph-12-g_top)/g_rh+2:H-3)-(y+1), n=0; if(room>8) room=8;
+      for(;n<room && audit_recent(n,who,what,when);n++){
+          if(!n) put(PX+1,y++,"Last sign-ins. After five wrong passwords there is a wait",VGA_DARK_GREY,VGA_BLACK);
+          int bad=strstr(what,"FAILED")!=0;
+          klog_snprintf(l,sizeof l,"%s%s",who,bad?": wrong password":!strcmp(what,"auto-login")?", by itself":"");
+          info(y++,l,when,bad?VGA_YELLOW:VGA_WHITE);
+      } }
+    return 1;
+}
+
+/* ── Reset ────────────────────────────────────────────────────────────
+   Kyan, 25 Dec 2026: "an HavenOS reset function in settings should be
+   nice". shell/sysreset.c does it, at the next start. */
+#include "../include/sysreset.h"
+static const struct { const char *name, *sub, *icon, *ask, *ask1; } g_resets[3] = {
+    { "Reset the settings", "The look, sound, desktop and power. Everything else stays.", "settings",
+      "The look, the sound, the desktop, power and startup go back to how they were on the first day.\n"
+      "Your apps, networks, accounts and files stay.\n\nThe PC restarts now. Save your work in other apps first.",
+      "Reset the settings and restart now?" },
+    { "Reset HavenDOS, keep my files", "Settings, apps, networks go. Accounts and files stay.", "_history",
+      "The settings go back to the first day. Apps from the App Library, saved Wi-Fi networks and paired Bluetooth devices are removed.\n"
+      "Accounts, your files and what your apps saved stay.\n\nThe PC restarts now. Save your work in other apps first.",
+      "Remove apps and settings, and restart now?" },
+    { "Remove everything", "Accounts, files, apps, settings. For a PC you give away.", "trash",
+      "Every account, every file on the HavenDOS disk, every app and setting is removed. This cannot be undone.\n"
+      "HavenDOS stays, and starts with its first-time setup. Other systems on this PC and USB sticks are not touched.",
+      "Remove EVERY account, file and app?" },
+};
+static void px_again(void);
+static void reset_go(int kind){
+    const char *no=sysreset_refuse();
+    if(no){ say(VGA_YELLOW,no); return; }
+    if(g_px){
+        /* Enter alone is "Cancel" */
+        static const char *const b[] = { "Cancel", "Go on" };
+        px_again();
+        if(pxui_dialog(g_resets[kind-1].name,g_resets[kind-1].ask,b,2)!=1) return;
+    } else if(!confirm(g_resets[kind-1].ask1)) return;
+    if(!ask_who()) return;
+    if(kind==RESET_ALL){
+        char w[12];
+        if(!ask("Type RESET to remove everything:",w,12,0)) return;
+        if(strcmp(w,"RESET")&&strcmp(w,"reset")){ say(VGA_YELLOW,"Nothing was changed."); return; }
+    }
+    if((no=sysreset_request(kind))){ say(VGA_LIGHT_RED,no); return; }
+    machine_reset();
+}
+static int page_reset(int k, int *sel){
+    if(k==KEY_UP && *sel>0) (*sel)--;
+    else if(k==KEY_DOWN && *sel<2) (*sel)++;
+    else if(k=='\n'||k=='\r'||k==' ') reset_go(*sel+1);
+    else if(k) return 0;
+    cards_begin(3);
+    for(int i=0;i<3;i++) card(3+i*2+(g_px?0:i),*sel==i,g_resets[i].icon,g_resets[i].name,g_resets[i].sub,0,VGA_WHITE);
+    int y=g_px?9:12;
+    const char *no=sysreset_refuse();
+    if(no) put(PX+1,y++,no,VGA_YELLOW,VGA_BLACK);
+    put(PX+1,y++,"It asks for your password, then restarts to do it.",VGA_DARK_GREY,VGA_BLACK);
+    put(PX+1,y++,"To undo an update, see Updates: Go back.",VGA_DARK_GREY,VGA_BLACK);
+    put(PX+1,y,"A recovery program may still find parts of removed files.",VGA_DARK_GREY,VGA_BLACK);
+    return 1;
+}
+
+/* ── a category's overview ────────────────────────────────────────── */
+static const char *const sect_icon[S_N] = {
+    "_desktop", "music", "power", "_start", "shell", "neofetch",
+    "themes", "wallpapers", "screensvr",
+    "net", "pci", "net",
+    "users", "_lock",
+    "updates", "_history"
+};
+static const char *const sect_sub[S_ALL] = {
+    "Size, screen, performance", "Volume, output, sounds", "Battery, lid, power key, sleep", "Boot and the name of this PC",
+    "Prompt and colours", "This HavenDOS",
+    "Dark or light, theme, wallpaper, night light", "Icons and favourites", "When nobody touches the computer",
+    "Networks and passwords", "Mice, keyboards and headphones", "Address, DHCP, DNS",
+    "People who use this computer", "Passwords, locking, who signed in",
+    "New versions of HavenDOS", "Start again, with or without your files",
+    "The screen, sound, power and how it starts", "How HavenDOS looks", "Wi-Fi, Bluetooth and cables",
+    "Who can use this PC", "Keep it new, or start again"
+};
+/* what a page is set to, in a few words; empty: nothing worth saying */
+static vga_color_t sect_now(int s, char *o, int cap){
+    uint32_t n=(uint32_t)cap; o[0]=0;
+    switch(s){
+    case S_DISPLAY: klog_snprintf(o,n,"%d x %d, %d %%",vga_screen_w(),vga_screen_h(),vga_ui_scale()); break;
+    case S_SOUND:   if(!snd_ready()) strcpy(o,"No sound card"); else if(snd_muted()) strcpy(o,"Muted"); else klog_snprintf(o,n,"%d %%",snd_volume()); break;
+    case S_POWER:   if(power_ready() && power_battery_percent()>=0) klog_snprintf(o,n,"%d %%%s",power_battery_percent(),power_charging()?", charging":""); break;
+    case S_STARTUP: klog_snprintf(o,n,"%s",cfg_hostname()); break;
+    case S_ABOUT:   klog_snprintf(o,n,"%s",HAVENDOS_VER); break;
+    case S_APPEAR:  klog_snprintf(o,n,"%s",ui_theme_name(ui_current_theme())); break;
+    case S_SAVER:   if(cfg_screensaver_timeout()) klog_snprintf(o,n,"After %d min",(cfg_screensaver_timeout()+59)/60); else strcpy(o,"Never"); break;
+    case S_WIFI:    if(!wlan_present()) strcpy(o,"No adapter"); else klog_snprintf(o,n,"%s",wlan_connected()?wlan_ssid():"Not connected"); break;
+    case S_BT:      if(!bt_seen()) strcpy(o,"No adapter"); else if(!bt_up()) strcpy(o,"Not on"); else klog_snprintf(o,n,"%d connected",bthost_connected_count()); break;
+    case S_NETWORK: if(netdev_count()<=0) strcpy(o,"No adapter"); else if(net_config_source()==NET_CFG_FALLBACK) strcpy(o,"No address yet"); else ip_s(net_get_ip(),o); break;
+    case S_ACCOUNTS: klog_snprintf(o,n,"%s",current_username()); break;
+    case S_SECURITY: { int c=safety_open(); if(!c) strcpy(o,"Looks good"); else klog_snprintf(o,n,c==1?"%d thing to look at":"%d things to look at",c);
+                       return c?VGA_YELLOW:VGA_LIGHT_GREEN; }
+    case S_UPDATES: { updpage_t u; updpage_get(&u);
+                      if(u.done) strcpy(o,"Restart to finish"); else if(u.can_install) klog_snprintf(o,n,"%s is ready",u.version);
+                      else strcpy(o,u.checked?"Up to date":"Not checked yet");
+                      if(u.done||u.can_install) return VGA_LIGHT_GREEN; } break;
+    }
+    return VGA_DARK_GREY;
+}
+static int page_overview(int c, int k, int *sel){
+    int n=cat_first[c+1]-cat_first[c];
+    if(k==KEY_UP && *sel>0) (*sel)--;
+    else if(k==KEY_DOWN && *sel<n-1) (*sel)++;
+    else if(k=='\n'||k=='\r'||k==' '||k==KEY_RIGHT){ g_goto=cat_first[c]+*sel; return 1; }
+    else if(k) return 0;
+    cards_begin(n);
+    for(int i=0;i<n;i++){
+        char v[64]; int s=cat_first[c]+i;
+        vga_color_t col=sect_now(s,v,40);
+        card(2+i,*sel==i,sect_icon[s],sect_names[s],sect_sub[s],v,col);
+    }
+    return 1;
+}
+
 /* ── v0.9.19: the pixel renderer ──────────────────────────────────── */
 static se_t g_shown[SE_MAX];        /* the last page drawn: a prompt draws over it */
 static int  g_nshown, g_sect_px, g_focus_px, g_hover = -1;
-
-static const char *const sect_icon[S_N] = {
-    "themes", "_desktop", "wallpapers", "shell", "users", "net", "net", "pci", "music", "screensvr", "updates", "power", "neofetch"
-};
-static const char *const sect_sub[S_N] = {
-    "Dark or light, theme, wallpaper", "Size, screen, performance", "Icons and favourites",
-    "Prompt and colours", "People who use this computer", "Networks and passwords",
-    "Mice and keyboards",
-    "Address, DHCP, DNS", "Volume, output, sounds", "When nobody touches the computer",
-    "New versions of HavenDOS", "Boot, sign-in, name", "This HavenDOS"
-};
 
 static uint32_t vga_std_rgb(int i){
     static const uint32_t v[16] = { 0x000000,0x0000AA,0x00AA00,0x00AAAA,0xAA0000,0xAA00AA,0xAA5500,0xAAAAAA,
@@ -1475,25 +1767,58 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
     /* the sidebar */
     px_fill(0, 0, g_sb, g_ph, side);
     px_fill(g_sb - 1, 0, 1, g_ph, sep);
-    int sy = 16, ih = g_fp * 2 + 10, isz = px_icon_size(g_fp + 10);
+    int sy = 16, ih = g_fp * 2 + 8, isz = px_icon_size(g_fp + 10), open = cat_of(sect);
     px_text(16, sy, "Settings", g_fp + 6, 1, t->text, side, g_sb - 24);
     sy += g_fp * 2 + 16;
-    { int room = (g_ph - sy - 8) / S_N - 2; if(room < ih) ih = room < g_fp + 8 ? g_fp + 8 : room; }   /* v0.9.20: twelve pages (thirteen with Bluetooth) */
+    /* the categories, and the pages of the one that is open: at most 11 */
+    { int room = (g_ph - sy - 8) / 11 - 2; if(room < ih) ih = room < g_fp + 8 ? g_fp + 8 : room; }
     if(isz > ih - 2) isz = px_icon_size(ih - 2);
-    for(int i = 0; i < S_N && sy + ih < g_ph; i++, sy += ih + 2){
-        prect_t r = { 8, sy, g_sb - 16, ih };
+    for(int s = S_N; sy + ih < g_ph; sy += ih + 2){
+        int cat = s >= S_N, in = cat ? 0 : 12;
+        prect_t r = { 8 + in, sy, g_sb - 16 - in, ih };
         uint32_t b = side, fg = t->text;
-        if(i == sect){
+        if(s == sect){
             b = focus ? t->raised : t->accent; fg = focus ? t->text : t->on_accent;
             px_round(r.x, r.y, r.w, r.h, g_fp / 2, b, side);
         }
-        else if(g_hover == 1000 + i) { b = dark ? side + 0x0c0c0c : t->raised; px_round(r.x, r.y, r.w, r.h, g_fp / 2, b, side); }
-        px_icon(r.x + 8, r.y + (ih - isz) / 2, wm_icon_find(sect_icon[i]), isz, b);
-        px_text(r.x + 16 + isz, r.y + (ih - px_text_h(g_fp, 0)) / 2, sect_names[i], g_fp, i == sect, fg, b, r.w - isz - 24);
-        hit_add(r, 1, i);
+        else if(g_hover == 1000 + s) { b = dark ? side + 0x0c0c0c : t->raised; px_round(r.x, r.y, r.w, r.h, g_fp / 2, b, side); }
+        int ty = r.y + (ih - px_text_h(g_fp, 0)) / 2;
+        if(cat){
+            int ax = r.x + 9, ay = r.y + ih / 2; uint32_t c = s == sect ? fg : t->muted;
+            if(cat_of(s) == open){ px_line(ax - 2, ay - 2, ax + 2, ay + 2, 2, c, b); px_line(ax + 2, ay + 2, ax + 6, ay - 2, 2, c, b); }
+            else { px_line(ax, ay - 4, ax + 4, ay, 2, c, b); px_line(ax + 4, ay, ax, ay + 4, 2, c, b); }
+            px_text(r.x + 22, ty, sect_names[s], g_fp, 1, fg, b, r.w - 26);
+        } else {
+            px_icon(r.x + 8, r.y + (ih - isz) / 2, wm_icon_find(sect_icon[s]), isz, b);
+            px_text(r.x + 16 + isz, ty, sect_names[s], g_fp, s == sect, fg, b, r.w - isz - 20);
+        }
+        hit_add(r, 1, s);
+        int c = cat_of(s);
+        if(cat && c == open) s = cat_first[c];
+        else if(!cat && s + 1 < cat_first[c + 1]) s++;
+        else if(c + 1 < C_N) s = S_N + c + 1;
+        else break;
     }
-    /* the page's title */
-    px_text(g_px0, 20, sect_names[sect], g_fp + 10, 1, t->text, t->bg, g_pgw);
+    /* the page's title, after its category's, which is a way back to it */
+    {
+        int x = g_px0, tp = g_fp + 10;
+        const char *m = status && status[0] ? status : g_msg;       /* it comes at the right of this line */
+        int free = g_pgw - (m[0] ? px_text_w(m, g_fp, 0) + 56 : 0);
+        if(sect < S_N){
+            const char *c = sect_names[S_N + open];
+            int w = px_text_w(c, tp, 0);
+            if(w + 24 + px_text_w(sect_names[sect], tp, 1) <= free){
+                prect_t r = { x, 14, w, tp + 14 };
+                px_text(x, 20, c, tp, 0, g_hover == 1000 + S_N + open ? t->text : t->muted, t->bg, 0);
+                hit_add(r, 1, S_N + open);
+                x += w + 9;
+                int ay = 20 + px_text_h(tp, 0) / 2;
+                px_line(x, ay - 5, x + 5, ay, 2, t->muted, t->bg); px_line(x + 5, ay, x, ay + 5, 2, t->muted, t->bg);
+                x += 15;
+            }
+        }
+        px_text(x, 20, sect_names[sect], tp, 1, t->text, t->bg, g_pgw - (x - g_px0));
+    }
     px_text(g_px0, 20 + g_fp + 16, sect_sub[sect], g_fp - 1, 0, t->muted, t->bg, g_pgw);
     /* the page: cards of rows */
     int full = g_pgw, narrow = g_pgw * 56 / 100;
@@ -1518,6 +1843,26 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
             int pw = full - narrow - 24, ph = pw * 5 / 8;
             int n = (e->a[0] - '0') * 10 + (e->a[1] - '0');
             preview_px(n, g_px0 + narrow + 24, py(e->y) + 8, pw, ph, t->bg);
+            continue;
+        }
+        if(e->kind == SE_CARD){
+            int ch = e->x - 8, two = ch >= g_fp * 2 + 16, on = e->sel && focus;
+            prect_t r = { g_px0, CARDS_TOP + e->idx * e->x, full, ch };
+            uint32_t b = on ? t->accent : g_hover == e->idx ? (dark ? card + 0x0a0a0a : t->raised) : card;
+            uint32_t fg = on ? t->on_accent : t->text, mu = on ? t->on_accent : t->muted;
+            int is = px_icon_size(two ? ch - 14 : g_fp + 8), x = r.x + 12, tx = x + is + 12, th = px_text_h(g_fp, 0);
+            px_round(r.x, r.y, r.w, r.h, g_fp / 2 + 2, b, t->bg);
+            if(e->icon) px_icon(x, r.y + (ch - is) / 2, wm_icon_find(e->icon), is, b); else tx = x + 6;
+            int vw = e->b[0] ? px_text_w(e->b, g_fp, 0) : 0, vm = full / 3; if(vw > vm) vw = vm;
+            int ax = r.x + r.w - 20, ay = r.y + ch / 2, room = ax - 14 - vw - tx - 12;
+            px_line(ax, ay - 5, ax + 5, ay, 2, mu, b); px_line(ax + 5, ay, ax, ay + 5, 2, mu, b);
+            if(vw) px_text(ax - 14 - vw, r.y + (ch - th) / 2, e->b, g_fp, 0, on ? t->on_accent : val_rgb(e->col, t), b, vm);
+            if(two && e->sub){
+                int h2 = px_text_h(g_fp - 1, 0), y = r.y + (ch - th - h2 - 3) / 2;
+                px_text(tx, y, e->a, g_fp, 1, fg, b, room);
+                px_text(tx, y + th + 3, e->sub, g_fp - 1, 0, mu, b, room);
+            } else px_text(tx, r.y + (ch - th) / 2, e->a, g_fp, 1, fg, b, room);
+            hit_add(r, 2, e->idx);
             continue;
         }
         /* a card: this row and the ones straight under it */
@@ -1627,6 +1972,7 @@ static void keep_shown(int sect, int focus){
     memcpy(g_shown, g_se, sizeof(se_t) * (size_t)g_nse); g_nshown = g_nse;
     g_sect_px = sect; g_focus_px = focus;
 }
+static void px_again(void){ render_px(g_shown, g_nshown, g_sect_px, g_focus_px, 0); }
 static int px_confirm(const char *q){
     render_px(g_shown, g_nshown, g_sect_px, g_focus_px, 0);
     static const char *const b[] = { "Yes", "No" };
@@ -1689,11 +2035,18 @@ static const char *page_keys(int s){
     case S_WIFI:     return "Up/Down choose  Enter join/switch  D forget  Left back";
     case S_BT:       return "Up/Down choose  Enter pair/connect  D forget  Left back";
     case S_SOUND:    return "Up/Down choose  Left/Right volume  Enter change  ESC back";
-    case S_STARTUP:  return "Up/Down choose  Enter/Left/Right change  ESC back";
+    case S_STARTUP: case S_POWER: case S_SECURITY:
+                     return "Up/Down choose  Enter/Left/Right change  ESC back";
+    case S_RESET:    return "Up/Down choose  Enter do it  ESC back";
     case S_SAVER:    return "Up/Down choose  Enter choose  Left/Right time  ESC back";
     case S_UPDATES:  return "Up/Down choose  Enter do it  ESC back";
     }
     return "Left or ESC back";
+}
+
+/* the pages where Left changes a value; on the others it goes back */
+static int page_uses_left(int s){
+    return s==S_SHELL||s==S_STARTUP||s==S_SAVER||s==S_UPDATES||s==S_SOUND||s==S_POWER||s==S_SECURITY;
 }
 
 static int run_page(int s, int k, int *sel){
@@ -1711,8 +2064,11 @@ static int run_page(int s, int k, int *sel){
     case S_SAVER:    return page_saver(k,sel);
     case S_UPDATES:  return page_updates(k,sel);
     case S_ABOUT:    return page_about(k,sel);
+    case S_POWER:    return page_power(k,sel);
+    case S_SECURITY: return page_security(k,sel);
+    case S_RESET:    return page_reset(k,sel);
     }
-    return 0;
+    return s>=S_N ? page_overview(s-S_N,k,sel) : 0;
 }
 
 static char g_next_sect[16];
@@ -1731,30 +2087,32 @@ static int wait_key_or_job(void){
 }
 
 void settings_open(const char *section){
-    int sect=0, focus=0, sel[S_N];
+    int sect=S_N, focus=0, sel[S_ALL];
     /* v0.9.6.5: the mouse is Settings' however it was opened -- the
        desktop's right-click menu and the Accounts shortcut call this
        inside the desktop's own task, where the mouse layer is off
        because the desktop reads the mouse itself. */
     int um_was=um_mode();
     um_set_mode(UM_ALL);
-    for(int i=0;i<S_N;i++) sel[i]=0;
+    for(int i=0;i<S_ALL;i++) sel[i]=0;
+    g_goto=-1;
     sel[S_APPEAR]=ui_current_theme();
     g_msg[0]=0;
     desktop_pins_reload();
     if(section && section[0]){
-        for(int i=0;i<S_N;i++) if(!strcmp(sect_keys[i],section)){ sect=i; focus=1; }
+        int i=sect_find(section); if(i>=0){ sect=i; focus=1; }
     }
     int key=0;
     /* v0.9.19: in a pixel window, the pixel renderer */
     g_px = pxui_begin();
     if(g_px){ pxui_end(); pxui_take_wheel(1); pxui_watch_jobs(1); }
+    if(!g_px && sect>=S_N){ sect=cat_first[sect-S_N]; focus=0; }       /* the overviews are pictures */
     int q[64], nq=0;
     pxui_in_t in; memset(&in,0,sizeof in);
     for(;;){
         /* v0.9.20: asked for a page while it was already open */
         if(g_px && g_next_sect[0]){
-            for(int i=0;i<S_N;i++) if(!strcmp(sect_keys[i],g_next_sect)){ sect=i; focus=1; key=0; nq=0; g_msg[0]=0; }
+            int i=sect_find(g_next_sect); if(i>=0){ sect=i; focus=1; key=0; nq=0; g_msg[0]=0; }
             g_next_sect[0]=0;
         }
         g_page_live=focus;
@@ -1764,6 +2122,7 @@ void settings_open(const char *section){
                page returns before drawing on a key it does not know, so
                Space on About left the page empty. */
             run_page(sect, focus ? key : 0, &sel[sect]);
+            if(g_goto>=0){ sect=g_goto; g_goto=-1; focus=1; key=0; nq=0; g_msg[0]=0; continue; }
             if(focus && key){ frame(sect,focus,0); run_page(sect,0,&sel[sect]); }
             keep_shown(sect,focus);
             if(!nq) render_px(g_se,g_nse,sect,focus,0);
@@ -1791,7 +2150,7 @@ void settings_open(const char *section){
                         else if(g_hits_s[i].kind==3){ focus=1; if(nq<60) q[nq++]=g_hits_s[i].idx; }
                         else {
                             int j=g_hits_s[i].idx, c=-1, r=0;
-                            for(int k=0;k<g_nshown;k++) if(g_shown[k].kind==SE_ROW){ if(g_shown[k].sel) c=g_shown[k].idx; r++; }
+                            for(int k=0;k<g_nshown;k++) if(g_shown[k].kind==SE_ROW||g_shown[k].kind==SE_CARD){ if(g_shown[k].sel) c=g_shown[k].idx; r++; }
                             if(c<0) c=sel[sect];          /* the chosen row is not in view */
                             int was=focus; focus=1;
                             if(c>=0){ for(int k=c;k<j && nq<60;k++) q[nq++]=KEY_DOWN; for(int k=c;k>j && nq<60;k--) q[nq++]=KEY_UP; }
@@ -1812,6 +2171,7 @@ void settings_open(const char *section){
         frame(sect,focus,page_keys(sect));
         /* Pages take the key and draw; with focus on the sidebar they only draw. */
         run_page(sect, focus ? key : 0, &sel[sect]);
+        if(g_goto>=0){ sect=g_goto; g_goto=-1; focus=1; key=0; g_msg[0]=0; vga_end_frame(); continue; }
         /* redraw once more so a page's state change shows this frame, and
            so a key the page does not know leaves it on the screen */
         if(focus && key){
@@ -1827,12 +2187,12 @@ void settings_open(const char *section){
         if(!focus){
             g_msg[0]=0;
             if(key==27||key=='q'||key=='Q') break;
-            if(key==KEY_UP)   { sect=(sect+S_N-1)%S_N; key=0; }
-            else if(key==KEY_DOWN) { sect=(sect+1)%S_N; key=0; }
+            if(key==KEY_UP)   { sect=sect_step(sect,-1,g_px); key=0; }
+            else if(key==KEY_DOWN) { sect=sect_step(sect,1,g_px); key=0; }
             else if(key=='\n'||key=='\r'||key==KEY_RIGHT){ focus=1; key=0; }
             else key=0;
         } else {
-            if(key==27 || (key==KEY_LEFT && sect!=S_SHELL && sect!=S_STARTUP && sect!=S_SAVER && sect!=S_UPDATES)){
+            if(key==27 || (key==KEY_LEFT && !page_uses_left(sect))){
                 focus=0; key=0; g_msg[0]=0;
             }
         }
@@ -1845,6 +2205,7 @@ void settings_open(const char *section){
 /* v0.9.16: the quick panel's Wi-Fi row opens Settings on its page */
 void settings_next(const char *section){
     int i=0; while(section && section[i] && i<15){ g_next_sect[i]=section[i]; i++; } g_next_sect[i]=0;
+    bg_poke();                              /* it may be open already, and waiting for a key */
 }
 void app_settings_v2(void){
     char s[16]; memcpy(s,g_next_sect,16); g_next_sect[0]=0;

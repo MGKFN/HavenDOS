@@ -9,8 +9,14 @@
    96 KB, and programs written for a PC expect more. The task switch
    saves whatever stack pointer it finds, so nothing else changes.
 
+   IN RING 3 (shell/appgate.inc) an app has memory of its own and cannot
+   reach the kernel; in ring 0 it is one more part of the kernel. The same
+   file runs either way. Which one: use_ring3().
+
    Leaving happens three ways, and all three must give the memory back:
-     - the entry point returns, or the app calls exit(): straight here
+     - the entry point returns, or the app calls exit(): straight here. In
+       ring 3 also when the CPU stopped it, or its X was clicked while it
+       hung
      - it crashes: appguard goes back to app_run_inline(), over our
        heads. The instance stays in the table with a task id that is no
        longer running it; sweep() frees it at the next chance
@@ -19,6 +25,7 @@
 #include "../include/string.h"
 #include "../include/klog.h"
 #include "../include/pxui.h"
+#include "../include/wm.h"
 #include "../include/task.h"
 #include "../include/sound.h"
 #include "../include/clipboard.h"
@@ -28,6 +35,7 @@
 #include "../include/appptr.h"
 #include "../include/gl3d.h"
 #include "../include/filepick.h"
+#include "../include/userland.h"
 #include "../sdk/include/haven_abi.h"
 
 extern void *kmalloc(size_t size);
@@ -47,6 +55,7 @@ extern int   vga_phys_cols(void), vga_phys_rows(void);
 extern void  vga_cell_px(int *w, int *h);
 extern int   chrome_take_close(void) __attribute__((weak));
 extern void  keyboard_inject(int c);
+extern int   keyboard_getchar(void);
 extern int   kbd_raw_start(void);
 extern void  kbd_raw_stop(void);
 extern int   kbd_raw_get(int *code, int *down);
@@ -262,7 +271,18 @@ static void a_free(void *p)
 }
 static uint32_t a_ms(void) { return boot_ms(); }
 extern void kpoll_turn(void);
-static void a_sleep(uint32_t ms) { if (ms) kpoll_sleep_ms(ms); else kpoll_turn(); }
+/* Other tasks draw in the meantime, and where px_...() draws is one setting
+   for all: off while waiting, and on again after. The window's picture may
+   be another one then, so 3D that still waits is drawn first. */
+static void a_sleep(uint32_t ms)
+{
+    inst_t *m = me();
+    int on = px_canvas_active();
+    if (m->open) gl_done(m);
+    if (on) pxui_end();
+    if (ms) kpoll_sleep_ms(ms); else kpoll_turn();
+    if (on && !pxui_begin()) m->open = 0;
+}
 static void a_date(haven_date_t *d)
 {
     uint8_t h, mi, s, day, mon; uint16_t y;
@@ -551,7 +571,31 @@ static const haven_abi_t g_abi = {
     a_preadat, a_is_full,
 };
 
+#include "appgate.inc"
+
 /* ── running one ─────────────────────────────────────────────────── */
+
+/* The apps that were tried in ring 3 and work there. The person can choose
+   for each app (`app ring3 <id> on|off`): a file RING in its folder, which
+   the app itself cannot write. */
+static const char *const ring3_apps[] = { "chess", 0 };
+static void ring_file(char *p, const char *root) { strcpy(p, root); strcat(p, "/RING"); }
+int nativeapp_ring3(const char *id, const char *root)
+{
+    char p[48], b[4] = "";
+    ring_file(p, root);
+    if (vfs_exists(p) && vfs_read(p, b, sizeof b - 1) > 0) return b[0] == '3';
+    for (int i = 0; ring3_apps[i]; i++) if (!strcmp(ring3_apps[i], id)) return 1;
+    return 0;
+}
+/* on: 1, 0, or -1 for what HavenDOS itself chooses */
+int nativeapp_set_ring3(const char *root, int on)
+{
+    char p[48];
+    ring_file(p, root);
+    if (on < 0) return vfs_exists(p) ? vfs_delete(p) : 0;
+    return vfs_write(p, on ? "3" : "0", 1) == 1 ? 0 : -1;
+}
 
 static void release(inst_t *m)
 {
@@ -591,8 +635,39 @@ static int32_t __attribute__((noinline)) on_stack(void *fn, const haven_abi_t *a
     return rc;
 }
 
+/* klog has no number longer than 32 bits */
+static const char *hex(uintptr_t v, char *b)
+{
+    int n = 1;
+    while (n < (int)sizeof v * 2 && v >> (4 * n)) n++;
+    b[0] = '0'; b[1] = 'x'; b[n + 2] = 0;
+    for (int i = n + 1; i > 1; i--, v >>= 4) b[i] = "0123456789abcdef"[v & 15u];
+    return b;
+}
+static void run_ring3(inst_t *m, char *why, int cap)
+{
+    char at[20], ip[20];
+    static uint8_t page[4096];                         /* no other task runs before it is copied */
+    user_app_t a; user_result_t r;
+    memset(&a, 0, sizeof a); memset(page, 0, sizeof page);
+    a.img = &m->img; a.start = page; a.stack = m->stack_pages * 4096u;
+    a.start_bytes = start_page(page, sizeof page, &m->img, &a.entry);
+    a.gate = gate; a.hung = gate_hung;
+    userland_run_app(&a, &r);
+    if (r.how == UR_EXIT) return;
+    if (r.how == UR_STOPPED) { klog(KLOG_WARN, "app %s: did not answer, and was closed", m->id); return; }
+    const char *s = userland_strerror(r.how);
+    if (r.how == UR_FAULT) {
+        klog(KLOG_WARN, "app %s: stopped by the CPU: exception %u", m->id, r.exc);
+        klog(KLOG_WARN, "app %s: at %s, address %s", m->id, hex(r.ip, ip), hex(r.addr, at));
+        s = r.exc == 14 || r.exc == 13 ? "It used memory that is not its own. Nothing else was touched." : "It made a mistake it could not go on from. Nothing else was touched.";
+    } else klog(KLOG_WARN, "app %s: ring 3: %s", m->id, s);
+    strncpy(why, s, (size_t)cap - 1); why[cap - 1] = 0;
+}
+
 /* Runs root/file. opened: the document it was started with, or 0. Returns
-   0, or -1 with why[] set to a sentence for the person. */
+   0, or with why[] set to a sentence for the person: -1, it did not start,
+   or 1, it was stopped. */
 int nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap)
 {
     nativeapp_sweep();
@@ -606,8 +681,8 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     char p[96]; strcpy(p, root); strcat(p, "/"); strcat(p, file);
     uint32_t fp = n > 0 ? ((uint32_t)n + 4096u + 16u) / 4096u : 0;
     uint8_t *f = fp ? (uint8_t *)pmm_alloc_contig(fp) : 0;
-    int rc = APPLOAD_DAMAGED;
-    if (f && vfs_read(p, (char *)f, (uint32_t)n + 1u) == n) rc = appload(f, (uint32_t)n, &m->img);
+    int rc = APPLOAD_DAMAGED, ring3 = userland_ready() && nativeapp_ring3(id, root);
+    if (f && vfs_read(p, (char *)f, (uint32_t)n + 1u) == n) rc = appload_at(f, (uint32_t)n, ring3 ? USER_BASE : 0, &m->img);
     if (f) pmm_free_contig(f, fp);
     if (rc) {
         strncpy(why, n < 0 ? "This app has no version for this HavenDOS." : appload_strerror(rc), (size_t)cap - 1); why[cap - 1] = 0;
@@ -618,8 +693,8 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     if (st < STACK_MIN) st = STACK_MIN;
     if (st > STACK_MAX) st = STACK_MAX;
     m->stack_pages = (st + 4095u) / 4096u;
-    m->stack = pmm_alloc_contig(m->stack_pages);
-    if (!m->stack) { appload_free(&m->img); memset(m, 0, sizeof *m); strncpy(why, appload_strerror(APPLOAD_MEMORY), (size_t)cap); return -1; }
+    if (!ring3) m->stack = pmm_alloc_contig(m->stack_pages);
+    if (!ring3 && !m->stack) { appload_free(&m->img); memset(m, 0, sizeof *m); strncpy(why, appload_strerror(APPLOAD_MEMORY), (size_t)cap); return -1; }
 
     strncpy(m->id, id, sizeof m->id - 1);
     strncpy(m->root, root, sizeof m->root - 1);
@@ -627,10 +702,11 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     m->net = net; m->again = 1; m->in.key = -1;
     m->task = task_id(task_current());
     m->used = 1;
-    klog(KLOG_INFO, "app %s: %s loaded, %u KB, stack %u KB", id, file, m->img.pages * 4u, m->stack_pages * 4u);
+    klog(KLOG_INFO, "app %s: %s loaded, %u KB, stack %u KB, ring %d", id, file, m->img.pages * 4u, m->stack_pages * 4u, ring3 ? 3 : 0);
     pxui_take_wheel(1);
     inst_t *volatile vm = m;             /* read after the longjmp of exit() */
-    if (!__builtin_setjmp(m->jb))
+    if (ring3) run_ring3(m, why, cap);
+    else if (!__builtin_setjmp(m->jb))
         vm->code = on_stack(m->img.entry, &g_abi, (uint8_t *)m->stack + m->stack_pages * 4096u);
     m = vm;
     if (m->open) pxui_end();
@@ -639,5 +715,5 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     klog(KLOG_INFO, "app %s: ended (%d)", m->id, code);
     appptr_shape(APPPTR_ARROW);
     release(m);
-    return 0;
+    return why[0] ? 1 : 0;
 }

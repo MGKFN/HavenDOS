@@ -2,7 +2,25 @@
 
 Released 25 December 2026. **Stable.** Tested in QEMU, not on a real PC.
 
-<!-- faster games and 3D; smoother updates and downloads; Caps Lock, banner, Trash: from their threads -->
+<!-- smoother updates and downloads; Caps Lock, banner, Trash: from their threads -->
+
+## Faster games and 3D
+
+- **All processor cores draw.** Until now HavenDOS used one core for
+  everything. The others now help with 3D and with bringing large pictures to
+  the screen. On the PC HavenDOS is built on, the island of 3D Tour at
+  1920 x 1050 went from 21 to 70 pictures a second with four cores.
+- **No more lost time between pictures.** Up to a hundredth of a second was
+  lost on each one.
+- **Full speed while a game runs.** HavenDOS asks the processor for its
+  highest clock speed then, and goes back to saving energy afterwards.
+- **Benchmark** in four games: 3D Tour (a button), DOOM and Castle 3D (B on
+  the title) and ClassiCube (Esc > Options > Graphics options). The same run
+  every time, then the pictures a second, the slowest 1% and what it was last
+  time. Your ClassiCube world is saved first and comes back.
+- `perf cores` in the Terminal tests the cores and shows how fast each one
+  runs. If a PC does not start with this version, add `nosmp` to the boot
+  line: then only one core works, as before.
 
 ## Settings
 

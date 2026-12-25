@@ -145,8 +145,37 @@ int main(void)
   ends.
 - An app that uses it needs `"min_havendos": "0.9.20.2"`.
 
+- **Every processor core draws**, from HavenDOS 0.9.21.1. Triangles wait until
+  `hv_gl_end()`, so text, buttons and your own pixels come after it, and
+  `glFinish()` before you look at `hv_canvas()` in between. A lot of small
+  draw calls no longer costs more than one large one.
+- For as many pictures as the PC can make, use `hv_poll()` and, once a
+  picture, `hv_sleep(0)`: it does not rest, but gives the other tasks a turn.
+
 [`apps/tour3d`](../apps/tour3d) shows most of it: a landscape, chrome, a
 mirror, and planets with rings.
+
+## A benchmark in your game
+
+```c
+static hv_bench b;
+do {
+    hv_bench_begin(&b);                         /* full screen */
+    hv_bench_part(&b, "Forest");                /* once, or for every scene */
+    for (uint32_t t0 = hv_ms(); hv_ms() - t0 < 10000; ) {
+        if (!hv_poll(&in)) return 0;
+        draw_forest(hv_ms() - t0);              /* the way comes from the time, not from the keys */
+        hv_bench_frame(&b);
+        hv_sleep(0);
+    }
+} while (hv_bench_result(&b, "My Game") == 1);  /* 1: once more */
+```
+
+It shows the pictures a second, the slowest hundredth of them (how much it
+stutters) and the result of last time, which it keeps in `bench.dat` in the
+app's folder. `hv_bench_stop()` is for a person who presses Esc. It works on
+every HavenDOS the app runs on. 3D Tour, DOOM, ClassiCube and Castle 3D have
+one.
 
 ## Documents
 

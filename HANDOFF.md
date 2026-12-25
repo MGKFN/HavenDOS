@@ -7,6 +7,35 @@ chat, with the bundle zip, to pick up where this left off.
 
 It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 
+## v0.9.21.1: every core draws, benchmarks (branch faster-3d, 25 Dec 2026)
+
+- **kernel/smp.c, include/smp.h**: smp_run(fn, arg, n) calls fn(arg, 0..n-1)
+  on all cores and waits. Kernel, drivers and apps stay on the first core;
+  there are still no locks, so fn may only calculate (rules in smp.h). Cores
+  come from ACPI's MADT and start by INIT/SIPI through a borrowed page below
+  1 MB. Pieces are taken one by one, never in fixed shares: the HP's
+  i5-1235U has 2 fast cores with 2 threads each and 8 efficient ones. A core that faults
+  is recovered and the main core does its piece again. `nosmp` on the boot
+  line switches it off; an APIC left in x2APIC mode does too.
+- **kernel/gl.c**: triangles are collected and drawn in bands of 16 rows, one
+  band a piece. haven_gl_t grew by late, finish and show. The result is the
+  same pixel for pixel with 1 and 4 cores (tests/test_gl.c).
+- **drivers/wm_core.inc** wm_many(): a window's rows go to the mirror and the
+  screen on all cores (64-bit: movntdq).
+- **kernel/kpoll.c**: kpoll_sleep_ms() counts microseconds; it rounded up to
+  ticks of 10 ms. kpoll_turn() lets others run without a rest.
+- **kernel/cpuidle.c** cpu_speed_games(): HWP preference 0x20 instead of 0x80
+  while an app draws without a pause, on every core that works.
+- **Benchmark**: sdk/lib/bench.c (hv_bench_*). It needs no new calls, so those
+  apps run on older versions too.
+- Speed: `test_gl --speed 4`, `perf bench`, `perf cores`. QEMU's fps only
+  compare with each other.
+- NOT on a real machine: starting the cores on the HP, MWAIT there, the clock
+  speed request, efficient cores. First thing to ask for: `save perf cores`
+  and the benchmark of 3D Tour.
+- A driver for the graphics chip: see knowledge/claude/havendos-xe-graphics-and-64bit.md
+  in the project files. None is generic; each maker's chips need their own.
+
 ## v0.9.21.1: Caps Lock light, toasts, Trash (25 Dec 2026)
 
 - **Caps Lock**: one state for every keyboard (drivers/keyboard.c). The light

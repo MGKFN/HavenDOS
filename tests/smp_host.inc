@@ -17,7 +17,7 @@ static void *t_thread(void *a)
     for (;;) {
         pthread_mutex_lock(&t_mu);
         while (t_j.job == seen || __atomic_load_n(&t_j.next, __ATOMIC_ACQUIRE) >= t_j.n) { seen = t_j.job; pthread_cond_wait(&t_go, &t_mu); }
-        seen = t_j.job; t_in++;
+        seen = t_j.job; __atomic_fetch_add(&t_in, 1, __ATOMIC_ACQ_REL);
         pthread_mutex_unlock(&t_mu);
         t_work();
         __atomic_fetch_sub(&t_in, 1, __ATOMIC_ACQ_REL);

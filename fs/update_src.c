@@ -357,7 +357,7 @@ static void src_took(uint32_t t0)
 {
     if(bg_fit && bg_fit(&g_src_piece, src_us() - t0) < SRC_PIECE / 4u) g_src_piece = SRC_PIECE / 4u;
 }
-/* v0.9.21.1: where the kernel lies on the disk is looked up once, and then
+/* v0.9.22: where the kernel lies on the disk is looked up once, and then
    it is read from there: no mounting, no lookup and no walk down the FAT
    for each piece -- on a stick those were three times the kernel itself,
    and the pieces could not be small. Nothing is held between two pieces,
@@ -929,7 +929,7 @@ const char *upd_source_label(const upd_source_t *s)
    already uses: reflected 0xEDB88320, which is what python3's
    zlib.crc32 computes, so a manifest can be checked by somebody with no
    HavenDOS source at all. */
-/* v0.9.21.1: the same sum, a byte at a time from a table instead of a bit
+/* v0.9.22: the same sum, a byte at a time from a table instead of a bit
    at a time -- a kernel is 17 MB, and nothing else ran for as long as it
    took -- and with a turn for the others in between. tests/test_update.c
    holds it against gpt_crc32(). */

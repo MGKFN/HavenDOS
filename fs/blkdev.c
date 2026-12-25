@@ -145,7 +145,7 @@ int blk_write(int i, uint64_t lba, const uint8_t *buf){
     return r;
 }
 
-/* ── v0.9.21.1: many sectors at once ──────────────────────────────────
+/* ── v0.9.22: many sectors at once ──────────────────────────────────
    No more than BLK_SPAN in one section, so the music and the network are
    never shut out longer than that takes. */
 #define BLK_SPAN 128u
@@ -315,7 +315,7 @@ static int nvme_wr1(int unit, uint64_t lba, const uint8_t *buf){
    512-byte sector means reading the block first or destroying the other
    seven -- so the refusal is the driver's own answer, not a guess. */
 static int nvme_ro(int unit){ return !nvme_writable(unit); }
-/* v0.9.21.1; weak, like the two pairs below: a test that brings its own
+/* v0.9.22; weak, like the two pairs below: a test that brings its own
    disk brings only what it needs */
 extern int nvme_read_span (int idx, uint64_t lba, uint32_t count, void *buf) __attribute__((weak));
 extern int nvme_write_span(int idx, uint64_t lba, uint32_t count, const void *buf) __attribute__((weak));
@@ -402,7 +402,7 @@ const blk_ops_t blk_usb_ops = {
    index is how the confirmation screen and the cached dry-run plan name
    the disk they are about to write to. tests/test_blkdev.c holds that
    property as a check. */
-/* v0.9.21.1: in a background job (include/bgjob.h) the SATA and IDE
+/* v0.9.22: in a background job (include/bgjob.h) the SATA and IDE
    controllers are not started over: they were at boot, their disks do not
    come and go, and waiting for an IDE port with nothing on it stopped the
    whole desktop for up to a second at the start of every update. */

@@ -51,7 +51,7 @@ int blk_write(int d, uint64_t l, const uint8_t *b){
     return fwrite(b, 1, 512, g_disk) == 512;
 }
 
-/* v0.9.21.1: ... and many sectors at once, on the system image */
+/* v0.9.22: ... and many sectors at once, on the system image */
 static FILE *g_img[2];
 static int g_runs, g_run_max;
 int blk_read_n(int d, uint64_t l, uint32_t n, uint8_t *b){
@@ -531,7 +531,7 @@ int main(void){
         g_in_job = 0;
     }
 
-    head("v0.9.21.1: files in runs of sectors, straight to the disk");
+    head("v0.9.22: files in runs of sectors, straight to the disk");
     {
         static char big[900000], back[1000000];
         static const uint32_t sizes[] = { 1, 511, 512, 513, 4096, 65535, 65536, 65537, 300001, 900000 };

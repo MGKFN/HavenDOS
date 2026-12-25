@@ -123,5 +123,5 @@ int exfat_stat(const char *path, exfat_dirent_t *out);
    not a failure. */
 int exfat_read(const char *path, uint64_t off, void *buf, uint32_t len);
 
-/* v0.9.21.1: fat32_map() (include/fat32.h) for exFAT. */
+/* v0.9.22: fat32_map() (include/fat32.h) for exFAT. */
 int exfat_map(const char *path, blk_run_t *r, int max);

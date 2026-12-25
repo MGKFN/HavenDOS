@@ -3736,7 +3736,7 @@ static int app_calc_px(void){
             memset(&in, 0, sizeof in);
             continue;
         }
-        /* v0.9.21.1: a key pressed goes dark again by itself; that used to
+        /* v0.9.22: a key pressed goes dark again by itself; that used to
            wait for the pointer to move */
         if(pressed_k >= 0 && get_ticks() - pressed_t < 12u) pxui_wait_max(&in, 130);
         else pxui_wait(&in);
@@ -5832,6 +5832,9 @@ void desktop_run(void){
       safeboot_reached();
       const char *sn = safeboot_notice();
       if(sn){ notif_push(sn); toast_warning(sn); safeboot_notice_shown(); } }
+    { extern const char *sysreset_notice(void);
+      const char *rn = sysreset_notice();
+      if(rn){ notif_push(rn); toast_success(rn); } }
     while(1){
         if(needs_draw){
             full_draw(icon_sel,menu_state,top_sel,sub_sel);

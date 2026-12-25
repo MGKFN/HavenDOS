@@ -671,16 +671,17 @@ const cmddoc_t cmddb[] = {
     { "settings", NULL, CDB_SYSTEM,
       "settings [section]",
       "The Settings app",
-      "Every setting in one place, each saved the moment you change it. "
-      "Appearance: theme with a live preview, wallpaper, the desktop info "
-      "strip. Display: console size. Desktop: which apps have icons and "
-      "which are favourites. Shell: prompt and text colour. Accounts: "
-      "passwords, roles, new and deleted accounts, auto-login. Network: "
-      "DHCP, a manual address, DNS. Startup: boot log, screensaver, "
-      "hostname. About.\n\n"
+      "Every setting in one place, each saved the moment you change it, in "
+      "five groups. System: display, sound, power, startup, shell, about. "
+      "Personalization: appearance, desktop, saver. Network and devices: "
+      "wifi, bluetooth, network. Accounts and security: accounts, security "
+      "(the lock when you are away, and who signed in). Updates and reset: "
+      "updates, reset (the settings, or everything but your files, or "
+      "everything).\n\n"
       "Naming a section opens straight on it.",
       "settings\tthe whole app\n"
-      "settings accounts\tstraight to Accounts",
+      "settings accounts\tstraight to Accounts\n"
+      "settings reset\tput HavenDOS back to how it was",
       "theme resolution system" },
 
     { "ver", "version", CDB_SYSTEM,
@@ -1042,14 +1043,16 @@ const cmddoc_t cmddb[] = {
 
     { "app", "bpkg", CDB_DISKS,
       "app [list]\napp search <word>\napp install|remove|open <id>\n"
-      "app update [<id>]\napp add <file.hap>",
+      "app update [<id>]\napp add <file.hap>\napp ring3 [<id> on|off|auto]",
       "The App Library",
       "Alone, it shows the apps you installed; list shows everything in "
       "the App Library, search looks for a word. install downloads an app "
       "and puts it in Start, remove takes it away with the files it saved, "
       "and update brings one app, or all of them, up to date. Every "
       "download is checked against a signed catalogue. add installs a "
-      "package you made with the SDK from a disk, and asks first.",
+      "package you made with the SDK from a disk, and asks first. ring3 "
+      "shows which native apps run with memory of their own, where they "
+      "cannot reach the rest of HavenDOS, and changes it for one app.",
       "app list\twhat there is\n"
       "app install doom\tget DOOM",
       "open" },

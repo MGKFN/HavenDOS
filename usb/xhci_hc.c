@@ -1727,7 +1727,7 @@ static int evt_wait_ep(xhci_t *x, int hcno, int slot, int ri,
 {
     uint32_t spins = timeout_ms * 200u + 1000u;
 
-    /* v0.9.21.1: LOOK FOR A MOMENT BEFORE SLEEPING. The 256 looks below
+    /* v0.9.22: LOOK FOR A MOMENT BEFORE SLEEPING. The 256 looks below
        are over in a few microseconds, so every transfer cost a whole
        millisecond of sleep, and most are done in a tenth of one: three
        milliseconds for each command to a stick, one for each packet to a

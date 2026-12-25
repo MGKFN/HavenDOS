@@ -152,7 +152,7 @@ static void sim_doorbell(uint32_t off, uint32_t val)
         uint8_t *dma   = (uint8_t *)(uintptr_t)(uint32_t)c.prp1;
         static uint8_t bounce[SIM_BLKMAX * 32u];
         uint32_t len = nlb * g_blk_bytes, pages = (len + 4095u) / 4096u;
-        /* v0.9.21.1: more than a page goes by PRP1 and PRP2, and more than
+        /* v0.9.22: more than a page goes by PRP1 and PRP2, and more than
            two by PRP1 and the LIST at PRP2, exactly as the drive reads it.
            The pages may lie anywhere, so they are gathered in `bounce`. */
         #define PRP(k) ((uint8_t *)(uintptr_t)((k) == 0 ? (uint32_t)c.prp1 : pages <= 2 ? (uint32_t)c.prp2 \
@@ -688,7 +688,7 @@ int main(void)
            nvme_read(0, SIM_BLOCKS * 8u, 1, out) == -1, 0);
     }
 
-    head("v0.9.21.1: many blocks in one command");
+    head("v0.9.22: many blocks in one command");
     {
         static uint8_t big[512 * 300], in2[512 * 300];
         const uint32_t sizes[2] = { 512, 4096 };

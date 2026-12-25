@@ -33,7 +33,7 @@ int  pxui_wait(pxui_in_t *in);                    /* waits for a key or a change
 int  pxui_wait_max(pxui_in_t *in, uint32_t ms);   /* v0.9.20.2: ... or until ms have passed (0) */
 
 int  pxui_hit(prect_t r, const pxui_in_t *in);
-/* v0.9.21.1: said once in each frame, after pxui_begin(): nothing in this
+/* v0.9.22: said once in each frame, after pxui_begin(): nothing in this
    window follows the pointer except through pxui_hit() (the controls below
    use it too). Moves that change none of its answers then do not bring
    pxui_wait() back. Not for an app that reads in->mx or in->my to draw. */
@@ -57,6 +57,8 @@ int  pxui_checkbox(prect_t r, const char *label, int *on, const pxui_in_t *in);
    opened (double click, Enter), and the selection follows clicks and the
    arrow keys when `focused` */
 int  pxui_list(prect_t r, const char *const *items, int n, int *sel, int *top, int focused, const pxui_in_t *in);
+/* the same, asking for a line when it draws it: only those that show */
+int  pxui_list_get(prect_t r, const char *(*get)(void *ctx, int k), void *ctx, int n, int *sel, int *top, int focused, const pxui_in_t *in);
 void pxui_scrollbar(prect_t r, int total, int shown, int *top, const pxui_in_t *in);
 /* a one-line field; keys edit it while *focus; 1 on Enter */
 int  pxui_textfield(prect_t r, char *buf, int cap, int *focus, const char *hint, const pxui_in_t *in);

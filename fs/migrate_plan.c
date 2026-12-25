@@ -21,7 +21,9 @@
    when the source asks the filesystem for a name that is not 8.3-legal
    and is not here. */
 const char *const MIG_LONG_NAMES[] = {
-    ".accounts",          /* shell/login.c         -- the users, hashed   */
+    ".accounts",          /* shell/login.c         -- the users           */
+    ".passwd",            /* shell/login.c         -- their passwords, hashed with a salt */
+    ".passwd2",           /* shell/login.c         -- a copy of it        */
     ".theme",             /* shell/ui.c                                    */
     ".shell_history",     /* shell/shell.c                                 */
     ".loginlog",          /* shell/login.c                                 */

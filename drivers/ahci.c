@@ -99,7 +99,7 @@ static cmd_hdr_t  g_clist[AHCI_MAX_DRIVES][32] __attribute__((aligned(1024)));
 static uint8_t    g_fis  [AHCI_MAX_DRIVES][256] __attribute__((aligned(256)));
 static cmd_tbl_t  g_ctbl [AHCI_MAX_DRIVES]     __attribute__((aligned(128)));
 static uint8_t    g_dma  [AHCI_MAX_DRIVES][512] __attribute__((aligned(512)));
-#define SPAN_SECTS 128u                     /* v0.9.21.1: in one command, for all drives */
+#define SPAN_SECTS 128u                     /* v0.9.22: in one command, for all drives */
 static uint8_t    g_span [SPAN_SECTS * 512u] __attribute__((aligned(512)));
 static uint8_t    g_idbuf[AHCI_MAX_DRIVES][512] __attribute__((aligned(512)));
 
@@ -427,7 +427,7 @@ int ahci_write_sector(int idx, uint64_t lba, const uint8_t *buf)
     return run_cmd(idx, ATA_WRITE_DMA, lba, 1, g_dma[idx], 512, 1);
 }
 
-/* v0.9.21.1: many sectors in one command; fs/blkdev.c goes one by one
+/* v0.9.22: many sectors in one command; fs/blkdev.c goes one by one
    when this says no */
 static int span_ok(int idx, uint64_t lba, uint32_t n, const void *buf)
 {

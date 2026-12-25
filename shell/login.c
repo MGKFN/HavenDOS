@@ -24,12 +24,14 @@ extern void notif_push(const char *);   /* v0.9.6 */
 #include "../include/pxstage.h"
 #include "../include/pxgx.h"
 #include "../include/kpoll.h"
+#include "../include/passhash.h"
 
 extern int  keyboard_waitchar(void);
 extern int  keyboard_getchar(void);
 extern void ui_draw_window(int,int,int,int,const char*);
 extern int  vfs_write(const char*, const char*, uint32_t);
 extern int  vfs_read(const char*, char*, uint32_t);
+extern int  vfs_exists(const char*);
 extern void vfs_set_user(const char*, int);
 extern void sleep_ms(uint32_t);
 extern void setup_user_home(const char *username);
@@ -38,7 +40,10 @@ extern void ui_load_theme(void);
 extern void mouse_get(int*,int*,int*);
 extern int  mouse_is_ready(void);
 
-/* ── Password hashing (djb2) ──────────────────────────────────── */
+/* ── Password hashing (djb2) ──────────────────────────────────────
+   How passwords were kept up to 0.9.21. Now .passwd holds them the strong
+   way (shell/passhash.c); this is still how a password from before is
+   recognised, once, and what "no password" looks like in .accounts. */
 static uint32_t pw_hash(const char *s){
     uint32_t h=5381;
     while(*s) h=((h<<5)+h)^(uint8_t)*s++;
@@ -49,9 +54,15 @@ static uint32_t pw_hash(const char *s){
 #define MAX_USERS 16
 typedef struct {
     char     name[16];
-    uint32_t pw_hash;
+    uint32_t pw_hash;           /* djb2, or PW_GONE */
     int      admin;
+    int      strong;            /* salt, rounds and key are the password */
+    uint32_t rounds;
+    uint8_t  salt[PH_SALT], key[PH_KEY];
+    int      bad;               /* wrong passwords since the last right one */
+    uint32_t bad_at;            /* when the last was, boot_ms() */
 } user_t;
+#define PW_GONE 0xFFFFFFFFu     /* in .accounts: look in .passwd */
 
 static user_t users[MAX_USERS]={
     {"admin",  0, 1},
@@ -62,6 +73,57 @@ static int user_count    = 3;
 static int logged_in_idx = 0;
 static int login_done    = 0;
 static int login_inited  = 0;
+static int accounts_unread;      /* v0.9.20.1: the disk did not give the file */
+static char pw_since[24];        /* the version that made .passwd */
+extern uint32_t boot_ms(void);
+
+/* `Go back to the previous version` must not lock anybody out: while the
+   HavenDOS kept beside this one is older than .passwd, .accounts keeps the
+   old number too. After the next update it goes. */
+static int older_kept(void){
+    return vfs_exists("/boot/havendos.bak") && (!pw_since[0] || !strcmp(pw_since, HAVENDOS_VER_NUM));
+}
+static int has_pw(int i){ return users[i].strong || users[i].pw_hash!=pw_hash(""); }
+/* the built-in accounts' passwords, which are in this source file */
+static int published(int i, const char *p){
+    return (!strcmp(users[i].name,"admin") && !strcmp(p,"Admin@123")) ||
+           (!strcmp(users[i].name,"bootos") && !strcmp(p,"BootOS2026"));
+}
+static int pw_ok(int i, const char *p){
+    if(!users[i].strong) return users[i].pw_hash!=PW_GONE && pw_hash(p)==users[i].pw_hash;
+    uint8_t k[PH_KEY];
+    ph_pbkdf2(p,users[i].salt,PH_SALT,users[i].rounds,k);
+    int ok=ph_same(k,users[i].key,PH_KEY);
+    memset(k,0,sizeof k);
+    return ok;
+}
+static void pw_set(int i, const char *p){
+    users[i].bad=0;
+    users[i].strong=0;
+    users[i].pw_hash=pw_hash(p);
+    if(!p[0] || published(i,p)) return;
+    ph_salt(users[i].salt);
+    users[i].rounds=ph_rounds();
+    ph_pbkdf2(p,users[i].salt,PH_SALT,users[i].rounds,users[i].key);
+    users[i].strong=1;
+    if(!older_kept()) users[i].pw_hash=PW_GONE;
+    if(!pw_since[0]) strcpy(pw_since,HAVENDOS_VER_NUM);
+}
+
+/* ── wrong passwords ──────────────────────────────────────────────
+   Three of them restarted the PC, which cost the owner their open work
+   and somebody guessing nothing. Now five are free and every one after
+   that costs a wait. The count is on the disk: turning the PC off and on
+   starts the wait again. */
+#define BAD_FREE 5
+static user_t nobody;            /* wrong names at the Shell prompt count too */
+static int wait_left(const user_t *u){
+    static const uint16_t secs[]={30,60,120,300,900};
+    if(u->bad<BAD_FREE) return 0;
+    int k=u->bad-BAD_FREE; if(k>4) k=4;
+    uint32_t el=(boot_ms()-u->bad_at)/1000u;
+    return el>=secs[k] ? 0 : (int)(secs[k]-el);
+}
 
 /* ── Audit log ────────────────────────────────────────────────── */
 /* v0.9.5: "[kyan] login OK", with no time, in a 512-byte buffer that
@@ -167,6 +229,31 @@ const char *audit_text(void){ audit_load(); return audit_buf; }
 
 static void accounts_load(void);
 static void accounts_save(void);
+static void passwd_save(int copy);
+
+/* Settings > Security: the n-th sign-in from the end. 1 and who, what and
+   when; an account that is not an administrator sees only its own. */
+int audit_recent(int n, char *who, char *what, char *when){
+    audit_load();
+    int e=audit_len, me=!users[logged_in_idx].admin;
+    while(e>0){
+        int b=e-1; while(b>0 && audit_buf[b-1]!='\n') b--;
+        const char *l=audit_buf+b; int len=e-1-b;
+        e=b;
+        if(len<21 || l[4]!='-' || l[13]!=':') continue;
+        int i=18, k=0;
+        while(i<len && !(l[i]==' ' && i+1<len && l[i+1]==' ') && k<15) who[k++]=l[i++];
+        who[k]=0;
+        while(i<len && l[i]==' ') i++;
+        k=0; while(i<len && k<39) what[k++]=l[i++];
+        what[k]=0;
+        memcpy(when,l,16); when[16]=0;
+        if(!strstr(what,"login")) continue;
+        if(me && strcmp(who,users[logged_in_idx].name)) continue;
+        if(n--==0) return 1;
+    }
+    return 0;
+}
 
 void login_init(void){
     if(login_inited) return;
@@ -190,7 +277,8 @@ int         get_user_current(void)   { return logged_in_idx; }
    has read it can type. `users` says so in yellow. */
 int get_user_pwstate(int i){
     if(i<0||i>=user_count) return 0;
-    if(users[i].pw_hash==pw_hash("")) return 0;
+    if(!has_pw(i)) return 0;
+    if(users[i].strong) return 1;
     if(i==0 && users[i].pw_hash==pw_hash("Admin@123"))  return 2;
     if(i==1 && users[i].pw_hash==pw_hash("BootOS2026")) return 2;
     return 1;
@@ -218,10 +306,110 @@ int set_user_admin(const char *name, int admin){
 /* ── Account persistence ──────────────────────────────────────── */
 #define ACCOUNTS_FILE ".accounts"
 
-static int accounts_unread;      /* v0.9.20.1: the disk did not give the file */
+/* .passwd, one line each:
+     since 0.9.22                          the version that made the file
+     pw <rounds> <salt> <key> <tag> <name>
+     bad <n> <name>                        wrong passwords in a row
+   The tag is ph_tag() of the account's number in .accounts. If an older
+   HavenDOS changed the password there, the tag no longer fits and the
+   line is not used. */
+#define PASSWD_FILE ".passwd"
+#define PASSWD_COPY ".passwd2"        /* the same: a power cut while one is written must not lock anybody out */
+static int hex_put(char *o, const uint8_t *d, int n){
+    static const char h[]="0123456789abcdef";
+    for(int i=0;i<n;i++){ o[2*i]=h[d[i]>>4]; o[2*i+1]=h[d[i]&15]; }
+    return 2*n;
+}
+static int hex_get(const char *s, uint8_t *d, int n){
+    for(int i=0;i<2*n;i++){
+        int c=s[i], v = c>='0'&&c<='9'?c-'0': c>='a'&&c<='f'?c-'a'+10:-1;
+        if(v<0) return 0;
+        d[i/2]=(uint8_t)(i&1 ? d[i/2]|v : v<<4);
+    }
+    return s[2*n]==' ';
+}
+static void passwd_save(int copy){
+    if(accounts_unread) return;
+    static char buf[MAX_USERS*180+64];
+    int p=0;
+    buf[0]=0;
+    if(pw_since[0]){ strcat(buf,"since "); strcat(buf,pw_since); strcat(buf,"\n"); }
+    p=(int)strlen(buf);
+    for(int i=0;i<user_count;i++){
+        char n[12];
+        if(users[i].strong){
+            uint32_t t=ph_tag(users[i].salt,users[i].pw_hash);
+            uint8_t tb[4]={(uint8_t)(t>>24),(uint8_t)(t>>16),(uint8_t)(t>>8),(uint8_t)t};
+            strcpy(buf+p,"pw "); utoa(users[i].rounds,n,10); strcat(buf+p,n); strcat(buf+p," "); p+=(int)strlen(buf+p);
+            p+=hex_put(buf+p,users[i].salt,PH_SALT); buf[p++]=' ';
+            p+=hex_put(buf+p,users[i].key,PH_KEY); buf[p++]=' ';
+            p+=hex_put(buf+p,tb,4); buf[p++]=' ';
+            strcpy(buf+p,users[i].name); strcat(buf+p,"\n"); p+=(int)strlen(buf+p);
+        }
+        if(users[i].bad){
+            strcpy(buf+p,"bad "); utoa((uint32_t)users[i].bad,n,10); strcat(buf+p,n); strcat(buf+p," ");
+            strcat(buf+p,users[i].name); strcat(buf+p,"\n"); p+=(int)strlen(buf+p);
+        }
+    }
+    if(p || vfs_exists(PASSWD_FILE)){
+        vfs_write(PASSWD_FILE,buf,(uint32_t)p);
+        if(copy) vfs_write(PASSWD_COPY,buf,(uint32_t)p);
+    }
+    memset(buf,0,sizeof buf);
+}
+static int user_named(const char *nm){
+    for(int i=0;i<user_count;i++) if(!strcmp(users[i].name,nm)) return i;
+    return -1;
+}
+/* copy: only for the accounts the first file had nothing for */
+static void passwd_read(const char *file, int copy){
+    static char buf[MAX_USERS*180+64];
+    extern uint32_t blk_read_fails(void);
+    uint32_t f0=blk_read_fails();
+    int r=vfs_read(file,buf,sizeof buf-1);
+    if(r<=0 && blk_read_fails()!=f0) accounts_unread=1;
+    if(r<=0) return;
+    buf[r]=0;
+    for(char *l=buf;*l;){
+        char *e=l; while(*e && *e!='\n') e++;
+        char *next=*e?e+1:e; *e=0;
+        if(!strncmp(l,"since ",6)){ strncpy(pw_since,l+6,sizeof pw_since-1); pw_since[sizeof pw_since-1]=0; }
+        else if(!strncmp(l,"bad ",4)){
+            char *q=l+4; int n=0; while(*q>='0'&&*q<='9'&&n<10000) n=n*10+(*q++-'0');
+            int i=*q==' '?user_named(q+1):-1;
+            if(i>=0 && !copy) users[i].bad=n;
+        }
+        else if(!strncmp(l,"pw ",3)){
+            char *q=l+3; uint32_t n=0; while(*q>='0'&&*q<='9') n=n*10u+(uint32_t)(*q++-'0');
+            uint8_t s[PH_SALT],k[PH_KEY],t[4];
+            int i=-1;
+            if(*q==' ' && n && n<=10000000u && (int)strlen(q)>1+33+65+9 &&
+               hex_get(q+1,s,PH_SALT) && hex_get(q+34,k,PH_KEY) && hex_get(q+99,t,4)) i=user_named(q+108);
+            uint32_t tag=(uint32_t)t[0]<<24|(uint32_t)t[1]<<16|(uint32_t)t[2]<<8|t[3];
+            if(i>=0 && !users[i].strong && tag==ph_tag(s,users[i].pw_hash)){
+                memcpy(users[i].salt,s,PH_SALT); memcpy(users[i].key,k,PH_KEY);
+                users[i].rounds=n; users[i].strong=1;
+            }
+        }
+        l=next;
+    }
+    memset(buf,0,sizeof buf);
+}
+static void passwd_load(void){
+    int drop=0, lost=0;
+    for(int i=0;i<user_count;i++){ users[i].strong=0; users[i].bad=0; users[i].bad_at=0; }
+    pw_since[0]=0;
+    passwd_read(PASSWD_FILE,0);
+    for(int i=0;i<user_count;i++) lost|=!users[i].strong && users[i].pw_hash==PW_GONE;
+    if(lost) passwd_read(PASSWD_COPY,1);
+    if(!older_kept()) for(int i=0;i<user_count;i++)
+        if(users[i].strong && users[i].pw_hash!=PW_GONE){ users[i].pw_hash=PW_GONE; drop=1; }
+    if(drop) accounts_save();
+}
 
 static void accounts_save(void){
     if(accounts_unread) return;
+    passwd_save(1);
     static char buf[MAX_USERS * 48];
     int p=0;
     for(int i=0;i<user_count;i++){
@@ -278,6 +466,7 @@ static void accounts_load(void){
                     users[found].pw_hash=hv;
                     users[found].admin=adm;
                 } else if(user_count<MAX_USERS){
+                    memset(&users[user_count],0,sizeof users[0]);
                     strncpy(users[user_count].name,nm,15);
                     users[user_count].pw_hash=hv;
                     users[user_count].admin=adm;
@@ -289,6 +478,7 @@ static void accounts_load(void){
         line=(*end)?end+1:end;
         idx++;
     }
+    passwd_load();
 }
 
 int add_user(const char *name, const char *pass, int admin){
@@ -296,8 +486,9 @@ int add_user(const char *name, const char *pass, int admin){
     if(strlen(name)<1||strlen(name)>15) return 0;
     for(int i=0;i<user_count;i++)
         if(strcmp(users[i].name,name)==0) return 0;
+    memset(&users[user_count],0,sizeof users[0]);
     strncpy(users[user_count].name,name,15);
-    users[user_count].pw_hash=pw_hash(pass);
+    pw_set(user_count,pass);
     users[user_count].admin=admin;
     user_count++;
     audit(current_username(),"added user");
@@ -321,22 +512,24 @@ int delete_user(const char *name){
     return -1;
 }
 
-/* Public verify function used by shell lock command */
+/* Is this the account's password? Settings asks before a reset. A wrong
+   one counts as it does on the sign-in screen. */
+static int try_login(const char *name, const char *pass);
 int shell_verify_password(const char *username, const char *pw) {
-    uint32_t hv = pw_hash(pw);
-    for (int i = 0; i < user_count; i++) {
-        if (!strcmp(users[i].name, username))
-            return (users[i].pw_hash == hv) ? 1 : 0;
-    }
-    return 0;
+    return try_login(username, pw) >= 0;
+}
+/* seconds until another password may be tried for it, 0: now */
+int login_wait_left(const char *username){
+    int i=user_named(username);
+    return i<0 ? 0 : wait_left(&users[i]);
 }
 
 int passwd_user(const char *name, const char *oldpass, const char *newpass){
     for(int i=0;i<user_count;i++){
         if(strcmp(users[i].name,name)==0){
             if(!current_user_admin())
-                if(pw_hash(oldpass)!=users[i].pw_hash) return -2;
-            users[i].pw_hash=pw_hash(newpass);
+                if(try_login(name,oldpass)!=i) return -2;
+            pw_set(i,newpass);
             audit(name,"password changed");
             /* v0.9.5: and saved. It never was: `passwd` reported
                "Password changed." and the old password came back at
@@ -636,11 +829,35 @@ static void read_pw(char *buf, int max, int px, int py, int first){
     }
 }
 
+/* The account whose password this is, or -1. It is not even looked at
+   while there is a wait. */
+static void bad_one(user_t *u){ if(u->bad<9999) u->bad++; u->bad_at=boot_ms(); }
 static int try_login(const char *name, const char *pass){
-    for(int i=0;i<user_count;i++)
-        if(strcmp(users[i].name,name)==0&&pw_hash(pass)==users[i].pw_hash)
-            return i;
-    return -1;
+    int i=user_named(name);
+    if(i<0 || wait_left(&users[i])) return -1;
+    if(!pw_ok(i,pass)){
+        bad_one(&users[i]);
+        passwd_save(0);
+        return -1;
+    }
+    int was=users[i].bad, old=!users[i].strong && has_pw(i) && !published(i,pass);
+    users[i].bad=0;
+    if(old){ pw_set(i,pass); accounts_save(); }         /* kept the old way: from now on the new way */
+    else if(was) passwd_save(0);
+    if(was>=3){
+        char m[80], n[12]; utoa((uint32_t)was,n,10);
+        strcpy(m,n); strcat(m," wrong passwords were typed for "); strcat(m,users[i].name);
+        strcat(m,". See Settings > Security");
+        notif_push(m);
+    }
+    return i;
+}
+static void wait_text(char *m, int left){
+    char n[12];
+    strcpy(m,"Too many wrong passwords. Try again in ");
+    utoa((uint32_t)(left/60),n,10); strcat(m,n); strcat(m,":");
+    if(left%60<10) strcat(m,"0");
+    utoa((uint32_t)(left%60),n,10); strcat(m,n);
 }
 
 /* ================================================================
@@ -677,8 +894,8 @@ static int has_own_account(void){
 /* ================================================================
    v0.9.19.5: THE SAME SCREENS IN PIXELS, on the stage
    (include/pxstage.h). The rules are the text screens' rules: who is
-   shown, who needs no password, what is logged, and three wrong
-   passwords restart the machine.
+   shown, who needs no password, what is logged, and the wait after many
+   wrong passwords.
    ================================================================ */
 extern uint32_t boot_ms(void);
 extern int px_account_form(char *name, char *pass, int *admin, int min_pass, int step, int n);
@@ -792,8 +1009,9 @@ static int creator_px(void){
             char nu[16]="",np[16]=""; int adm=1;
             if(user_count>=MAX_USERS || !px_account_form(nu,np,&adm,3,0,0)){ pick=-1; memset(&in,0,sizeof in); in.key=-1; continue; }
             int k=user_count++;
-            strncpy(users[k].name,nu,15); users[k].name[15]=0;
-            users[k].pw_hash=pw_hash(np); users[k].admin=adm;
+            memset(&users[k],0,sizeof users[0]);
+            strncpy(users[k].name,nu,15);
+            pw_set(k,np); users[k].admin=adm;
             memset(np,0,sizeof np);
             accounts_save();
             lg_in(k,"account created + login");
@@ -809,14 +1027,14 @@ static int creator_px(void){
 static int login_px(void){
     if(!stage_open()) return 0;
     pxui_in_t in; memset(&in,0,sizeof in); in.key=-1;
-    int sel=0, tries=0, in_ok=0; char pw[16]="";
-    uint32_t shake=0;
+    int sel=0, in_ok=0; char pw[16]="";
+    uint32_t shake=0, early=0;
     /* the person who was signed in comes first: this is the lock screen too */
     for(int i=0;i<vis_count;i++) if(vis_users[i]==logged_in_idx) sel=i;
     for(;;){
         stage_t s; if(!stage_frame(&s)) break;            /* in_ok stays 0: nobody signed in */
         const pxui_theme_t *t=pxui_theme();
-        int fp=s.fp, ui=vis_users[sel], open=users[ui].pw_hash==pw_hash(""), go=0;
+        int fp=s.fp, ui=vis_users[sel], open=!has_pw(ui), go=0;
         px_clock(&s, s.H/12);
         int cx=s.W/2, r=fp*4, y=s.H/2-fp*2;
         if(r>64) r=64;
@@ -832,6 +1050,12 @@ static int login_px(void){
             px_round(b.x,b.y,b.w,b.h,fh/2, hot?gx_mix(t->accent,0xffffffu,40):t->accent, WM_BG_HERE);
             stage_ctext(cx, y+(fh-px_text_h(fp,1))/2, "Sign in", fp, 1, t->on_accent, hot?gx_mix(t->accent,0xffffffu,40):t->accent, 0);
             if(hot && in.released) go=1;
+        } else if(wait_left(&users[ui])){
+            char m[80]; wait_text(m,wait_left(&users[ui]));
+            int w=px_text_w(m,fp,1)+fp*2;
+            px_round(cx-w/2,y,w,fh,fh/2,0xd70015u,WM_BG_HERE);
+            px_text(cx-w/2+fp,y+(fh-px_text_h(fp,1))/2,m,fp,1,0xffffffu,0xd70015u,0);
+            pw[0]=0; shake=0;
         } else {
             px_glass(f.x-1,f.y-1,f.w+2,f.h+2,fh/2+1,0xffffffu, s.light?200:70);
             px_glass(f.x,f.y,f.w,f.h,fh/2,gl, s.light?230:170);
@@ -850,9 +1074,9 @@ static int login_px(void){
             if(hot && in.released && n) go=1;
         }
         y+=fh+fp;
-        if(tries && shake){
-            char m[64]="Wrong password. "; m[16]=(char)('0'+3-tries); m[17]=0;
-            strcat(m, 3-tries==1?" try left, then the PC restarts":" tries left");
+        if(shake){
+            char m[64]="Wrong password"; int left=BAD_FREE-users[ui].bad;
+            if(left==1) strcpy(m,"Wrong password. One more and you have to wait");
             int w=px_text_w(m,fp,1)+fp*2, h=px_text_h(fp,1)+fp-2;
             px_round(cx-w/2,y,w,h,h/2,0xd70015u,WM_BG_HERE);
             px_text(cx-w/2+fp,y+(h-px_text_h(fp,1))/2,m,fp,1,0xffffffu,0xd70015u,0);
@@ -870,7 +1094,7 @@ static int login_px(void){
                 if(k==sel||hot) px_glass(b.x,b.y,b.w,b.h,12,s.light?0x000000u:0xffffffu,k==sel?50:26);
                 stage_avatar(b.x+tr+5, b.y+b.h/2, tr, users[u].name);
                 px_text(b.x+tr*2+fp+4, b.y+(b.h-px_text_h(fp,0))/2, users[u].name, fp, 0, s.fg, WM_BG_HERE, b.w-tr*2-fp*2);
-                if(hot && in.released && k!=sel){ sel=k; pw[0]=0; shake=0; tries=0; in.released=0; go=-1; }
+                if(hot && in.released && k!=sel){ sel=k; pw[0]=0; shake=0; in.released=0; go=-1; }
             }
         }
         const char *ver="HavenDOS " HAVENDOS_VER;
@@ -880,18 +1104,23 @@ static int login_px(void){
         if(!go){
             /* again when the minute changes */
             uint8_t h0,m0,s0; rtc_get_time(&h0,&m0,&s0);
-            stage_wait(&in,(60-s0)*1000+50);
+            int wl=open?0:wait_left(&users[ui]);
+            stage_wait(&in,wl?250:(60-s0)*1000+50);
             int k=in.key, n=(int)strlen(pw);
-            if(k==KEY_UP && sel>0){ sel--; pw[0]=0; shake=0; tries=0; }
-            else if(k==KEY_DOWN && sel<vis_count-1){ sel++; pw[0]=0; shake=0; tries=0; }
+            if(k==KEY_UP && sel>0){ sel--; pw[0]=0; shake=0; }
+            else if(k==KEY_DOWN && sel<vis_count-1){ sel++; pw[0]=0; shake=0; }
             else if(k==27){ pw[0]=0; shake=0; }
             else if(k=='\b'||k==127){ if(n) pw[n-1]=0; shake=0; }
+            /* a password begun while it still had to wait: the rest of it, typed
+               on without a pause, is not a sixth wrong one */
+            else if(k>0 && (wl || (early && boot_ms()-early<800))){ early=boot_ms()|1u; continue; }
+            else if(wl) continue;
             else if(k>=32&&k<127&&n<14&&!open){ pw[n]=(char)k; pw[n+1]=0; shake=0; }
             else if(k=='\n'||k=='\r') go = open||n;
             if(!go) continue;
         }
         ui=vis_users[sel];
-        if(users[ui].pw_hash==pw_hash("")){
+        if(!has_pw(ui)){
             lg_in(ui,"login OK (no password)");
             welcome_px(users[ui].name,0);
             in_ok=1;
@@ -901,17 +1130,8 @@ static int login_px(void){
         memset(pw,0,sizeof pw);
         if(idx>=0){ lg_in(idx,"login OK"); welcome_px(users[idx].name,0); in_ok=1; break; }
         audit(users[ui].name,"login FAILED");
-        tries++; shake=1;
+        shake=1;
         memset(&in,0,sizeof in); in.key=-1;
-        if(tries>=3){
-            if(stage_frame(&s)){
-                stage_ctext(s.W/2,s.H/2-40,"Too many wrong passwords",32,1,s.fg,WM_BG_HERE,0);
-                stage_ctext(s.W/2,s.H/2+10,"The PC restarts in 3 seconds",18,0,s.mu,WM_BG_HERE,0);
-                stage_show();
-            }
-            sleep_ms(3000);
-            machine_reset();
-        }
     }
     stage_close();
     return in_ok;
@@ -1002,8 +1222,9 @@ static void first_boot_creator(void){
                 int ac=keyboard_waitchar();
                 int is_admin=(ac=='y'||ac=='Y');
 
+                memset(&users[user_count],0,sizeof users[0]);
                 strncpy(users[user_count].name,nu,15);
-                users[user_count].pw_hash=pw_hash(np);
+                pw_set(user_count,np);
                 users[user_count].admin=is_admin;
                 logged_in_idx=user_count;
                 user_count++;
@@ -1130,6 +1351,10 @@ static void login_screen_inner(void);
    sign-in and the first-boot welcome are for the start of the PC: with
    automatic sign-in on, Lock signed the same user straight back in. */
 static int signed_once = 0;
+static int g_up;                 /* this screen is on now */
+/* nobody can be locked out of a screen that is locked already, or before
+   anybody signed in: shell/powermgr.c asks before it locks */
+int login_is_up(void){ return g_up || !signed_once; }
 void login_screen(void){
     um_set_mode(0);   /* v0.9.6.3: the login screen reads the mouse itself */
     char before[32];
@@ -1146,7 +1371,9 @@ void login_screen(void){
     vga_viewport_clear();
 
     task_pin_front();
+    g_up++;
     login_screen_inner();
+    g_up--;
     signed_once = 1;
     task_unpin_front();
 
@@ -1179,8 +1406,8 @@ void login_screen(void){
    system asks for a password. It opened as administrator for anybody.
    Typed at a prompt, because that entry is the way in when the pixels do
    not work. The sign-in screen's rules hold here too: a hidden account
-   cannot sign in, one without a password is not asked for one, and three
-   wrong passwords restart the machine. Automatic sign-in does not count.
+   cannot sign in, one without a password is not asked for one, and many
+   wrong passwords mean a wait. Automatic sign-in does not count.
 
    Returns 1 when somebody signed in, and 0 when nobody has made an
    account yet, so there is no password to ask for. */
@@ -1244,7 +1471,7 @@ int login_shell(void){
     }
     if(def < 0) def = vis_users[0];
 
-    for(int tries = 0; ; ){
+    for(;;){
         char name[16], pass[16];
         vga_set_color(VGA_LIGHT_GREY, VGA_BLACK);
         vga_puts("User name ["); vga_puts(users[def].name); vga_puts("]: ");
@@ -1255,7 +1482,7 @@ int login_shell(void){
         int who = -1;
         for(int i = 0; i < vis_count; i++)
             if(!strcmp(users[vis_users[i]].name, name)) who = vis_users[i];
-        int ok = who >= 0 && users[who].pw_hash == pw_hash("");
+        int ok = who >= 0 && !has_pw(who);
         if(!ok){
             /* asked for a name that is not there too: saying so would
                tell a stranger which names are */
@@ -1263,7 +1490,8 @@ int login_shell(void){
             vga_puts("Password: ");
             vga_set_color(VGA_WHITE, VGA_BLACK);
             shell_field(pass, sizeof pass, 1);
-            ok = who >= 0 && try_login(name, pass) == who;
+            if(who >= 0) ok = try_login(name, pass) == who;
+            else bad_one(&nobody);
             memset(pass, 0, sizeof pass);
         }
         if(ok){
@@ -1277,12 +1505,12 @@ int login_shell(void){
         }
         audit(who >= 0 ? users[who].name : "unknown", "login FAILED");
         vga_set_color(VGA_LIGHT_RED, VGA_BLACK);
-        if(++tries >= 3){
-            vga_puts("Too many wrong passwords. Restarting...\n");
-            sleep_ms(3000);
-            machine_reset();
-        }
         vga_puts("That name or password isn't right. Try again.\n\n");
+        for(int left, was = -1; (left = wait_left(who >= 0 ? &users[who] : &nobody)) > 0; ){
+            if(left != was){ char m[80]; wait_text(m, left); vga_putchar('\r'); vga_puts(m); vga_puts(" "); vga_flush(); was = left; }
+            kpoll_sleep_ms(100);
+            if(wait_left(who >= 0 ? &users[who] : &nobody) <= 0) vga_puts("\n\n");
+        }
     }
 }
 
@@ -1402,7 +1630,7 @@ static void login_screen_inner(void){
                         draw_theme_bg(); draw_clock();
                         draw_tiles(user_sel,-1);
                         int ui=vis_users[user_sel];
-                        if(users[ui].pw_hash==pw_hash("")){ goto do_guest_login; }
+                        if(!has_pw(ui)){ goto do_guest_login; }
                         pw_mode=1;
                         draw_pw_panel(ui,0);
                         break;
@@ -1424,7 +1652,7 @@ static void login_screen_inner(void){
                 draw_theme_bg(); draw_clock(); draw_tiles(user_sel,-1);
             } else if(c=='\n'||c=='\r'){
                 int ui=vis_users[user_sel];
-                if(users[ui].pw_hash==pw_hash("")){
+                if(!has_pw(ui)){
                     do_guest_login:;
                     int gi=vis_users[user_sel];
                     logged_in_idx=gi;
@@ -1465,14 +1693,19 @@ static void login_screen_inner(void){
 
             audit(users[ui].name,"login FAILED");
             attempts++;
-            if(attempts>=3){
-                int W=vga_cols(), my=vga_rows()/2;
-                for(int x=0;x<W;x++)
-                    vga_putchar_at(' ',x,my,VGA_WHITE,VGA_RED);
-                vga_puts_at("  Too many failed attempts. Rebooting in 3s...  ",
-                            (W-48)/2,my,VGA_WHITE,VGA_RED);
-                sleep_ms(3000);
-                machine_reset();
+            for(int left, was=-1; (left=wait_left(&users[ui]))>0; ){
+                if(left!=was){
+                    char m[80]; int W=vga_cols(), my=vga_rows()/2+5;
+                    wait_text(m,left); was=left;
+                    for(int x=0;x<W;x++) vga_putchar_at(' ',x,my,VGA_WHITE,VGA_RED);
+                    vga_puts_at(m,(W-(int)strlen(m))/2,my,VGA_WHITE,VGA_RED);
+                    vga_flush();
+                }
+                kpoll_sleep_ms(100);
+                if(wait_left(&users[ui])<=0){
+                    while(keyboard_getchar()!=-1){ }
+                    draw_theme_bg(); draw_clock(); draw_tiles(user_sel,-1);
+                }
             }
             draw_pw_panel(ui,attempts);
         }

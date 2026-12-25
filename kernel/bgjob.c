@@ -67,7 +67,7 @@ int bg_sleep(uint32_t ms)
     return 1;
 }
 
-/* v0.9.21.1: a job's turn is half as long while the pointer moves: that is
+/* v0.9.22: a job's turn is half as long while the pointer moves: that is
    when a hand feels it. */
 extern void mouse_now_px(int *x, int *y) __attribute__((weak));
 static uint32_t turn_us(void)
@@ -232,6 +232,7 @@ int         bg_pct(int k)    { return g_j[k].busy ? g_j[k].pct : -1; }
 int         bg_result(int k) { return g_j[k].result; }
 uint32_t    bg_runs(int k)   { return g_j[k].runs; }
 uint32_t    bg_seq(void)     { return g_chg; }
+void        bg_poke(void)    { g_chg++; }
 int bg_any(void) { int n = 0; for (int k = 0; k < BG_KINDS; k++) n += g_j[k].busy != 0; return n; }
 
 int bg_next_line(int k, uint32_t *at, char *out, int cap)

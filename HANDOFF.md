@@ -7,6 +7,63 @@ chat, with the bundle zip, to pick up where this left off.
 
 It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 
+## For 0.9.22: a round for the built-in games (25 Dec 2026)
+
+- docs/APP-ROUNDS.md: every app gets its turn, a round with each version.
+- shell/gamekit.c: what the games keep, HOME/<name>/GAMES.TXT, at most 64
+  names of 11 letters. Read once per user, written by gk_save() at the end
+  of a game and on leaving, never during one.
+- shell/pxgames.c: 2048 (slide, undo, the game goes on after a restart),
+  Tetris (hold, three to come, cleared rows light up), Snake (speeds, walls or
+  none, golden apples), Breakout (six walls, power-ups, up to three balls),
+  Pong (levels, two players), Tic-Tac-Toe (two players), Memory (three
+  sizes). shell/pxmore.c: Minefield keeps its best times and a number with
+  its flags opens the rest.
+- held_read() there reads which keys are DOWN (kbd_raw_get), so two people
+  can hold a key each. A keyboard that only sends characters still works.
+- Tests: tests/test_gamekit.c, tests/test_pxgames.c (bots, with the
+  sanitizers), harness/games_rounds.py on 32 and 64-bit. By hand in QEMU: a
+  2048 game is still there after a restart from an installed disk.
+## After v0.9.21: Settings in categories, Reset, Security (branch settings-reset-security)
+
+- **Settings** (shell/settings.c): five categories, `cat_first[]`; the pages in
+  the S_ enum are in the order of the list, a category's together. In pixels a
+  category has an overview of cards (S_N + its number, `card()`); in cells the
+  categories are headings. A new page needs: S_, sect_names, sect_keys,
+  sect_icon, sect_sub, run_page, and a line in g_setq (shell/startmenu.c).
+  settings_next() wakes a Settings that is open already (bg_poke).
+- **Reset** (shell/sysreset.c): Settings writes /boot/reset.inf and restarts;
+  sysreset_boot() does it in kernel/main.c, after the disk is mounted and
+  before a setting is read. The note goes last, so a power cut goes on where
+  it was. NEW STATE FILES in the root must be added to f_settings or f_memory
+  there, or a reset leaves them. /BOOT, /EFI, /FIRMWARE, firmware packages,
+  USB and CD are never touched. tests/test_sysreset.c.
+- **Passwords** (shell/login.c, shell/passhash.c): .passwd, PBKDF2-HMAC-SHA256
+  with a salt, about 0.2 s; .passwd2 is its copy. An old password (djb2 in
+  .accounts) is moved over at the first sign-in. While /boot/havendos.bak is
+  the version from before, .accounts keeps the old number too, so "Go back to
+  the previous version" locks nobody out; the next update drops it.
+  After five wrong ones a wait of 30 s to 15 min instead of a restart.
+- **Lock when away** (shell/powermgr.c autolock_service, from the idle hook):
+  not in full screen. user_idle_ticks() is the keyboard and mouse; the
+  screensaver uses it too, it used to start when a window was closed after a
+  long time.
+- Tested in QEMU, 32 and 64-bit, on an installed FAT32 disk. NOT on the HP.
+## Next version: App Library apps in ring 3 (branch ring3-apps, 25 Dec 2026)
+
+- NOT on main. A native app's .hx runs in ring 3 as it is: docs/RING3.md,
+  "App Library apps". shell/appgate.inc is the kernel's side of the table,
+  kernel/userland.c has the canvas (user_canvas/user_unshare) and the limits,
+  drivers/wm_core.inc frees window pixels only through px_free().
+- **A new entry in haven_abi.h needs a case in gate()**, or it answers -1 in
+  ring 3. tests/ring3app is the app that uses every entry once: add it there.
+- Only Chess does by default (ring3_apps[] in shell/nativeapp.c); `app ring3
+  <id> on` for another. Checked in QEMU, 32 and 64-bit: Chess, DOOM, Pinball,
+  Castle 3D, GB Player, Writer, Sheets, Slides, Video Player.
+- NOT done: 3D (3D Tour, ClassiCube), Python apps, built-in apps, any
+  measurement on a real PC.
+- Tests: harness/ring3apps_0922.py, test_vmm, test_apploader.
+
 ## v0.9.21, Haven Office and apps (Beta 24 Dec, Stable 25 Dec 2026)
 
 - **Slides** (apps/slides, native): deck.c the model, pptin.c/pptout.c the

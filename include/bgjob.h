@@ -63,6 +63,7 @@ int         bg_pct(int kind);          /* 0..100, or -1                    */
 int         bg_result(int kind);       /* of the last one that ended       */
 uint32_t    bg_runs(int kind);         /* how many have ended              */
 uint32_t    bg_seq(void);              /* goes up with every change        */
+void        bg_poke(void);             /* pages draw again: something else they show changed */
 
 /* From inside a job (they do nothing anywhere else). */
 int  bg_in_job(void);
@@ -74,7 +75,7 @@ void bg_progress(int pct);
    answer in ten minutes is a no. */
 int  bg_ask(const char *question);
 void bg_breathe(void);                 /* a turn for the others, if it is time */
-uint32_t bg_fit(uint32_t *piece, uint32_t took_us);     /* v0.9.21.1: how much to do before the next one */
+uint32_t bg_fit(uint32_t *piece, uint32_t took_us);     /* v0.9.22: how much to do before the next one */
 void bg_critical(int on);
 
 const char *bg_question(int kind);     /* 0: it asks nothing */

@@ -668,7 +668,7 @@ int main(void)
            strstr(ahci_debug(), "No AHCI disk found") != 0, 0);
     }
 
-    head("v0.9.21.1: many sectors in one command");
+    head("v0.9.22: many sectors in one command");
     {
         const int p[SIM_PORTS] = {1, 0, 0, 0, 0, 0};
         static uint8_t big[512 * 130], in2[512 * 130];

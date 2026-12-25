@@ -8,9 +8,11 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page is always the newest Stable release. From 0.9.21 on there can be Betas beside it; only systems set to Beta get those.
 
-## Current version: 0.9.21 "Dionysus"
+## Current version: 0.9.21.1 "Dionysus"
 
-Haven Office is complete: **Slides** makes presentations and opens PowerPoint files, beside Writer and Sheets. New too: a Video Player, Weather, the webcam in the Camera app, alarms that ring, zip files, picture editing and Terminal tabs. See [the changelog](changelogs/CHANGELOG-v0.9.21.md).
+A small feature update to 0.9.21. The desktop stays smooth while HavenDOS updates or an app downloads. Settings has five clear categories, a **Reset** with three choices, and a Security page. Eight built-in games got new things to play with and remember your best scores. Trash is a folder in File Manager, Caps Lock's light works, and Chess runs in ring 3, walled off from the system by the processor. See [the changelog](changelogs/CHANGELOG-v0.9.21.1.md).
+
+In 0.9.21 Haven Office became complete: **Slides** makes presentations and opens PowerPoint files, beside Writer and Sheets. New too: a Video Player, Weather, the webcam in the Camera app, alarms that ring, zip files, picture editing and Terminal tabs. See [its changelog](changelogs/CHANGELOG-v0.9.21.md).
 
 In 0.9.20.4 ClassiCube came to the App Library: a world of blocks to dig and build in, on HavenDOS's own 3D, which got faster. Bluetooth headphones and speakers play HavenDOS's sound, nearly every wired network card has a driver, and Discord does much more. See [its changelog](changelogs/CHANGELOG-v0.9.20.4.md).
 
@@ -27,6 +29,7 @@ The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitair
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
 
+- **0.9.21.1.** A small feature update: no lag during updates and downloads, Settings with Reset and Security, games that remember, Caps Lock's light, Trash as a folder, Chess in ring 3. [Changelog](changelogs/CHANGELOG-v0.9.21.1.md).
 - **0.9.21.** Slides, Video Player, Weather, Camera, alarms, zip files, picture editing, Terminal tabs. [Changelog](changelogs/CHANGELOG-v0.9.21.md).
 - **0.9.20.4.** ClassiCube, faster 3D, Bluetooth headphones, more wired network cards, more of Discord, Betas beside Stable. [Changelog](changelogs/CHANGELOG-v0.9.20.4.md).
 - **0.9.20.3.** Programs in ring 3 (with thanks to JSplashh), UEFI on an empty disk, clicks that got lost, room in a live session. [Changelog](changelogs/CHANGELOG-v0.9.20.3.md).
@@ -232,7 +235,7 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 | 0.9.18 | released 15 Dec, now 0.9.18.11 | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
 | 0.9.19 | released 21 Dec | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
 | 0.9.20 | released 23 Dec | **SDK, Store, games and a cleaner desktop.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball; a shorter Start menu, a new taskbar and icons; 64-bit on Stable |
-| 0.9.21 | released 25 Dec | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
+| 0.9.21 | released 25 Dec, now 0.9.21.1 | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
 | 0.9.22 | 15–27 Feb | **Online and everywhere.** Five languages and keyboards, C on HavenDOS, Mail, a lite browser, Files and Settings finished. Feature freeze |
 | RC1–RC3 | 28 Feb – 10 Mar | Bug fixing only, with a week of daily use on the HP |
 | **1.0** | **13 Mar 2027** | **HavenDOS 1, 27H1 "Brandaris"**, Stable |

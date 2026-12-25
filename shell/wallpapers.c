@@ -233,6 +233,7 @@ void app_wallpapers(void)
         if (!g_thumb[i] && (g_thumb[i] = (uint32_t *)kmalloc(TW * TH * 4))) draw(i, g_thumb[i], TW, TH);
     for (;;) {
         if (!pxui_begin()) break;
+        pxui_hover_hits();
         const pxui_theme_t *t = pxui_theme();
         int W = pxui_w(), H = pxui_h(), lh = pxui_line_h(), pad = 16;
         px_fill(0, 0, W, H, t->bg);

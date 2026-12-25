@@ -2,7 +2,22 @@
 
 Released 25 December 2026. **Stable.** Tested in QEMU, not on a real PC.
 
-<!-- smoother updates and downloads; Caps Lock, banner, Trash: from their threads -->
+A small feature update to 0.9.21, made of what came up while using it.
+
+## Updates and downloads
+
+- **The desktop stays smooth while HavenDOS updates or an app downloads.**
+  The pointer, the keys and your windows no longer stop for a moment each
+  time a file is read or written.
+- Updating from a USB stick is much faster, though a very slow stick can
+  still be felt a little. The search for disks at the start of an update no
+  longer stops everything.
+- Windows draw themselves again only when the pointer reaches something that
+  changes, such as a button. That makes them quicker all the time, not only
+  during a download.
+- A Calculator key you press on the keyboard goes dark again by itself.
+- For testers: `perf lag` in the Terminal shows how long the desktop kept you
+  waiting while something ran in the background.
 
 ## Faster games and 3D
 
@@ -21,6 +36,20 @@ Released 25 December 2026. **Stable.** Tested in QEMU, not on a real PC.
 - `perf cores` in the Terminal tests the cores and shows how fast each one
   runs. If a PC does not start with this version, add `nosmp` to the boot
   line: then only one core works, as before.
+
+## Repairs
+
+- A game that starts while another one is still open no longer gets the keys
+  you typed in between.
+- **Caps Lock's light works**, on built-in, USB and Bluetooth keyboards. On a
+  USB keyboard Caps Lock itself did nothing before; it does now.
+- **The full screen message goes away** after a few seconds, in games too.
+- The Terminal no longer turns black after F11.
+- **Trash is a folder in File Manager**, with Put back and Empty Trash. The
+  Trash shortcuts open it.
+- A minimised app comes back when you open it from the desktop or Start.
+- The snap choices no longer open by themselves under a pointer that rests on
+  the maximise button.
 
 ## Settings
 

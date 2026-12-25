@@ -302,7 +302,9 @@ int exfat_vol_mount_ro(const fat32_vol_t *v){
 
 int fat32_vol_mount_ro(const fat32_vol_t *v){
     if(!v) return 0;
-    return fat32_mount_dev(vol_read, 0, (void*)(long)v->disk, v->lba);
+    if(!fat32_mount_dev(vol_read, 0, (void*)(long)v->disk, v->lba)) return 0;
+    fat32_on_disk(v->disk);
+    return 1;
 }
 
 void fat32_vol_release(void){

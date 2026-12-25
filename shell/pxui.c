@@ -102,6 +102,7 @@ static void put(int x, int y, int w, int h){ int a = px_canvas_active(); px_canv
    a pill over the window, for each task its own, laid over the picture only
    while that is copied to the screen: the app's canvas stays as it drew it. */
 static int slot_here(void);
+static void hov_end(void);
 extern void *kmalloc(uint32_t);
 extern void kfree(void *);
 #define TOAST_TICKS 300u
@@ -117,6 +118,7 @@ static prect_t toast_box(int me)
 static void present(prect_t r)
 {
     int me = slot_here();
+    hov_end();
     /* v0.9.21.1: its time is up, and whoever draws all the time must not go
        on drawing it. All of it: r may be only a part of the pill. */
     if (g_toast[me].on && (int32_t)(get_ticks() - g_toast[me].until) >= 0) {
@@ -263,10 +265,48 @@ void pxui_watch_jobs(int on) { int s = slot_here(); g_watch[s].on = (uint8_t)(on
 static int job_news(void)
 {
     int s = slot_here();
-    if (!g_watch[s].on || !bg_seq || g_watch[s].seq == bg_seq() || get_ticks() - g_watch[s].at < 10u) return 0;
+    if (!g_watch[s].on || !bg_seq || g_watch[s].seq == bg_seq() || get_ticks() - g_watch[s].at < 25u) return 0;
     g_watch[s].seq = bg_seq(); g_watch[s].at = get_ticks();
     return 1;
 }
+/* ── v0.9.21.1: what the pointer changes ──────────────────────────────
+   Every move of the pointer used to draw the whole window again, and most
+   moves change nothing in it. An app whose looks follow the pointer only
+   through pxui_hit() says so in each frame (pxui_hover_hits()); the
+   answers pxui_hit() gave in that frame are kept, and pxui_wait() comes
+   back for a move only when one of them would be another now. A frame ends
+   with pxui_present(); one that asked more than HOV_MAX times is drawn
+   again at every move, as before. */
+#define HOV_MAX 96
+static struct { prect_t r[HOV_MAX]; uint8_t was[HOV_MAX], only, done; int n; } g_hov[8];
+static int hov_slot(void)
+{
+    int me = slot_here();
+    if (g_hov[me].done) { g_hov[me].done = 0; g_hov[me].only = 0; g_hov[me].n = 0; }
+    return me;
+}
+static void hov_end(void) { g_hov[slot_here()].done = 1; }
+void pxui_hover_hits(void) { g_hov[hov_slot()].only = 1; }
+static int over(prect_t r, const pxui_in_t *in)
+{
+    return in && in->in && in->mx >= r.x && in->my >= r.y && in->mx < r.x + r.w && in->my < r.y + r.h;
+}
+int pxui_hit(prect_t r, const pxui_in_t *in)
+{
+    int me = hov_slot(), h = over(r, in);
+    if (g_hov[me].n < HOV_MAX) { g_hov[me].r[g_hov[me].n] = r; g_hov[me].was[g_hov[me].n] = (uint8_t)h; }
+    if (g_hov[me].n <= HOV_MAX) g_hov[me].n++;
+    return h;
+}
+/* 1: the window would look different with the pointer where it is now */
+static int hover_news(int me, const pxui_in_t *in)
+{
+    if (!g_hov[me].only || g_hov[me].n > HOV_MAX)
+        return in->in && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my);
+    for (int i = 0; i < g_hov[me].n; i++) if (over(g_hov[me].r[i], in) != g_hov[me].was[i]) return 1;
+    return 0;
+}
+int pxui_hover_news(const pxui_in_t *in) { return hover_news(slot_here(), in); }
 /* until: in ticks, with `out`, which says whether the time was up */
 static int wait_core(pxui_in_t *in, uint32_t until, int *out)
 {
@@ -291,7 +331,7 @@ static int wait_core(pxui_in_t *in, uint32_t until, int *out)
         if (g_wake >= 0 && task_current && g_wake == task_current()) { g_wake = -1; break; }
         if (job_news()) { in->bg = 1; break; }
         if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my))) break;
-        if (in->in && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my)) break;     /* hover */
+        if (hover_news(me, in)) break;
         if (out && (int32_t)(get_ticks() - until) >= 0) { *out = 1; break; }
         kpoll_sleep_ms(8);
     }
@@ -309,10 +349,6 @@ int pxui_wait_max(pxui_in_t *in, uint32_t ms)
     int out = 0;
     wait_core(in, get_ticks() + ms / 10u, &out);
     return !out;
-}
-int pxui_hit(prect_t r, const pxui_in_t *in)
-{
-    return in && in->in && in->mx >= r.x && in->my >= r.y && in->mx < r.x + r.w && in->my < r.y + r.h;
 }
 
 /* ── drawing ── */

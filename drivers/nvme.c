@@ -66,6 +66,11 @@ static uint8_t  admin_cq[NVME_MAX_DEVS][QD*CQE_BYTES] __attribute__((aligned(409
 static uint8_t  io_sq   [NVME_MAX_DEVS][QD*SQE_BYTES] __attribute__((aligned(4096)));
 static uint8_t  io_cq   [NVME_MAX_DEVS][QD*CQE_BYTES] __attribute__((aligned(4096)));
 static uint8_t  dma_buf [NVME_MAX_DEVS][4096]         __attribute__((aligned(4096)));
+/* v0.9.21.1: for many blocks in one command (nvme_read_span). One for all
+   controllers: a command is waited for before the next one is built. */
+#define SPAN_BYTES 65536u
+static uint8_t  span_buf[SPAN_BYTES]                  __attribute__((aligned(4096)));
+static uint64_t span_prp[SPAN_BYTES / 4096u]          __attribute__((aligned(4096)));
 
 typedef struct {
     uint32_t  base;             /* BAR0, as a usable (possibly mapped) address */
@@ -80,6 +85,7 @@ typedef struct {
     char      model[41];
     int       ok;
     int       ro;               /* the namespace says it is write protected */
+    uint32_t  max_bytes;        /* v0.9.21.1: the most one command may carry */
 } nvme_dev_t;
 
 static nvme_dev_t g_dev[NVME_MAX_DEVS];
@@ -297,6 +303,10 @@ static int nvme_bring_up(const pci_dev_t *p, int slot)
     }
     for(int i = 0; i < 40; i++) d->model[i] = (char)dma_buf[slot][24+i];
     d->model[40] = 0;
+    /* MDTS: the most one command may carry, as a power of two pages; 0 is
+       "no limit". */
+    { uint8_t m = dma_buf[slot][77];
+      d->max_bytes = m && m < 4u ? 4096u << m : SPAN_BYTES; }
     for(int i = 39; i >= 0 && (d->model[i]==' '||!d->model[i]); i--) d->model[i]=0;
 
     /* Namespace 1.  A drive with none is a drive with nothing to read. */
@@ -505,3 +515,50 @@ int nvme_write(int idx, uint64_t lba, uint32_t count, const void *buf)
     }
     return 0;
 }
+
+/* ── v0.9.21.1: many blocks in one command ────────────────────────────
+   Whole blocks only: a span that starts or ends inside one is refused
+   (-1), and fs/blkdev.c takes nvme_read()/nvme_write() for it, which know
+   how to change part of a block.
+
+   The data goes through span_buf, so the pages a command names are ours
+   and in a row. PRP1 is the first page; PRP2 is the second one, or, with
+   more than two, a list of all the others. */
+static int span_cmd(int idx, uint8_t op, uint64_t lba, uint32_t count, uint8_t *in, const uint8_t *out)
+{
+    if(idx < 0 || idx >= g_count || !count || (!in && !out)) return -1;
+    nvme_dev_t *d = &g_dev[idx];
+    if(!d->ok || (out && d->ro)) return -1;
+    uint32_t per = d->lba_bytes / 512u, per_shift = 0;
+    if(!per) return -1;
+    while((1u << per_shift) < per) per_shift++;
+    if(((uint32_t)lba | count) & (per - 1u)) return -1;
+    uint64_t block = lba;
+    for(uint32_t k = 0; k < per_shift; k++) block >>= 1;
+    uint32_t most = d->max_bytes / d->lba_bytes, left = count >> per_shift;
+    if(!most || block >= d->nsze || left > d->nsze - block) return -1;
+
+    while(left){
+        uint32_t n = left > most ? most : left, bytes = n * d->lba_bytes;
+        nvme_sqe_t c; memset(&c, 0, sizeof c);
+        c.cdw0  = op;
+        c.nsid  = d->nsid;
+        c.prp1  = (uint64_t)(uint32_t)(uintptr_t)span_buf;
+        if(bytes > 8192u){
+            for(uint32_t p = 1; p * 4096u < bytes; p++)
+                span_prp[p - 1] = (uint64_t)(uint32_t)(uintptr_t)(span_buf + p * 4096u);
+            c.prp2 = (uint64_t)(uint32_t)(uintptr_t)span_prp;
+        } else if(bytes > 4096u)
+            c.prp2 = (uint64_t)(uint32_t)(uintptr_t)(span_buf + 4096u);
+        c.cdw10 = (uint32_t)block;
+        c.cdw11 = (uint32_t)(block >> 32);
+        c.cdw12 = n - 1u;                       /* NLB is zero-based */
+        if(out){ memcpy(span_buf, out, bytes); out += bytes; }
+        if(submit_wait(d, 1, &c, 0) != 0) return -1;
+        if(in){ memcpy(in, span_buf, bytes); in += bytes; }
+        block += n; left -= n;
+    }
+    return 0;
+}
+int nvme_read_span (int idx, uint64_t lba, uint32_t count, void *buf)       { return span_cmd(idx, 0x02u, lba, count, (uint8_t *)buf, 0); }
+int nvme_write_span(int idx, uint64_t lba, uint32_t count, const void *buf) { return span_cmd(idx, 0x01u, lba, count, 0, (const uint8_t *)buf); }

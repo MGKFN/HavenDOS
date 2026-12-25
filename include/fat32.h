@@ -1,5 +1,6 @@
 #pragma once
 #include "types.h"
+#include "blkdev.h"
 
 /* FAT32 for HavenDOS.
  *
@@ -89,6 +90,18 @@ typedef int (*fat32_write_fn)(void *ctx, uint64_t lba, const uint8_t *buf);
  * refuses rather than half-succeeding.  Returns 1 on success. */
 int  fat32_mount_dev(fat32_read_fn rd, fat32_write_fn wr, void *ctx,
                      uint64_t part_lba);
+
+/* v0.9.21.1: right after a mount: the volume lies on this disk of
+ * include/blkdev.h, at the same sectors the two functions above use. Files
+ * are then read and written many sectors at a time. Without it, one by
+ * one. Forgotten again at the next mount. */
+void fat32_on_disk(int blkdev);
+
+/* v0.9.21.1: where the file lies on the disk, in order: how many runs, or
+ * -1 (no such file, a broken chain, more runs than `max`). The last sector
+ * is only partly the file's. For who reads a big file in many small pieces
+ * and does not want to mount, look up and walk to the place each time. */
+int  fat32_map(const char *path, blk_run_t *r, int max);
 
 /* Find the HavenDOS volume on the boot disk and mount it as the SYSTEM
  * volume: on GPT, the partition with the HavenDOS type GUID (never the

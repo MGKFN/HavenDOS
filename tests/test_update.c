@@ -138,8 +138,22 @@ static const char *g_vol_path = NULL;
    layer about a real registered disk rather than by an empty table that
    says 0 to everything -- which is what made the USB source
    untestable, and silently absent, in the first version of this. */
+static const char *g_sim_live;                  /* which image it is, or 0 */
+static int g_sim_reads, g_sim_fail_at = -1, g_sim_mounted;
+static int g_prog_mounted_now(void);
 static int sim_rd(int u, uint64_t l, uint8_t *b){
-    (void)u;(void)l;(void)b; return 0;
+    /* v0.9.21.1: the disk under the volume, once a test says it answers;
+       src_read_mapped() reads the kernel straight from it */
+    FILE *f; int r;
+    (void)u;
+    if(!g_sim_live || (g_sim_fail_at >= 0 && g_sim_reads >= g_sim_fail_at)) return 0;
+    g_sim_reads++;
+    if(g_prog_mounted_now()) g_sim_mounted++;
+    f = fopen(g_sim_live, "rb");
+    if(!f) return 0;
+    r = fseek(f, (long)(l * 512u), SEEK_SET) == 0 && fread(b, 1, 512, f) == 512;
+    fclose(f);
+    return r;
 }
 static const blk_ops_t OPS_FIXED = { "NVMe", sim_rd, 0, 0, 0 };
 static const blk_ops_t OPS_STICK = { "USB",  sim_rd, 0, 0, 1 };
@@ -229,6 +243,8 @@ int exfat_vol_mount_ro(const fat32_vol_t *v){
     }
     return 1;
 }
+
+static int g_prog_mounted_now(void){ return g_mounted || exfat_mounted(); }
 
 /* ── a simulated ISO 9660 disc that executes reads ──────────────────
    Not a mock that returns success: atapi_read_sector() really copies out
@@ -528,7 +544,24 @@ int main(void){
            g_prog_last == UPD_FX_SIZE && g_prog_total == UPD_FX_SIZE,
            (long)g_prog_last);
 
+        head("v0.9.21.1: read straight from where it lies on the disk");
+        the_disk_is(0);
+        g_sim_live = g_vol_path; g_sim_reads = g_sim_mounted = 0; g_prog_last = 0;
+        memset(got, 0, sizeof got);
+        ck("it reads", f32_src_read(&m, got, sizeof got, prog) == 1, 0);
+        ck("  ... the same bytes", memcmp(got, want, UPD_FX_SIZE) == 0 && g_prog_last == UPD_FX_SIZE, 0);
+        ck("  ... nothing past its end", got[UPD_FX_SIZE] == 0, got[UPD_FX_SIZE]);
+        ck("  ... every sector once", g_sim_reads == (int)((UPD_FX_SIZE + 511u) / 512u), g_sim_reads);
+        ck("  ... with nothing mounted", g_sim_mounted == 0, g_sim_mounted);
+        g_sim_reads = 0; g_sim_fail_at = 5; memset(got, 0, sizeof got);
+        ck("a disk that stops answering: the other way goes on from there",
+           f32_src_read(&m, got, sizeof got, prog) == 1 && memcmp(got, want, UPD_FX_SIZE) == 0 && g_sim_reads == 5, g_sim_reads);
+        g_sim_live = 0; g_sim_fail_at = -1;
+
         head("the checksum the manifest carries is the one zlib computed");
+        ck("the table's sum is gpt_crc32()'s, for every length",
+           ({ int same = 1; for(uint32_t n = 0; n < 600; n++) if(upd_image_crc(got, n) != gpt_crc32(got, n)) same = 0;
+              same && upd_image_crc(got, UPD_FX_SIZE) == gpt_crc32(got, UPD_FX_SIZE); }), 0);
         ck("gpt_crc32 agrees with python3",
            upd_image_crc(got, UPD_FX_SIZE) == UPD_FX_CRC,
            (long)upd_image_crc(got, UPD_FX_SIZE));
@@ -793,6 +826,13 @@ int main(void){
             if(f32_bytes[i] != xfa_bytes[i]){ differ = i + 1; break; }
         ck("  ...byte for byte the same image the FAT32 stick gave",
            differ == 0, differ - 1);
+
+        g_sim_live = UPD_FX_STICK; g_sim_reads = g_sim_mounted = 0;
+        memset(xfa_bytes, 0, sizeof xfa_bytes);
+        ck("  ...and the same straight from the disk (v0.9.21.1)",
+           usb_src_read(&m, xfa_bytes, sizeof xfa_bytes, 0) == 1 && !memcmp(f32_bytes, xfa_bytes, sizeof xfa_bytes) &&
+           g_sim_reads == (int)((UPD_FX_SIZE + 511u) / 512u) && g_sim_mounted == 0, g_sim_reads);
+        g_sim_live = 0;
 
         /* And the checksum the manifest declares, computed over what
            came off exFAT -- so a reader that is self-consistently

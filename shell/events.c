@@ -143,6 +143,7 @@ void app_events(void)
     pxui_take_wheel(1);
     for (;;) {
         if (!gx_begin(&g, "Event Log", "Type to search   Up/Down picks a line   Tab the next list   Esc closes")) break;
+        pxui_hover_hits();
         int ot = tab;
         gx_tabs(&g, 18, g.top - 4, names, EV_TABS, &tab, &in);
         if (in.key == '\t') { tab = (tab + 1) % EV_TABS; in.key = -1; }

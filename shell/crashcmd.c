@@ -386,6 +386,7 @@ void app_crashtest(void){
     int top = 0; char msg[120] = "";
     for(;;){
         if(!gx_begin(&g, "Crash Tester", "For testing: each button breaks something on purpose   Wheel or arrows scroll   Esc closes")) break;
+        pxui_hover_hits();
         char rc[12]; gx_u2s(appguard_crash_count(), rc); gx_chip(&g, "Caught this boot", rc);
         int rh = px_text_h(g.fp, 1) + px_text_h(g.fp - 1, 0) + 22, y = g.top;
         int fit = (g.bot - g.top) / rh; if(fit < 1) fit = 1;

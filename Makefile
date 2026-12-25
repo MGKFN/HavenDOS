@@ -451,14 +451,14 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -no-pie -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tahci tests/test_ahci.c && \
-	  python3 tools/run_suite.py --name test_ahci --min 58 -- /tmp/hd_tahci
+	  python3 tools/run_suite.py --name test_ahci --min 65 -- /tmp/hd_tahci
 	@echo "── test_nvmerw ────────────────────────────"
 	@echo "  the NVMe write path, against a controller that executes it"
 	@$(TESTCC) -no-pie -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tnrw tests/test_nvmerw.c drivers/pci_bar.c \
 	           && \
-	  python3 tools/run_suite.py --name test_nvmerw --min 83 -- /tmp/hd_tnrw
+	  python3 tools/run_suite.py --name test_nvmerw --min 118 -- /tmp/hd_tnrw
 	@echo "── test_highfb ────────────────────────────"
 	@echo "  page-directory entries for a framebuffer above 4 GB"
 	@$(TESTCC) -Wno-pointer-to-int-cast -Iinclude \
@@ -644,7 +644,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tupd tests/test_update.c fs/gpt.c fs/exfat.c \
 	           && \
-	  python3 tools/run_suite.py --name test_update --min 176 -- /tmp/hd_tupd
+	  python3 tools/run_suite.py --name test_update --min 185 -- /tmp/hd_tupd
 	@echo "── test_updnet ────────────────────────────"
 	@echo "  which GitHub release an updater takes: channel, architecture"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
@@ -660,7 +660,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  the system volume on FAT32: parked, borrowed, found, renamed"
 	@$(TESTCC) -Iinclude -Itests -Wno-builtin-declaration-mismatch \
 	           -Wno-unused-function -o /tmp/hd_tf32s tests/test_fat32sys.c && \
-	  python3 tools/run_suite.py --name test_fat32sys --min 134 -- /tmp/hd_tf32s
+	  python3 tools/run_suite.py --name test_fat32sys --min 143 -- /tmp/hd_tf32s
 	@echo "── test_migrate ───────────────────────────"
 	@echo "  migrate: the names it carries, what counts as empty, the menus"
 	@$(TESTCC) -O1 -Wall -Iinclude -Itests -Wno-builtin-declaration-mismatch \
@@ -690,7 +690,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  one block layer, and the two orders it holds"
 	@$(TESTCC) -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tblk tests/test_blkdev.c && \
-	  python3 tools/run_suite.py --name test_blkdev --min 81 -- /tmp/hd_tblk
+	  python3 tools/run_suite.py --name test_blkdev --min 92 -- /tmp/hd_tblk
 	@echo "── test_exfat ─────────────────────────────"
 	@echo "  exFAT, against a volume mkfs.exfat wrote and fsck.exfat passed"
 	@# fs/exfat.c is LINKED, and the suite carries its own CRC-32
@@ -931,7 +931,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -m32 -O2 -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_ttask tests/test_task.c && \
-	  python3 tools/run_suite.py --name test_task --min 127 -- /tmp/hd_ttask
+	  python3 tools/run_suite.py --name test_task --min 132 -- /tmp/hd_ttask
 	@echo "── test_netdev ────────────────────────────"
 	@echo "  one NIC layer, its two orders, and what it refuses"
 	@# NET_NO_HW keeps the PCI drivers out: this suite links net/netdev.c
@@ -1062,7 +1062,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  USB storage against a stick that executes its commands"
 	@$(TESTCC) -Iinclude -Itests -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tmsc tests/test_msc.c && \
-	  python3 tools/run_suite.py --name test_msc --min 130 -- /tmp/hd_tmsc
+	  python3 tools/run_suite.py --name test_msc --min 142 -- /tmp/hd_tmsc
 	@echo "── test_hub ───────────────────────────────"
 	@echo "  a device behind a hub, and the route string that addresses it"
 	@$(TESTCC) -Iinclude -Itests -Wno-unused-function \

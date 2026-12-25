@@ -1093,6 +1093,7 @@ void app_applib(void)
         int W = pxui_w(), H = pxui_h(), lh = pxui_line_h(), pad = 20;
         px_fill(0, 0, W, H, t->bg);
         g_blit_top = 0;
+        pxui_hover_hits();
 
         int nupd = 0;
         for (int i = 0; i < g_nc; i++) if (has_update(&g_c[i])) nupd++;
@@ -1276,12 +1277,14 @@ void app_applib(void)
             if (maxtop) by = bar.y + (bar.h - bh) * top / maxtop;
             if (in.my < y0) in.pressed = 0;                /* a card slid under the header is not there */
             px_canvas_clip(0, y0 - 3, W, H); g_blit_top = y0 - 3;
+            prect_t under = { 0, y0, W, H - y0 };
+            int in_list = pxui_hit(under, &in);
             if (!qfocus && in.key == '\n' && nl && list[kf] < MAXC) { sel = list[kf]; strcpy(sid, g_c[sel].id); pxui_end(); RESTART }
             for (int j = top / (chh + gap) * cols; j < nl; j++) {
                 int col = j % cols, row = j / cols;
                 prect_t r = { pad + col * (cw + gap), y0 + row * (chh + gap) - top, cw, chh };
                 if (r.y >= H) break;
-                int hov = pxui_hit(r, &in) && in.my >= y0 && grab < 0;
+                int hov = pxui_hit(r, &in) && in_list && grab < 0;
                 uint32_t cb = hov ? t->raised : t->panel;
                 if (j == kf && !qfocus) px_round(r.x - 2, r.y - 2, r.w + 4, r.h + 4, t->rad + 8, t->accent, t->bg);
                 px_round(r.x, r.y, r.w, r.h, t->rad + 6, cb, j == kf && !qfocus ? t->accent : t->bg);

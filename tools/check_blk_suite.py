@@ -65,22 +65,22 @@ BUGS = [
      "the order the installer's scan and fat16_init()'s probe disagreed "
      "about. On a machine where both answer, the legacy ports are a "
      "compatibility shim reaching at most two of the controller's ports",
-     """    ahci_init();
+     """    if(!again) ahci_init();
     for(int i = 0; i < ahci_count(); i++){
         if(ahci_is_atapi(i)) continue;
         blk_register(&ahci_ops, BLK_BUS_AHCI, i, ahci_sectors(i), 0, 0);
     }
 
     /* 4 -- legacy ATA / SATA in compatibility mode */
-    ata_init();
+    if(!again) ata_init();
     if(ata_detected())
         blk_register(&ata_ops, BLK_BUS_ATA, 0, (uint64_t)ata_sectors(), 0, 0);
 """,
-     """    ata_init();
+     """    if(!again) ata_init();
     if(ata_detected())
         blk_register(&ata_ops, BLK_BUS_ATA, 0, (uint64_t)ata_sectors(), 0, 0);
 
-    ahci_init();
+    if(!again) ahci_init();
     for(int i = 0; i < ahci_count(); i++){
         if(ahci_is_atapi(i)) continue;
         blk_register(&ahci_ops, BLK_BUS_AHCI, i, ahci_sectors(i), 0, 0);
@@ -150,9 +150,9 @@ BUGS = [
      "`disk rescan` after plugging a stick in doubles every disk, and "
      "the second copy of somebody's Windows disk has a different index "
      "from the one the picker showed",
-     """int blk_scan(void){
+     """    started = 1;
     blk_reset();""",
-     """int blk_scan(void){"""),
+     """    started = 1;"""),
 
     ("the boot preference puts USB first",
      "a stick that happened to be plugged in becomes the volume an "
@@ -228,10 +228,10 @@ BUGS = [
      "removable is what decides registration order, and a stick that is "
      "not marked as one has nothing keeping it behind the fixed disks",
      """const blk_ops_t blk_usb_ops = {
-    "USB", msc_read_sector, msc_write_sector, msc_readonly, 1
+    "USB", msc_read_sector, msc_write_sector, msc_readonly, 1, msc_read_span, msc_write_span
 };""",
      """const blk_ops_t blk_usb_ops = {
-    "USB", msc_read_sector, msc_write_sector, msc_readonly, 0
+    "USB", msc_read_sector, msc_write_sector, msc_readonly, 0, msc_read_span, msc_write_span
 };"""),
 ]
 

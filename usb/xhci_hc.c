@@ -1721,10 +1721,24 @@ static void ep_recover(xhci_t *x, int hcno, int slot, int ri)
    endpoint has been stopped and its pending event disowned, so the next
    caller on any endpoint is unaffected. That is the difference between
    this and the function it replaced. */
+extern uint32_t kpoll_clock_us(void) __attribute__((weak));       /* kernel/pit.c */
 static int evt_wait_ep(xhci_t *x, int hcno, int slot, int ri,
                        uint32_t *status_out, uint32_t timeout_ms)
 {
     uint32_t spins = timeout_ms * 200u + 1000u;
+
+    /* v0.9.21.1: LOOK FOR A MOMENT BEFORE SLEEPING. The 256 looks below
+       are over in a few microseconds, so every transfer cost a whole
+       millisecond of sleep, and most are done in a tenth of one: three
+       milliseconds for each command to a stick, one for each packet to a
+       phone. Nothing else can run in those (the driver holds its buffer),
+       which made a large part of the stutter during an update. The count
+       is a second end for a clock that stands still. */
+    uint32_t t0 = kpoll_clock_us ? kpoll_clock_us() : 0;
+    for (int n = 0; kpoll_clock_us && n < 20000 && !x->ep_done[slot][ri] && kpoll_clock_us() - t0 < 300u; n++) {
+        evt_pump(x, hcno);
+        __asm__ volatile("pause");
+    }
 
     while (spins--) {
         evt_pump(x, hcno);

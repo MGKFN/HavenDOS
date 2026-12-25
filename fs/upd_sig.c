@@ -5,6 +5,7 @@
 
 const char *upd_sig_key_id(void){ return UPD_KEY_ID; }
 
+extern void bg_breathe(void) __attribute__((weak));
 int upd_sig_check(const uint8_t *img, uint32_t n, const char *version,
                   int have_sig, const uint8_t sig[64])
 {
@@ -22,7 +23,14 @@ int upd_sig_check(const uint8_t *img, uint32_t n, const char *version,
     do { num[d++] = (char)('0' + v % 10); v /= 10; } while (v);
     while (d) msg[k++] = (uint8_t)num[--d];
     msg[k++] = '\n';
-    crypto_sha512(msg + k, img, n);
+    /* v0.9.21.1: in pieces, with a turn for the others in between */
+    crypto_sha512_ctx c;
+    crypto_sha512_init(&c);
+    for (uint32_t i = 0; i < n; i += 65536u) {
+        crypto_sha512_update(&c, img + i, n - i < 65536u ? n - i : 65536u);
+        if (bg_breathe) bg_breathe();
+    }
+    crypto_sha512_final(&c, msg + k);
     k += 64;
     return crypto_ed25519_check(sig, upd_pubkey, msg, k) == 0 ? UPD_SIG_GOOD : UPD_SIG_BAD;
 }

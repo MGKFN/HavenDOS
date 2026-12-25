@@ -192,7 +192,7 @@ void screensaver_check(void){
     if(secs <= 0) return;
 
     if(get_ticks() - last_activity < (uint32_t)secs * TICKS_PER_SEC) return;
-    /* v0.9.22: last_activity is the desktop's. An hour of work in a window
+    /* v0.9.21.1: last_activity is the desktop's. An hour of work in a window
        is not an idle hour: it started as soon as the window was closed. */
     { extern uint32_t user_idle_ticks(void) __attribute__((weak));
       if(user_idle_ticks && user_idle_ticks() < (uint32_t)secs * TICKS_PER_SEC) return; }

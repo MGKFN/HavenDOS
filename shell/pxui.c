@@ -624,7 +624,7 @@ int pxui_dialog(const char *title, const char *msg, const char *const *buttons, 
     for (int i = 0; i < n; i++) { int t = pxui_text_w(buttons[i]) + 32; if (t > bw) bw = t; }
     if (w < n * (bw + 12) + 48) w = n * (bw + 12) + 48;
     if (w < px_text_w(title, px + 3, 1) + 64) w = px_text_w(title, px + 3, 1) + 64;
-    /* v0.9.22: a long question, or one of several lines, is wrapped */
+    /* v0.9.21.1: a long question, or one of several lines, is wrapped */
     extern int stage_wrap(int x, int y, int w, const char *s, int px, uint32_t fg, uint32_t bg, int draw) __attribute__((weak));
     int many = stage_wrap && (strchr(msg, '\n') || w > g_w - 16), more = 0;
     if (many && w > px * 38 + 48) w = px * 38 + 48;

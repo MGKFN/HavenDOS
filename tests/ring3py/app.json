@@ -1,0 +1,10 @@
+{
+  "name": "Ring 3 Python",
+  "version": "1.0",
+  "author": "tests",
+  "category": "Apps",
+  "summary": "Uses everything a Python app is given, once.",
+  "description": "A test: harness/ring3apps_0922.py --only=py",
+  "main": "main.py",
+  "min_havendos": "0.9.22"
+}

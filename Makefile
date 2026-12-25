@@ -181,7 +181,14 @@ ring3/build/glapp.bin: ring3/glapp.c ring3/glwire.h ring3/glapp.ld sdk/include/h
 	@mkdir -p ring3/build
 	$(CC) -m32 -ffreestanding -fno-stack-protector -fno-pie -fno-pic -fno-asynchronous-unwind-tables -mno-sse -Wall -O2 -std=gnu11 -c $< -o ring3/build/glapp.o
 	$(LD) -m elf_i386 --defsym=GLAPP_AT=0x44100000 -T ring3/glapp.ld -o $@ ring3/build/glapp.o
-shell/nativeapp.o shell/nativeapp.pass1.o: ring3/build/glapp.bin
+shell/nativeapp.o shell/nativeapp.pass1.o: ring3/build/glapp.bin ring3/build/python32.hx
+# MicroPython once more, as a ring 3 program (ring3/pyhost.c)
+PYHOST_SRCS := ring3/pyhost.c ring3/pywire.h tools/make_pyhost.py sdk/hvbuild.py sdk/lib/string.c sdk/lib/rt.c kernel/png.c \
+               sdk/include/haven_abi.h sdk/include/haven_gl.h include/pxui_types.h include/http_types.h \
+               third_party/micropython/SOURCES $(wildcard third_party/micropython/port/* third_party/micropython/genhdr/*)
+ring3/build/python32.hx: $(PYHOST_SRCS)
+	@mkdir -p ring3/build
+	CC="$(CC)" LD="$(LD)" python3 tools/make_pyhost.py 32 $@
 
 %.o: %.S
 	$(CC) $(CFLAGS) -c $< -o $@

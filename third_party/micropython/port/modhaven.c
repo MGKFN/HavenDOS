@@ -279,7 +279,18 @@ static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(haven_clear_obj, 0, 1, haven_clear);
 
 static mp_obj_t haven_fill(size_t n, const mp_obj_t *a)
 {
-    need_open(); pxui_fill(rect4(a), col(a[4], 0)); return mp_const_none;
+    need_open();
+    /* cut to the window here: the kernel's own fill walks through all of it,
+       and fill(0, 0, 10 ** 9, 10 ** 9, c) stopped the whole computer */
+    prect_t r = rect4(a);
+    int w = pxui_w(), h = pxui_h();
+    if (r.w <= 0 || r.h <= 0 || r.x >= w || r.y >= h) return mp_const_none;
+    if (r.x < 0) { r.w += r.x; r.x = 0; }
+    if (r.y < 0) { r.h += r.y; r.y = 0; }
+    if (r.w > w - r.x) r.w = w - r.x;
+    if (r.h > h - r.y) r.h = h - r.y;
+    if (r.w > 0 && r.h > 0) pxui_fill(r, col(a[4], 0));
+    return mp_const_none;
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(haven_fill_obj, 5, 5, haven_fill);
 

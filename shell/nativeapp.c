@@ -103,6 +103,8 @@ typedef struct {
     char      title[64]; int retitle;
     int       kmods;                 /* Shift and so on, as they were when in.key was pressed */
     int       code;
+    const char *pymain;              /* ring 3's Python (nativeapp_python): the .py file it runs, */
+    void    (*pyout)(const char *s, int n);                  /* and where its text goes */
     void     *jb[5];
 } inst_t;
 static inst_t g_i[NINST];
@@ -667,10 +669,20 @@ static void run_ring3(inst_t *m, char *why, int cap)
     strncpy(why, s, (size_t)cap - 1); why[cap - 1] = 0;
 }
 
-/* Runs root/file. opened: the document it was started with, or 0. Returns
-   0, or with why[] set to a sentence for the person: -1, it did not start,
-   or 1, it was stopped. */
-int nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap)
+/* The Python of ring 3 (ring3/pyhost.c), an app like any other but for
+   where it comes from. */
+__asm__(".section .rodata\n.balign 16\npyhost_hx:\n"
+#ifdef __x86_64__
+        ".incbin \"build64/python64.hx\"\n"
+#else
+        ".incbin \"ring3/build/python32.hx\"\n"
+#endif
+        "pyhost_end:\n.previous\n");
+extern const uint8_t pyhost_hx[], pyhost_end[];
+
+/* file: root's app32.hx, or with pymain set the Python program that ring
+   3's Python runs. *code: what it ended with. */
+static int run_app(const char *id, const char *root, const char *file, const char *pymain, void (*pyout)(const char *s, int n), int net, const char *opened, int *code, char *why, int cap)
 {
     nativeapp_sweep();
     why[0] = 0;
@@ -679,12 +691,13 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     if (!m) { strncpy(why, "Six of these apps are open already. Close one first.", (size_t)cap); return -1; }
     memset(m, 0, sizeof *m);
 
-    int32_t n = size_of(root, file);
+    int32_t n = pymain ? 0 : size_of(root, file);
     char p[96]; strcpy(p, root); strcat(p, "/"); strcat(p, file);
     uint32_t fp = n > 0 ? ((uint32_t)n + 4096u + 16u) / 4096u : 0;
     uint8_t *f = fp ? (uint8_t *)pmm_alloc_contig(fp) : 0;
-    int rc = APPLOAD_DAMAGED, ring3 = userland_ready() && nativeapp_ring3(id, root);
-    if (f && vfs_read(p, (char *)f, (uint32_t)n + 1u) == n) rc = appload_at(f, (uint32_t)n, ring3 ? USER_BASE : 0, &m->img);
+    int rc = APPLOAD_DAMAGED, ring3 = pymain || (userland_ready() && nativeapp_ring3(id, root));
+    if (pymain) rc = appload_at(pyhost_hx, (uint32_t)(pyhost_end - pyhost_hx), USER_BASE, &m->img);
+    else if (f && vfs_read(p, (char *)f, (uint32_t)n + 1u) == n) rc = appload_at(f, (uint32_t)n, ring3 ? USER_BASE : 0, &m->img);
     if (f) pmm_free_contig(f, fp);
     if (rc) {
         strncpy(why, n < 0 ? "This app has no version for this HavenDOS." : appload_strerror(rc), (size_t)cap - 1); why[cap - 1] = 0;
@@ -701,11 +714,11 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     strncpy(m->id, id, sizeof m->id - 1);
     strncpy(m->root, root, sizeof m->root - 1);
     if (opened) { strncpy(m->opened, opened, sizeof m->opened - 1); if (opened[0]) allow(m, m->opened); }
-    m->net = net; m->again = 1; m->in.key = -1;
+    m->net = net; m->again = 1; m->in.key = -1; m->pymain = pymain; m->pyout = pyout;
     m->task = task_id(task_current());
     m->used = 1;
     klog(KLOG_INFO, "app %s: %s loaded, %u KB, stack %u KB, ring %d", id, file, m->img.pages * 4u, m->stack_pages * 4u, ring3 ? 3 : 0);
-    pxui_take_wheel(1);
+    pxui_take_wheel(!pymain);            /* a Python app asks for it */
     inst_t *volatile vm = m;             /* read after the longjmp of exit() */
     if (ring3) run_ring3(m, why, cap);
     else if (!__builtin_setjmp(m->jb))
@@ -713,9 +726,24 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     m = vm;
     if (m->open) pxui_end();
     pxui_take_wheel(0);
-    int code = m->code;
-    klog(KLOG_INFO, "app %s: ended (%d)", m->id, code);
+    *code = m->code;
+    klog(KLOG_INFO, "app %s: ended (%d)", m->id, *code);
     appptr_shape(APPPTR_ARROW);
     release(m);
     return why[0] ? 1 : 0;
+}
+
+/* Runs root/file. opened: the document it was started with, or 0. Returns
+   0, or with why[] set to a sentence for the person: -1, it did not start,
+   or 1, it was stopped. */
+int nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap)
+{
+    int code;
+    return run_app(id, root, file, 0, 0, net, opened, &code, why, cap);
+}
+/* The same for a Python app, in ring 3: file is its .py, out gets what it
+   prints, *rc is python_main()'s. */
+int nativeapp_python(const char *id, const char *root, const char *file, int net, void (*out)(const char *s, int n), int *rc, char *why, int cap)
+{
+    return run_app(id, root, file, file, out, net, 0, rc, why, cap);
 }

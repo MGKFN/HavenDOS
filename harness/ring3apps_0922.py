@@ -17,6 +17,7 @@ answers from the kernel's log, read out of the guest's memory.
 
 SHOTS=<dir> keeps pictures. Several can run side by side with their own --tag.
 """
+import json
 import os
 import re
 import subprocess
@@ -33,6 +34,25 @@ from usb_storage import make_stick     # noqa: E402
 from PIL import Image                  # noqa: E402
 
 
+def package(app):
+    """app's .hap, built if it is not there"""
+    name = os.path.basename(app)
+    hap = os.path.join(app, "build", name + ".hap")
+    meta = json.load(open(os.path.join(app, "app.json"), encoding="utf-8"))
+    if meta.get("kind", "python") == "native":
+        if not os.path.exists(hap):
+            subprocess.check_call([sys.executable, os.path.join(ROOT, "sdk", "hvbuild.py"), app], stdout=subprocess.DEVNULL)
+        return hap
+    inf = ["id=" + name, "name=" + meta["name"], "version=" + meta["version"], "author=" + meta["author"], "category=" + meta["category"],
+           "main=" + meta["main"], "min=0.9.20", "net=%d" % ("net" in meta.get("permissions", [])), "kind=python"]
+    files = {f: open(os.path.join(app, f), "rb").read() for f in os.listdir(app) if f != "app.json" and os.path.isfile(os.path.join(app, f))}
+    files["app.inf"] = ("\n".join(inf) + "\n").encode()
+    hap = "/tmp/hd_r3apps_%s_%s.hap" % (TAG, name)
+    with open(hap, "wb") as f:
+        f.write(b"HAP1\n" + b"".join(b"F %d %s\n" % (len(files[n]), n.encode()) + files[n] for n in sorted(files)) + b"E\n")
+    return hap
+
+
 def opt(name, default=""):
     return next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--%s=" % name)), default)
 
@@ -40,7 +60,7 @@ def opt(name, default=""):
 if len(sys.argv) < 3 or sys.argv[2] not in ("32", "64"):
     sys.exit(__doc__)
 ISO, BITS = sys.argv[1:3]
-ONLY = opt("only", "test,bad,ring0,apps").split(",")
+ONLY = opt("only", "test,bad,ring0,apps").split(",")  # and py, speed
 APPS = [a for a in opt("apps", "chess").split(",") if a]
 TAG = opt("tag", BITS)
 RING = opt("ring", "3")                # --ring=0: the apps in ring 0, to compare
@@ -142,13 +162,10 @@ def click(q, x, y):
 def main():
     img = "/tmp/hd_r3apps_%s.img" % TAG
     real = APPS if "apps" in ONLY or "speed" in ONLY else []
-    paths = [os.path.join(ROOT, "tests", "ring3app")] + [os.path.join(ROOT, "apps", a) for a in real]
+    paths = [os.path.join(ROOT, "tests", "ring3app")] + ([os.path.join(ROOT, "tests", "ring3py")] if "py" in ONLY else []) + [os.path.join(ROOT, "apps", a) for a in real]
     make_stick(img, mb=128, fat=32)
     for p in paths:
-        hap = os.path.join(p, "build", os.path.basename(p) + ".hap")
-        if not os.path.exists(hap):
-            subprocess.check_call([sys.executable, os.path.join(ROOT, "sdk", "hvbuild.py"), p], stdout=subprocess.DEVNULL)
-        subprocess.check_call(["mcopy", "-i", img + "@@1M", hap, "::" + os.path.basename(hap).upper()])
+        subprocess.check_call(["mcopy", "-i", img + "@@1M", package(p), "::" + os.path.basename(p).upper() + ".HAP"])
 
     if opt("film"):                             # for the Video Player: H.264 and AAC
         subprocess.check_call(["mcopy", "-i", img + "@@1M", opt("film"), "::FILM.MP4"])
@@ -234,7 +251,7 @@ def main():
                 check("the same file in ring 0 gives the same answers", re.search(r"checked: (\d+) of \1 good", s), "\n".join(x for x in log(q) if "BAD" in x or "checked" in x))
                 q.key("x"); time.sleep(1)
 
-        for a in real if "apps" in ONLY else []:
+        for a in [x for x in real if "apps" in ONLY]:
             if RING == "0":
                 cmd(q, "app ring3 %s off" % a, 0.7)
             if not start(q, a, RING):
@@ -248,15 +265,15 @@ def main():
                     f = "/tmp/hd_r3apps_%s.ppm" % TAG
                     q.shot(f); time.sleep(1.2); pics.append(Image.open(f).convert("RGB").crop((160, 100, 1056, 560)).tobytes()); shot(q, "film-" + k)
                 check("a film plays", pics[0] != pics[1], tail(q))
-            for k in KEYS.get(a, []):
+            for k in KEYS.get(a, ["ret", "right", "spc", "a", "down", "ret"]):
                 if k.startswith("wait"):
                     time.sleep(int(k[4:]))
                 else:
                     q.key(k); time.sleep(0.6)
             time.sleep(2); shot(q, "app-%s-2" % a)
-            check("%s runs" % a, not count(q, r"app %s: (stopped|ended|did not)" % a), tail(q))
+            check("%s runs" % a, not count(q, r"app %s: (stopped|ended|did not)|applib: %s stopped" % (a, a)), tail(q))
             snap(q, "left"); shot(q, "app-%s-3" % a); snap(q, "up"); snap(q, "up"); time.sleep(1)
-            check("%s runs in a window of another size" % a, not count(q, r"app %s: (stopped|ended|did not)" % a), tail(q))
+            check("%s runs in a window of another size" % a, not count(q, r"app %s: (stopped|ended|did not)|applib: %s stopped" % (a, a)), tail(q))
             time.sleep(2); click(q, 1266, 14)       # a game may ask first
             if not wait(q, r"app %s: ended" % a, 0, 8):     # the click may only have shut "Put here as well"
                 click(q, 1266, 14)
@@ -264,6 +281,33 @@ def main():
                 shot(q, "app-%s-4" % a)
                 q.key("right"); time.sleep(0.5); q.key("ret")      # "Don't save"
                 check("%s closes" % a, wait(q, r"app %s: ended" % a), tail(q))
+        if "py" in ONLY:                    # Python, with memory of its own
+            for ring in ("0", "3"):
+                cmd(q, "app ring3 ring3py " + ("on" if ring == "3" else "off"), 1.0)
+                n, k = count(q, "applib: run ring3py"), count(q, "ring3py stopped")
+                cmd(q, "app open ring3py", 1.0); wait(q, "applib: run ring3py", n)
+                s, end = "", time.time() + 90
+                while not s and time.time() < end:
+                    time.sleep(3); shot(q, "py-" + ring); q.key("x")
+                    s = wait(q, "ring3py stopped", k, 2) and wait(q, "ring3py stopped: [A-Z]\\w*(Error|Exception)|ring3py stopped: Exception", k, 2)
+                check("every call answers, in ring " + ring, re.search(r"stopped: Exception: \d\d good, bad: \[\]", s) and count(q, "ring3py stopped") > k, s or tail(q, 30))
+                print("       " + wait(q, "stopped: loop", 0, 3)); lines[:] = [x for x in lines if "ring3py stopped" not in x]
+                time.sleep(1); q.key("ret"); time.sleep(2)
+            for key, what, line in (("r", "calls itself without end", "maximum recursion|RuntimeError"), ("m", "takes all memory", "MemoryError"),
+                                    ("e", "makes a mistake", "KeyError"), ("q", "ends itself", "app ring3py: ended"), ("h", "hangs", "did not answer")):
+                n = count(q, line)
+                if not start(q, "ring3py"):
+                    break
+                time.sleep(14)
+                if key == "h":
+                    snap(q, "up"); time.sleep(1)
+                q.key(key); time.sleep(4)
+                if key == "h":
+                    click(q, 1266, 14)
+                check("a Python app that %s ends alone" % what, wait(q, line, n), tail(q))
+                shot(q, "py-end-" + key); time.sleep(1); q.key("ret"); time.sleep(1.5)
+            alive(q, "the desktop goes on")
+
         if "speed" in ONLY:                 # with --only=speed --apps=tour3d, and --smp=4: 3D in ring 0 and in ring 3
             for ring in ("0", "3", "0", "3")[:int(opt("rounds", "4"))]:
                 cmd(q, "app ring3 ring3app " + ("on" if ring == "3" else "off"), 1.0)

@@ -73,6 +73,8 @@ enum { K_PYTHON, K_NATIVE, K_FIRMWARE };
 extern void *pmm_alloc_contig(uint32_t n);
 extern void  pmm_free_contig(void *p, uint32_t n);
 extern uint32_t boot_ms(void);
+extern int   nativeapp_python(const char *id, const char *root, const char *file, int net, void (*out)(const char *s, int n), int *rc, char *why, int cap);
+extern int   userland_ready(void);
 extern int   nativeapp_ring3(const char *id, const char *root);
 extern int   nativeapp_set_ring3(const char *root, int on);
 extern int   nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap);
@@ -343,11 +345,19 @@ static void applib_run(int slot)
     for (int k = 0; k < 8 && run < 0; k++) if (!g_runs[k].buf) run = k;
     char *out = (char *)kmalloc(OUTCAP);
     if (run >= 0 && out) { out[0] = 0; g_runs[run].task = task_current(); g_runs[run].n = 0; g_runs[run].buf = out; }
-    haven_sandbox(root, a.net);
-    python_set_output(out_hook);
-    int rc = python_main(a.main);
-    python_set_output(0);
-    haven_sandbox("", 0);
+    int rc = 0;
+    if (userland_ready() && nativeapp_ring3(a.id, root)) {
+        /* v0.9.22: with memory of its own, in ring 3 (ring3/pyhost.c). What
+           it prints comes the same way; why is what the CPU stopped it for */
+        char why[96];
+        if (nativeapp_python(a.id, root, a.main, a.net, out_hook, &rc, why, sizeof why)) { out_hook(why, (int)strlen(why)); rc = -1; }
+    } else {
+        haven_sandbox(root, a.net);
+        python_set_output(out_hook);
+        rc = python_main(a.main);
+        python_set_output(0);
+        haven_sandbox("", 0);
+    }
     if (run >= 0 && out) g_runs[run].buf = 0;
     /* a crash: show what Python said, the end of it */
     const char *said = out ? out : "";
@@ -1513,20 +1523,20 @@ static void cmd_ring3(const char *arg)
     id[n] = 0;
     while (*arg == ' ') arg++;
     int k = n ? inst_find(id) : -1, on = !strcmp(arg, "on") ? 1 : !strcmp(arg, "off") ? 0 : !strcmp(arg, "auto") ? -1 : -2;
-    if (n && (k < 0 || g_in[k].kind != K_NATIVE)) { vga_puts(k < 0 ? "That app is not installed: `app` lists the ones that are.\n" : "Only native apps have this choice.\n"); return; }
+    if (n && (k < 0 || k >= g_nrun)) { vga_puts("That app is not installed: `app` lists the ones that are.\n"); return; }
     if (n && *arg) {
         char root[32]; app_dir(root, id);
         if (on < -1) { vga_puts("app ring3 <id> on|off|auto\n"); return; }
         if (nativeapp_set_ring3(root, on) < 0) { vga_puts("That could not be saved.\n"); return; }
     }
     int any = 0;
-    for (int i = 0; i < g_nin; i++) {
-        if (g_in[i].kind != K_NATIVE || (n && i != k)) continue;
+    for (int i = 0; i < g_nrun; i++) {
+        if (n && i != k) continue;
         char root[32]; app_dir(root, g_in[i].id);
         put_row(g_in[i].id, g_in[i].name, "", nativeapp_ring3(g_in[i].id, root) ? "ring 3: memory of its own" : "ring 0: part of the system");
         any = 1;
     }
-    if (!any) vga_puts("No native apps installed.\n");
+    if (!any) vga_puts("No apps installed.\n");
 }
 
 /* app [list | search <word> | install <id> | remove <id> | update [<id>] |

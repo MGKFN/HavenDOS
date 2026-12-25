@@ -87,7 +87,8 @@ static void draw(inst_t *m) { if (m->open && !px_canvas_active() && !pxui_begin(
 
 /* Reading: `size` is what there is. The kernel's readers put a 0 behind
    the data where there is room, and so it goes on. */
-enum { FROM_OWN, FROM_OPENED, FROM_PATH };
+enum { FROM_OWN, FROM_OPENED, FROM_PATH, FROM_PY };
+static int32_t py_read(const char *name, void *k, uint32_t cap);
 static int32_t g_read(struct uproc *p, int from, const char *name, uintptr_t buf, uint32_t cap, int32_t size)
 {
     if (size < 0) return -1;
@@ -96,7 +97,7 @@ static int32_t g_read(struct uproc *p, int from, const char *name, uintptr_t buf
     room(p, buf, cap, 1);
     char *k = (char *)a_alloc(cap);
     if (!k) return -1;
-    int32_t r = from == FROM_OWN ? a_fread(name, k, cap) : from == FROM_OPENED ? a_oread(k, cap) : a_pread(name, k, cap);
+    int32_t r = from == FROM_OWN ? a_fread(name, k, cap) : from == FROM_OPENED ? a_oread(k, cap) : from == FROM_PY ? py_read(name, k, cap) : a_pread(name, k, cap);
     if (r > (int32_t)cap) r = (int32_t)cap;
     if (r >= 0) out(p, buf, k, (uint32_t)r < cap ? (uint32_t)r + 1u : cap);
     a_free(k);
@@ -135,6 +136,7 @@ static int gl_room(uint32_t n) { return pmm_low_free_blocks() > n / 4096u + 2048
 static int gl_there(struct uproc *p, uintptr_t at, uintptr_t n) { return vmm_user_ok(user_space(p), at, n, 1); }
 static void gl_long(void *arg);
 #include "glgate.inc"
+#include "../ring3/pywire.h"
 static gate3_t g_g3[NINST];
 #define G3(m) (&g_g3[(m) - g_i])
 _Static_assert(NGL == GLW_CTX && SYS_APP + NCALLS < GLW_SYS, "ring3/glwire.h");
@@ -186,10 +188,75 @@ static int gl_quiet(uint32_t nr)
            nr == NR(entropy) || nr == NR(audio_write) || nr == NR(audio_queued) || nr == NR(mem_alloc) || nr == NR(mem_free) || nr == NR(gl) || nr == NR(log);
 }
 
+/* ── the Python interpreter's own calls (ring3/pywire.h) ──────────── */
+
+/* A name in the app's folder: what haven_resolve() lets a Python app have.
+   "DATA/..." is what it saved. */
+static int py_path(char *full, const char *name)
+{
+    if (!haven_name_ok(name, 1)) return 0;
+    strcpy(full, me()->root); strcat(full, "/"); strcat(full, name);
+    return 1;
+}
+static int32_t py_read(const char *name, void *k, uint32_t cap)
+{
+    char f[96];
+    return py_path(f, name) && vfs_exists(f) && !vfs_is_dir(f) ? vfs_read(f, (char *)k, cap) : -1;
+}
+static int32_t py_http(struct uproc *p, inst_t *m)
+{
+    pyw_http_t h;
+    char url[2048];
+    uint32_t cap = U(p, 2);
+    uintptr_t at = user_arg(p, 1);
+    memset(&h, 0, sizeof h);
+    T(p, 0, url, sizeof url);
+    if (!m->net || !cap || cap > DATAMAX || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8))) return -1;
+    room(p, at, cap, 1);
+    http_resp_t r; memset(&r, 0, sizeof r);
+    r.body = (uint8_t *)a_alloc(cap); r.body_max = (int)cap; r.follow_redirect = 1;
+    if (!r.body) return -1;
+    h.rc = http_get(url, &r);
+    h.status = r.status; h.len = r.body_len < 0 ? 0 : r.body_len > (int)cap ? (int)cap : r.body_len;
+    if (h.rc < 0) strncpy(h.why, http_strerror(h.rc), sizeof h.why - 1);
+    else out(p, at, r.body, (uint32_t)h.len);
+    a_free(r.body);
+    out(p, user_arg(p, 3), &h, sizeof h);
+    return 0;
+}
+static int32_t py_gate(struct uproc *p, inst_t *m, uint32_t nr)
+{
+    char a[256], f[96];
+    switch (nr) {
+    case PYW_START: {
+        pyw_start_t s; memset(&s, 0, sizeof s);
+        strncpy(s.main, m->pymain, sizeof s.main - 1); s.net = m->net;
+        out(p, user_arg(p, 0), &s, sizeof s);
+        return 0; }
+    case PYW_STAT:
+        T(p, 0, a, 64);
+        return !py_path(f, a) || !vfs_exists(f) ? 0 : vfs_is_dir(f) ? 2 : 1;
+    case PYW_READ:
+        T(p, 0, a, 64);
+        return g_read(p, FROM_PY, a, user_arg(p, 1), U(p, 2), py_path(f, a) ? size_at(f) : -1);
+    case PYW_OUT:
+        for (uint32_t at = 0, n = U(p, 1); at < n && at < 65536u; at += sizeof a) {
+            uint32_t part = n - at < sizeof a ? n - at : (uint32_t)sizeof a;
+            in(p, a, user_arg(p, 0) + at, part);
+            if (m->pyout) m->pyout(a, (int)part);
+        }
+        return 0;
+    case PYW_WHEEL: pxui_take_wheel(I(p, 0) != 0); return 0;
+    case PYW_HTTP:  return py_http(p, m);
+    }
+    return -1;
+}
+
 static uintptr_t gate(struct uproc *p, uint32_t nr)
 {
     inst_t *m = me();
     if (nr == GLW_SYS - SYS_APP) { gl_drain(p, G3(m)); return 0; }
+    if (m->pymain && nr >= PYW_SYS - SYS_APP && nr < PYW_END - SYS_APP) return (uintptr_t)(intptr_t)py_gate(p, m, nr + SYS_APP);
     if (G3(m)->on && !gl_quiet(nr)) { gl_drain(p, G3(m)); gl_finish(p, G3(m)); }
     char a[TEXTCAP], b[TEXTCAP];
     int32_t x = 0, y = 0, r = 0;

@@ -120,7 +120,7 @@ int main(void)
         x += 142;
         if (w > x + 60) hv_text_max(x, y + 9, place[now]->hint, 14, 0, 0xa8adb8, 0x16181d, w - x - 12);
         if (hv_ms() - ms < 8) hv_sleep(8 - (hv_ms() - ms));                  /* 120 a second is plenty */
-        else hv_sleep(1);                                                    /* and the others get their turn */
+        else hv_sleep(0);                                                    /* no rest, but the others get their turn */
     }
     return 0;
 }

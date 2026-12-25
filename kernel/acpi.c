@@ -239,6 +239,24 @@ uint32_t acpi_rsdp(void)
 }
 const char *acpi_rsdp_where(void) { return g_rsdp_where; }
 
+/* A table by its name, through the RSDP's list; 0: there is none, or it is
+   above 4 GB. Works without the interpreter (`noacpi`). */
+uint32_t acpi_table(const char *sig)
+{
+    const uint8_t *p = (const uint8_t *)(uintptr_t)acpi_rsdp();
+    if (!p) return 0;
+    uint32_t x = p[15] >= 2 && !rd32(p + 28) ? rd32(p + 24) : 0;
+    int wide = x && table_at(x, "XSDT", 1u << 16);
+    if (!wide) { x = rd32(p + 16); if (!x || !table_at(x, "RSDT", 1u << 16)) return 0; }
+    uint32_t len = rd32((const uint8_t *)(uintptr_t)x + 4), step = wide ? 8 : 4;
+    for (uint32_t i = 36; i + step <= len; i += step) {
+        const uint8_t *e = (const uint8_t *)(uintptr_t)x + i;
+        uint32_t t = rd32(e);
+        if (t && !(wide && rd32(e + 4)) && table_at(t, sig, 1u << 20)) return t;
+    }
+    return 0;
+}
+
 void acpi_describe(void (*line)(const char *s))
 {
     static char b[160];

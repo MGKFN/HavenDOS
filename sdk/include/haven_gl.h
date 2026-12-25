@@ -13,6 +13,7 @@
 #ifndef HAVEN_GL_H
 #define HAVEN_GL_H
 
+#include <stddef.h>
 #include <stdint.h>
 #include "GL/gl.h"
 
@@ -126,6 +127,14 @@ typedef struct {
        1, or 0 without memory for a depth buffer of that size */
     int32_t   (*target)(hv_glctx *c, uint32_t *px, int32_t w, int32_t h, int32_t stride);
     HV_GL_LIST(HV_GL_F, HV_GL_F0)
+    /* From HavenDOS 0.9.22 (look at `size`). late(1): the picture need not be
+       there before finish(), show() or glReadPixels(), so that shapes can be
+       collected and drawn by every core at once. show(): finish, and stretch
+       the picture over w * h pixels at `to`. */
+    void      (*late)(hv_glctx *c, int32_t on);
+    void      (*finish)(hv_glctx *c);
+    void      (*show)(hv_glctx *c, uint32_t *to, int32_t w, int32_t h, int32_t stride);
 } haven_gl_t;
+#define HV_GL_HAS(G, f) ((G)->size >= offsetof(haven_gl_t, f) + sizeof (G)->f)
 
 #endif

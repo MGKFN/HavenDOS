@@ -234,7 +234,7 @@ static int pipes3(prect_t r, int start)
     int w, h;
     uint32_t *px = vga_wm_canvas(&w, &h);
     if (!px || r.x < 0 || r.y < 0 || r.w < 16 || r.h < 16 || r.x + r.w > w || r.y + r.h > h) return 0;
-    if (!q_gl) { if (!(q_gl = G3->create())) return 0; start = 1; }
+    if (!q_gl) { if (!(q_gl = G3->create())) return 0; G3->late(q_gl, 1); start = 1; }
     hv_glctx *c = q_gl;
     if (!G3->target(c, px + (size_t)r.y * (size_t)w + r.x, r.w, r.h, w)) { pipes_free(); return 0; }
     if (r.w != q_w || r.h != q_h) start = 1;
@@ -287,6 +287,7 @@ static int pipes3(prect_t r, int start)
         q_tube(c, at, qp[i].d, (float)k / Q_GROW, (float)(k + 1) / Q_GROW, R);
         if (k == Q_GROW - 1) { const int8_t *d = q_d[qp[i].d]; qp[i].x = (int8_t)(at[0] + d[0]); qp[i].y = (int8_t)(at[1] + d[1]); qp[i].z = (int8_t)(at[2] + d[2]); }
     }
+    G3->finish(c);
     q_n++;
     return 1;
 }

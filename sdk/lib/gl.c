@@ -18,8 +18,10 @@ static int start(void)
     if (C) return 1;
     if (!G) G = (const haven_gl_t *)hv_sys->gl(HV_GL_VERSION);
     if (!G || !(C = G->create())) return 0;
+    if (HV_GL_HAS(G, show)) G->late(C, 1);
     return 1;
 }
+hv_glctx *hv_gl_here(void) { return C; }                    /* for tests */
 int hv_gl_begin(void)
 {
     int w, h;
@@ -46,7 +48,10 @@ void hv_gl_end(void)
 {
     int w, h;
     uint32_t *p = hv_canvas(&w, &h);
+    int all = C && HV_GL_HAS(G, show);
+    if (all) G->finish(C);
     if (!g_w || !g_px || !p) return;
+    if (all) { G->show(C, p, w, h, w); return; }
     int last = -1;
     uint32_t step = ((uint32_t)g_capw << 16) / (uint32_t)w;
     for (int y = 0; y < h; y++, p += w) {
@@ -95,7 +100,7 @@ void glGetDoublev(GLenum what, GLdouble *v)  { GLfloat f[16]; int n = count(what
 void glGetBooleanv(GLenum what, GLboolean *v) { GLfloat f[16]; int n = count(what); G->GetFloatv(C, what, f); for (int i = 0; i < n; i++) v[i] = f[i] != 0; }
 void glHint(GLenum what, GLenum mode) { (void)what; (void)mode; }
 void glFlush(void) {}
-void glFinish(void) {}
+void glFinish(void) { if (C && HV_GL_HAS(G, show)) G->finish(C); }
 
 void glLoadMatrixd(const GLdouble *m) { GLfloat f[16]; for (int i = 0; i < 16; i++) f[i] = (GLfloat)m[i]; glLoadMatrixf(f); }
 void glMultMatrixd(const GLdouble *m) { GLfloat f[16]; for (int i = 0; i < 16; i++) f[i] = (GLfloat)m[i]; glMultMatrixf(f); }

@@ -108,6 +108,7 @@ typedef struct tex {
     int ws, wt, min, mag;
     float eps, ept;
     uint32_t *px[NLEVEL]; int lw[NLEVEL], lh[NLEVEL], lws[NLEVEL];
+    uint32_t batch;                                            /* triangles waiting to be drawn use it: see touch() */
 } tex_t;                                                       /* pixels: 0xAARRGGBB */
 typedef struct vbuf { GLuint id; struct vbuf *next; uint8_t *p; size_t n; } vbuf_t;
 typedef struct dlist { GLuint id; struct dlist *next; uint32_t *w; uint32_t n, cap; } dlist_t;
@@ -169,24 +170,56 @@ typedef struct { int32_t x, y; double z; float iw; float a[A_N]; } sv_t;   /* on
 #define ZBASE 1048576.0                                        /* room for rounding below 0 */
 #define ZMAX  1073741824.0
 
+/* The settings, as the rows need them. Every triangle that is written down
+   points to the ones it was drawn with. */
 typedef struct {
     uint32_t *cb, *zb; uint8_t *sb; int cs, zs;
     int x0, y0, x1, y1;                                        /* draw only here */
     /* depth: skip a pixel when z >= what is there + zk */
     int zt, zw; uint32_t zk;
     uint32_t amin;                                             /* alpha test: pass from here up */
-    /* this triangle */
-    double z0, zx, zy; uint32_t dz;
-    float ox, oy;                                              /* where a0 holds */
-    float w0, wx, wy, a0[A_N], ax[A_N], ay[A_N];
-    float slo, shi, tlo, thi;
-    int32_t flat[4];                                           /* not an i4: memory here is not always at 16 */
     /* texture */
     const tex_t *tex;
     int minlin, maglin, mips, sametex;
     /* fog */
     int fog; uint32_t fogc; float fa, fb;
+    /* for the rare kinds: as in state_t */
+    struct {
+        uint32_t on, aref, cmask, smask, swmask, envrgba;
+        int zfunc, afunc, bsrc, bdst, sfunc, sref, sfail, szfail, spass, envmode;
+    } s;
 } rs_t;
+/* one triangle, ready to be drawn: how everything changes over it, and its sides */
+struct tri;
+typedef void (*span_fn)(const rs_t *r, const struct tri *t, int y, int x, int n);
+typedef struct tri {
+    span_fn span; const rs_t *r;
+    double z0, zx, zy; uint32_t dz;
+    float ox, oy;                                              /* where a0 holds */
+    float w0, wx, wy, a0[A_N], ax[A_N], ay[A_N];
+    float slo, shi, tlo, thi;
+    int32_t flat[4];                                           /* not an i4: memory here is not always at 16 */
+    int32_t x[3], y[3];                                        /* the corners, from the top */
+    int64_t gl, gs[2];                                         /* the long side and the two short ones: x for one y */
+    int ya, yb, yc, right;                                     /* rows ya..yb..yc; right: b is right of the long side */
+} tri_t;
+
+/* ── drawing with every core (kernel/smp.c) ──────────────────────────
+   A triangle is not drawn at once but written down. When enough are, or
+   when somebody wants to see the picture, it is cut into bands of BAND
+   rows, and every core takes the next band and draws in it what touches
+   it, in the order it was written down. A row belongs to one band, so no
+   two cores ever write the same pixel, and the result is to the bit what
+   one core would have drawn. */
+#define BAND    16
+#define NBAND   (4096 / BAND)
+#define QTRI    4096                                           /* triangles written down at most */
+#define QSET    512                                            /* settings */
+#define QBIN    (QTRI * 8)                                     /* "this triangle touches this band" */
+#define FEW     24000                                          /* pixels: below it one core is as fast */
+typedef struct {
+    tri_t t[QTRI]; rs_t r[QSET]; uint16_t bin[QBIN]; uint32_t from[NBAND + 1];
+} queue_t;
 
 typedef struct mem {
     struct mem *next, *prev; struct hv_glctx *own; uint32_t pages, bytes;
@@ -220,10 +253,92 @@ struct hv_glctx {
     /* drawing */
     rs_t r;
     int span_tex, span_col, span_mode;
+    int32_t flat[4];
+    /* waiting to be drawn */
+    tri_t one;                                                 /* without a queue: the one being drawn */
+    queue_t *q; int nt, nr, nbin, rnew, late, noq; uint32_t work, batch;
+    int zap; uint32_t zapk, zapz;                              /* and before them, the whole picture cleared */
 };
 typedef hv_glctx C;
 
 #include "gl_raster.inc"
+
+/* ── the queue ─────────────────────────────────────────────────────── */
+
+extern void smp_run(void (*fn)(void *arg, int i), void *arg, int n);         /* include/smp.h */
+extern int  smp_cores(void);
+static void *get(C *c, size_t n);
+static void flush(C *c);
+
+static void clear_rows(C *c, int y0, int y1)
+{
+    for (int y = y0; y < y1; y++) {
+        if (c->zap & 1) { uint32_t *p = c->px + (intptr_t)y * c->stride, k = c->zapk; for (int x = 0; x < c->w; x++) p[x] = k; }
+        if (c->zap & 2) { uint32_t *p = c->r.zb + (intptr_t)y * c->bw, k = c->zapz; for (int x = 0; x < c->w; x++) p[x] = k; }
+    }
+}
+static void band(void *arg, int b)
+{
+    C *c = (C *)arg;
+    const queue_t *q = c->q;
+    int y0 = b * BAND, y1 = y0 + BAND < c->h ? y0 + BAND : c->h;
+    if (c->zap) clear_rows(c, y0, y1);
+    for (uint32_t i = q->from[b]; i < q->from[b + 1]; i++) walk(&q->t[q->bin[i]], y0, y1);
+}
+/* what is waiting is forgotten: drawn, or not wanted any more */
+static void drop(C *c)
+{
+    c->nt = c->nr = c->nbin = 0; c->work = 0; c->zap = 0;
+    c->rnew = 1; c->batch++;
+}
+static void flush(C *c)
+{
+    queue_t *q = c->q;
+    if (!q || (!c->nt && !c->zap)) return;
+    if (c->work < FEW) {
+        if (c->zap) clear_rows(c, 0, c->h);
+        for (int i = 0; i < c->nt; i++) walk(&q->t[i], 0, c->h);
+    } else {
+        int nb = (c->h + BAND - 1) / BAND;
+        uint32_t at = 0;
+        memset(q->from, 0, sizeof q->from);
+        for (int i = 0; i < c->nt; i++)
+            for (int b = q->t[i].ya / BAND, e = (q->t[i].yc - 1) / BAND; b <= e; b++) q->from[b]++;
+        for (int b = 0; b <= nb; b++) q->from[b] = at += q->from[b];
+        /* from the last to the first: each band's list ends up in order, and from[] at its start */
+        for (int i = c->nt; i-- > 0; )
+            for (int b = q->t[i].ya / BAND, e = (q->t[i].yc - 1) / BAND; b <= e; b++) q->bin[--q->from[b]] = (uint16_t)i;
+        smp_run(band, c, nb);
+    }
+    drop(c);
+}
+/* before a texture changes: what was drawn with it as it was */
+static void touch(C *c, const tex_t *t) { if (c->nt && t->batch == c->batch) flush(c); }
+
+static tri_t *next_tri(C *c)
+{
+    queue_t *q = c->q;
+    if (!q) { c->one.r = &c->r; return &c->one; }
+    if (c->nt == QTRI || c->nbin > QBIN - NBAND) flush(c);
+    if (c->rnew) {
+        c->rnew = 0;
+        if (!c->nr || memcmp(&q->r[c->nr - 1], &c->r, sizeof c->r)) {
+            if (c->nr == QSET) { flush(c); c->rnew = 0; }
+            memcpy(&q->r[c->nr++], &c->r, sizeof c->r);
+        }
+        if (c->r.tex) c->tex->batch = c->batch;
+    }
+    tri_t *t = &q->t[c->nt];
+    t->r = &q->r[c->nr - 1];
+    return t;
+}
+static void keep_tri(C *c, int px)
+{
+    if (!c->q) { walk(&c->one, 0, c->h); return; }
+    const tri_t *t = &c->q->t[c->nt++];
+    c->nbin += (t->yc - 1) / BAND - t->ya / BAND + 1;
+    c->work += (uint32_t)px;
+}
 
 static void err(C *c, GLenum e) { if (!c->err) c->err = e; }
 
@@ -501,6 +616,9 @@ static void prepare(C *c)
         if (a > y0) y0 = a;
         if (b < y1) y1 = b;
     }
+    r->s.on = s->on; r->s.aref = s->aref; r->s.cmask = s->cmask; r->s.smask = s->smask; r->s.swmask = s->swmask; r->s.envrgba = s->envrgba;
+    r->s.zfunc = s->zfunc; r->s.afunc = s->afunc; r->s.bsrc = s->bsrc; r->s.bdst = s->bdst; r->s.sfunc = s->sfunc; r->s.sref = s->sref;
+    r->s.sfail = s->sfail; r->s.szfail = s->szfail; r->s.spass = s->spass; r->s.envmode = s->envmode;
     r->x0 = x0 < 0 ? 0 : x0; r->y0 = y0 < 0 ? 0 : y0;
     r->x1 = x1 > c->w ? c->w : x1; r->y1 = y1 > c->h ? c->h : y1;
     int any = 0;
@@ -539,6 +657,8 @@ static void prepare(C *c)
         r->fa = r->fog == GL_LINEAR ? (s->fend != s->fstart ? 1 / (s->fend - s->fstart) : 1e6f) : s->fdens;
     }
     c->rdirty = 0;
+    c->rnew = 1;
+    if (!c->q && !c->noq && smp_cores() > 1 && !(c->q = (queue_t *)get(c, sizeof *c->q))) c->noq = 1;
 }
 
 /* ── corners to the screen ─────────────────────────────────────────── */
@@ -557,7 +677,7 @@ static void project(C *c, const vtx_t *v, const float *col, sv_t *o)
     for (int k = 0; k < 4; k++) o->a[A_B + k] = col[k] * iw;
     o->a[A_FOG] = v->a[A_FOG] * iw;
 }
-static void flat(C *c, const float *k) { for (int i = 0; i < 4; i++) c->r.flat[i] = f2i(k[i] * 65536); }
+static void flat(C *c, const float *k) { for (int i = 0; i < 4; i++) c->flat[i] = f2i(k[i] * 65536); }
 
 /* a line on the screen: a band as wide as the line, cut upright or level.
    One pixel wide it has exactly one pixel for every step along it. */
@@ -780,6 +900,7 @@ static void g_End(C *c)
     if (!c->in) { err(c, GL_INVALID_OPERATION); return; }
     if (ready(c)) finish(c);
     c->in = 0;
+    if (!c->late) flush(c);
 }
 static void g_Vertex4f(C *c, GLfloat x, GLfloat y, GLfloat z, GLfloat w)
 {
@@ -1033,6 +1154,7 @@ static void draw(C *c, GLenum mode, int first, int n, GLenum type, const uint8_t
     if (quick_ready(c, mode, &q)) {
         quick_draw(c, &q, mode == GL_QUADS ? 4 : 3, first, n, type, idx);
         if (n > 0) element(c, INDEX(n - 1), p);                /* the last one's colour stays, as the long way leaves it */
+        if (!c->late) flush(c);
         return;
     }
     vtx_t cache[NCACHE];
@@ -1048,6 +1170,7 @@ static void draw(C *c, GLenum mode, int first, int n, GLenum type, const uint8_t
         prim(c, &cache[h]);
     }
     finish(c);
+    if (!c->late) flush(c);
 }
 static void g_DrawArrays(C *c, GLenum mode, GLint first, GLsizei n) { draw(c, mode, first, n, 0, 0); }
 static void g_DrawElements(C *c, GLenum mode, GLsizei n, GLenum type, const GLvoid *index)
@@ -1144,6 +1267,7 @@ static void g_DeleteTextures(C *c, GLsizei n, const GLuint *ids)
         for (tex_t **p = &c->texs; ids[i] && *p; p = &(*p)->next)
             if ((*p)->id == ids[i]) {
                 tex_t *t = *p;
+                touch(c, t);
                 *p = t->next;
                 for (int k = 0; k < NLEVEL; k++) put(t->px[k]);
                 if (c->tex == t) use_tex(c, 0);
@@ -1260,6 +1384,7 @@ static void g_TexImage2D(C *c, GLenum target, GLint l, GLint in, GLsizei w, GLsi
     tex_t *t = c->tex;
     if (target != GL_TEXTURE_2D || !px_size(f, ty)) { err(c, GL_INVALID_ENUM); return; }
     if (l < 0 || l >= NLEVEL || w < 0 || h < 0 || w > TEXMAX || h > TEXMAX || border) { err(c, GL_INVALID_VALUE); return; }
+    touch(c, t);
     if (!l) for (int k = 1; k < NLEVEL; k++) if (t->px[k] && (w != t->w || h != t->h)) { put(t->px[k]); t->px[k] = 0; }
     if (!w || !h) { if (!l) { put(t->px[0]); t->px[0] = 0; } return; }
     uint32_t *d = t->px[l] && t->lw[l] == w && t->lh[l] == h ? t->px[l] : (uint32_t *)get(c, (size_t)w * (size_t)h * 4);
@@ -1276,6 +1401,7 @@ static void g_TexSubImage2D(C *c, GLenum target, GLint l, GLint x, GLint y, GLsi
     if (target != GL_TEXTURE_2D || !px_size(f, ty)) { err(c, GL_INVALID_ENUM); return; }
     if (l < 0 || l >= NLEVEL || !t->px[l]) { err(c, GL_INVALID_OPERATION); return; }
     if (x < 0 || y < 0 || w < 0 || h < 0 || w > t->lw[l] - x || h > t->lh[l] - y) { err(c, GL_INVALID_VALUE); return; }
+    touch(c, t);
     if (px) copy_in(c, t, l, t->alpha ? GL_RGBA : GL_RGB, x, y, w, h, f, ty, (const uint8_t *)px);
     if (!l && t->automip) mipmaps(c, t);
 }
@@ -1286,6 +1412,7 @@ static void g_CopyTexSubImage2D(C *c, GLenum target, GLint l, GLint tx, GLint ty
     if (target != GL_TEXTURE_2D) { err(c, GL_INVALID_ENUM); return; }
     if (l < 0 || l >= NLEVEL || !t->px[l] || !c->px) { err(c, GL_INVALID_OPERATION); return; }
     if (tx < 0 || ty < 0 || w < 0 || h < 0 || w > t->lw[l] - tx || h > t->lh[l] - ty) { err(c, GL_INVALID_VALUE); return; }
+    flush(c);
     for (int j = 0; j < h; j++) {
         int sy = c->h - 1 - (y + j);
         if (sy < 0 || sy >= c->h) continue;
@@ -1298,6 +1425,7 @@ static void g_GenerateMipmap(C *c, GLenum target)
 {
     NOTIN
     if (target != GL_TEXTURE_2D) { err(c, GL_INVALID_ENUM); return; }
+    touch(c, c->tex);
     if (c->tex->px[0]) mipmaps(c, c->tex);
 }
 static void g_TexParameteri(C *c, GLenum target, GLenum what, GLint v)
@@ -1309,8 +1437,8 @@ static void g_TexParameteri(C *c, GLenum target, GLenum what, GLint v)
     switch (what) {
     case GL_TEXTURE_MIN_FILTER: t->min = v; break;
     case GL_TEXTURE_MAG_FILTER: t->mag = v; break;
-    case GL_TEXTURE_WRAP_S: t->ws = v; break;
-    case GL_TEXTURE_WRAP_T: t->wt = v; break;
+    case GL_TEXTURE_WRAP_S: if (t->ws != v) { touch(c, t); t->ws = v; } break;        /* the only two the rows read there */
+    case GL_TEXTURE_WRAP_T: if (t->wt != v) { touch(c, t); t->wt = v; } break;
     case GL_GENERATE_MIPMAP: t->automip = v != 0; break;
     case GL_TEXTURE_BASE_LEVEL: case GL_TEXTURE_MAX_LEVEL: break;
     default: err(c, GL_INVALID_ENUM);
@@ -1385,6 +1513,17 @@ static void g_Clear(C *c, GLbitfield mask)
     }
     uint32_t k = ARGB(0, f2i(s->clear[0] * 255), f2i(s->clear[1] * 255), f2i(s->clear[2] * 255));
     uint32_t z = (uint32_t)(ZBASE + (double)s->cleard * ZMAX);
+    if (!s->zmask) mask &= ~(GLbitfield)GL_DEPTH_BUFFER_BIT;
+    if (c->nt) flush(c);                                       /* drawn, though most of it is wiped now: the depth or the scissor may keep some */
+    if (c->q && !x0 && !y0 && x1 == c->w && y1 == c->h && (s->cmask == 0xFFFFFFu || !(mask & GL_COLOR_BUFFER_BIT))) {
+        /* the whole picture: each band clears itself, just before it is drawn in */
+        if (mask & GL_COLOR_BUFFER_BIT) { c->zap |= 1; c->zapk = k; }
+        if (mask & GL_DEPTH_BUFFER_BIT) { c->zap |= 2; c->zapz = z; }
+        if (c->zap) c->work += (uint32_t)(c->w * c->h) / 4;
+        if (!c->late) flush(c);
+        mask &= GL_STENCIL_BUFFER_BIT;
+        if (!mask) return;
+    } else flush(c);
     for (int y = y0; y < y1; y++) {
         if (mask & GL_COLOR_BUFFER_BIT) {
             uint32_t *p = c->px + (intptr_t)y * c->stride;
@@ -1401,6 +1540,7 @@ static void g_Clear(C *c, GLbitfield mask)
 static void g_ReadPixels(C *c, GLint x, GLint y, GLsizei w, GLsizei h, GLenum f, GLenum ty, GLvoid *px)
 {
     NOTIN
+    flush(c);
     int depth = f == GL_DEPTH_COMPONENT && ty == GL_FLOAT, n = depth ? 4 : ty == GL_UNSIGNED_BYTE ? px_size(f, ty) : 0;
     if (!n || (!depth && n < 3)) { err(c, GL_INVALID_ENUM); return; }
     if (w < 0 || h < 0) { err(c, GL_INVALID_VALUE); return; }
@@ -1808,6 +1948,7 @@ static hv_glctx *gl_create(void)
     identity(c->mv[0]); identity(c->proj[0]); identity(c->texm[0]); c->mdirty = 1;
     c->ualign = c->palign = 4;
     c->nextbuf = c->nexttex = c->nextlist = 1;
+    c->batch = 1;
     use_tex(c, 0);
     if (!c->tex) { put(c); return 0; }
     return c;
@@ -1823,6 +1964,10 @@ static void gl_destroy(hv_glctx *c)
 }
 static int32_t gl_target(hv_glctx *c, uint32_t *px, int32_t w, int32_t h, int32_t stride)
 {
+    /* The last picture was finished before it was shown. If not, its memory
+       may be gone by now. */
+    if (px && px == c->px && w == c->w && h == c->h && stride == c->stride) { c->in = 0; return 1; }
+    drop(c);
     if (!px || w <= 0 || h <= 0 || w > 4096 || h > 4096) { c->px = 0; return 0; }
     if (w * h > c->zcap || !c->r.zb) {
         int sb = c->r.sb != 0;
@@ -1842,10 +1987,40 @@ static int32_t gl_target(hv_glctx *c, uint32_t *px, int32_t w, int32_t h, int32_
     return 1;
 }
 
+/* ── showing it ────────────────────────────────────────────────────── */
+
+static void gl_late(hv_glctx *c, int32_t on) { if (!on) flush(c); c->late = on != 0; }
+static void gl_finish(hv_glctx *c) { flush(c); }
+typedef struct { const C *c; uint32_t *to; int w, h, stride; uint32_t step; } stretch_t;
+static void stretch(void *arg, int b)
+{
+    const stretch_t *s = (const stretch_t *)arg;
+    const C *c = s->c;
+    int y0 = b * BAND, y1 = y0 + BAND < s->h ? y0 + BAND : s->h, last = -1;
+    for (int y = y0; y < y1; y++) {
+        uint32_t *p = s->to + (intptr_t)y * s->stride;
+        int sy = y * c->h / s->h;
+        if (sy == last) { memcpy(p, p - s->stride, (size_t)s->w * 4); continue; }       /* the same row again */
+        const uint32_t *q = c->px + (intptr_t)sy * c->stride;
+        uint32_t u = s->step / 2;
+        if (s->w == c->w) memcpy(p, q, (size_t)s->w * 4);
+        else for (int x = 0; x < s->w; x++, u += s->step) p[x] = q[u >> 16];
+        last = sy;
+    }
+}
+static void gl_show(hv_glctx *c, uint32_t *to, int32_t w, int32_t h, int32_t stride)
+{
+    flush(c);
+    if (!to || !c->px || w <= 0 || h <= 0 || w > 8192 || h > 8192 || to == c->px) return;
+    stretch_t s = { c, to, w, h, stride, ((uint32_t)c->w << 16) / (uint32_t)w };
+    smp_run(stretch, &s, (h + BAND - 1) / BAND);
+}
+
 #define ENTRY(ret, name, params, args) g_##name,
 #define ENTRY0(ret, name)              g_##name,
 static const haven_gl_t g_table = {
     HV_GL_VERSION, sizeof(haven_gl_t), gl_create, gl_destroy, gl_target,
     HV_GL_LIST(ENTRY, ENTRY0)
+    gl_late, gl_finish, gl_show,
 };
 const haven_gl_t *gl3d_table(void) { return &g_table; }

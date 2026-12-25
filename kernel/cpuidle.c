@@ -55,6 +55,7 @@ static int is_intel(void)
     return b == 0x756E6547u && d == 0x49656E69u && c == 0x6C65746Eu;   /* GenuineIntel */
 }
 
+static uint64_t g_req;                                  /* what hwp_init() asked for */
 static void hwp_init(uint32_t max_leaf)
 {
     uint32_t a, b, c, d;
@@ -69,9 +70,41 @@ static void hwp_init(uint32_t max_leaf)
     uint64_t req = (uint64_t)lowest | ((uint64_t)highest << 8);   /* desired 0: the CPU picks */
     if (has_epp) { req |= (uint64_t)0x80 << 24; g_epp = 0x80; }
     wrmsr_(0x774, req);                                 /* IA32_HWP_REQUEST */
+    g_req = req;
     g_hwp = 1;
     klog(KLOG_OK, "cpu: Speed Shift on (ratio %u..%u, preference %s)",
          lowest, highest, has_epp ? "balanced" : "none");
+}
+
+/* ── speed while a game draws ────────────────────────────────────────
+   "Balanced" lets the processor slow down in the pause between two frames,
+   and it is still slow when the next one starts. While an app draws picture
+   after picture (cpu_speed_games(), from its frame) the preference is close
+   to "performance"; half a second after the last one it is balanced again,
+   and so is the fan. Each core has its own setting: the others look here
+   when they are woken. */
+#define EPP_REST  0x80u
+#define EPP_GAMES 0x20u
+static volatile uint32_t g_want = EPP_REST;
+static uint32_t g_games_us;
+static int g_asked;
+extern uint32_t kpoll_clock_us(void);
+void cpu_speed_here(void)
+{
+    if (!g_epp) return;
+    uint64_t want = (g_req & ~((uint64_t)0xFF << 24)) | (uint64_t)g_want << 24;
+    if (rdmsr_(0x774) != want) wrmsr_(0x774, want);
+}
+void cpu_speed_games(void)
+{
+    if (!g_epp) return;
+    g_games_us = kpoll_clock_us(); g_asked = 1;
+    if (g_want != EPP_GAMES) { g_want = EPP_GAMES; cpu_speed_here(); }
+}
+static void speed_rest(void)
+{
+    if (!g_asked || kpoll_clock_us() - g_games_us < 500000u) return;
+    g_asked = 0; g_want = EPP_REST; cpu_speed_here();
 }
 
 static void mwait_init(uint32_t max_leaf)
@@ -114,6 +147,8 @@ void cpu_idle_init(void)
 static volatile uint32_t g_monitor_line[16] __attribute__((aligned(64)));
 void cpu_rest(void)
 {
+    { extern void smp_idle(void) __attribute__((weak)); if (smp_idle) smp_idle(); }
+    speed_rest();
     if (!g_mwait) { __asm__ volatile("hlt"); return; }
     __asm__ volatile(".byte 0x0f, 0x01, 0xc8"              /* monitor */
                      :: "a"(g_monitor_line), "c"(0), "d"(0));

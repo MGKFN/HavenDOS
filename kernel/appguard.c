@@ -195,6 +195,7 @@ void appguard_fault(uint32_t exc_no, uint32_t eip)
        machine in that state looks identical to one that has hung --
        which is exactly the symptom this file was written to remove. */
     g_armed = 0;
+    { extern void smp_abandon(void) __attribute__((weak)); if(smp_abandon) smp_abandon(); }   /* it was drawing with every core */
 
     /* The log is written here rather than by the desktop, because the
        desktop may itself be the thing that is broken and `dmesg` after

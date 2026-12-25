@@ -57,7 +57,10 @@ static hv_glctx *need(void)                         /* inside begin() .. end(), 
 static hv_glctx *have(void)                         /* a context, for what can be made at any time */
 {
     void **s = haven_gl_slot(0);
-    if (!*s && !(*s = G->create())) mp_raise_OSError(MP_ENOMEM);
+    if (!*s) {
+        if (!(*s = G->create())) mp_raise_OSError(MP_ENOMEM);
+        G->late((hv_glctx *)*s, 1);                 /* drawn at end(), with every core */
+    }
     return (hv_glctx *)*s;
 }
 static float num(size_t n, const mp_obj_t *a, size_t i, float d) { return n > i ? (float)mp_obj_get_float(a[i]) : d; }
@@ -100,7 +103,7 @@ static mp_obj_t h3_begin(size_t n, const mp_obj_t *a)
 }
 static MP_DEFINE_CONST_FUN_OBJ_VAR_BETWEEN(h3_begin_obj, 0, 4, h3_begin);
 
-static mp_obj_t h3_end(void) { int *in; haven_gl_slot(&in); *in = 0; return mp_const_none; }
+static mp_obj_t h3_end(void) { int *in; void **s = haven_gl_slot(&in); if (*s && *in) G->finish((hv_glctx *)*s); *in = 0; return mp_const_none; }
 static MP_DEFINE_CONST_FUN_OBJ_0(h3_end_obj, h3_end);
 
 /* ── where ───────────────────────────────────────────────────────── */

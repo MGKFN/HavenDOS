@@ -377,6 +377,7 @@ static void apply_cmdline(const char *s){
         /* v0.9.18: leave the ACPI interpreter out (battery, lid, sleep) */
         else if(tok_eq(p,"noacpi"))       { extern void power_set_off(void); power_set_off(); }
         else if(tok_eq(p,"nomwait"))      { extern int g_no_mwait; g_no_mwait = 1; }   /* v0.9.18.4: rest with hlt only */
+        else if(tok_eq(p,"nosmp"))        { extern int g_no_smp; g_no_smp = 1; }       /* one core only (kernel/smp.c) */
         else if(tok_eq(p,"nohwp"))        { extern int g_no_hwp; g_no_hwp = 1; }       /* ... and leave Speed Shift off */
         else if(tok_eq(p,"apictimer"))    { g_force_apic_timer = 1; }   /* v0.9.18.1: test the APIC tick */
         else if(tok_eq(p,"pitstop"))      { extern int g_test_pit_stop; g_test_pit_stop = 1; }   /* ... and the HP's dead PIT */
@@ -471,7 +472,9 @@ static void parse_mb1(uint32_t addr){
             uint64_t len =*(uint64_t*)(p+12);
             if(entry_sz<20) break;            /* malformed — stop, don't spin */
             { extern void acpi_note_region(uint64_t, uint64_t, uint32_t);
-              acpi_note_region(base, len, type); }   /* v0.9.15: where the ACPI tables are */
+              acpi_note_region(base, len, type);
+              extern void smp_note_region(uint64_t, uint64_t, uint32_t);
+              smp_note_region(base, len, type); }   /* v0.9.15: where the ACPI tables are */
             if(type==1){ extern void hmem_note_region(uint64_t, uint64_t);
               hmem_note_region(base, len); }        /* v0.9.17.2: RAM above 4 GB */
             if(type==1&&base<0x100000000ULL){ /* type 1 = usable RAM */
@@ -578,6 +581,7 @@ static void parse_mb2(uint32_t addr){
                     uint64_t  a=*(uint64_t*)e;
                     uint64_t  l=*(uint64_t*)(e+8);
                     uint32_t  t=*(uint32_t*)(e+16);
+                    { extern void smp_note_region(uint64_t, uint64_t, uint32_t); smp_note_region(a, l, t); }
                     if(t==1){ extern void hmem_note_region(uint64_t, uint64_t);
                               hmem_note_region(a, l); }     /* v0.9.17.2 */
                     if(t!=1||a>=0x100000000ULL) continue;   /* 1 = usable RAM */
@@ -1623,6 +1627,7 @@ void kernel_main(uint32_t magic, uint32_t mb_info){
             power_init();                /* v0.9.18: ACPI -- battery, lid, power key */
             if (g_force_apic_timer) { extern int lapic_timer_start(uint32_t); lapic_timer_start(1000); }
             { extern void cpu_idle_init(void); cpu_idle_init(); }   /* v0.9.18.4: after the tick is settled */
+            { extern void smp_init(void); smp_init(); }             /* the other cores, for drawing: they rest the same way */
             powermgr_init();             /* ... and what to do about them */
         }
         klog(KLOG_OK, "kpoll: %d periodic task(s) at %d Hz",

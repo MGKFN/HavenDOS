@@ -1162,6 +1162,25 @@ int fat32_read_at(const char *path, uint32_t off, char *buf, uint32_t len){
     if(e.attr & ATTR_DIRECTORY) return -1;
     return read_chain(e.clus, e.size, off, buf, len);
 }
+int fat32_map(const char *path, blk_run_t *r, int max){
+    f32_ent_t e;
+    int n = 0;
+    if(!g_mounted || path_walk(path, &e, 0, 0, 0) != 1 || (e.attr & ATTR_DIRECTORY)) return -1;
+    uint32_t c = e.clus, steps = 0;
+    for(uint32_t left = e.size / SECT_SZ + (e.size % SECT_SZ != 0); left; ){
+        if(!clus_valid(c) || ++steps > g_clusters) return -1;
+        uint32_t k = left < g_sects_per_clust ? left : g_sects_per_clust;
+        uint64_t lba = g_part + clus_to_sect(c);
+        if(n && r[n - 1].lba + r[n - 1].n == lba) r[n - 1].n += k;
+        else {
+            if(n >= max) return -1;
+            r[n].lba = lba; r[n++].n = k;
+        }
+        left -= k;
+        if(left && !fat_get(c, &c)) return -1;
+    }
+    return n;
+}
 
 int fat32_read(const char *path, char *buf, uint32_t maxlen){
     return fat32_read_at(path, 0, buf, maxlen);

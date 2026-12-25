@@ -558,6 +558,13 @@ int main(void){
         for(int k = 0; k < 60; k += 2){ sprintf(n, "/h%d", k); fat32_delete(n); }
         ck("a file in pieces all over the disk", fat32_write("/holes.bin", big, 700000) >= 0 &&
            fat32_read("/holes.bin", back, sizeof back) == 700000 && !memcmp(big, back, 700000), 0);
+        { static blk_run_t r[400]; int nr = fat32_map("/holes.bin", r, 400); uint32_t at = 0; int same = nr > 1;
+          for(int k = 0; k < nr; k++) for(uint32_t s = 0; s < r[k].n; s++, at += 512){
+              uint8_t b[512]; uint32_t len = 700000 - at < 512 ? 700000 - at : 512;
+              if(at >= 700000 || !img_rd((void *)(long)SYS, r[k].lba + s, b) || memcmp(b, big + at, len)) same = 0; }
+          ck("  ... and fat32_map() says where they are", same && at == 700416, at);
+          ck("  ... or -1 when they are too many", fat32_map("/holes.bin", r, nr - 1) == -1 && fat32_map("/nope", r, 9) == -1 &&
+             fat32_map("/boot", r, 9) == -1, nr); }
         ck("  ... and its neighbours are whole", fat32_read("/h31", back, 4000) == 3000 && !memcmp(back, big + 31, 3000), 0);
         g_in_job = 1; g_breaths = 100;
         ck("the same in a background job", fat32_sys_write_file("/job.bin", big, sizeof big) == 1 &&

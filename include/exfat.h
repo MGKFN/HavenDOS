@@ -1,5 +1,6 @@
 #pragma once
 #include "types.h"
+#include "blkdev.h"
 
 /* ════════════════════════════════════════════════════════════════════
    include/exfat.h -- exFAT, read-only.  v0.8.8.1.
@@ -121,3 +122,6 @@ int exfat_stat(const char *path, exfat_dirent_t *out);
    negative EXFAT_E*. Short reads at end-of-file are normal and are
    not a failure. */
 int exfat_read(const char *path, uint64_t off, void *buf, uint32_t len);
+
+/* v0.9.21.1: fat32_map() (include/fat32.h) for exFAT. */
+int exfat_map(const char *path, blk_run_t *r, int max);

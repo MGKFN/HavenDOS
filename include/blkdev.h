@@ -191,6 +191,10 @@ int blk_write(int i, uint64_t lba, const uint8_t *buf);
 int blk_read_n (int i, uint64_t lba, uint32_t n, uint8_t *buf);
 int blk_write_n(int i, uint64_t lba, uint32_t n, const uint8_t *buf);
 
+/* v0.9.21.1: where a file lies on its disk: `n` sectors from `lba` on.
+ * fat32_map() and exfat_map() fill a list of these. */
+typedef struct { uint64_t lba; uint32_t n; } blk_run_t;
+
 int blk_readonly(int i);
 int blk_removable(int i);
 

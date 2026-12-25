@@ -631,7 +631,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tupd tests/test_update.c fs/gpt.c fs/exfat.c \
 	           && \
-	  python3 tools/run_suite.py --name test_update --min 178 -- /tmp/hd_tupd
+	  python3 tools/run_suite.py --name test_update --min 185 -- /tmp/hd_tupd
 	@echo "── test_updnet ────────────────────────────"
 	@echo "  which GitHub release an updater takes: channel, architecture"
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
@@ -647,7 +647,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  the system volume on FAT32: parked, borrowed, found, renamed"
 	@$(TESTCC) -Iinclude -Itests -Wno-builtin-declaration-mismatch \
 	           -Wno-unused-function -o /tmp/hd_tf32s tests/test_fat32sys.c && \
-	  python3 tools/run_suite.py --name test_fat32sys --min 141 -- /tmp/hd_tf32s
+	  python3 tools/run_suite.py --name test_fat32sys --min 143 -- /tmp/hd_tf32s
 	@echo "── test_migrate ───────────────────────────"
 	@echo "  migrate: the names it carries, what counts as empty, the menus"
 	@$(TESTCC) -O1 -Wall -Iinclude -Itests -Wno-builtin-declaration-mismatch \

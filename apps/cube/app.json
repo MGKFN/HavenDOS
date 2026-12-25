@@ -1,10 +1,10 @@
 {
   "name": "ClassiCube",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "author": "ClassiCube team and Tech Haven",
   "category": "Games",
   "summary": "Build your own world out of blocks",
-  "description": "Dig, build and explore a world of blocks. This is ClassiCube, an open-source game in the style of Minecraft Classic, on HavenDOS's own 3D.\nAn unofficial port: if something is wrong, tell us and not the ClassiCube team. You play alone, servers aren't in it yet.\nWASD walks, Space jumps, the mouse or the arrows look around. Left button breaks a block, right button places one, middle button picks one.\nB shows every block, 1 to 9 choose from the bar, Z flies, X walks through walls, F sets how far you see, F11 is the full screen.\nYour world is kept when you close the game. Esc > Save level keeps more than one. A .cw world opens from File Manager.\nSlow? Esc > Options > Graphics options > Detail draws the world in a lower resolution.\nFree software (BSD licence): the source is in apps/cube/src of the HavenDOS repository. The blocks, letters and sounds are our own.",
+  "description": "Dig, build and explore a world of blocks. This is ClassiCube, an open-source game in the style of Minecraft Classic, on HavenDOS's own 3D.\nAn unofficial port: if something is wrong, tell us and not the ClassiCube team. You play alone, servers aren't in it yet.\nWASD walks, Space jumps, the mouse or the arrows look around. Left button breaks a block, right button places one, middle button picks one.\nB shows every block, 1 to 9 choose from the bar, Z flies, X walks through walls, F sets how far you see, F11 is the full screen.\nYour world is kept when you close the game. Esc > Save level keeps more than one. A .cw world opens from File Manager.\nSlow? Esc > Options > Graphics options > Detail draws the world in a lower resolution.\nHow fast is your PC? Esc > Options > Graphics options > Benchmark flies over the same world every time. Yours is kept.\nFree software (BSD licence): the source is in apps/cube/src of the HavenDOS repository. The blocks, letters and sounds are our own.",
   "kind": "native",
   "permissions": [],
   "opens": [

@@ -5280,7 +5280,10 @@ static void app_run_inline(void (*fn)(void), const char *name, int fits)
         if(wsolo) vga_wm_solo(0);
         return;
     }
-    fn();
+    { extern int ring3apps_run(const char *id);                   /* v0.9.22: some can have memory of their own */
+      const char *id = 0;
+      for(int i = 0; i < NREG && !id; i++) if(appreg[i].fn == fn) id = appreg[i].id;
+      if(!ring3apps_run(id)) fn(); }
     appguard_leave();
     if(solo) task_unlock();
     if(stage) classic_stage_end();

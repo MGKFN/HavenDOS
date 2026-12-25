@@ -103,6 +103,7 @@ typedef struct {
     char      title[64]; int retitle;
     int       kmods;                 /* Shift and so on, as they were when in.key was pressed */
     int       code;
+    const char *files;               /* a built-in app in ring 3 (nativeapp_builtin): what it may read and write; else 0 */
     const char *pymain;              /* ring 3's Python (nativeapp_python): the .py file it runs, */
     void    (*pyout)(const char *s, int n);                  /* and where its text goes */
     void     *jb[5];
@@ -669,20 +670,21 @@ static void run_ring3(inst_t *m, char *why, int cap)
     strncpy(why, s, (size_t)cap - 1); why[cap - 1] = 0;
 }
 
-/* The Python of ring 3 (ring3/pyhost.c), an app like any other but for
-   where it comes from. */
-__asm__(".section .rodata\n.balign 16\npyhost_hx:\n"
+/* The Python of ring 3 (ring3/pyhost.c) and the built-in apps (ring3/
+   builtin.c): apps like any other but for where they come from. */
 #ifdef __x86_64__
-        ".incbin \"build64/python64.hx\"\n"
+#define OURS(name) "build64/" name "64.hx"
 #else
-        ".incbin \"ring3/build/python32.hx\"\n"
+#define OURS(name) "ring3/build/" name "32.hx"
 #endif
-        "pyhost_end:\n.previous\n");
-extern const uint8_t pyhost_hx[], pyhost_end[];
+__asm__(".section .rodata\n.balign 16\npyhost_hx:\n.incbin \"" OURS("python") "\"\npyhost_end:\n"
+        ".balign 16\nbuiltin_hx:\n.incbin \"" OURS("builtin") "\"\nbuiltin_end:\n.previous\n");
+extern const uint8_t pyhost_hx[], pyhost_end[], builtin_hx[], builtin_end[];
 
-/* file: root's app32.hx, or with pymain set the Python program that ring
-   3's Python runs. *code: what it ended with. */
-static int run_app(const char *id, const char *root, const char *file, const char *pymain, void (*pyout)(const char *s, int n), int net, const char *opened, int *code, char *why, int cap)
+/* file: root's app32.hx; with pymain set the Python program that ring 3's
+   Python runs; with files set nothing, id is a built-in app. *code: what it
+   ended with. */
+static int run_app(const char *id, const char *root, const char *file, const char *files, const char *pymain, void (*pyout)(const char *s, int n), int net, const char *opened, int *code, char *why, int cap)
 {
     nativeapp_sweep();
     why[0] = 0;
@@ -691,12 +693,14 @@ static int run_app(const char *id, const char *root, const char *file, const cha
     if (!m) { strncpy(why, "Six of these apps are open already. Close one first.", (size_t)cap); return -1; }
     memset(m, 0, sizeof *m);
 
-    int32_t n = pymain ? 0 : size_of(root, file);
+    int ours = pymain || files;
+    int32_t n = ours ? 0 : size_of(root, file);
     char p[96]; strcpy(p, root); strcat(p, "/"); strcat(p, file);
     uint32_t fp = n > 0 ? ((uint32_t)n + 4096u + 16u) / 4096u : 0;
     uint8_t *f = fp ? (uint8_t *)pmm_alloc_contig(fp) : 0;
-    int rc = APPLOAD_DAMAGED, ring3 = pymain || (userland_ready() && nativeapp_ring3(id, root));
+    int rc = APPLOAD_DAMAGED, ring3 = ours || (userland_ready() && nativeapp_ring3(id, root));
     if (pymain) rc = appload_at(pyhost_hx, (uint32_t)(pyhost_end - pyhost_hx), USER_BASE, &m->img);
+    else if (files) rc = appload_at(builtin_hx, (uint32_t)(builtin_end - builtin_hx), USER_BASE, &m->img);
     else if (f && vfs_read(p, (char *)f, (uint32_t)n + 1u) == n) rc = appload_at(f, (uint32_t)n, ring3 ? USER_BASE : 0, &m->img);
     if (f) pmm_free_contig(f, fp);
     if (rc) {
@@ -714,11 +718,11 @@ static int run_app(const char *id, const char *root, const char *file, const cha
     strncpy(m->id, id, sizeof m->id - 1);
     strncpy(m->root, root, sizeof m->root - 1);
     if (opened) { strncpy(m->opened, opened, sizeof m->opened - 1); if (opened[0]) allow(m, m->opened); }
-    m->net = net; m->again = 1; m->in.key = -1; m->pymain = pymain; m->pyout = pyout;
+    m->net = net; m->again = 1; m->in.key = -1; m->files = files; m->pymain = pymain; m->pyout = pyout;
     m->task = task_id(task_current());
     m->used = 1;
     klog(KLOG_INFO, "app %s: %s loaded, %u KB, stack %u KB, ring %d", id, file, m->img.pages * 4u, m->stack_pages * 4u, ring3 ? 3 : 0);
-    pxui_take_wheel(!pymain);            /* a Python app asks for it */
+    pxui_take_wheel(!ours);              /* these ask for it */
     inst_t *volatile vm = m;             /* read after the longjmp of exit() */
     if (ring3) run_ring3(m, why, cap);
     else if (!__builtin_setjmp(m->jb))
@@ -739,11 +743,18 @@ static int run_app(const char *id, const char *root, const char *file, const cha
 int nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap)
 {
     int code;
-    return run_app(id, root, file, 0, 0, net, opened, &code, why, cap);
+    return run_app(id, root, file, 0, 0, 0, net, opened, &code, why, cap);
 }
 /* The same for a Python app, in ring 3: file is its .py, out gets what it
    prints, *rc is python_main()'s. */
 int nativeapp_python(const char *id, const char *root, const char *file, int net, void (*out)(const char *s, int n), int *rc, char *why, int cap)
 {
-    return run_app(id, root, file, file, out, net, 0, rc, why, cap);
+    return run_app(id, root, file, 0, file, out, net, 0, rc, why, cap);
+}
+/* A built-in app, in ring 3 (shell/ring3apps.c). files: the names in the
+   person's own folder that it may use, a space between them. *rc: SYW_NO_
+   WINDOW, it could not draw. */
+int nativeapp_builtin(const char *id, const char *files, int *rc, char *why, int cap)
+{
+    return run_app(id, "", id, files, 0, 0, 0, 0, rc, why, cap);
 }

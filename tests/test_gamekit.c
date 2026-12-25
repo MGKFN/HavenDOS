@@ -27,6 +27,11 @@ int main(void)
     OK(writes == 0); gk_save(); OK(writes == 1); gk_save(); OK(writes == 1);
     OK(!strcmp(where, "HOME/kyan/GAMES.TXT")); OK(!strcmp(file, "snake 50\nmemory 12\n"));
     gk_put("snake", 50); gk_save(); OK(writes == 1);
+    /* another game, with a copy of its own, wrote meanwhile: both are kept */
+    strcpy(file, "snake 50\nmemory 12\npong 3\nmemory 12\n"); len = (int)strlen(file);
+    gk_put("snake", 70); gk_save(); OK(!strcmp(file, "snake 70\nmemory 12\npong 3\n")); OK(gk_get("pong", 0) == 3);
+    strcpy(file, "snake 90\nmemory 12\n"); len = (int)strlen(file); gk_put("memory", 11); gk_save(); OK(!strcmp(file, "snake 90\nmemory 11\npong 3\n"));
+    gk_put("snake", 50); gk_save(); writes = 1; user = "gast"; gk_get("a", 0); user = "kyan"; strcpy(file, "snake 50\nmemory 12\n"); len = (int)strlen(file); gk_get("snake", 0);
     /* somebody else has their own, and the first one's come back */
     user = "gast"; len = -1; OK(gk_get("snake", 0) == 0); gk_put("snake", 4000000000u); gk_save();
     OK(!strcmp(where, "HOME/gast/GAMES.TXT")); OK(!strcmp(file, "snake 4000000000\n"));

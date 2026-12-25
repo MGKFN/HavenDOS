@@ -75,6 +75,8 @@ extern void  pmm_free_contig(void *p, uint32_t n);
 extern uint32_t boot_ms(void);
 extern int   nativeapp_python(const char *id, const char *root, const char *file, int net, void (*out)(const char *s, int n), int *rc, char *why, int cap);
 extern int   userland_ready(void);
+extern int   ring3apps_count(void), ring3apps_find(const char *id), ring3apps_on(int i), ring3apps_set(int i, int on);
+extern const char *ring3apps_id(int i), *ring3apps_name(int i);          /* shell/ring3apps.c */
 extern int   nativeapp_ring3(const char *id, const char *root);
 extern int   nativeapp_set_ring3(const char *root, int on);
 extern int   nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap);
@@ -1523,20 +1525,26 @@ static void cmd_ring3(const char *arg)
     id[n] = 0;
     while (*arg == ' ') arg++;
     int k = n ? inst_find(id) : -1, on = !strcmp(arg, "on") ? 1 : !strcmp(arg, "off") ? 0 : !strcmp(arg, "auto") ? -1 : -2;
+    static const char *const where[2] = { "ring 0: part of the system", "ring 3: memory of its own" };
+    int b = n && k < 0 ? ring3apps_find(id) : -1;                /* a built-in one */
+    if (b >= 0) {
+        if (*arg && on < -1) { vga_puts("app ring3 <id> on|off|auto\n"); return; }
+        if (*arg && ring3apps_set(b, on) < 0) { vga_puts("That could not be saved.\n"); return; }
+        put_row(id, ring3apps_name(b), "", where[ring3apps_on(b)]);
+        return;
+    }
     if (n && (k < 0 || k >= g_nrun)) { vga_puts("That app is not installed: `app` lists the ones that are.\n"); return; }
     if (n && *arg) {
         char root[32]; app_dir(root, id);
         if (on < -1) { vga_puts("app ring3 <id> on|off|auto\n"); return; }
         if (nativeapp_set_ring3(root, on) < 0) { vga_puts("That could not be saved.\n"); return; }
     }
-    int any = 0;
     for (int i = 0; i < g_nrun; i++) {
         if (n && i != k) continue;
         char root[32]; app_dir(root, g_in[i].id);
-        put_row(g_in[i].id, g_in[i].name, "", nativeapp_ring3(g_in[i].id, root) ? "ring 3: memory of its own" : "ring 0: part of the system");
-        any = 1;
+        put_row(g_in[i].id, g_in[i].name, "", where[nativeapp_ring3(g_in[i].id, root) != 0]);
     }
-    if (!any) vga_puts("No apps installed.\n");
+    for (int i = 0; !n && i < ring3apps_count(); i++) put_row(ring3apps_id(i), ring3apps_name(i), "", where[ring3apps_on(i)]);
 }
 
 /* app [list | search <word> | install <id> | remove <id> | update [<id>] |

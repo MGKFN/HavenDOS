@@ -14,6 +14,9 @@ answers from the kernel's log, read out of the guest's memory.
          ends, the log says why, and the desktop goes on; an app that hangs
          closes with its X
   apps   the real ones: each opens in ring 3, runs, takes some keys
+  games  the built-in games, each in ring 0 and in ring 3 (--apps= for a few)
+  gate   needs a kernel made with R3TEST=1 (tests/ring3builtin.inc): what a
+         built-in app in ring 3 may not do
 
 SHOTS=<dir> keeps pictures. Several can run side by side with their own --tag.
 """
@@ -73,6 +76,9 @@ KEYS = {"chess": ["up", "ret", "up", "up", "ret", "wait3"], "doom": ["esc", "ret
         "pinball": ["down", "wait2", "left", "right"], "castle3d": ["ret", "ret", "ret", "ret", "wait4", "up"],
         "gbplayer": ["ret", "wait3", "ret"], "writer": ["h", "e", "l", "l", "o"], "sheets": ["1", "2", "ret", "3"], "slides": ["wait1"], "video": ["wait1"],
         "tour3d": ["w", "w", "tab", "wait3"], "cube": ["ret", "ret", "wait4", "w", "w"]}
+GAMES = {"2048": ["left", "up", "left", "up", "right", "down"], "tetris": ["left", "up", "spc", "right", "right", "spc", "wait2"],
+         "snake": ["ret", "right", "wait2", "down", "wait5"], "memory": ["ret", "right", "ret", "wait2"], "tictactoe": ["ret", "wait2", "right", "ret", "wait2"],
+         "breakout": ["spc", "left", "left", "wait2", "right"], "pong": ["ret", "spc", "up", "up", "wait2", "down"], "mines": ["ret", "right", "down", "ret", "wait2"]}
 fails = 0
 
 
@@ -333,6 +339,46 @@ def main():
                 check("a Python app that %s ends alone" % what, wait(q, line, n), tail(q))
                 shot(q, "py-end-" + key); time.sleep(1); q.key("ret"); time.sleep(1.5)
             alive(q, "the desktop goes on")
+
+        if "gate" in ONLY:                  # tests/ring3builtin.inc, one part for each game
+            cmd(q, "write /HOME/SECRET.TXT hello", 1.0)
+            for g in GAMES:
+                cmd(q, "app ring3 %s on" % g, 0.7)
+            n = count(q, "app 2048: gate"); cmd(q, "open 2048", 1.0)
+            s = wait(q, "app 2048: gate", n)
+            check("only its own files, and every answer right", s.endswith("good"), s or tail(q)); q.key("esc"); time.sleep(2)
+            for g, what in (("snake", "reads the kernel"), ("tetris", "has its input written over the kernel"), ("memory", "has a text drawn from the kernel's memory"),
+                            ("pong", "saves the kernel's memory"), ("tictactoe", "reads a file over the kernel")):
+                n = count(q, "app %s: stopped by the CPU" % g); cmd(q, "open " + g, 1.0)
+                check("a built-in app that %s is stopped" % what, wait(q, "app %s: stopped by the CPU" % g, n), tail(q)); shot(q, "gate-" + g)
+                q.key("ret"); time.sleep(1.5)
+            n = count(q, "mines: did not answer"); cmd(q, "open mines", 5); snap(q, "up"); click(q, 1266, 14)
+            check("one that hangs closes with its X", wait(q, "mines: did not answer", n), tail(q)); time.sleep(1); shot(q, "gate-mines")
+            time.sleep(1); n = count(q, "app breakout: .*loaded"); cmd(q, "open breakout", 3)
+            check("the desktop goes on", wait(q, "app breakout: .*loaded", n), tail(q))
+
+        for ring in ("0", "3") if "games" in ONLY else ():
+            for g in [x for x in GAMES if not opt("apps") or x in APPS]:
+                cmd(q, "app ring3 %s %s" % (g, "on" if ring == "3" else "off"), 0.8)
+                n, e = count(q, "app %s: .*loaded" % g), count(q, "app %s: ended" % g)
+                cmd(q, "open " + g, 3.0)
+                check("%s runs in ring %s" % (g, ring), (count(q, "app %s: .*loaded.*ring 3" % g) > n) == (ring == "3"), tail(q))
+                shot(q, "game-%s-%s-1" % (g, ring))
+                for k in GAMES[g]:
+                    if k.startswith("wait"):
+                        time.sleep(int(k[4:]))
+                    else:
+                        q.key(k); time.sleep(0.4)
+                shot(q, "game-%s-%s-2" % (g, ring))
+                snap(q, "left"); shot(q, "game-%s-%s-3" % (g, ring)); snap(q, "up"); snap(q, "up"); time.sleep(1); shot(q, "game-%s-%s-4" % (g, ring))
+                bad = count(q, "app %s: (stopped|did not)" % g)
+                for _ in range(3):
+                    click(q, 1266, 14); time.sleep(1.5)
+                    if ring == "0" or count(q, "app %s: ended" % g) > e:
+                        break
+                check("%s closes with its X" % g, not bad and (ring == "0" or count(q, "app %s: ended" % g) > e), tail(q)); shot(q, "game-%s-%s-5" % (g, ring))
+        if "games" in ONLY:
+            cmd(q, "app ring3", 1.0); shot(q, "games-list"); cmd(q, "cat /APPS/RING3", 1.0); cmd(q, "cat /HOME/guest/GAMES.TXT", 1.0); shot(q, "games-scores")
 
         if "speed" in ONLY:                 # with --only=speed --apps=tour3d, and --smp=4: 3D in ring 0 and in ring 3
             for ring in ("0", "3", "0", "3")[:int(opt("rounds", "4"))]:

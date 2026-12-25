@@ -80,7 +80,7 @@ A Python app cannot reach memory by itself, but the interpreter can, and a
 mistake in it was a mistake in the kernel. In ring 3 the interpreter is a
 program like any other, one for each open app:
 
-- `tools/make_pyhost.py` builds `third_party/micropython` a second time, as
+- `tools/make_ring3.py` builds `third_party/micropython` a second time, as
   a native app. The kernel carries it as bytes (about 200 KB).
 - `ring3/pyhost.c` stands in the place of the kernel there: the functions
   MicroPython and the `haven` module call, made of the native apps' table and
@@ -93,12 +93,41 @@ program like any other, one for each open app:
 - Different from ring 0: Ctrl+C does not stop a program that hangs, its X
   does, after three seconds.
 
+### Built-in apps
+
+A built-in app is part of the kernel. In ring 3 it is the same source, built
+a second time into one program for all of them. So far the eight games: 2048,
+Tetris, Snake, Memory, Tic-Tac-Toe, Breakout, Pong and Minefield. All are off
+by default; `app ring3 snake on` turns one on, and `APPS/RING3` keeps which.
+
+- `tools/make_ring3.py` builds it (about 50 KB); the kernel carries it.
+- `ring3/builtin.c` stands in the place of the kernel there, with
+  `ring3/host.inc`, which it shares with Python. Shapes are drawn in the app
+  (`drivers/px_shapes.inc`, the kernel's own code), letters and icons by the
+  kernel.
+- `ring3/syswire.h` has the calls that go beyond the native apps' table;
+  `sys_gate()` in `shell/appgate.inc` answers them, for built-in apps only.
+- `shell/ring3apps.c` has the list: the apps, and for each the files in the
+  person's own folder it may use. Any other file is refused, and `dmesg` says
+  so.
+- `app_run_inline()` in `shell/desktop.c` asks there first. An app that is not
+  in the list, or that cannot start in ring 3, runs as before.
+- What was one variable in the kernel is one for each open app here. The
+  games kept their scores in one table, so `shell/gamekit.c` now reads the
+  file again before it writes and changes only its own lines.
+
+To move an app: its source in `tools/make_ring3.py`, its name in
+`ring3/builtin.c` and `shell/ring3apps.c`. The link names what it calls and
+`ring3/builtin.c` does not have yet.
+
 What is still missing before every app can move:
 
 1. The Python prompt, `python file.py` and Haven Code's Run: they use the
    kernel's own interpreter, in the folder you are in.
-2. The built-in apps call the kernel directly, hundreds of functions. Each
-   has to be moved to the table first.
+2. The other built-in apps. What they need and the games did not: the
+   controls that read the app's own input (buttons, fields, lists), more
+   files than one, and for some of them settings, disks or the network, each
+   of which needs a check of its own in `sys_gate()`.
 3. Measurements on a real PC.
 
 ## Make a small program
@@ -162,5 +191,7 @@ the system disk.
 Tests: `make test` (test_vmm, test_apploader, test_gl through ring 3,
 test_glgate), `ring3 test`,
 `harness/ring3_09203.py`, and for apps `harness/ring3apps_0922.py` with
-`tests/ring3app`, `tests/ring3py` and `tests/ring3net`.
+`tests/ring3app`, `tests/ring3py` and `tests/ring3net`; the built-in games with
+`--only=games`, and what they may not do with `--only=gate` on a kernel made
+with `R3TEST=1` (`tests/ring3builtin.inc`).
 Not tested on a real PC yet.

@@ -87,7 +87,7 @@ static void draw(inst_t *m) { if (m->open && !px_canvas_active() && !pxui_begin(
 
 /* Reading: `size` is what there is. The kernel's readers put a 0 behind
    the data where there is room, and so it goes on. */
-enum { FROM_OWN, FROM_OPENED, FROM_PATH, FROM_PY };
+enum { FROM_OWN, FROM_OPENED, FROM_PATH, FROM_PY, FROM_SYS };
 static int32_t py_read(const char *name, void *k, uint32_t cap);
 static int32_t g_read(struct uproc *p, int from, const char *name, uintptr_t buf, uint32_t cap, int32_t size)
 {
@@ -97,7 +97,7 @@ static int32_t g_read(struct uproc *p, int from, const char *name, uintptr_t buf
     room(p, buf, cap, 1);
     char *k = (char *)a_alloc(cap);
     if (!k) return -1;
-    int32_t r = from == FROM_OWN ? a_fread(name, k, cap) : from == FROM_OPENED ? a_oread(k, cap) : from == FROM_PY ? py_read(name, k, cap) : a_pread(name, k, cap);
+    int32_t r = from == FROM_OWN ? a_fread(name, k, cap) : from == FROM_OPENED ? a_oread(k, cap) : from == FROM_PY ? py_read(name, k, cap) : from == FROM_SYS ? vfs_read(name, k, cap) : a_pread(name, k, cap);
     if (r > (int32_t)cap) r = (int32_t)cap;
     if (r >= 0) out(p, buf, k, (uint32_t)r < cap ? (uint32_t)r + 1u : cap);
     a_free(k);
@@ -137,6 +137,8 @@ static int gl_there(struct uproc *p, uintptr_t at, uintptr_t n) { return vmm_use
 static void gl_long(void *arg);
 #include "glgate.inc"
 #include "../ring3/pywire.h"
+#include "../ring3/syswire.h"
+#include "../include/wm.h"
 static gate3_t g_g3[NINST];
 #define G3(m) (&g_g3[(m) - g_i])
 _Static_assert(NGL == GLW_CTX && SYS_APP + NCALLS < GLW_SYS, "ring3/glwire.h");
@@ -252,11 +254,93 @@ static int32_t py_gate(struct uproc *p, inst_t *m, uint32_t nr)
     return -1;
 }
 
+/* ── a built-in app's own calls (ring3/syswire.h) ─────────────────── */
+
+/* HOME/<who is signed in>/<one of its files>, and nothing else. Makes the
+   folder. */
+static int sys_path(inst_t *m, const char *path, int make)
+{
+    extern const char *current_username(void);
+    const char *u = current_username(), *f = m->files;
+    char want[96];
+    if (!u || !u[0]) u = "guest";
+    strcpy(want, "HOME/"); strncat(want, u, 38);
+    if (make && !vfs_is_dir(want)) vfs_mkdir(want);
+    strcat(want, "/");
+    int n = (int)strlen(want);
+    while (*f) {
+        int k = n;
+        while (*f && *f != ' ' && k < (int)sizeof want - 1) want[k++] = *f++;
+        want[k] = 0;
+        if (!strcmp(want, path)) return 1;
+        while (*f && *f != ' ') f++;
+        while (*f == ' ') f++;
+    }
+    klog(KLOG_WARN, "app %s: may not use %s", m->id, path);
+    return 0;
+}
+static int32_t sys_gate(struct uproc *p, inst_t *m, uint32_t nr)
+{
+    char a[TEXTCAP];
+    syw_text_t t;
+    int32_t r = 0;
+    switch (nr) {
+    case SYW_START: memset(a, 0, 16); strncpy(a, m->id, 15); out(p, user_arg(p, 0), a, 16); break;
+    case SYW_BEGIN: r = m->open = pxui_begin(); m->shown = 0; break;
+    case SYW_INPUT: {
+        int32_t ms = I(p, 1);
+        room(p, user_arg(p, 0), sizeof m->in, 1);
+        m->open = 0;
+        r = 1;
+        if (ms < 0) { cpu_speed_games(); pxui_poll(&m->in); }
+        else r = ms ? pxui_wait_max(&m->in, (uint32_t)ms) : pxui_wait(&m->in);
+        m->kmods = m->in.key >= 0 ? keyboard_key_mods() : -1;
+        user_seen(p);
+        out(p, user_arg(p, 0), &m->in, sizeof m->in);
+        break; }
+    case SYW_CLOSE: r = chrome_take_close && chrome_take_close(); break;
+    case SYW_TEXT:
+        T(p, 0, a, sizeof a); in(p, &t, user_arg(p, 1), sizeof t);
+        draw(m);
+        if (m->open) r = px_text(t.x, t.y, a, px_or(t.px), t.bold, t.fg & 0xFFFFFFu, t.bg & 0xFFFFFFu, t.maxw);
+        break;
+    case SYW_ICON:
+        in(p, &t, user_arg(p, 0), sizeof t);
+        draw(m);
+        if (m->open) px_icon(t.x, t.y, t.bold, t.px < 1 ? 1 : t.px > 128 ? 128 : t.px, t.bg & 0xFFFFFFu);
+        break;
+    case SYW_ICON_FIND: r = wm_icon_find(T(p, 0, a, 64)); break;
+    case SYW_ICON_SIZE: r = px_icon_size(I(p, 0)); break;
+    case SYW_USER: {
+        extern const char *current_username(void);
+        const char *u = current_username();
+        memset(a, 0, 40); if (u) strncpy(a, u, 39);
+        out(p, user_arg(p, 0), a, 40);
+        break; }
+    case SYW_READ:
+        T(p, 0, a, 128);
+        r = sys_path(m, a, 0) ? g_read(p, FROM_SYS, a, user_arg(p, 1), U(p, 2), size_at(a)) : -1;
+        break;
+    case SYW_WRITE: {
+        uint32_t n = U(p, 2);
+        T(p, 0, a, 128);
+        char *k = n <= SYW_FILE_MAX && sys_path(m, a, 1) ? g_data(p, user_arg(p, 1), n) : 0;
+        r = k ? vfs_write(a, k, n) : -1;
+        a_free(k);
+        break; }
+    case SYW_FRONT: r = task_is_front(); break;
+    default: r = -1;
+    }
+    if (px_canvas_active()) pxui_end();
+    return r;
+}
+
 static uintptr_t gate(struct uproc *p, uint32_t nr)
 {
     inst_t *m = me();
     if (nr == GLW_SYS - SYS_APP) { gl_drain(p, G3(m)); return 0; }
     if (m->pymain && nr >= PYW_SYS - SYS_APP && nr < PYW_END - SYS_APP) return (uintptr_t)(intptr_t)py_gate(p, m, nr + SYS_APP);
+    if (m->files && nr >= SYW_SYS - SYS_APP && nr < SYW_END - SYS_APP) return (uintptr_t)(intptr_t)sys_gate(p, m, nr + SYS_APP);
     if (G3(m)->on && !gl_quiet(nr)) { gl_drain(p, G3(m)); gl_finish(p, G3(m)); }
     char a[TEXTCAP], b[TEXTCAP];
     int32_t x = 0, y = 0, r = 0;

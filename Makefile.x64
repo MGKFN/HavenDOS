@@ -74,12 +74,17 @@ $(B)/glapp.bin: ring3/glapp.c ring3/glwire.h ring3/glapp.ld sdk/include/haven_gl
 	@mkdir -p $(B)
 	$(CC) -m64 -ffreestanding -fno-stack-protector -fpie -fno-asynchronous-unwind-tables -Wall -O2 -std=gnu11 -c $< -o $(B)/glapp.o
 	$(LD) -m elf_x86_64 --defsym=GLAPP_AT=0x8004100000 -T ring3/glapp.ld -o $@ $(B)/glapp.o
-$(B)/shell/nativeapp.o $(B)/shell/nativeapp.pass1.o: $(B)/glapp.bin $(B)/python64.hx
-$(B)/python64.hx: ring3/pyhost.c ring3/pywire.h tools/make_pyhost.py sdk/hvbuild.py sdk/lib/string.c sdk/lib/rt.c kernel/png.c \
+$(B)/shell/nativeapp.o $(B)/shell/nativeapp.pass1.o: $(B)/glapp.bin $(B)/python64.hx $(B)/builtin64.hx
+$(B)/python64.hx: ring3/pyhost.c ring3/host.inc ring3/pywire.h tools/make_ring3.py sdk/hvbuild.py sdk/lib/string.c sdk/lib/rt.c kernel/png.c \
                sdk/include/haven_abi.h sdk/include/haven_gl.h include/pxui_types.h include/http_types.h \
                third_party/micropython/SOURCES $(wildcard third_party/micropython/port/* third_party/micropython/genhdr/*)
 	@mkdir -p $(B)
-	CC="$(CC)" LD="$(LD)" python3 tools/make_pyhost.py 64 $@
+	CC="$(CC)" LD="$(LD)" python3 tools/make_ring3.py python 64 $@
+# the built-in apps that can run in ring 3 (ring3/builtin.c)
+$(B)/builtin64.hx: ring3/builtin.c ring3/host.inc ring3/syswire.h tools/make_ring3.py sdk/hvbuild.py sdk/lib/rt.c kernel/string.c drivers/px_shapes.inc \
+               shell/pxgames.c shell/pxmore.c shell/gamekit.c shell/mines_model.c $(wildcard include/*.h) sdk/include/haven_abi.h sdk/include/haven_gl.h
+	@mkdir -p $(B)
+	CC="$(CC)" LD="$(LD)" python3 tools/make_ring3.py builtin 64 $@
 
 $(B)/%.pass1.o: %.c include/version.h $(SHARED_HDRS)
 	@mkdir -p $(dir $@)

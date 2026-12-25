@@ -50,14 +50,14 @@ play for hours of game time, and `harness/games_rounds.py`.
 
 | App | Last round | What it got | Next time, maybe |
 |---|---|---|---|
-| 2048 | 25 Dec 2026, for 0.9.22 | tiles that slide, undo, the game is kept | a 5 x 5 board |
-| Tetris | 25 Dec 2026, for 0.9.22 | hold, three pieces to come, full rows light up | keys held down move smoothly |
-| Snake | 25 Dec 2026, for 0.9.22 | three speeds, no walls, golden apples, pause | obstacles, held keys |
-| Breakout | 25 Dec 2026, for 0.9.22 | levels, four things that fall, keys you can hold | bricks that take two hits |
-| Pong | 25 Dec 2026, for 0.9.22 | three levels, two players, pause | |
-| Tic-Tac-Toe | 25 Dec 2026, for 0.9.22 | two players, a level more, who begins changes | |
-| Memory | 25 Dec 2026, for 0.9.22 | three sizes, more pictures | two players |
-| Minefield | 25 Dec 2026, for 0.9.22 | best times, a number opens its neighbours | your own size |
+| 2048 | 25 Dec 2026, 0.9.21.1 | tiles that slide, undo, the game is kept | a 5 x 5 board |
+| Tetris | 25 Dec 2026, 0.9.21.1 | hold, three pieces to come, full rows light up | keys held down move smoothly |
+| Snake | 25 Dec 2026, 0.9.21.1 | three speeds, no walls, golden apples, pause | obstacles, held keys |
+| Breakout | 25 Dec 2026, 0.9.21.1 | levels, four things that fall, keys you can hold | bricks that take two hits |
+| Pong | 25 Dec 2026, 0.9.21.1 | three levels, two players, pause | |
+| Tic-Tac-Toe | 25 Dec 2026, 0.9.21.1 | two players, a level more, who begins changes | |
+| Memory | 25 Dec 2026, 0.9.21.1 | three sizes, more pictures | two players |
+| Minefield | 25 Dec 2026, 0.9.21.1 | best times, a number opens its neighbours | your own size |
 | Camera, Clock's alarms, Images, Terminal tabs, zip | 24 Dec 2026, 0.9.21 | new, or a large addition | |
 | Settings, Trash | the version after 0.9.21 | by their own threads | |
 | Calculator, Notepad, To-do, Calendar, Stopwatch | 22 Dec 2026 or before | | start the next round here |

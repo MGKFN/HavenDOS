@@ -451,7 +451,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -no-pie -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tahci tests/test_ahci.c && \
-	  python3 tools/run_suite.py --name test_ahci --min 64 -- /tmp/hd_tahci
+	  python3 tools/run_suite.py --name test_ahci --min 65 -- /tmp/hd_tahci
 	@echo "── test_nvmerw ────────────────────────────"
 	@echo "  the NVMe write path, against a controller that executes it"
 	@$(TESTCC) -no-pie -fno-builtin -Iinclude -Itests \

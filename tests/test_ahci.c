@@ -683,6 +683,10 @@ int main(void)
         ck("and read", ahci_read_span(0, 100, 128, in2) == 1 && !memcmp(in2, big, 128 * 512) && g_n_read - r0 == 1, g_n_read - r0);
         ck("more than fits is refused", !ahci_read_span(0, 0, 129, in2) && !ahci_write_span(0, 0, 129, big), 0);
         ck("past the end is refused", !ahci_read_span(0, SIM_SECTORS - 4u, 5, in2) && !ahci_write_span(0, SIM_SECTORS - 4u, 5, big), 0);
+        g_drv[1] = g_drv[0];                /* what lies past the end looks like a drive */
+        ck("a drive past the last one is refused, one sector or many",
+           !ahci_read_sector(1, 0, in2) && !ahci_write_sector(1, 0, big) &&
+           !ahci_read_span(1, 0, 8, in2) && !ahci_write_span(1, 0, 8, big), 0);
         g_fail_next = 1;
         ck("a command that fails is a 0", ahci_read_span(0, 0, 8, in2) == 0, 0);
     }

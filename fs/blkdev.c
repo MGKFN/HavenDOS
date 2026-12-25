@@ -402,7 +402,15 @@ const blk_ops_t blk_usb_ops = {
    index is how the confirmation screen and the cached dry-run plan name
    the disk they are about to write to. tests/test_blkdev.c holds that
    property as a check. */
+/* v0.9.21.1: in a background job (include/bgjob.h) the SATA and IDE
+   controllers are not started over: they were at boot, their disks do not
+   come and go, and waiting for an IDE port with nothing on it stopped the
+   whole desktop for up to a second at the start of every update. */
+extern int bg_in_job(void) __attribute__((weak));
 int blk_scan(void){
+    static int started;
+    int again = started && bg_in_job && bg_in_job();
+    started = 1;
     blk_reset();
     g_scanned = 1;
 
@@ -426,14 +434,14 @@ int blk_scan(void){
        An ATAPI port is not registered -- an optical drive is not a disk,
        and fs/fat16.c used to bind itself to the DVD-ROM on q35 and then
        report the machine unformatted. */
-    ahci_init();
+    if(!again) ahci_init();
     for(int i = 0; i < ahci_count(); i++){
         if(ahci_is_atapi(i)) continue;
         blk_register(&ahci_ops, BLK_BUS_AHCI, i, ahci_sectors(i), 0, 0);
     }
 
     /* 4 -- legacy ATA / SATA in compatibility mode */
-    ata_init();
+    if(!again) ata_init();
     if(ata_detected())
         blk_register(&ata_ops, BLK_BUS_ATA, 0, (uint64_t)ata_sectors(), 0, 0);
 

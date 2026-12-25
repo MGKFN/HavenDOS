@@ -117,6 +117,8 @@ int ata_read_sector48 (uint64_t l, uint8_t *b){
 int ata_write_sector48(uint64_t l, const uint8_t *b){
     (void)b; g_ata_used48=1; REC(4,0,l,1); return 1; }
 
+static int g_job;
+int bg_in_job(void){ return g_job; }
 int      msc_count(void){ return g_msc_n; }
 uint64_t msc_sectors(int i){ return (uint64_t)(5000 + i); }
 int      msc_readonly(int i){ return (i>=0 && i<4) ? g_msc_ro[i] : 1; }
@@ -424,6 +426,14 @@ int main(void)
        blk_find(BLK_BUS_AHCI, 0) == -1, blk_find(BLK_BUS_AHCI, 0));
     ck("a bus that is not there answers -1",
        blk_find(BLK_BUS_USB, 0) == -1, blk_find(BLK_BUS_USB, 0));
+
+    head("v0.9.21.1: a scan in a background job does not start the disks over");
+    machine(1,1,1,1,1); g_job = 1;
+    { int n = blk_scan();
+      ck("it finds what a scan finds", n == 5, n);
+      ck("  ... with no controller started over", g_ahci_init_calls == 0 && g_ata_init_calls == 0, g_ata_init_calls);
+      g_job = 0; blk_scan();
+      ck("any other scan does", g_ahci_init_calls == 1 && g_ata_init_calls == 1, g_ata_init_calls); }
 
     head("v0.9.21.1: many sectors at once, or one by one");
     blk_reset();

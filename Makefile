@@ -677,7 +677,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  one block layer, and the two orders it holds"
 	@$(TESTCC) -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tblk tests/test_blkdev.c && \
-	  python3 tools/run_suite.py --name test_blkdev --min 89 -- /tmp/hd_tblk
+	  python3 tools/run_suite.py --name test_blkdev --min 92 -- /tmp/hd_tblk
 	@echo "── test_exfat ─────────────────────────────"
 	@echo "  exFAT, against a volume mkfs.exfat wrote and fsck.exfat passed"
 	@# fs/exfat.c is LINKED, and the suite carries its own CRC-32

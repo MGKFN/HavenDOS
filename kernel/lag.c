@@ -27,13 +27,12 @@ void lag_switch(int from_job, int to_job)
 void lag_tick(uintptr_t ip)
 {
     uint32_t n = g_nseen;
-    if (g_on && n < LAG_SEEN) { g_seen[n] = (uint32_t)ip; g_nseen = n + 1; }
+    if (g_on && n < LAG_SEEN) { g_seen[n] = ((uint32_t)ip & ~15u) | (uint32_t)g_in_job; g_nseen = n + 1; }
 }
 
 static void keep(uint32_t ip)
 {
-    ip &= ~15u;
-    for (uint32_t k = 0, h = (ip >> 4) * 2654435761u >> 24; k < 16; k++) {
+    for (uint32_t k = 0, h = ((ip >> 4) + (ip & 1u)) * 2654435761u >> 24; k < 16; k++) {
         uint32_t i = (h + k) % LAG_SPOTS;
         if (g_lag.spot[i].n && g_lag.spot[i].ip != ip) continue;
         g_lag.spot[i].ip = ip; g_lag.spot[i].n++;

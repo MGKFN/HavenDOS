@@ -23,7 +23,8 @@ typedef struct {
     uint32_t worst_us, worst_job_us;        /* the longest wait, and the part a job had */
     uint32_t jobs_us, total_us;             /* a job had the processor / all of it */
     uint32_t slice_worst_us;                /* a job's longest turn */
-    struct { uint32_t ip, n; } spot[LAG_SPOTS];     /* where, in waits over 33 ms */
+    struct { uint32_t ip, n; } spot[LAG_SPOTS];     /* where, in waits over 33 ms;
+                                                       the lowest bit: a job had the processor */
 } lag_t;
 extern lag_t g_lag;
 

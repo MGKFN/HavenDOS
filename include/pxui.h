@@ -33,7 +33,7 @@ int  pxui_wait(pxui_in_t *in);                    /* waits for a key or a change
 int  pxui_wait_max(pxui_in_t *in, uint32_t ms);   /* v0.9.20.2: ... or until ms have passed (0) */
 
 int  pxui_hit(prect_t r, const pxui_in_t *in);
-/* v0.9.22: said once in each frame, after pxui_begin(): nothing in this
+/* v0.9.21.1: said once in each frame, after pxui_begin(): nothing in this
    window follows the pointer except through pxui_hit() (the controls below
    use it too). Moves that change none of its answers then do not bring
    pxui_wait() back. Not for an app that reads in->mx or in->my to draw. */

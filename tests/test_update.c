@@ -142,7 +142,7 @@ static const char *g_sim_live;                  /* which image it is, or 0 */
 static int g_sim_reads, g_sim_fail_at = -1, g_sim_mounted;
 static int g_prog_mounted_now(void);
 static int sim_rd(int u, uint64_t l, uint8_t *b){
-    /* v0.9.22: the disk under the volume, once a test says it answers;
+    /* v0.9.21.1: the disk under the volume, once a test says it answers;
        src_read_mapped() reads the kernel straight from it */
     FILE *f; int r;
     (void)u;
@@ -544,7 +544,7 @@ int main(void){
            g_prog_last == UPD_FX_SIZE && g_prog_total == UPD_FX_SIZE,
            (long)g_prog_last);
 
-        head("v0.9.22: read straight from where it lies on the disk");
+        head("v0.9.21.1: read straight from where it lies on the disk");
         the_disk_is(0);
         g_sim_live = g_vol_path; g_sim_reads = g_sim_mounted = 0; g_prog_last = 0;
         memset(got, 0, sizeof got);
@@ -829,7 +829,7 @@ int main(void){
 
         g_sim_live = UPD_FX_STICK; g_sim_reads = g_sim_mounted = 0;
         memset(xfa_bytes, 0, sizeof xfa_bytes);
-        ck("  ...and the same straight from the disk (v0.9.22)",
+        ck("  ...and the same straight from the disk (v0.9.21.1)",
            usb_src_read(&m, xfa_bytes, sizeof xfa_bytes, 0) == 1 && !memcmp(f32_bytes, xfa_bytes, sizeof xfa_bytes) &&
            g_sim_reads == (int)((UPD_FX_SIZE + 511u) / 512u) && g_sim_mounted == 0, g_sim_reads);
         g_sim_live = 0;

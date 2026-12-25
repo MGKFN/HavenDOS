@@ -121,7 +121,7 @@ typedef struct {
        note above on why a stick must never renumber a fixed disk. */
     int removable;
 
-    /* v0.9.22: many sectors in one command, or 0 where the bus has none.
+    /* v0.9.21.1: many sectors in one command, or 0 where the bus has none.
        They may refuse (return 0) for any reason of their own -- a span
        that does not start on a device block, a stick that takes only one
        block at a time: blk_read_n()/blk_write_n() then go sector by
@@ -185,13 +185,13 @@ uint32_t blk_read_fails(void);      /* reads that failed for good since the star
  * caller that cannot tell them apart must not proceed either way. */
 int blk_write(int i, uint64_t lba, const uint8_t *buf);
 
-/* v0.9.22: n sectors in a row. A 17 MB kernel was 35,000 commands, each
+/* v0.9.21.1: n sectors in a row. A 17 MB kernel was 35,000 commands, each
  * waited for on its own; in one command 64 KB takes hardly longer than
  * 512 bytes. The same refusals and the same answers as the two above. */
 int blk_read_n (int i, uint64_t lba, uint32_t n, uint8_t *buf);
 int blk_write_n(int i, uint64_t lba, uint32_t n, const uint8_t *buf);
 
-/* v0.9.22: where a file lies on its disk: `n` sectors from `lba` on.
+/* v0.9.21.1: where a file lies on its disk: `n` sectors from `lba` on.
  * fat32_map() and exfat_map() fill a list of these. */
 typedef struct { uint64_t lba; uint32_t n; } blk_run_t;
 

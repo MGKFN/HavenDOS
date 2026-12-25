@@ -67,7 +67,7 @@ int bg_sleep(uint32_t ms)
     return 1;
 }
 
-/* v0.9.22: a job's turn is half as long while the pointer moves: that is
+/* v0.9.21.1: a job's turn is half as long while the pointer moves: that is
    when a hand feels it. */
 extern void mouse_now_px(int *x, int *y) __attribute__((weak));
 static uint32_t turn_us(void)

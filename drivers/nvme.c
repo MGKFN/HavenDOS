@@ -66,7 +66,7 @@ static uint8_t  admin_cq[NVME_MAX_DEVS][QD*CQE_BYTES] __attribute__((aligned(409
 static uint8_t  io_sq   [NVME_MAX_DEVS][QD*SQE_BYTES] __attribute__((aligned(4096)));
 static uint8_t  io_cq   [NVME_MAX_DEVS][QD*CQE_BYTES] __attribute__((aligned(4096)));
 static uint8_t  dma_buf [NVME_MAX_DEVS][4096]         __attribute__((aligned(4096)));
-/* v0.9.22: for many blocks in one command (nvme_read_span). One for all
+/* v0.9.21.1: for many blocks in one command (nvme_read_span). One for all
    controllers: a command is waited for before the next one is built. */
 #define SPAN_BYTES 65536u
 static uint8_t  span_buf[SPAN_BYTES]                  __attribute__((aligned(4096)));
@@ -85,7 +85,7 @@ typedef struct {
     char      model[41];
     int       ok;
     int       ro;               /* the namespace says it is write protected */
-    uint32_t  max_bytes;        /* v0.9.22: the most one command may carry */
+    uint32_t  max_bytes;        /* v0.9.21.1: the most one command may carry */
 } nvme_dev_t;
 
 static nvme_dev_t g_dev[NVME_MAX_DEVS];
@@ -516,7 +516,7 @@ int nvme_write(int idx, uint64_t lba, uint32_t count, const void *buf)
     return 0;
 }
 
-/* ── v0.9.22: many blocks in one command ────────────────────────────
+/* ── v0.9.21.1: many blocks in one command ────────────────────────────
    Whole blocks only: a span that starts or ends inside one is refused
    (-1), and fs/blkdev.c takes nvme_read()/nvme_write() for it, which know
    how to change part of a block.

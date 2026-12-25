@@ -256,7 +256,7 @@ static int job_news(void)
     g_watch[s].seq = bg_seq(); g_watch[s].at = get_ticks();
     return 1;
 }
-/* ── v0.9.22: what the pointer changes ──────────────────────────────
+/* ── v0.9.21.1: what the pointer changes ──────────────────────────────
    Every move of the pointer used to draw the whole window again, and most
    moves change nothing in it. An app whose looks follow the pointer only
    through pxui_hit() says so in each frame (pxui_hover_hits()); the

@@ -427,7 +427,7 @@ int main(void)
     ck("a bus that is not there answers -1",
        blk_find(BLK_BUS_USB, 0) == -1, blk_find(BLK_BUS_USB, 0));
 
-    head("v0.9.22: a scan in a background job does not start the disks over");
+    head("v0.9.21.1: a scan in a background job does not start the disks over");
     machine(1,1,1,1,1); g_job = 1;
     { int n = blk_scan();
       ck("it finds what a scan finds", n == 5, n);
@@ -435,7 +435,7 @@ int main(void)
       g_job = 0; blk_scan();
       ck("any other scan does", g_ahci_init_calls == 1 && g_ata_init_calls == 1, g_ata_init_calls); }
 
-    head("v0.9.22: many sectors at once, or one by one");
+    head("v0.9.21.1: many sectors at once, or one by one");
     blk_reset();
     {
         static const blk_ops_t many = { "USB", nd_rd, nd_wr, 0, 1, nd_rdn, nd_wrn };

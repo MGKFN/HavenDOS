@@ -886,7 +886,7 @@ int main(void)
     ck("after a rescan, a sector is read from the stick now plugged in",
        msc_read_sector(0, 2, buf) && buf[1] == 0x77, buf[1]);
 
-    head("v0.9.22: many sectors in one call");
+    head("v0.9.21.1: many sectors in one call");
     { static uint8_t big[512 * 64], in2[512 * 64];
       for(uint32_t i = 0; i < sizeof big; i++) big[i] = (uint8_t)(i * 7u + (i >> 8) * 131u);
       stick(512, 64); msc_probe();

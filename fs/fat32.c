@@ -135,7 +135,7 @@ static int f32_wr(uint32_t sect, const uint8_t *buf){
     return g_wr(g_ctx, g_part + (uint64_t)sect, buf);
 }
 
-/* v0.9.22: many sectors in a row, in as few commands as the disk takes.
+/* v0.9.21.1: many sectors in a row, in as few commands as the disk takes.
    Only where the volume is on a disk of the block layer; a volume mounted
    on somebody's own functions gets them one at a time, as ever. */
 static int g_blkdev = -1;        /* which disk that is, or -1 */
@@ -1389,7 +1389,7 @@ static int put_run(uint32_t sect, const char *buf, uint32_t len){
 }
 static int write_chain(const char *buf, uint32_t len, uint32_t *start){
     uint32_t first = 0, cur = 0, done = 0;
-    uint32_t run = 0, run_n = 0;            /* v0.9.22: clusters in a row, not written yet */
+    uint32_t run = 0, run_n = 0;            /* v0.9.21.1: clusters in a row, not written yet */
     const uint32_t cb = g_sects_per_clust * SECT_SZ;
 
     if(len == 0){ *start = 0; return 1; }
@@ -1487,7 +1487,7 @@ int fat32_write(const char *path, const char *buf, uint32_t len){
 extern int  bg_in_job(void) __attribute__((weak));
 extern void bg_breathe(void) __attribute__((weak));
 #define PIECE 65536u
-/* v0.9.22: how much is a piece? As much as this disk does in a turn of
+/* v0.9.21.1: how much is a piece? As much as this disk does in a turn of
    a few milliseconds: bg_fit() (kernel/bgjob.c) makes the next one
    smaller or larger by how long the last one took. */
 extern uint32_t bg_fit(uint32_t *piece, uint32_t took_us) __attribute__((weak));

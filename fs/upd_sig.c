@@ -23,7 +23,7 @@ int upd_sig_check(const uint8_t *img, uint32_t n, const char *version,
     do { num[d++] = (char)('0' + v % 10); v /= 10; } while (v);
     while (d) msg[k++] = (uint8_t)num[--d];
     msg[k++] = '\n';
-    /* v0.9.22: in pieces, with a turn for the others in between */
+    /* v0.9.21.1: in pieces, with a turn for the others in between */
     crypto_sha512_ctx c;
     crypto_sha512_init(&c);
     for (uint32_t i = 0; i < n; i += 65536u) {

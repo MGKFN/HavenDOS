@@ -678,7 +678,7 @@ int main(void)
        bg_start(BG_APPS, "Install", j_front, 0) == 1 && !bg_busy(BG_APPS) && bg_result(BG_APPS) == 0 && !strcmp(bg_status(BG_APPS), "in front"), 0);
     g_alloc_fail_after = -1;
 
-    head("v0.9.22: how much to do before the others' next turn");
+    head("v0.9.21.1: how much to do before the others' next turn");
     { uint32_t p = 65536;
       ck("too slow: half as much", bg_fit(&p, SLICE_US * 3u) == 32768 && p == 32768, p);
       ck("about right: the same", bg_fit(&p, SLICE_US) == 32768, p);

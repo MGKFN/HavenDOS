@@ -119,7 +119,7 @@ typedef struct {
     uint32_t  bsize;        /* bytes per block, 512..4096              */
     uint32_t  per;          /* 512-byte sectors per device block        */
     int       ra_off;       /* v0.9.7.3: multi-block reads failed once  */
-    int       wr_one;       /* v0.9.22: the same for writes           */
+    int       wr_one;       /* v0.9.21.1: the same for writes           */
     uint32_t  per_shift;    /* log2(per); no 64-bit divide in a kernel  */
     uint64_t  sectors;      /* blocks * per, what the block layer sees  */
     int       big;          /* v0.9.15.12: past 2 TiB -- the 16-byte commands */
@@ -841,7 +841,7 @@ int msc_write_sector(int i, uint64_t lba, const uint8_t *buf)
       return ok; }
 }
 
-/* ── v0.9.22: many sectors in a row ─────────────────────────────────
+/* ── v0.9.21.1: many sectors in a row ─────────────────────────────────
    Straight to and from the caller, RA_MAX blocks a command. 0 sends
    fs/blkdev.c back to the two functions above, one sector at a time: a
    stick with other than 512-byte blocks, or one that refuses the length. */

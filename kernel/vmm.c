@@ -234,7 +234,7 @@ static void free_tables(pte_t *t, int below)
     for(uint32_t i = 0; i < ENTRIES; i++){
         if(!(t[i] & VMM_PRESENT)) continue;
         if(below) free_tables(table_at(t[i]), below - 1);
-        else      pmm_free((void *)table_at(t[i]));
+        else if(!(t[i] & VMM_KEEP)) pmm_free((void *)table_at(t[i]));
     }
     pmm_free(t);
 }
@@ -267,7 +267,7 @@ void vmm_user_free(pte_t *space, uintptr_t virt, uint32_t pages)
         uintptr_t v = virt + (uintptr_t)i * VMM_PAGE_SIZE;
         pte_t *e = user_pte(space, v, 0);
         if(!e || !(*e & VMM_PRESENT)) continue;
-        pmm_free((void *)table_at(*e));
+        if(!(*e & VMM_KEEP)) pmm_free((void *)table_at(*e));
         *e = 0;
     }
     if(pages) flush(space);

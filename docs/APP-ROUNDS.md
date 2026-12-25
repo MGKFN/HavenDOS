@@ -41,3 +41,23 @@ app and takes pictures; add steps for what is new. On 32 and 64-bit.
 | Quiz | 22 Dec 2026, new | | more questions, two players |
 | Chess, Pinball, DOOM | 22 Dec 2026, new | | |
 | Hello | 21 Dec 2026, new | | show the newer calls of `haven` |
+
+## Built-in apps
+
+The games' scores and choices are in `HOME/<name>/GAMES.TXT`, one "name
+value" a line (`include/gamekit.h`). Test: `tests/test_pxgames.c`, where bots
+play for hours of game time, and `harness/games_rounds.py`.
+
+| App | Last round | What it got | Next time, maybe |
+|---|---|---|---|
+| 2048 | 25 Dec 2026, 0.9.21.1 | tiles that slide, undo, the game is kept | a 5 x 5 board |
+| Tetris | 25 Dec 2026, 0.9.21.1 | hold, three pieces to come, full rows light up | keys held down move smoothly |
+| Snake | 25 Dec 2026, 0.9.21.1 | three speeds, no walls, golden apples, pause | obstacles, held keys |
+| Breakout | 25 Dec 2026, 0.9.21.1 | levels, four things that fall, keys you can hold | bricks that take two hits |
+| Pong | 25 Dec 2026, 0.9.21.1 | three levels, two players, pause | |
+| Tic-Tac-Toe | 25 Dec 2026, 0.9.21.1 | two players, a level more, who begins changes | |
+| Memory | 25 Dec 2026, 0.9.21.1 | three sizes, more pictures | two players |
+| Minefield | 25 Dec 2026, 0.9.21.1 | best times, a number opens its neighbours | your own size |
+| Camera, Clock's alarms, Images, Terminal tabs, zip | 24 Dec 2026, 0.9.21 | new, or a large addition | |
+| Settings, Trash | the version after 0.9.21 | by their own threads | |
+| Calculator, Notepad, To-do, Calendar, Stopwatch | 22 Dec 2026 or before | | start the next round here |

@@ -17,6 +17,7 @@
 #include "pxgx.h"
 #include "wm.h"
 #include "mines.h"
+#include "gamekit.h"
 
 extern uint32_t get_ticks(void);
 extern uint32_t entropy_u32(void);
@@ -40,18 +41,36 @@ static const struct { const char *name; int w, h, n; } mlv[3] = {
 };
 static const uint32_t ncol[9] = { 0, 0x0a84ff, 0x30d158, 0xff453a, 0x5e5ce6, 0xff9f0a, 0x64d2ff, 0xbf5af2, 0x8e8e93 };
 
+/* a number with all its flags around it opens the rest of its neighbours;
+   a wrong flag makes that a bang, as it should */
+static void mines_around(int x, int y)
+{
+    int f = 0;
+    if(!M.shown[y][x] || M.state != MINES_PLAYING) return;
+    for(int j = y - 1; j <= y + 1; j++) for(int i = x - 1; i <= x + 1; i++)
+        if(i >= 0 && j >= 0 && i < M.w && j < M.h) f += M.flag[j][i] != 0;
+    if(!f || f != mines_neighbours(&M, x, y)) return;
+    for(int j = y - 1; j <= y + 1; j++) for(int i = x - 1; i <= x + 1; i++)
+        if(i >= 0 && j >= 0 && i < M.w && j < M.h && !M.flag[j][i] && !M.shown[j][i] && M.state == MINES_PLAYING)
+            if(mines_reveal(&M, i, j) == MINES_LOST) mines_reveal_all(&M);
+}
+
 int app_mines_px(void)
 {
     gx_t g; pxui_in_t in; fresh(&in);
     if(!pxui_begin()) return 0;
     pxui_end();
-    static int lv = 0;
+    static const char *const key[3] = { "mines-easy", "mines", "mines-hard" };
+    int lv = (int)gk_get("mineslevel", 0) % 3, record = 0;
     mines_begin(&M, mlv[lv].w, mlv[lv].h, mlv[lv].n, entropy_u32());
     uint32_t t0 = 0; int secs = 0, cx = 0, cy = 0;
     static const char *const tabs[3] = { "Easy", "Medium", "Hard" };
     for(;;){
-        if(!gx_begin(&g, "Minefield", "Click opens   Right-click flags   Arrows + Space/F   N new game   Esc closes")) break;
+        if(!gx_begin(&g, "Minefield", "Click opens, right-click flags. A number with its flags opens the rest.   Arrows, Space, F   N new game")) break;
         if(M.placed && M.state == MINES_PLAYING) secs = (int)((get_ticks() - t0) / 100);
+        if(M.state == MINES_WON && !record){ record = gk_least(key[lv], (uint32_t)(secs ? secs : 1)) ? 2 : 1; gk_save(); }
+        if(M.state == MINES_PLAYING) record = 0;
+        { uint32_t b = gk_get(key[lv], 0); if(b) gx_chipn(&g, "Best", b); }
         gx_chipn(&g, "Time", (uint32_t)secs);
         { int r = mines_remaining(&M); char b[12]; if(r < 0){ b[0] = '-'; gx_u2s((uint32_t)-r, b + 1); } else gx_u2s((uint32_t)r, b); gx_chip(&g, "Mines", b); }
         int nl = lv;
@@ -90,12 +109,14 @@ int app_mines_px(void)
                 }
             }
         }
-        if(M.state == MINES_WON) gx_banner(&g, "You cleared it!", "N for a new game");
+        if(M.state == MINES_WON) gx_banner(&g, "You cleared it!", record == 2 ? "Your best time! N for a new game" : "N for a new game");
         if(M.state == MINES_LOST) gx_banner(&g, "Boom.", "N for a new game");
         gx_end();
-        if(nl != lv){ lv = nl; mines_begin(&M, mlv[lv].w, mlv[lv].h, mlv[lv].n, entropy_u32()); secs = 0; cx = cy = 0; fresh(&in); continue; }
+        if(nl != lv){ lv = nl; gk_put("mineslevel", (uint32_t)lv); gk_save(); mines_begin(&M, mlv[lv].w, mlv[lv].h, mlv[lv].n, entropy_u32()); secs = 0; cx = cy = 0; fresh(&in); continue; }
         if(M.state == MINES_PLAYING && hx >= 0 && (in.released || in.right)){
+            cx = hx; cy = hy;
             if(in.right) mines_toggle_flag(&M, hx, hy);
+            else if(M.shown[hy][hx]) mines_around(hx, hy);
             else if(!M.flag[hy][hx]){
                 int was = M.placed;
                 if(mines_reveal(&M, hx, hy) == MINES_LOST) mines_reveal_all(&M);
@@ -124,7 +145,8 @@ int app_mines_px(void)
         if(k == KEY_DOWN && cy < M.h - 1) cy++;
         if(M.state == MINES_PLAYING && (k == ' ' || k == '\n')){
             int was = M.placed;
-            if(mines_reveal(&M, cx, cy) == MINES_LOST) mines_reveal_all(&M);
+            if(M.shown[cy][cx]) mines_around(cx, cy);
+            else if(mines_reveal(&M, cx, cy) == MINES_LOST) mines_reveal_all(&M);
             if(!was && M.placed) t0 = get_ticks();
         }
         if(M.state == MINES_PLAYING && (k == 'f' || k == 'F')) mines_toggle_flag(&M, cx, cy);

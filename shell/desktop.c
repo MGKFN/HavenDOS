@@ -5941,6 +5941,9 @@ void desktop_run(void){
       safeboot_reached();
       const char *sn = safeboot_notice();
       if(sn){ notif_push(sn); toast_warning(sn); safeboot_notice_shown(); } }
+    { extern const char *sysreset_notice(void);
+      const char *rn = sysreset_notice();
+      if(rn){ notif_push(rn); toast_success(rn); } }
     while(1){
         if(needs_draw){
             full_draw(icon_sel,menu_state,top_sel,sub_sel);

@@ -421,7 +421,12 @@ void pxui_scrollbar(prect_t r, int total, int shown, int *top, const pxui_in_t *
     px_round(r.x + 2, ty + 2, r.w - 4, th - 4, (r.w - 4) / 2, g_th.hc ? 0xffffffu : g_th.border, g_th.panel);
 }
 
+static const char *item_at(void *ctx, int k) { return ((const char *const *)ctx)[k]; }
 int pxui_list(prect_t r, const char *const *items, int n, int *sel, int *top, int focused, const pxui_in_t *in)
+{
+    return pxui_list_get(r, item_at, (void *)(uintptr_t)items, n, sel, top, focused, in);
+}
+int pxui_list_get(prect_t r, const char *(*get)(void *ctx, int k), void *ctx, int n, int *sel, int *top, int focused, const pxui_in_t *in)
 {
     int lh = pxui_line_h() + 10, sbw = lh / 2 + 4, rows = r.h / lh, opened = 0;
     if (rows < 1) rows = 1;
@@ -449,7 +454,7 @@ int pxui_list(prect_t r, const char *const *items, int n, int *sel, int *top, in
         uint32_t bg = g_th.field, fg = g_th.text;
         if (k == *sel) { bg = focused ? g_th.sel : g_th.raised; fg = focused ? g_th.sel_text : g_th.text; pxui_panel(row, bg); }
         else if (pxui_hit(row, in)) { bg = lift(g_th.field, luma(g_th.field) > 128 ? -10 : 12); px_round(row.x, row.y, row.w, row.h, g_th.rad, bg, g_th.field); }
-        px_text(row.x + 8, y + (lh - pxui_line_h()) / 2, items[k], g_th.px, 0, fg, bg, row.w - 16);
+        px_text(row.x + 8, y + (lh - pxui_line_h()) / 2, get(ctx, k), g_th.px, 0, fg, bg, row.w - 16);
     }
     if (n > rows) {
         prect_t sb = { r.x + r.w - sbw, r.y, sbw, r.h };
@@ -595,8 +600,13 @@ int pxui_dialog(const char *title, const char *msg, const char *const *buttons, 
     for (int i = 0; i < n; i++) { int t = pxui_text_w(buttons[i]) + 32; if (t > bw) bw = t; }
     if (w < n * (bw + 12) + 48) w = n * (bw + 12) + 48;
     if (w < px_text_w(title, px + 3, 1) + 64) w = px_text_w(title, px + 3, 1) + 64;
+    /* v0.9.21.1: a long question, or one of several lines, is wrapped */
+    extern int stage_wrap(int x, int y, int w, const char *s, int px, uint32_t fg, uint32_t bg, int draw) __attribute__((weak));
+    int many = stage_wrap && (strchr(msg, '\n') || w > g_w - 16), more = 0;
+    if (many && w > px * 38 + 48) w = px * 38 + 48;
     if (w > g_w - 16) w = g_w - 16;
-    int h = lh * 5 + 48, x = (g_w - w) / 2, y = (g_h - h) / 2, sel = 0;
+    if (many) { more = stage_wrap(0, 0, w - 48, msg, px, 0, 0, 0) - lh; if (more < 0) more = 0; }
+    int h = lh * 5 + 48 + more, x = (g_w - w) / 2, y = (g_h - h) / 2, sel = 0;
     pxui_in_t in; memset(&in, 0, sizeof in);
     /* v0.9.11: drawn into the window's canvas whether or not the caller
        had one begun (the Updates app asks from inside the updater, with
@@ -608,7 +618,8 @@ int pxui_dialog(const char *title, const char *msg, const char *const *buttons, 
         prect_t box = { x, y, w, h };
         boxed(box, g_th.raised, g_th.accent, g_th.bg);
         px_text(x + 24, y + 18, title, px + 3, 1, g_th.text, g_th.raised, w - 48);
-        px_text(x + 24, y + 26 + lh * 3 / 2, msg, px, 0, g_th.muted, g_th.raised, w - 48);
+        if (many) stage_wrap(x + 24, y + 26 + lh * 3 / 2, w - 48, msg, px, g_th.muted, g_th.raised, 1);
+        else px_text(x + 24, y + 26 + lh * 3 / 2, msg, px, 0, g_th.muted, g_th.raised, w - 48);
         for (int i = 0; i < n; i++) {
             prect_t b = { x + w - 24 - (n - i) * (bw + 12) + 12, y + h - lh - 34, bw, lh + 14 };
             if (pxui_button(b, buttons[i], i == sel, 1, &in)) r = i;

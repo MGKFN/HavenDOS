@@ -93,10 +93,25 @@ static int  g_filelen = -1;          /* -1 = the file does not exist */
 static char g_log[FAKEFS];
 static int  g_loglen = -1;
 static int is_log(const char *p){ return p && strstr(p, "loginlog") != 0; }
+/* v0.9.22: .passwd, its copy, and the kernel of the version before */
+static char g_pw[FAKEFS], g_pw2[FAKEFS];
+static int  g_pwlen = -1, g_pw2len = -1, g_bak;
+static char *f_of(const char *p, int **len)
+{
+    if(is_log(p)){ *len = &g_loglen; return g_log; }
+    if(!strcmp(p, ".passwd")){ *len = &g_pwlen; return g_pw; }
+    if(!strcmp(p, ".passwd2")){ *len = &g_pw2len; return g_pw2; }
+    *len = &g_filelen; return g_file;
+}
+int vfs_exists(const char *p)
+{
+    int *l;
+    if(!strcmp(p, "/boot/havendos.bak")) return g_bak;
+    f_of(p, &l); return *l >= 0;
+}
 int vfs_write(const char *p, const char *d, uint32_t n)
 {
-    char *f = is_log(p) ? g_log : g_file;
-    int *fl = is_log(p) ? &g_loglen : &g_filelen;
+    int *fl; char *f = f_of(p, &fl);
     if(n > FAKEFS-1) n = FAKEFS-1;
     memcpy(f, d, (size_t)n);
     f[n] = 0;
@@ -110,8 +125,7 @@ int cfg_unreadable(void){ return 0; }
 int vfs_read(const char *p, char *out, uint32_t max)
 {
     if(t_bad){ t_fails++; return -1; }
-    char *f = is_log(p) ? g_log : g_file;
-    int fl = is_log(p) ? g_loglen : g_filelen;
+    int *l; char *f = f_of(p, &l); int fl = *l;
     if(fl < 0) return -1;
     uint32_t n = (uint32_t)fl < max-1 ? (uint32_t)fl : max-1;
     memcpy(out, f, (size_t)n);
@@ -163,10 +177,18 @@ void utoa(uint32_t v, char *buf, int base)
     buf[n] = 0;
 }
 
+/* the clock: a wait on the screen moves it, and so does looking at it */
+static uint32_t t_ms = 1000, t_waited;
+uint32_t boot_ms(void){ return ++t_ms; }
+void kpoll_sleep_ms(unsigned int ms){ t_ms += ms; t_waited += ms; }
+void tlsb_entropy(unsigned char o[32]){ static unsigned char n; for(int i = 0; i < 32; i++) o[i] = (unsigned char)(n += 37); }
+#define kpoll_sleep_ms ts_kpoll_sleep_ms
 #include "taskstub.inc"     /* v0.9.6: tasks off */
+#undef kpoll_sleep_ms
 void notif_push(const char *m){ (void)m; }
 void klog(int l, const char *f, ...){ (void)l; (void)f; }
 #include "../shell/login.c"
+#include "../shell/passhash.c"
 /* v0.9.19.5: the pixel screens (shell/pxstage.c) are not linked here. No
    stage, so login.c takes its text path, as in the Classic look; the rest
    can never be reached and only has to link. */
@@ -180,7 +202,6 @@ prect_t stage_card(stage_t *s, int w, int h){ (void)s; prect_t r={0,0,w,h}; retu
 void stage_avatar(int cx,int cy,int r,const char *n){ (void)cx;(void)cy;(void)r;(void)n; }
 int  stage_ctext(int cx,int y,const char *s,int px,int b,uint32_t f,uint32_t g,int m){ (void)cx;(void)y;(void)s;(void)px;(void)b;(void)f;(void)g;(void)m; return 0; }
 void stage_spinner(int cx,int cy,int r,uint32_t t,uint32_t c){ (void)cx;(void)cy;(void)r;(void)t;(void)c; }
-uint32_t boot_ms(void){ return 0; }
 uint32_t gx_mix(uint32_t a,uint32_t b,int t){ (void)b;(void)t; return a; }
 int  px_account_form(char *n,char *p,int *a,int m,int st,int c){ (void)n;(void)p;(void)a;(void)m;(void)st;(void)c; return 0; }
 void px_fill(int x,int y,int w,int h,uint32_t c){ (void)x;(void)y;(void)w;(void)h;(void)c; }
@@ -418,13 +439,22 @@ int main(void)
         ck("a wrong password asks again", login_shell() == 1 && logged_in_idx == kyan && !*t_keys, "");
 
         int reset = 0; logged_in_idx = 0; t_reset_armed = 1;
-        t_keys = "\nx\n\n\nadmin\nAdmin@123\n";
-        if(!setjmp(t_reset)) login_shell(); else reset = 1;
-        ck("three wrong ones restart, and a hidden admin is a wrong one", reset && logged_in_idx == 0, "");
+        if(setjmp(t_reset)) reset = 1;
+        /* v0.9.22: no restart, which cost the owner their open work */
+        t_keys = "\nx\n\n\nadmin\nAdmin@123\n\nNewPass9\n"; t_waited = 0;
+        ck("three wrong ones do not restart, and a hidden admin is a wrong one",
+           login_shell() == 1 && !reset && logged_in_idx == kyan && !*t_keys && t_waited < 1000, "");
+        logged_in_idx = 0; t_waited = 0;
+        t_keys = "\n1\n\n2\n\n3\n\n4\n\n5\n\nNewPass9\n";
+        ck("the fifth costs half a minute, and then the right one is taken",
+           login_shell() == 1 && logged_in_idx == kyan && t_waited >= 25000 && t_waited <= 31000, "");
+        logged_in_idx = 0; t_waited = 0; nobody.bad = 0;
+        t_keys = "a\n1\nb\n2\nc\n3\nd\n4\ne\n5\n\nNewPass9\n";
+        ck("so do five names that are not there", login_shell() == 1 && t_waited >= 25000, "");
+        nobody.bad = 0;
 
-        t_auto = 1; reset = 0; t_keys = "kyan\na\nkyan\nb\nkyan\nc\n";
-        if(!setjmp(t_reset)) login_shell(); else reset = 1;
-        ck("automatic sign-in does not skip the question", reset && logged_in_idx == 0, "");
+        t_auto = 1; t_keys = "kyan\na\nkyan\nNewPass9\n"; logged_in_idx = 0;
+        ck("automatic sign-in does not skip the question", login_shell() == 1 && logged_in_idx == kyan && !*t_keys, "");
         t_reset_armed = 0; t_auto = 0; t_keys = 0;
 
         int n = user_count; user_count = 3;
@@ -448,6 +478,95 @@ int main(void)
         ck("the desktop does not ask to make a new account", stopped && logged_in_idx == 0, "");
         accounts_unread = 0; g_filelen = -1; accounts_load();
         ck("a file that is simply not there is still a new PC", !accounts_unread, "");
+    }
+
+    head("v0.9.22: how passwords are kept");
+    {
+        /* the right answers are Python's hashlib.pbkdf2_hmac */
+        static const struct { const char *pw; int salt; uint32_t n; const char *hex; } v[] = {
+            { "password", 0, 1, "120fb6cffcf8b32c43e7225256c4f837a86548c92ccc35480805987cb70be17b" },
+            { "password", 0, 4096, "c5e478d59288c841aa530db6845c4c8d962893a001ce4e11a4963873aa98134a" },
+            { "Secret1!", 1, 1000, "c29f9425bedb051affe03a15af74274ca0e59a609196aa4e24215f634e3007ae" },
+            { "a password longer than one block of sha-256, which is sixty-four bytes", 1, 7, "3a65d9fab39f79aa593fabd8c3a2ade54ef732f2dad434be97e9513981d45fcb" },
+        };
+        uint8_t s16[16], k[32]; char hx[65]; int ok = 1;
+        for(int i = 0; i < 16; i++) s16[i] = (uint8_t)i;
+        for(int i = 0; i < (int)(sizeof v / sizeof v[0]); i++){
+            if(v[i].salt) ph_pbkdf2(v[i].pw, s16, 16, v[i].n, k); else ph_pbkdf2(v[i].pw, (const uint8_t *)"salt", 4, v[i].n, k);
+            hx[hex_put(hx, k, 32)] = 0;
+            if(strcmp(hx, v[i].hex)) ok = 0;
+        }
+        ck("PBKDF2-HMAC-SHA256 gives what everybody else's gives", ok, hx);
+
+        /* a system from 0.9.21, updated: its .accounts and no .passwd */
+        char line[64];
+        #define REBOOT() do{ user_count = 0; memset(users, 0, sizeof users); accounts_unread = 0; accounts_load(); }while(0)
+        #define OLDFILE(pw) do{ g_filelen = snprintf(g_file, FAKEFS, "admin:%010u:1\nkyan:%010u:1\n", pw_hash("Admin@123"), pw_hash(pw)); }while(0)
+        g_pwlen = g_pw2len = -1; g_bak = 1; OLDFILE("School26"); REBOOT();
+        int me = user_named("kyan");
+        ck("a password from before the update opens the account", me >= 0 && !users[me].strong && try_login("kyan", "School26") == me, "");
+        ck("...and from then on it is kept the new way", users[me].strong && g_pwlen > 0 && strstr(g_pw, " kyan\n") && !strstr(g_pw, "School26"), g_pw);
+        snprintf(line, sizeof line, "kyan:%010u:1", pw_hash("School26"));
+        ck("while the version before is kept, going back still works", strstr(g_file, line) != 0, g_file);
+        REBOOT(); me = user_named("kyan");
+        ck("the new way is read back at the next boot", users[me].strong && try_login("kyan", "School26") == me && try_login("kyan", "school26") < 0, "");
+
+        /* back in 0.9.21 the password is changed; then 0.9.22 again */
+        OLDFILE("Changed1"); REBOOT(); me = user_named("kyan");
+        ck("a password changed in the older version counts, not the one before",
+           try_login("kyan", "Changed1") == me && try_login("kyan", "School26") < 0, "");
+
+        /* the update after: the weak number goes */
+        { char *q = strstr(g_pw, "since "); if(q) q[6] = '1'; }
+        REBOOT(); me = user_named("kyan");
+        ck("after the next update the old number is gone", users[me].pw_hash == PW_GONE && strstr(g_file, "kyan:4294967295:1") != 0, g_file);
+        ck("...and the password still opens it", try_login("kyan", "Changed1") == me, "");
+        REBOOT(); me = user_named("kyan");
+        ck("...at the next boot too", try_login("kyan", "Changed1") == me, "");
+        ck("nothing else does, an empty one neither", try_login("kyan", "") < 0 && try_login("kyan", "x") < 0, "");
+        try_login("kyan", "Changed1");
+        g_pwlen = 40; g_pw[40] = 0;                         /* the power went while it was written */
+        REBOOT(); me = user_named("kyan");
+        ck("half a .passwd locks nobody out: there is a copy", users[me].strong && try_login("kyan", "Changed1") == me, "");
+
+        g_bak = 0; g_pwlen = g_pw2len = -1; OLDFILE("School26"); REBOOT(); me = user_named("kyan");
+        try_login("kyan", "School26");
+        ck("with no older version kept, the weak number goes at once", users[me].pw_hash == PW_GONE, "");
+        ck("two people with the same password have different lines",
+           add_user("twin", "School26", 0) && memcmp(users[me].key, users[user_named("twin")].key, 32) != 0, "");
+    }
+
+    head("v0.9.22: wrong passwords");
+    {
+        REBOOT(); int me = user_named("kyan");
+        for(int i = 0; i < 4; i++) try_login("kyan", "no");
+        ck("four wrong ones cost nothing", login_wait_left("kyan") == 0 && try_login("kyan", "School26") == me, "");
+        for(int i = 0; i < 5; i++) try_login("kyan", "no");
+        ck("five: half a minute", login_wait_left("kyan") >= 29 && login_wait_left("kyan") <= 30, "");
+        ck("the right one has to wait too", try_login("kyan", "School26") < 0, "");
+        ck("nobody else has to", login_wait_left("twin") == 0 && try_login("twin", "School26") >= 0, "");
+        t_ms += 15000; REBOOT(); me = user_named("kyan");
+        users[me].bad_at = t_ms;                            /* a boot: the clock starts again */
+        ck("restarting does not help", login_wait_left("kyan") >= 29, "");
+        t_ms += 31000;
+        try_login("kyan", "no");
+        ck("the sixth: a minute", login_wait_left("kyan") > 55, "");
+        for(int i = 0; i < 9; i++){ t_ms += 901000; try_login("kyan", "no"); }
+        ck("never more than a quarter of an hour", login_wait_left("kyan") <= 900 && login_wait_left("kyan") > 890, "");
+        t_ms += 901000;
+        ck("then the right one is taken, and the count starts again", try_login("kyan", "School26") == me && !users[me].bad && !strstr(g_pw, "bad "), g_pw);
+    }
+
+    head("v0.9.22: who signed in, for Settings > Security");
+    {
+        char who[16], what[40], when[20];
+        audit_len = 0; audit_buf[0] = 0; audit_loaded = 1;
+        audit("kyan", "login OK"); audit("twin", "login FAILED"); audit("kyan", "password changed");
+        logged_in_idx = user_named("kyan");
+        ck("the newest sign-in first, and only sign-ins", audit_recent(0, who, what, when) && !strcmp(who, "twin") && !strcmp(what, "login FAILED")
+           && !strcmp(when, "2026-09-28 12:00") && audit_recent(1, who, what, when) && !strcmp(who, "kyan") && !audit_recent(2, who, what, when), who);
+        logged_in_idx = user_named("twin");
+        ck("a standard user sees only their own", audit_recent(0, who, what, when) && !strcmp(who, "twin") && !audit_recent(1, who, what, when), who);
     }
 
     printf("\n%d/%d passed\n", total - fails, total);

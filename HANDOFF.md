@@ -1,11 +1,91 @@
 # HavenDOS — handoff, 25 December 2026
 
-Current release: **v0.9.21** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.1** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.1 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
-It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
+0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
+25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
+after 0.9.21 is 0.9.21.1.
+
+## v0.9.21.1: no lag during updates and downloads (25 Dec 2026)
+
+Kyan: "still some lag while updating and downloading apps". `perf lag`
+(kernel/lag.c, include/lag.h) counts how long the front window waited between
+two looks at its keys while a job ran, and samples who had the processor.
+
+- Files moved one 512-byte sector per command. blk_read_n()/blk_write_n()
+  (fs/blkdev.c) take up to 64 KB; NVMe, AHCI and USB sticks have span
+  functions, a driver that refuses gets them one by one. fs/fat32.c uses them
+  when the mount says fat32_on_disk().
+- usb/xhci_hc.c looks for 300 us before it sleeps a whole millisecond.
+- The new kernel's checksum (from a table) and SHA-512 give turns in between.
+- Pieces between two turns: bg_fit() makes them as large as the disk does in
+  a few ms. A job's turn is 2 ms while the pointer moves, else 4.
+- An update maps the kernel's place once (fat32_map(), exfat_map()) and reads
+  from there; it mounted the stick again for every piece before.
+- blk_scan() in a job does not start the SATA and IDE controllers over.
+- pxui_hover_hits(), said in each frame: this window follows the pointer only
+  through pxui_hit(). pxui_wait() then returns for a move only when one of
+  those answers changes. NOT for an app that draws from in->mx or in->my.
+- Measured in QEMU, not on the HP. A USB transfer still holds the processor
+  until it is done (the driver's buffer is shared), so a very slow stick can
+  still be felt. The FAT16 driver still goes sector by sector.
+
+## v0.9.21.1: every core draws, benchmarks (25 Dec 2026)
+
+- **kernel/smp.c, include/smp.h**: smp_run(fn, arg, n) calls fn(arg, 0..n-1)
+  on all cores and waits. Kernel, drivers and apps stay on the first core;
+  there are still no locks, so fn may only calculate (rules in smp.h). Cores
+  come from ACPI's MADT and start by INIT/SIPI through a borrowed page below
+  1 MB. Pieces are taken one by one, never in fixed shares: the HP's
+  i5-1235U has 2 fast cores with 2 threads each and 8 efficient ones. A core that faults
+  is recovered and the main core does its piece again. `nosmp` on the boot
+  line or Safe Mode switches it off; an APIC left in x2APIC mode does too.
+  It starts after safeboot_boot(), so an updated PC that hangs in it twice
+  goes back to the version before.
+- **kernel/gl.c**: triangles are collected and drawn in bands of 16 rows, one
+  band a piece. haven_gl_t grew by late, finish and show. The result is the
+  same pixel for pixel with 1 and 4 cores (tests/test_gl.c).
+- **drivers/wm_core.inc** wm_many(): a window's rows go to the mirror and the
+  screen on all cores (64-bit: movntdq).
+- **kernel/kpoll.c**: kpoll_sleep_ms() counts microseconds; it rounded up to
+  ticks of 10 ms. kpoll_turn() lets others run without a rest.
+- **kernel/cpuidle.c** cpu_speed_games(): HWP preference 0x20 instead of 0x80
+  while an app draws without a pause, on every core that works.
+- **Benchmark**: sdk/lib/bench.c (hv_bench_*). It needs no new calls, so those
+  apps run on older versions too.
+- Speed: `test_gl --speed 4`, `perf bench`, `perf cores`. QEMU's fps only
+  compare with each other.
+- NOT on a real machine: starting the cores on the HP, MWAIT there, the clock
+  speed request, efficient cores. First thing to ask for: `save perf cores`
+  and the benchmark of 3D Tour.
+- A driver for the graphics chip: see knowledge/claude/havendos-xe-graphics-and-64bit.md
+  in the project files. None is generic; each maker's chips need their own.
+
+## v0.9.21.1: Caps Lock light, toasts, Trash (25 Dec 2026)
+
+- **Caps Lock**: one state for every keyboard (drivers/keyboard.c). The light
+  goes out by 0xED on PS/2 (a small state machine; the answers 0xFA/0xFE come
+  in with the keys), SET_REPORT on USB (usb/hid.c), an output report on
+  Bluetooth (usb/bthost.c). The first 0xED is only sent from the getchar
+  path, never from the interrupt: in the middle of mouse_init() the answer
+  was taken for the controller's configuration and the keyboard went dead.
+  On USB, Caps Lock did nothing at all before.
+- **Toasts**: a game only calls pxui_poll(), and only pxui_wait() ended the
+  pill. Now both do. shell/toast.c gives back the row it covered.
+  Under a text app there is no pill: pxui_toast() asked for the window's
+  canvas, which makes it a window of pixels for good, so in 0.9.21 F11 left
+  the Terminal black. vga_wm_in_pixels() says which kind a window is.
+- **Trash** is the folder TRASH in File Manager (trash_rows() and
+  trash_action() in shell/desktop.c); shell/trash.c only keeps the index
+  TRASH.CFG. app_trash is still in the app list, so shortcuts and search
+  work: desktop_run_app() turns it into File Manager.
+- A minimised app comes back when it is opened from the desktop or Start.
+- The snap choices need the pointer to move onto the maximise button.
+- harness/fixes_0922.py (caps, banner, trash, snap). NOT on a real machine: the
+  HP's light, a real USB or Bluetooth keyboard.
 
 ## v0.9.21.1: a round for the built-in games (25 Dec 2026)
 
@@ -24,7 +104,7 @@ It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 - Tests: tests/test_gamekit.c, tests/test_pxgames.c (bots, with the
   sanitizers), harness/games_rounds.py on 32 and 64-bit. By hand in QEMU: a
   2048 game is still there after a restart from an installed disk.
-## After v0.9.21: Settings in categories, Reset, Security (branch settings-reset-security)
+## v0.9.21.1: Settings in categories, Reset, Security (25 Dec 2026)
 
 - **Settings** (shell/settings.c): five categories, `cat_first[]`; the pages in
   the S_ enum are in the order of the list, a category's together. In pixels a
@@ -49,9 +129,10 @@ It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
   screensaver uses it too, it used to start when a window was closed after a
   long time.
 - Tested in QEMU, 32 and 64-bit, on an installed FAT32 disk. NOT on the HP.
-## Next version: App Library apps in ring 3 (branch ring3-apps, 25 Dec 2026)
 
-- NOT on main. A native app's .hx runs in ring 3 as it is: docs/RING3.md,
+## v0.9.21.1: App Library apps in ring 3 (25 Dec 2026)
+
+- A native app's .hx runs in ring 3 as it is: docs/RING3.md,
   "App Library apps". shell/appgate.inc is the kernel's side of the table,
   kernel/userland.c has the canvas (user_canvas/user_unshare) and the limits,
   drivers/wm_core.inc frees window pixels only through px_free().

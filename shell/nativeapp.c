@@ -98,7 +98,7 @@ typedef struct {
     int       open, again, shown;    /* a canvas is on; draw at once; it was presented */
     uint32_t  last;
     uint8_t   held[32];              /* raw keys it was told are down */
-    int       raw, audio, told;
+    int       raw, away, audio, told;
     hv_glctx *gl[NGL];
     char      title[64]; int retitle;
     int       kmods;                 /* Shift and so on, as they were when in.key was pressed */
@@ -182,8 +182,9 @@ static int32_t a_key_event(int32_t *code, int32_t *down)
 {
     inst_t *m = me();
     int c, d;
-    if (!m->raw) { kbd_raw_start(); m->raw = 1; }
+    if (!m->raw) { kbd_raw_start(); m->raw = 1; m->away = 1; }
     if (!task_is_front()) {
+        m->away = 1;
         for (c = 0; c < 256; c++)
             if (m->held[c >> 3] & (1 << (c & 7))) {
                 m->held[c >> 3] &= (uint8_t)~(1 << (c & 7));
@@ -191,6 +192,9 @@ static int32_t a_key_event(int32_t *code, int32_t *down)
             }
         return 0;
     }
+    /* what was typed while another window was in front was not for this one,
+       and with two games open somebody is always collecting it */
+    if (m->away) { while (kbd_raw_get(&c, &d)) { } m->away = 0; }
     if (!kbd_raw_get(&c, &d)) return 0;
     c &= 255;
     if (d) m->held[c >> 3] |= (uint8_t)(1 << (c & 7));

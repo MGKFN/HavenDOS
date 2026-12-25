@@ -51,6 +51,18 @@ int blk_write(int d, uint64_t l, const uint8_t *b){
     return fwrite(b, 1, 512, g_disk) == 512;
 }
 
+/* v0.9.21.1: ... and many sectors at once, on the system image */
+static FILE *g_img[2];
+static int g_runs, g_run_max;
+int blk_read_n(int d, uint64_t l, uint32_t n, uint8_t *b){
+    g_runs++; if((int)n > g_run_max) g_run_max = (int)n;
+    return !fseek(g_img[d], (long)(l * 512u), SEEK_SET) && fread(b, 512, n, g_img[d]) == n;
+}
+int blk_write_n(int d, uint64_t l, uint32_t n, const uint8_t *b){
+    g_runs++; if((int)n > g_run_max) g_run_max = (int)n;
+    return !fseek(g_img[d], (long)(l * 512u), SEEK_SET) && fwrite(b, 512, n, g_img[d]) == n;
+}
+
 /* v0.9.20.2: "in a background job", and what another task does to the
    volume between two pieces of a big file */
 static int g_in_job, g_breaths, g_old_whole;
@@ -90,7 +102,6 @@ static void ck(const char *what, int ok, long got){
 static void head(const char *s){ printf("\n  %s\n", s); }
 
 /* ── two image files, one callback pair, the context says which ─────── */
-static FILE *g_img[2];
 static int img_rd(void *ctx, uint64_t lba, uint8_t *buf){
     FILE *f = g_img[(int)(long)ctx];
     if(fseek(f, (long)(lba * 512u), SEEK_SET)) return 0;
@@ -518,6 +529,51 @@ int main(void){
         ck("mid-borrow", fat32_sys_begin() == 1 && fat32_sys_write_file("/big3.bin", big, 100000) == 1, 0);
         fat32_sys_end();
         g_in_job = 0;
+    }
+
+    head("v0.9.21.1: files in runs of sectors, straight to the disk");
+    {
+        static char big[900000], back[1000000];
+        static const uint32_t sizes[] = { 1, 511, 512, 513, 4096, 65535, 65536, 65537, 300001, 900000 };
+        for(size_t i = 0; i < sizeof big; i++) big[i] = (char)(i * 13 + i / 512 * 7);
+        fat32_on_disk(SYS);
+        int all = 1, cut = 1; char n[24];
+        g_runs = g_run_max = 0;
+        for(int k = 0; k < 10; k++){
+            sprintf(n, "/run%d.bin", k);
+            if(fat32_write(n, big, sizes[k]) < 0) all = 0;
+            memset(back, 0x55, sizeof back);
+            if(fat32_read(n, back, sizeof back) != (int)sizes[k] || memcmp(big, back, sizes[k]) || back[sizes[k]] != 0x55) all = 0;
+            /* from the middle of a sector, over sectors, to the middle of one */
+            for(uint32_t at = 0; at < sizes[k]; at += sizes[k] / 5 + 100){
+                uint32_t len = (sizes[k] - at) * 2 / 3;
+                if(len && (fat32_read_at(n, at, back, len) != (int)len || memcmp(big + at, back, len))) cut = 0;
+            }
+        }
+        ck("ten sizes, written and read back the same", all, 0);
+        ck("  ... and parts of them, from anywhere to anywhere", cut, 0);
+        ck("  ... in runs of up to 64 KB", g_run_max == 128, g_run_max);
+        /* holes: every other small file goes, the big one fills them */
+        for(int k = 0; k < 60; k++){ sprintf(n, "/h%d", k); fat32_write(n, big + k, 3000); }
+        for(int k = 0; k < 60; k += 2){ sprintf(n, "/h%d", k); fat32_delete(n); }
+        ck("a file in pieces all over the disk", fat32_write("/holes.bin", big, 700000) >= 0 &&
+           fat32_read("/holes.bin", back, sizeof back) == 700000 && !memcmp(big, back, 700000), 0);
+        { static blk_run_t r[400]; int nr = fat32_map("/holes.bin", r, 400); uint32_t at = 0; int same = nr > 1;
+          for(int k = 0; k < nr; k++) for(uint32_t s = 0; s < r[k].n; s++, at += 512){
+              uint8_t b[512]; uint32_t len = 700000 - at < 512 ? 700000 - at : 512;
+              if(at >= 700000 || !img_rd((void *)(long)SYS, r[k].lba + s, b) || memcmp(b, big + at, len)) same = 0; }
+          ck("  ... and fat32_map() says where they are", same && at == 700416, at);
+          ck("  ... or -1 when they are too many", fat32_map("/holes.bin", r, nr - 1) == -1 && fat32_map("/nope", r, 9) == -1 &&
+             fat32_map("/boot", r, 9) == -1, nr); }
+        ck("  ... and its neighbours are whole", fat32_read("/h31", back, 4000) == 3000 && !memcmp(back, big + 31, 3000), 0);
+        g_in_job = 1; g_breaths = 100;
+        ck("the same in a background job", fat32_sys_write_file("/job.bin", big, sizeof big) == 1 &&
+           fat32_sys_read_file("/job.bin", back, sizeof back) == (int)sizeof big && !memcmp(big, back, sizeof big), 0);
+        g_in_job = 0;
+        fat32_flush(); fflush(g_img[SYS]);
+        ck("mtools reads the same bytes", system("mcopy -n -o -i /tmp/hd_f32s_sys.img ::/holes.bin /tmp/hd_f32s_out.bin") == 0 &&
+           ({ FILE *f = fopen("/tmp/hd_f32s_out.bin", "rb"); int r = f && fread(back, 1, sizeof back, f) == 700000 && !memcmp(big, back, 700000);
+              if(f) fclose(f); r; }), 0);
     }
 
     head("and the outside tools agree");

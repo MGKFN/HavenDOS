@@ -1,8 +1,55 @@
-# HavenDOS v0.9.21.1 "Dionysus" — Settings with a reset, games that remember, apps walled off
+# HavenDOS v0.9.21.1 "Dionysus" — faster 3D, no lag while updating, Settings with a reset
 
 Released 25 December 2026. **Stable.** Tested in QEMU, not on a real PC.
 
-<!-- faster games and 3D; smoother updates and downloads; Caps Lock, banner, Trash: from their threads -->
+A small feature update to 0.9.21, made of what came up while using it.
+
+## Updates and downloads
+
+- **The desktop stays smooth while HavenDOS updates or an app downloads.**
+  The pointer, the keys and your windows no longer stop for a moment each
+  time a file is read or written.
+- Updating from a USB stick is much faster, though a very slow stick can
+  still be felt a little. The search for disks at the start of an update no
+  longer stops everything.
+- Windows draw themselves again only when the pointer reaches something that
+  changes, such as a button. That makes them quicker all the time, not only
+  during a download.
+- A Calculator key you press on the keyboard goes dark again by itself.
+- For testers: `perf lag` in the Terminal shows how long the desktop kept you
+  waiting while something ran in the background.
+
+## Faster games and 3D
+
+- **All processor cores draw.** Until now HavenDOS used one core for
+  everything. The others now help with 3D and with bringing large pictures to
+  the screen. On the PC HavenDOS is built on, the island of 3D Tour at
+  1920 x 1050 went from 21 to 70 pictures a second with four cores.
+- **No more lost time between pictures.** Up to a hundredth of a second was
+  lost on each one.
+- **Full speed while a game runs.** HavenDOS asks the processor for its
+  highest clock speed then, and goes back to saving energy afterwards.
+- **Benchmark** in four games: 3D Tour (a button), DOOM and Castle 3D (B on
+  the title) and ClassiCube (Esc > Options > Graphics options). The same run
+  every time, then the pictures a second, the slowest 1% and what it was last
+  time. Your ClassiCube world is saved first and comes back.
+- `perf cores` in the Terminal tests the cores and shows how fast each one
+  runs. Safe Mode, or `nosmp` on the boot line, uses only one core, as
+  before.
+
+## Repairs
+
+- A game that starts while another one is still open no longer gets the keys
+  you typed in between.
+- **Caps Lock's light works**, on built-in, USB and Bluetooth keyboards. On a
+  USB keyboard Caps Lock itself did nothing before; it does now.
+- **The full screen message goes away** after a few seconds, in games too.
+- The Terminal no longer turns black after F11.
+- **Trash is a folder in File Manager**, with Put back and Empty Trash. The
+  Trash shortcuts open it.
+- A minimised app comes back when you open it from the desktop or Start.
+- The snap choices no longer open by themselves under a pointer that rests on
+  the maximise button.
 
 ## Settings
 
@@ -54,7 +101,7 @@ Art, Hacker Mode and Four in a Row are at 1.1.0.
 
 - **Chess runs in ring 3**, walled off from the system by the processor: if
   it crashes or hangs, only Chess closes and HavenDOS keeps running.
-- Eight more can run that way if you turn it on in the Terminal: DOOM,
-  Pinball, Castle 3D, GB Player, Writer, Sheets, Slides and Video Player.
-  `app ring3 doom on` does it for DOOM, `app ring3 doom auto` sets it back,
-  and `app ring3` lists them all.
+- Ten more can run that way if you turn it on in the Terminal: DOOM, Pinball,
+  Castle 3D, GB Player, Writer, Sheets, Slides, Video Player, and the two with
+  3D of their own, 3D Tour and ClassiCube. `app ring3 doom on` does it for
+  DOOM, `app ring3 doom auto` sets it back, and `app ring3` lists them all.

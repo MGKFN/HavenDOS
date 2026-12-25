@@ -40,6 +40,11 @@
 #include "../include/kpoll.h"
 #include "../include/klog.h"
 #include "../include/wm.h"
+#include "../include/lag.h"
+
+/* kernel/lag.c; absent where the tests build this file alone */
+#pragma weak lag_switch
+#pragma weak lag_look
 
 extern void    *kmalloc(size_t size);
 extern void     kfree(void *p);
@@ -224,6 +229,7 @@ static void switch_to(int next)
         }
     }
 
+    if(lag_switch) lag_switch(prev >= TASK_MAX, next >= TASK_MAX);
     g_cur = next;
     n->switches++;
     vga_ctx_load(&n->vga);
@@ -289,6 +295,7 @@ static int key_gate(void)
     if(!g_init) return 1;
     if(g_cur == g_front){
         task_yield();               /* give the others a turn          */
+        if(lag_look && g_cur == g_front) lag_look();
         return g_cur == g_front;
     }
     if(g_t[g_cur].policy == TP_PAUSE) task_wait_front();

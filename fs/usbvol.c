@@ -83,7 +83,10 @@ static int begin(int write){
         if(!g_have || tries) find();
         if(!g_have) return 0;
         if(g_have == 1){
-            if(fat32_mount_dev(v_rd, write ? v_wr : 0, (void *)(long)g_vol.disk, g_vol.lba)) return 1;
+            if(fat32_mount_dev(v_rd, write ? v_wr : 0, (void *)(long)g_vol.disk, g_vol.lba)){
+                if(blk_removable(g_vol.disk)) fat32_on_disk(g_vol.disk);    /* v_wr()'s rule */
+                return 1;
+            }
         } else {
             if(write) return 0;                  /* exFAT: read only */
             if(exfat_vol_mount_ro(&g_vol)) return 1;

@@ -243,8 +243,8 @@ BUGS = [
 
     ("the checksum function is not the one the GPT uses",
      "a CRC only our own code can compute is our code agreeing with itself",
-     "    return gpt_crc32(buf, len);",
-     "    return gpt_crc32(buf, len) ^ 1u;"),
+     "    return crc ^ 0xFFFFFFFFu;",
+     "    return crc ^ 0xFFFFFFFEu;"),
     # ── the exFAT arm, v0.8.8.2 ──────────────────────────────────────
     ("the USB source never looks at exFAT",
      "which is how it was until v0.8.8.2, and a USB stick of 32 GB or "

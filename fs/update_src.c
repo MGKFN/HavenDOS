@@ -345,8 +345,59 @@ static void src_close(void)
 {
     if(g_xf_open) exfat_unmount(); else fat32_vol_release();
 }
-/* What is read in one go, between two turns of the other tasks */
+/* What is read in one go, between two turns of the other tasks: as much
+   as this stick does in a few milliseconds, but not so little that
+   mounting it for each piece is most of the work */
 #define SRC_PIECE 65536u
+extern uint32_t bg_fit(uint32_t *piece, uint32_t took_us) __attribute__((weak));
+extern uint32_t kpoll_clock_us(void) __attribute__((weak));
+static uint32_t g_src_piece = SRC_PIECE;
+static uint32_t src_us(void){ return kpoll_clock_us ? kpoll_clock_us() : 0; }
+static void src_took(uint32_t t0)
+{
+    if(bg_fit && bg_fit(&g_src_piece, src_us() - t0) < SRC_PIECE / 4u) g_src_piece = SRC_PIECE / 4u;
+}
+/* v0.9.21.1: where the kernel lies on the disk is looked up once, and then
+   it is read from there: no mounting, no lookup and no walk down the FAT
+   for each piece -- on a stick those were three times the kernel itself,
+   and the pieces could not be small. Nothing is held between two pieces,
+   and a stick that changed in between is caught where a bad one is: by
+   the checksum and the signature. How much of it was read; the caller goes
+   on from there the other way. */
+#define SRC_RUNS 64
+static uint32_t src_read_mapped(const char *path, uint8_t *buf, uint32_t size,
+                                void (*progress)(uint32_t done, uint32_t total))
+{
+    blk_run_t r[SRC_RUNS];
+    exfat_dirent_t st;
+    uint32_t off = 0, piece = SRC_PIECE;
+    int n = -1;
+
+    if(!src_open()) return 0;
+    if(g_xf_open){ if(exfat_stat(path, &st) == EXFAT_OK && !st.is_dir && st.size == size) n = exfat_map(path, r, SRC_RUNS); }
+    else if(fat32_exists(path) && fat32_file_size(path) == size) n = fat32_map(path, r, SRC_RUNS);
+    src_close();
+    for(int i = 0; i < n; i++){
+        while(r[i].n && off < size){
+            uint32_t t0 = src_us(), k = piece / 512u;
+            if(k > r[i].n) k = r[i].n;
+            if(size - off < k * 512u && size - off >= 512u) k = (size - off) / 512u;    /* the last sector by itself */
+            if(size - off < 512u){
+                uint8_t s[512];
+                if(!blk_read(g_src_vol.disk, r[i].lba, s)) return off;
+                memcpy(buf + off, s, size - off);
+                off = size;
+            } else {
+                if(!blk_read_n(g_src_vol.disk, r[i].lba, k, buf + off)) return off;
+                off += k * 512u;
+            }
+            r[i].lba += k; r[i].n -= k;
+            if(bg_fit) bg_fit(&piece, src_us() - t0);
+            if(progress) progress(off, size);
+        }
+    }
+    return off;
+}
 
 static int esp_src_probe(void)
 {
@@ -436,16 +487,19 @@ static int f32_src_read(const upd_manifest_t *m, uint8_t *buf, uint32_t bufsz,
        the directory is not something a manifest can choose. */
     if(!staged_kernel_path(m, path, (int)sizeof path)) return 0;
 
+    off = src_read_mapped(path, buf, m->size, progress);
     while(off < m->size){
         uint32_t chunk = m->size - off;
         int ok;
-        if(chunk > SRC_PIECE) chunk = SRC_PIECE;
+        uint32_t t0 = src_us();
+        if(chunk > g_src_piece) chunk = g_src_piece;
         if(!src_open()) return 0;                   /* the stick is gone    */
         ok = off || (fat32_exists(path) && fat32_file_size(path) == m->size);  /* before a byte is read */
         ok = ok && fat32_read_at(path, off, (char *)(buf + off), chunk) == (int)chunk;
         src_close();
         if(!ok) return 0;
         off += chunk;
+        src_took(t0);
         if(progress) progress(off, m->size);
     }
     return 1;
@@ -647,10 +701,12 @@ static int usb_src_read(const upd_manifest_t *m, uint8_t *buf, uint32_t bufsz,
        shape -- if one of these ever grows a check the other must. */
     if(!staged_kernel_path(m, path, (int)sizeof path)) return 0;
 
+    off = src_read_mapped(path, buf, m->size, progress);
     while(off < m->size){
         uint32_t chunk = m->size - off;
         int ok;
-        if(chunk > SRC_PIECE) chunk = SRC_PIECE;
+        uint32_t t0 = src_us();
+        if(chunk > g_src_piece) chunk = g_src_piece;
         if(!src_open()) return 0;               /* the stick is gone     */
         ok = off || (exfat_stat(path, &st) == EXFAT_OK && !st.is_dir
                      && st.size == m->size);    /* before a byte is read */
@@ -658,6 +714,7 @@ static int usb_src_read(const upd_manifest_t *m, uint8_t *buf, uint32_t bufsz,
         src_close();
         if(!ok) return 0;
         off += chunk;
+        src_took(t0);
         if(progress) progress(off, m->size);
     }
     return 1;
@@ -872,7 +929,22 @@ const char *upd_source_label(const upd_source_t *s)
    already uses: reflected 0xEDB88320, which is what python3's
    zlib.crc32 computes, so a manifest can be checked by somebody with no
    HavenDOS source at all. */
+/* v0.9.21.1: the same sum, a byte at a time from a table instead of a bit
+   at a time -- a kernel is 17 MB, and nothing else ran for as long as it
+   took -- and with a turn for the others in between. tests/test_update.c
+   holds it against gpt_crc32(). */
+extern void bg_breathe(void) __attribute__((weak));
 uint32_t upd_image_crc(const uint8_t *buf, uint32_t len)
 {
-    return gpt_crc32(buf, len);
+    uint32_t t[256], crc = 0xFFFFFFFFu;
+    for(uint32_t i = 0; i < 256; i++){
+        uint32_t c = i;
+        for(int b = 0; b < 8; b++) c = (c >> 1) ^ (0xEDB88320u & (0u - (c & 1u)));
+        t[i] = c;
+    }
+    for(uint32_t i = 0; i < len; i++){
+        crc = (crc >> 8) ^ t[(crc ^ buf[i]) & 0xFFu];
+        if((i & 0xFFFFu) == 0xFFFFu && bg_breathe) bg_breathe();
+    }
+    return crc ^ 0xFFFFFFFFu;
 }

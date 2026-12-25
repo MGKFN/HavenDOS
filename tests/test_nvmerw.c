@@ -48,6 +48,7 @@ static int      g_n_read, g_n_write;
    controller refused" -- and that distinction is exactly what a bounds
    check inside the driver is. */
 static int      g_n_cmd;
+static uint32_t g_most;      /* the largest transfer of one command       */
 static int      g_huge;      /* namespace too big to back with an array */
 static uint64_t g_last_write_blk, g_last_read_blk;
 static int      g_fail_next_write;  /* make one write command fail        */
@@ -149,6 +150,19 @@ static void sim_doorbell(uint32_t off, uint32_t val)
         uint64_t blk   = (uint64_t)c.cdw10 | ((uint64_t)c.cdw11 << 32);
         uint32_t nlb   = (c.cdw12 & 0xFFFFu) + 1u;      /* zero-based */
         uint8_t *dma   = (uint8_t *)(uintptr_t)(uint32_t)c.prp1;
+        static uint8_t bounce[SIM_BLKMAX * 32u];
+        uint32_t len = nlb * g_blk_bytes, pages = (len + 4095u) / 4096u;
+        /* v0.9.21.1: more than a page goes by PRP1 and PRP2, and more than
+           two by PRP1 and the LIST at PRP2, exactly as the drive reads it.
+           The pages may lie anywhere, so they are gathered in `bounce`. */
+        #define PRP(k) ((uint8_t *)(uintptr_t)((k) == 0 ? (uint32_t)c.prp1 : pages <= 2 ? (uint32_t)c.prp2 \
+                       : (uint32_t)((const uint64_t *)(uintptr_t)(uint32_t)c.prp2)[(k) - 1]))
+        #define PLEN(k) (len - (k) * 4096u < 4096u ? len - (k) * 4096u : 4096u)
+        if(len > g_most) g_most = len;
+        if(len > 4096u && len <= sizeof bounce){
+            for(uint32_t k = 0; k < pages; k++) memcpy(bounce + k * 4096u, PRP(k), PLEN(k));
+            dma = bounce;
+        }
         uint16_t status = 0;
         g_n_cmd++;
 
@@ -168,6 +182,7 @@ static void sim_doorbell(uint32_t off, uint32_t val)
                 status = 0x0006;                 /* internal device error */
             } else {
                 memcpy(dma, g_store + blk * g_blk_bytes, nlb * g_blk_bytes);
+                if(dma == bounce) for(uint32_t k = 0; k < pages; k++) memcpy(PRP(k), bounce + k * 4096u, PLEN(k));
                 g_n_read++;
             }
         } else if(op == 0x01u){                  /* Write */
@@ -671,6 +686,39 @@ int main(void)
 
         ck("a read past the end is refused too",
            nvme_read(0, SIM_BLOCKS * 8u, 1, out) == -1, 0);
+    }
+
+    head("v0.9.21.1: many blocks in one command");
+    {
+        static uint8_t big[512 * 300], in2[512 * 300];
+        const uint32_t sizes[2] = { 512, 4096 };
+        for(i = 0; i < sizeof big; i++) big[i] = pat(i, 3);
+        for(int z = 0; z < 2; z++){
+            uint32_t bs = sizes[z];
+            const uint32_t counts[5] = { 8, 16, 24, 128, 296 };       /* 1, 2, 3, 16 pages, and more than one command */
+            for(int k = 0; k < 5; k++){
+                attach(bs); fill_store(); g_dev[0].max_bytes = SPAN_BYTES; g_most = 0;
+                char what[96]; uint32_t n = counts[k], at = 40u * 512u, ok = 1;
+                snprintf(what, sizeof what, "%u-byte blocks: %u sectors out and back", (unsigned)bs, (unsigned)n);
+                int w = nvme_write_span(0, 40, n, big), cmds = g_n_cmd, r = nvme_read_span(0, 40, n, in2);
+                ck(what, w == 0 && r == 0 && !memcmp(g_store + at, big, n * 512u) && !memcmp(in2, big, n * 512u), w);
+                ck("  ... in as few commands as it takes", cmds == (int)((n + 127u) / 128u), cmds);
+                for(i = 0; i < 4096; i++) if(g_store[at - 4096 + i] != expect_byte(at - 4096 + i) ||
+                    g_store[at + n * 512u + i] != expect_byte(at + n * 512u + i)) ok = 0;
+                ck("  ... and what lies around it is as it was", ok, 0);
+            }
+        }
+        attach(512); g_dev[0].max_bytes = 8192u; g_most = 0;
+        ck("a drive that takes 8 KB at most gets no more", nvme_write_span(0, 0, 128, big) == 0 && g_most == 8192u && g_n_cmd == 8 &&
+           !memcmp(g_store, big, 65536u), g_most);
+        attach(4096); g_dev[0].max_bytes = SPAN_BYTES;
+        ck("4 KB blocks: part of one is refused, with nothing sent",
+           nvme_write_span(0, 4, 8, big) == -1 && nvme_read_span(0, 0, 12, in2) == -1 && g_n_cmd == 0, g_n_cmd);
+        ck("past the end is refused", nvme_write_span(0, SIM_BLOCKS * 8u - 8u, 16, big) == -1 && g_n_cmd == 0, g_n_cmd);
+        g_fail_next_write = 1;
+        ck("a command that fails is an error", nvme_write_span(0, 0, 128, big) == -1, 0);
+        g_dev[0].ro = 1; g_n_cmd = 0;
+        ck("a write-protected one is not written", nvme_write_span(0, 0, 128, big) == -1 && g_n_cmd == 0, g_n_cmd);
     }
 
     printf("\n%d/%d passed\n", total - fails, total);

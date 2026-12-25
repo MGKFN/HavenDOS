@@ -99,6 +99,8 @@ static cmd_hdr_t  g_clist[AHCI_MAX_DRIVES][32] __attribute__((aligned(1024)));
 static uint8_t    g_fis  [AHCI_MAX_DRIVES][256] __attribute__((aligned(256)));
 static cmd_tbl_t  g_ctbl [AHCI_MAX_DRIVES]     __attribute__((aligned(128)));
 static uint8_t    g_dma  [AHCI_MAX_DRIVES][512] __attribute__((aligned(512)));
+#define SPAN_SECTS 128u                     /* v0.9.21.1: in one command, for all drives */
+static uint8_t    g_span [SPAN_SECTS * 512u] __attribute__((aligned(512)));
 static uint8_t    g_idbuf[AHCI_MAX_DRIVES][512] __attribute__((aligned(512)));
 
 typedef struct {
@@ -423,4 +425,26 @@ int ahci_write_sector(int idx, uint64_t lba, const uint8_t *buf)
     if(g_drv[idx].sectors && lba >= g_drv[idx].sectors) return 0;
     memcpy(g_dma[idx], buf, 512);
     return run_cmd(idx, ATA_WRITE_DMA, lba, 1, g_dma[idx], 512, 1);
+}
+
+/* v0.9.21.1: many sectors in one command; fs/blkdev.c goes one by one
+   when this says no */
+static int span_ok(int idx, uint64_t lba, uint32_t n, const void *buf)
+{
+    if(idx < 0 || idx >= g_n || !buf || !n || n > SPAN_SECTS) return 0;
+    if(!g_drv[idx].ok || g_drv[idx].atapi) return 0;
+    return !g_drv[idx].sectors || (lba < g_drv[idx].sectors && n <= g_drv[idx].sectors - lba);
+}
+int ahci_read_span(int idx, uint64_t lba, uint32_t n, uint8_t *buf)
+{
+    if(!span_ok(idx, lba, n, buf)) return 0;
+    if(!run_cmd(idx, ATA_READ_DMA, lba, (uint16_t)n, g_span, n * 512u, 0)) return 0;
+    memcpy(buf, g_span, n * 512u);
+    return 1;
+}
+int ahci_write_span(int idx, uint64_t lba, uint32_t n, const uint8_t *buf)
+{
+    if(!span_ok(idx, lba, n, buf)) return 0;
+    memcpy(g_span, buf, n * 512u);
+    return run_cmd(idx, ATA_WRITE_DMA, lba, (uint16_t)n, g_span, n * 512u, 1);
 }

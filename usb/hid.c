@@ -53,6 +53,8 @@
 
 extern void keyboard_inject(int c);
 extern void keyboard_usb_mods(uint8_t mods);   /* v0.9.6: Alt, for Alt+Tab */
+extern int  kbd_caps(void);                    /* v0.9.21.1: Caps Lock, one for all keyboards */
+extern void kbd_caps_press(void);
 extern void mouse_feed(uint8_t data);
 extern void mouse_wheel_add(int notches);
 /* v0.8.8.1: and the pointer-present count, which is drivers/mouse.c's
@@ -65,6 +67,7 @@ extern void mouse_usb_forget_all(void);
 #define HID_SUBCLASS_BOOT  1
 #define HID_PROTO_KEYBOARD 1
 #define HID_PROTO_MOUSE    2
+#define HID_REQ_SET_REPORT   0x09
 #define HID_REQ_SET_IDLE     0x0A
 #define HID_REQ_SET_PROTOCOL 0x0B
 
@@ -80,6 +83,7 @@ typedef struct {
     uint8_t  proto;     /* HID_PROTO_*                                */
     uint8_t  last[8];   /* the previous keyboard report               */
     uint8_t  rp;        /* v0.9.7: a mouse in REPORT protocol, g_rd[] */
+    uint8_t  leds;      /* v0.9.21.1: the lights this keyboard was told     */
 } hid_t;
 
 static hid_t g_hid[HID_MAX];
@@ -104,6 +108,7 @@ static int usage_to_key(uint8_t u, uint8_t mods)
 {
     int shift = (mods & 0x22) ? 1 : 0;      /* either shift          */
     int ctrl  = (mods & 0x11) ? 1 : 0;      /* either control        */
+    if (u <= 0x1D && kbd_caps()) shift = !shift;     /* v0.9.21.1: a..z  */
 
     if (u >= 0x04 && u <= 0x38) {
         char c = shift ? K_UPPER[u] : K_LOWER[u];
@@ -218,6 +223,7 @@ static void keyboard_report(hid_t *h, const uint8_t *r)
             keyboard_inject(KEY_FULLSCREEN);
             continue;
         }
+        if (u == 0x39) { kbd_caps_press(); continue; }     /* v0.9.21.1: Caps Lock */
         if (r[0] & MOD_GUI) {                  /* Windows + a key */
             gui_used = 1;
             if (u == 0x0F) keyboard_inject(KEY_LOCK);   /* L */
@@ -540,6 +546,20 @@ void usb_hid_poll(void)
         }
     }
     xhci_gate_report(found && !asked);
+
+    /* v0.9.21.1: the Caps Lock light. A USB keyboard does not switch its own:
+       it is told, with one byte (bit 1 is Caps Lock here; PS/2 has it in
+       bit 2). Sent when it changes, once: a receiver that refuses it, or
+       doesn't answer, is not asked again until the next change. */
+    for (i = 0; i < g_nhid; i++) {
+        static uint8_t led;
+        uint8_t want = kbd_caps() ? 0x02 : 0x00;
+        hid_t *h = &g_hid[i];
+        if (h->proto != HID_PROTO_KEYBOARD || h->leds == want) continue;
+        h->leds = want; led = want;
+        usb_control(h->dev, USB_DIR_OUT | USB_TYPE_CLASS | USB_RECIP_INTERFACE,
+                    HID_REQ_SET_REPORT, 0x0200, h->ifnum, &led, 1);
+    }
 }
 
 int usb_hid_count(void) { return g_nhid; }

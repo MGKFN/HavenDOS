@@ -2928,7 +2928,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         if(!arg1[0]){
             int n=trash_count();
             vga_printf("The Trash holds %d file%s. `trash <file>` moves one there; the Trash\n"
-                       "window (desktop) restores them or deletes them for good.\n", n, n==1?"":"s");
+                       "folder in File Manager puts them back or deletes them for good.\n", n, n==1?"":"s");
             return;
         }
         char fp[64]; make_path(fp,arg1);

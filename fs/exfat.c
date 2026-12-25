@@ -514,3 +514,27 @@ int exfat_read(const char *path, uint64_t off, void *buf, uint32_t len)
     }
     return (int)done;
 }
+
+int exfat_map(const char *path, blk_run_t *r, int max)
+{
+    exfat_dirent_t e;
+    uint32_t cl, left, steps = 0;
+    int n = 0;
+
+    if(!g_mounted || exfat_stat(path, &e) != EXFAT_OK || e.is_dir) return -1;
+    if(e.size > 0x7FFFFFFFu) return -1;
+    left = ((uint32_t)e.size + SECT_SZ - 1u) / SECT_SZ;
+    for(cl = e.first_cluster; left; ){
+        uint32_t k = left < g_spc ? left : g_spc;
+        uint64_t lba = g_part + clust_lba(cl);
+        if(!clust_valid(cl) || ++steps > g_nclust) return -1;
+        if(n && r[n - 1].lba + r[n - 1].n == lba) r[n - 1].n += k;
+        else {
+            if(n >= max) return -1;
+            r[n].lba = lba; r[n++].n = k;
+        }
+        left -= k;
+        if(left && !next_cluster(cl, e.no_fat_chain, &cl)) return -1;
+    }
+    return n;
+}

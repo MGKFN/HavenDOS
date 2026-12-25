@@ -111,7 +111,8 @@ int main(int argc, char **argv)
         for (size_t i = 0; i < img.pages * 4096u / sizeof *a; i++)
             if (a[i] != b[i]) { if (a[i] - (uintptr_t)img.mem == b[i] - there) moved++; else odd++; }
         for (int i = 0; i < far.nseg; i++) { run += far.seg[i].run; both += far.seg[i].run && far.seg[i].write; }
-        CHECK("an app for another address has every pointer for there", moved > 1 && !odd);
+        /* gcc leaves this app one pointer to move, clang a few */
+        CHECK("an app for another address has every pointer for there", moved && !odd);
         CHECK("and starts there", (uintptr_t)far.entry - there == (uintptr_t)img.entry - (uintptr_t)img.mem);
         CHECK("it says which part is code, and code is not writable", far.nseg > 1 && run == 1 && !both);
         appload_free(&img); appload_free(&far);

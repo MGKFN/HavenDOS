@@ -117,6 +117,8 @@ int ata_read_sector48 (uint64_t l, uint8_t *b){
 int ata_write_sector48(uint64_t l, const uint8_t *b){
     (void)b; g_ata_used48=1; REC(4,0,l,1); return 1; }
 
+static int g_job;
+int bg_in_job(void){ return g_job; }
 int      msc_count(void){ return g_msc_n; }
 uint64_t msc_sectors(int i){ return (uint64_t)(5000 + i); }
 int      msc_readonly(int i){ return (i>=0 && i<4) ? g_msc_ro[i] : 1; }
@@ -144,6 +146,15 @@ static void machine(int virtio, int nvme, int ahci, int ata, int msc)
 }
 
 static uint8_t buf[512];
+
+/* a disk of its own for blk_read_n()/blk_write_n() */
+static uint8_t nd_disk[400 * 512];
+static int nd_many, nd_one, nd_no, nd_bad = -1;
+static int nd_yes(int u){ (void)u; return 1; }
+static int nd_rd(int u, uint64_t l, uint8_t *b){ (void)u; nd_one++; if((int)l == nd_bad) return 0; memcpy(b, nd_disk + l * 512, 512); return 1; }
+static int nd_wr(int u, uint64_t l, const uint8_t *b){ (void)u; nd_one++; if((int)l == nd_bad) return 0; memcpy(nd_disk + l * 512, b, 512); return 1; }
+static int nd_rdn(int u, uint64_t l, uint32_t n, uint8_t *b){ (void)u; if(nd_no) return 0; nd_many++; memcpy(b, nd_disk + l * 512, n * 512u); return 1; }
+static int nd_wrn(int u, uint64_t l, uint32_t n, const uint8_t *b){ (void)u; if(nd_no) return 0; nd_many++; memcpy(nd_disk + l * 512, b, n * 512u); return 1; }
 
 int main(void)
 {
@@ -415,6 +426,39 @@ int main(void)
        blk_find(BLK_BUS_AHCI, 0) == -1, blk_find(BLK_BUS_AHCI, 0));
     ck("a bus that is not there answers -1",
        blk_find(BLK_BUS_USB, 0) == -1, blk_find(BLK_BUS_USB, 0));
+
+    head("v0.9.21.1: a scan in a background job does not start the disks over");
+    machine(1,1,1,1,1); g_job = 1;
+    { int n = blk_scan();
+      ck("it finds what a scan finds", n == 5, n);
+      ck("  ... with no controller started over", g_ahci_init_calls == 0 && g_ata_init_calls == 0, g_ata_init_calls);
+      g_job = 0; blk_scan();
+      ck("any other scan does", g_ahci_init_calls == 1 && g_ata_init_calls == 1, g_ata_init_calls); }
+
+    head("v0.9.21.1: many sectors at once, or one by one");
+    blk_reset();
+    {
+        static const blk_ops_t many = { "USB", nd_rd, nd_wr, 0, 1, nd_rdn, nd_wrn };
+        static const blk_ops_t one  = { "USB", nd_rd, nd_wr, 0, 1 };
+        static const blk_ops_t ro   = { "USB", nd_rd, nd_wr, nd_yes, 1, nd_rdn, nd_wrn };
+        static uint8_t a[512 * 300], b[512 * 300];
+        for(unsigned i = 0; i < sizeof a; i++) a[i] = (uint8_t)(i * 7u + (i >> 8) * 131u);
+        int d = blk_register(&many, BLK_BUS_USB, 0, 400, 0, 0), e = blk_register(&one, BLK_BUS_USB, 0, 400, 0, 0),
+            f = blk_register(&ro, BLK_BUS_USB, 0, 400, 0, 0);
+        ck("300 sectors are 3 commands", blk_write_n(d, 50, 300, a) == 1 && nd_many == 3 && nd_one == 0 &&
+           !memcmp(nd_disk + 50 * 512, a, sizeof a), nd_many);
+        ck("and back", blk_read_n(d, 50, 300, b) == 1 && !memcmp(a, b, sizeof a) && nd_many == 6, nd_many);
+        nd_no = 1; nd_many = nd_one = 0; memset(nd_disk, 0, sizeof nd_disk); memset(b, 0, sizeof b);
+        ck("a driver that says no gets them one by one", blk_write_n(d, 50, 300, a) == 1 && nd_one == 300 && !memcmp(nd_disk + 50 * 512, a, sizeof a), nd_one);
+        ck("and back", blk_read_n(d, 50, 300, b) == 1 && !memcmp(a, b, sizeof a), 0);
+        nd_no = 0; nd_many = nd_one = 0;
+        ck("so does a bus that has no such command", blk_write_n(e, 50, 20, a) == 1 && blk_read_n(e, 50, 20, b) == 1 && nd_one == 40 && !nd_many, nd_one);
+        nd_no = 1; nd_bad = 60;
+        ck("a sector that fails fails the lot", blk_read_n(d, 50, 20, b) == 0 && blk_write_n(d, 50, 20, a) == 0, 0);
+        nd_no = 0; nd_bad = -1; nd_many = nd_one = 0;
+        ck("a read-only disk is not written", blk_write_n(f, 0, 20, a) == 0 && !nd_many && !nd_one, nd_many);
+        ck("no buffer, no disk: no", !blk_read_n(d, 0, 2, 0) && !blk_read_n(77, 0, 2, b) && !blk_write_n(-1, 0, 2, a), 0);
+    }
 
     printf("\n%d/%d passed\n", total - fails, total);
     return fails ? 1 : 0;

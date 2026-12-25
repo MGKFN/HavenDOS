@@ -22,6 +22,15 @@ static int  shift=0, shift_l=0, shift_r=0, ctrl=0, caps=0, e0=0;
    apart for the same reason the shifts are; USB reports its own in the
    modifier byte (keyboard_usb_mods()). */
 static int  alt_l=0, alt_r=0, alt_usb=0;
+/* v0.9.21.1: Caps Lock is ONE state for every keyboard (PS/2 here, USB and
+   Bluetooth through kbd_caps_press()), and the light on each follows it.
+   Nothing ever switched the light until now, and on USB and Bluetooth the
+   key did nothing at all. caps_held: PS/2 repeats a held key, which must
+   not turn it on and off again. */
+static int  caps_held=0;
+static void led_kick(void);
+int  kbd_caps(void){ return caps; }
+void kbd_caps_press(void){ caps=!caps; }     /* the lights follow by themselves */
 static int  gui_down=0, gui_used=0;   /* v0.9.19.2: the Windows key held, and whether a key went with it */
 
 static const char sc_lo[128]={
@@ -187,7 +196,7 @@ static void process_sc(uint8_t sc){
         push_key(shift ? KEY_TASKSW_BACK : KEY_TASKSW);
         return;
     }
-    if(sc==0x3A&&!rel){caps=!caps;return;}
+    if(sc==0x3A){ if(!rel&&!caps_held) kbd_caps_press(); caps_held=!rel; return; }
     if(!rel){
         switch(sc){
             case 0x3B: push_key(0x13B); return;
@@ -303,10 +312,60 @@ static uint8_t kbc_recv(void){
     return inb(0x60);
 }
 
+/* ── v0.9.21.1: THE CAPS LOCK LIGHT ─────────────────────────────────────
+   The keyboard does not switch it: the system does, with the command 0xED
+   and a second byte (bit 0 Scroll, 1 Num, 2 Caps). The keyboard answers
+   each of the two with 0xFA, or 0xFE for "again". The answers arrive
+   among the scancodes, so nothing here waits: kbc_drain() hands them to
+   led_answer(), and led_kick() sends whatever is next when the controller
+   has room. Three tries, then it is left alone until the state changes:
+   a machine without a PS/2 keyboard never answers.
+   Num and Scroll stay off: the number pad always types digits here.
+   Called with interrupts off, or from the interrupt itself. */
+enum { LED_IDLE, LED_CMD, LED_DATA };            /* waiting for the answer to... */
+static uint8_t  led_st = LED_IDLE, led_tries, led_byte;
+static int      led_shown = -1;                  /* what the keyboard was told, -1: nothing yet */
+static uint32_t led_t;
+extern uint32_t get_ticks(void);
+static void led_forget(void){ led_st = LED_IDLE; led_tries = 0; led_shown = -1; }
+static int led_send(uint8_t b){                  /* 0: no room now, or no controller */
+    kbc_delay();
+    uint8_t s = inb(0x64);
+    int ok = s != 0xFF && !(s & 0x02);
+    if(ok){ outb(0x60, b); led_t = get_ticks(); }
+    kbc_delay();                                 /* before anybody reads 0x64 again */
+    return ok;
+}
+static void led_failed(void){
+    led_st = LED_IDLE;
+    if(++led_tries >= 3){ led_shown = led_byte; led_tries = 0; }     /* given up on this one */
+}
+static void led_kick(void){
+    uint8_t want = caps ? 4 : 0;
+    if(led_st != LED_IDLE){
+        if(get_ticks() - led_t < 20u) return;    /* 200 ms without an answer */
+        led_failed();
+    }
+    if(want == led_shown) return;
+    led_byte = want;
+    if(led_send(0xED)) led_st = LED_CMD;
+}
+/* 1: this byte was an answer to the above, not a key */
+static int led_answer(uint8_t b){
+    if(led_st == LED_IDLE || (b != 0xFA && b != 0xFE)) return 0;
+    if(b == 0xFE) led_failed();
+    else if(led_st == LED_CMD){ if(led_send(led_byte)) led_st = LED_DATA; else led_failed(); }
+    else { led_st = LED_IDLE; led_tries = 0; led_shown = led_byte; }
+    return 1;
+}
+
 static void kbd_irq(void); /* forward declaration */
 void keyboard_init(void){
     /* Reset all modifier state */
-    shift=0; shift_l=0; shift_r=0; ctrl=0; caps=0; e0=0; alt_l=0; alt_r=0;
+    /* v0.9.21.1: not Caps Lock -- closing the old editor comes through here,
+       and it is not a key that is held */
+    shift=0; shift_l=0; shift_r=0; ctrl=0; caps_held=0; e0=0; alt_l=0; alt_r=0;
+    led_forget();
     kbd_head=0; kbd_tail=0;
 
     kbc_flush();
@@ -406,7 +465,8 @@ static void kbc_drain(int from_irq){
         if(kbd_diag)
             klog(KLOG_INFO, "kbd: %2x from %s", (uint32_t)sc,
                  from_irq ? "irq" : "poll");
-        if((status&0x20)||mouse_takes(sc)){ mouse_feed(sc); }
+        if(!(status&0x20)&&led_answer(sc)) ;      /* v0.9.21.1 */
+        else if((status&0x20)||mouse_takes(sc)){ mouse_feed(sc); }
         else process_sc(sc);
         if(--guard <= 0) break;
     }
@@ -432,7 +492,11 @@ static void kbd_poll(void){
     kpoll_irq_restore(fl);
 }
 
-static void kbd_irq(void){ kbc_drain(1); }
+/* The first word about the lights after keyboard_init() is not said here but
+   where keys are read: a key let go during boot raised this interrupt in the
+   middle of mouse_init(), which then took the keyboard's 0xFA for the
+   controller's configuration, wrote it back, and the keyboard was off. */
+static void kbd_irq(void){ kbc_drain(1); if(led_shown >= 0) led_kick(); }
 
 /* ── v0.8.8.1: THE POLL MOVED DOWN HERE, AND THIS IS WHY ─────────────
  *
@@ -566,6 +630,9 @@ int keyboard_take_ctrl_c(void){
 static int kbd_getchar_raw(void){
     kernel_poll();
     kbd_poll();
+    /* v0.9.21.1: Caps Lock pressed on a USB keyboard, or a light that was
+       never answered. Two compares when there is nothing to do. */
+    { uint32_t fl = kpoll_irq_save(); led_kick(); kpoll_irq_restore(fl); }
     usb_hid_poll();   /* USB keyboards and mice, same queues */
     if(kbd_head==kbd_tail)return -1;
     unsigned char c=(unsigned char)kbd_buf[kbd_tail];

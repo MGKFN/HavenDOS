@@ -102,6 +102,7 @@ static void put(int x, int y, int w, int h){ int a = px_canvas_active(); px_canv
    a pill over the window, for each task its own, laid over the picture only
    while that is copied to the screen: the app's canvas stays as it drew it. */
 static int slot_here(void);
+static void hov_end(void);
 extern void *kmalloc(uint32_t);
 extern void kfree(void *);
 #define TOAST_TICKS 300u
@@ -117,6 +118,13 @@ static prect_t toast_box(int me)
 static void present(prect_t r)
 {
     int me = slot_here();
+    hov_end();
+    /* v0.9.21.1: its time is up, and whoever draws all the time must not go
+       on drawing it. All of it: r may be only a part of the pill. */
+    if (g_toast[me].on && (int32_t)(get_ticks() - g_toast[me].until) >= 0) {
+        g_toast[me].on = 0;
+        r.x = r.y = 0; r.w = g_w; r.h = g_h;
+    }
     if (!g_toast[me].on || !g_cv) { put(r.x, r.y, r.w, r.h); return; }
     prect_t b = toast_box(me);
     if (r.x >= b.x + b.w || r.y >= b.y + b.h || b.x >= r.x + r.w || b.y >= r.y + r.h) { put(r.x, r.y, r.w, r.h); return; }
@@ -142,13 +150,17 @@ void pxui_present_rect(prect_t r){ present(r); }
 int pxui_toast(int kind, const char *s)
 {
     int me = slot_here(), a = px_canvas_active();
-    if (!me || !vga_wm_has_surface(me)) return 0;
+    /* v0.9.21.1: not under a text app. Asking for its canvas makes a window one
+       of pixels for good: F11 in the Terminal left an empty window with
+       "Full screen -- F11 ..." in it, and nothing to take that away. */
+    if (!me || !(vga_wm_in_pixels(me) || (vga_wm_has_surface(me) && vga_stage_on()))) return 0;
     if (!a) { if (!pxui_begin()) return 0; px_canvas_end(); }
     strncpy(g_toast[me].s, s, sizeof g_toast[me].s - 1); g_toast[me].s[sizeof g_toast[me].s - 1] = 0;
     g_toast[me].kind = (uint8_t)kind; g_toast[me].on = 1; g_toast[me].until = get_ticks() + TOAST_TICKS;
     pxui_present();
     return 1;
 }
+/* before the app's next look at the keys: the pill goes when its time is up */
 static void toast_over(void)
 {
     int me = slot_here();
@@ -175,6 +187,9 @@ void pxui_poll(pxui_in_t *in)
 {
     int sx, sy, x, y, w, h, s, part, me = slot_here();
     memset(in, 0, sizeof *in);
+    /* v0.9.21.1: here, not only in pxui_wait(). A game never waits, so nothing
+       took its "Full screen -- F11 ..." down again (Kyan, 25 Dec). */
+    toast_over();
     if (g_p[me].wheel && (!task_ready || !task_ready() || !task_front || task_front() == task_current())) { extern int mouse_get_wheel(void); in->wheel = mouse_get_wheel(); }
     /* v0.9.20.3: the layer that makes keys out of clicks for the text apps
        (shell/uimouse.c) runs inside keyboard_getchar() and took every press
@@ -250,10 +265,48 @@ void pxui_watch_jobs(int on) { int s = slot_here(); g_watch[s].on = (uint8_t)(on
 static int job_news(void)
 {
     int s = slot_here();
-    if (!g_watch[s].on || !bg_seq || g_watch[s].seq == bg_seq() || get_ticks() - g_watch[s].at < 10u) return 0;
+    if (!g_watch[s].on || !bg_seq || g_watch[s].seq == bg_seq() || get_ticks() - g_watch[s].at < 25u) return 0;
     g_watch[s].seq = bg_seq(); g_watch[s].at = get_ticks();
     return 1;
 }
+/* ── v0.9.21.1: what the pointer changes ──────────────────────────────
+   Every move of the pointer used to draw the whole window again, and most
+   moves change nothing in it. An app whose looks follow the pointer only
+   through pxui_hit() says so in each frame (pxui_hover_hits()); the
+   answers pxui_hit() gave in that frame are kept, and pxui_wait() comes
+   back for a move only when one of them would be another now. A frame ends
+   with pxui_present(); one that asked more than HOV_MAX times is drawn
+   again at every move, as before. */
+#define HOV_MAX 96
+static struct { prect_t r[HOV_MAX]; uint8_t was[HOV_MAX], only, done; int n; } g_hov[8];
+static int hov_slot(void)
+{
+    int me = slot_here();
+    if (g_hov[me].done) { g_hov[me].done = 0; g_hov[me].only = 0; g_hov[me].n = 0; }
+    return me;
+}
+static void hov_end(void) { g_hov[slot_here()].done = 1; }
+void pxui_hover_hits(void) { g_hov[hov_slot()].only = 1; }
+static int over(prect_t r, const pxui_in_t *in)
+{
+    return in && in->in && in->mx >= r.x && in->my >= r.y && in->mx < r.x + r.w && in->my < r.y + r.h;
+}
+int pxui_hit(prect_t r, const pxui_in_t *in)
+{
+    int me = hov_slot(), h = over(r, in);
+    if (g_hov[me].n < HOV_MAX) { g_hov[me].r[g_hov[me].n] = r; g_hov[me].was[g_hov[me].n] = (uint8_t)h; }
+    if (g_hov[me].n <= HOV_MAX) g_hov[me].n++;
+    return h;
+}
+/* 1: the window would look different with the pointer where it is now */
+static int hover_news(int me, const pxui_in_t *in)
+{
+    if (!g_hov[me].only || g_hov[me].n > HOV_MAX)
+        return in->in && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my);
+    for (int i = 0; i < g_hov[me].n; i++) if (over(g_hov[me].r[i], in) != g_hov[me].was[i]) return 1;
+    return 0;
+}
+int pxui_hover_news(const pxui_in_t *in) { return hover_news(slot_here(), in); }
 /* until: in ticks, with `out`, which says whether the time was up */
 static int wait_core(pxui_in_t *in, uint32_t until, int *out)
 {
@@ -277,9 +330,8 @@ static int wait_core(pxui_in_t *in, uint32_t until, int *out)
         pxui_poll(in);
         if (g_wake >= 0 && task_current && g_wake == task_current()) { g_wake = -1; break; }
         if (job_news()) { in->bg = 1; break; }
-        toast_over();
         if (in->key >= 0 || in->pressed || in->released || in->wheel || in->right || (in->down && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my))) break;
-        if (in->in && (in->mx != g_p[me].last_mx || in->my != g_p[me].last_my)) break;     /* hover */
+        if (hover_news(me, in)) break;
         if (out && (int32_t)(get_ticks() - until) >= 0) { *out = 1; break; }
         kpoll_sleep_ms(8);
     }
@@ -297,10 +349,6 @@ int pxui_wait_max(pxui_in_t *in, uint32_t ms)
     int out = 0;
     wait_core(in, get_ticks() + ms / 10u, &out);
     return !out;
-}
-int pxui_hit(prect_t r, const pxui_in_t *in)
-{
-    return in && in->in && in->mx >= r.x && in->my >= r.y && in->mx < r.x + r.w && in->my < r.y + r.h;
 }
 
 /* ── drawing ── */

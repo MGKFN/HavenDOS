@@ -668,6 +668,29 @@ int main(void)
            strstr(ahci_debug(), "No AHCI disk found") != 0, 0);
     }
 
+    head("v0.9.21.1: many sectors in one command");
+    {
+        const int p[SIM_PORTS] = {1, 0, 0, 0, 0, 0};
+        static uint8_t big[512 * 130], in2[512 * 130];
+        machine(0x01u, p);
+        ahci_init();
+        for(uint32_t i = 0; i < sizeof big; i++) big[i] = (uint8_t)(i * 7u + (i >> 8) * 131u);
+        int w0 = g_n_write;
+        ck("128 sectors are written", ahci_write_span(0, 100, 128, big) == 1 &&
+           !memcmp(g_store[0] + 100 * 512, big, 128 * 512), 0);
+        ck("  ... in one command", g_n_write - w0 == 1 && g_last_count == 128 && g_last_bytes == 65536u, g_n_write - w0);
+        int r0 = g_n_read;
+        ck("and read", ahci_read_span(0, 100, 128, in2) == 1 && !memcmp(in2, big, 128 * 512) && g_n_read - r0 == 1, g_n_read - r0);
+        ck("more than fits is refused", !ahci_read_span(0, 0, 129, in2) && !ahci_write_span(0, 0, 129, big), 0);
+        ck("past the end is refused", !ahci_read_span(0, SIM_SECTORS - 4u, 5, in2) && !ahci_write_span(0, SIM_SECTORS - 4u, 5, big), 0);
+        g_drv[1] = g_drv[0];                /* what lies past the end looks like a drive */
+        ck("a drive past the last one is refused, one sector or many",
+           !ahci_read_sector(1, 0, in2) && !ahci_write_sector(1, 0, big) &&
+           !ahci_read_span(1, 0, 8, in2) && !ahci_write_span(1, 0, 8, big), 0);
+        g_fail_next = 1;
+        ck("a command that fails is a 0", ahci_read_span(0, 0, 8, in2) == 0, 0);
+    }
+
     printf("\n%d/%d passed\n", total - fails, total);
     return fails ? 1 : 0;
 }

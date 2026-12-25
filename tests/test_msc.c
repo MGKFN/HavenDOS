@@ -886,6 +886,31 @@ int main(void)
     ck("after a rescan, a sector is read from the stick now plugged in",
        msc_read_sector(0, 2, buf) && buf[1] == 0x77, buf[1]);
 
+    head("v0.9.21.1: many sectors in one call");
+    { static uint8_t big[512 * 64], in2[512 * 64];
+      for(uint32_t i = 0; i < sizeof big; i++) big[i] = (uint8_t)(i * 7u + (i >> 8) * 131u);
+      stick(512, 64); msc_probe();
+      msc_read_sector(0, 12, buf); msc_read_sector(0, 13, buf); msc_read_sector(0, 14, buf);
+      int w0 = S.writes_done, r0 = S.reads;
+      ck("50 sectors are written", msc_write_span(0, 10, 50, big) == 1 && !memcmp(S.media + 10 * 512, big, 50 * 512), 0);
+      ck("  ... in one command, not 50", S.writes_done - w0 == 1, S.writes_done - w0);
+      ck("  ... and the sectors around them are as they were", S.media[9 * 512 + 1] == 9 && S.media[60 * 512 + 1] == 60, 0);
+      ck("  ... and the read-ahead does not give the old ones", msc_read_sector(0, 13, buf) && !memcmp(buf, big + 3 * 512, 512), buf[0]);
+      r0 = S.reads;
+      ck("and read", msc_read_span(0, 10, 50, in2) == 1 && !memcmp(in2, big, 50 * 512), 0);
+      ck("  ... in one command", S.reads - r0 == 1, S.reads - r0);
+      int c0 = S.cbws;
+      ck("past the end: no, and nothing is sent", !msc_read_span(0, 60, 5, in2) && !msc_write_span(0, 60, 5, big) && S.cbws == c0, S.cbws - c0);
+      S.fail_cmd = 1;
+      ck("a write that fails says so", msc_write_span(0, 0, 8, big) == 0, 0);
+      c0 = S.cbws;
+      ck("  ... and this stick gets them one at a time from then on", msc_write_span(0, 0, 8, big) == 0 && S.cbws == c0, S.cbws - c0);
+      ck("  ... which still works", msc_write_sector(0, 0, big) == 1, 0);
+      stick(2048, 16); msc_probe();
+      ck("2048-byte blocks are left to the other way", !msc_read_span(0, 0, 8, in2) && !msc_write_span(0, 0, 8, big), 0);
+      stick(512, 64); S.wp = 1; msc_probe();
+      ck("a write-protected stick is not written", !msc_write_span(0, 0, 8, big), 0); }
+
     printf("\n%d/%d passed\n", total - fails, total);
     return fails ? 1 : 0;
 }

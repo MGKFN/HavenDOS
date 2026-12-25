@@ -148,9 +148,10 @@ def start(q, app, ring="3"):
 
 def alive(q, what):
     """the desktop still answers"""
-    n = count(q, "applib")
+    n, c = count(q, "applib"), count(q, "checked: ")
     cmd(q, "app open ring3app", 3)
     check(what, count(q, "applib") > n, tail(q))
+    wait(q, "checked: ", c, 60); time.sleep(1)      # it hears no key before
     q.key("x"); time.sleep(1.5)
 
 

@@ -385,6 +385,7 @@ void zip_view(const char *path)
     if (!bg_busy(BG_FILES)) g_last[0] = 0;                   /* how the last one ended is not about this one */
     for (;;) {
         if (!pxui_begin()) break;
+        pxui_hover_hits();
         const pxui_theme_t *t = pxui_theme();
         int W = pxui_w(), H = pxui_h(), fp = t->px, rh = fp * 2 + 2, busy = bg_busy(BG_FILES);
         prect_t all = { 0, 0, W, H }; pxui_fill(all, t->bg);

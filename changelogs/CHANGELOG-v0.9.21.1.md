@@ -2,6 +2,8 @@
 
 Released 25 December 2026. **Stable.** Tested in QEMU, not on a real PC.
 
+A small feature update to 0.9.21, made of what came up while using it.
+
 <!-- faster games and 3D: from its thread -->
 
 ## Updates and downloads

@@ -803,6 +803,11 @@ int chrome_hook(int key)
     ch_layout_t L;
     int x, y, clicks, chip, what;
 
+    /* v0.9.22: a text app's toast goes away here (shell/toast.c); an app
+       in pixels takes its own down in pxui_poll() */
+    { extern void toast_tick(void) __attribute__((weak));
+      if(toast_tick && t && t->on && task_current() > 0) toast_tick(); }
+
     /* v0.9.19.7: the Classic look. An app on the stage, and Windows+L,
        which the window manager's hook handles otherwise. */
     { extern int  classic_stage_on(void) __attribute__((weak));

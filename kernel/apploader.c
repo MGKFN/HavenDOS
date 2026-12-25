@@ -17,10 +17,11 @@
    only installs signed packages, but a file can also be damaged on the
    disk, and `run` takes one from a USB stick.
 
-   WHAT THIS IS NOT: protection. An app runs in the kernel's own address
-   space, like everything in HavenDOS until apps get their own (27H2). A
-   crash is caught by appguard and closes the app; a stray write is not.
-   That is why native apps come only from the signed catalogue. */
+   WHAT THIS IS NOT: protection. That depends on where the app runs
+   (shell/nativeapp.c): in ring 3 it has memory of its own; otherwise it is
+   in the kernel's address space, where a crash is caught by appguard and
+   closes the app, but a stray write is not. That is why native apps come
+   only from the signed catalogue. */
 #include "../include/apploader.h"
 #include "../include/string.h"
 #include "../sdk/include/haven_abi.h"
@@ -55,7 +56,8 @@ typedef struct { word_t tag, val; } dyn_t;
 /* off .. off+len lies inside 0 .. size */
 static int within(uint64_t off, uint64_t len, uint64_t size) { return off <= size && len <= size - off; }
 
-int appload(const uint8_t *file, uint32_t n, appimg_t *out)
+int appload(const uint8_t *file, uint32_t n, appimg_t *out) { return appload_at(file, n, 0, out); }
+int appload_at(const uint8_t *file, uint32_t n, uintptr_t base, appimg_t *out)
 {
     haven_note_t note;
     eh_t eh;
@@ -87,10 +89,15 @@ int appload(const uint8_t *file, uint32_t n, appimg_t *out)
     uint8_t *mem = (uint8_t *)pmm_alloc_contig(pages);
     if (!mem) return APPLOAD_MEMORY;
     memset(mem, 0, pages * 4096u);
+    if (!base) base = (uintptr_t)mem;
     int rc = APPLOAD_DAMAGED;
     uint64_t rel = 0, relsz = 0, rela = 0, relasz = 0, pltsz = 0;
     for (int i = 0; i < eh.phnum; i++)
-        if (ph[i].type == PT_LOAD) memcpy(mem + ph[i].vaddr, file + ph[i].off, (size_t)ph[i].filesz);
+        if (ph[i].type == PT_LOAD) {
+            memcpy(mem + ph[i].vaddr, file + ph[i].off, (size_t)ph[i].filesz);
+            out->seg[out->nseg].at = (uint32_t)ph[i].vaddr; out->seg[out->nseg].bytes = (uint32_t)ph[i].memsz;
+            out->seg[out->nseg].write = (ph[i].flags & 2u) != 0; out->seg[out->nseg++].run = (ph[i].flags & 1u) != 0;
+        }
     for (int i = 0; i < eh.phnum; i++) {
         if (ph[i].type != PT_DYNAMIC) continue;
         if (!within(ph[i].vaddr, ph[i].memsz, span)) goto bad;
@@ -119,12 +126,12 @@ int appload(const uint8_t *file, uint32_t n, appimg_t *out)
             if (!within(r[0], sizeof v, span)) goto bad;
             if (kind) v = r[2];
             else memcpy(&v, mem + r[0], sizeof v);
-            v += (word_t)(uintptr_t)mem;
+            v += (word_t)base;
             memcpy(mem + r[0], &v, sizeof v);
         }
     }
     out->mem = mem; out->pages = pages;
-    out->entry = mem + eh.entry;
+    out->entry = (void *)(base + (uintptr_t)eh.entry);
     out->abi = note.abi;
     out->stack = note.stack;
     return APPLOAD_OK;

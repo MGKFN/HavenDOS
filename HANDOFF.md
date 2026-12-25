@@ -7,6 +7,21 @@ chat, with the bundle zip, to pick up where this left off.
 
 It was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on 25 Dec.
 
+## Next version: App Library apps in ring 3 (branch ring3-apps, 25 Dec 2026)
+
+- NOT on main. A native app's .hx runs in ring 3 as it is: docs/RING3.md,
+  "App Library apps". shell/appgate.inc is the kernel's side of the table,
+  kernel/userland.c has the canvas (user_canvas/user_unshare) and the limits,
+  drivers/wm_core.inc frees window pixels only through px_free().
+- **A new entry in haven_abi.h needs a case in gate()**, or it answers -1 in
+  ring 3. tests/ring3app is the app that uses every entry once: add it there.
+- Only Chess does by default (ring3_apps[] in shell/nativeapp.c); `app ring3
+  <id> on` for another. Checked in QEMU, 32 and 64-bit: Chess, DOOM, Pinball,
+  Castle 3D, GB Player, Writer, Sheets, Slides, Video Player.
+- NOT done: 3D (3D Tour, ClassiCube), Python apps, built-in apps, any
+  measurement on a real PC.
+- Tests: harness/ring3apps_0922.py, test_vmm, test_apploader.
+
 ## v0.9.21, Haven Office and apps (Beta 24 Dec, Stable 25 Dec 2026)
 
 - **Slides** (apps/slides, native): deck.c the model, pptin.c/pptout.c the

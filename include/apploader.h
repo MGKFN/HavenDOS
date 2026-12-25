@@ -9,6 +9,8 @@ typedef struct {
     uint32_t pages;
     void    *entry;
     uint32_t abi, stack;     /* what the app asked for in its header */
+    int      nseg;           /* its parts, and what each may do: for ring 3 */
+    struct { uint32_t at, bytes; int write, run; } seg[16];
 } appimg_t;
 
 #define APPLOAD_OK        0
@@ -20,5 +22,8 @@ typedef struct {
 #define APPLOAD_IMPORTS  -6  /* wants something from outside itself */
 
 int         appload(const uint8_t *file, uint32_t n, appimg_t *out);
+/* The same, for a program that will see its memory at `base` and not where
+   it lies now (kernel/userland.c). entry is then an address there too. */
+int         appload_at(const uint8_t *file, uint32_t n, uintptr_t base, appimg_t *out);
 void        appload_free(appimg_t *img);
 const char *appload_strerror(int e);

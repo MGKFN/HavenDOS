@@ -1040,14 +1040,16 @@ const cmddoc_t cmddb[] = {
 
     { "app", "bpkg", CDB_DISKS,
       "app [list]\napp search <word>\napp install|remove|open <id>\n"
-      "app update [<id>]\napp add <file.hap>",
+      "app update [<id>]\napp add <file.hap>\napp ring3 [<id> on|off|auto]",
       "The App Library",
       "Alone, it shows the apps you installed; list shows everything in "
       "the App Library, search looks for a word. install downloads an app "
       "and puts it in Start, remove takes it away with the files it saved, "
       "and update brings one app, or all of them, up to date. Every "
       "download is checked against a signed catalogue. add installs a "
-      "package you made with the SDK from a disk, and asks first.",
+      "package you made with the SDK from a disk, and asks first. ring3 "
+      "shows which native apps run with memory of their own, where they "
+      "cannot reach the rest of HavenDOS, and changes it for one app.",
       "app list\twhat there is\n"
       "app install doom\tget DOOM",
       "open" },

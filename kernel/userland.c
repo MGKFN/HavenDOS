@@ -22,6 +22,8 @@
 
    A PROGRAM'S MEMORY, from USER_BASE
      0       the program itself, USER_IMAGE_MAX at most
+     64 MB   an app's table of functions, one page (USER_START)
+     128 MB  an app's window: the very pixels the window manager shows
      256 MB  what SYS_ALLOC gives, with an empty page after each piece
      1 GB    the top of its stack
 
@@ -44,6 +46,9 @@ extern int   vfs_write(const char *name, const char *data, uint32_t size);
 extern int   vfs_exists(const char *name);
 extern int   vfs_is_dir(const char *name);
 extern int   vfs_mkdir(const char *name);
+extern uint32_t pmm_low_free_blocks(void);
+extern void *pmm_alloc(void);
+extern void  pmm_free(void *p);
 extern int   haven_name_ok(const char *s, int slashes);   /* the rule for apps' file names */
 
 #define SEG_KDATA   0x10
@@ -56,15 +61,21 @@ extern int   haven_name_ok(const char *s, int slashes);   /* the rule for apps' 
 #define SEG_UDATA   (0x20 | 3)
 #endif
 
-#define PROCS       4                     /* programs at once              */
-#define KSTACK      (64u * 1024)          /* what a call may use; vfs, net */
+#define PROCS       7                     /* programs at once: six apps, and one more */
+#define KSTACK      (96u * 1024)          /* what a call may use: as a task has */
 #define KCANARY     0x52494E47u
 #define USTACK      (256u * 1024)
+#define USTACK_MAX  (4u << 20)            /* an app may ask for this       */
+#define CANVAS_AT   (USER_BASE + (128u << 20))
+#define CANVAS_MAX  (128u * 256)          /* pages: 128 MB                 */
 #define HEAP_AT     (USER_BASE + (256u << 20))
 #define STACK_TOP   (USER_END - VMM_PAGE_SIZE)
-#define HEAP_AREA   (STACK_TOP - USTACK - VMM_PAGE_SIZE - HEAP_AT)
+#define HEAP_AREA   (STACK_TOP - USTACK_MAX - VMM_PAGE_SIZE - HEAP_AT)
 #define ALLOC_MAX   (16u << 20)           /* one piece                     */
 #define HEAP_PAGES  (64u * 256)           /* all of them: 64 MB            */
+#define APP_PAGES   (512u * 256)          /* an app, in one piece or more  */
+#define APP_LEAVES  (8u * 256)            /* and what it leaves the system */
+#define HUNG_MS     3000u
 #define PIECES      64
 #define FILE_MAX    (4u << 20)
 #define USER_DIR    "RING3"               /* the files programs may touch  */
@@ -78,6 +89,13 @@ typedef struct uproc {
     uint32_t       limit, start;          /* ms; 0: no limit               */
     uint32_t       ticks, heap_pages;
     struct { uintptr_t at; uint32_t pages; } piece[PIECES];
+    uintptr_t    (*gate)(struct uproc *p, uint32_t nr);        /* an app's; see user_app_t */
+    int          (*hung)(struct uproc *p);
+    void          *regs;                  /* the call it is in             */
+    uint32_t       seen;                  /* ms                            */
+    uintptr_t      cv_at;                 /* the pixels lent to it: where, */
+    uint32_t       cv_pages;              /* and what is mapped for them   */
+    void          *cv_scrap;              /* there when they are gone      */
     user_result_t  res;
 } uproc_t;
 
@@ -101,6 +119,7 @@ typedef struct {                          /* the frame of kernel/idt.c */
 #define R_A0(r)  ((r)->rdi)
 #define R_A1(r)  ((r)->rsi)
 #define R_A2(r)  ((r)->rdx)
+#define R_IP(r)  ((r)->rip)
 
 typedef struct {
     uint32_t reserved0;
@@ -169,6 +188,7 @@ typedef struct {
 #define R_A0(r)  ((r)->ebx)
 #define R_A1(r)  ((r)->ecx)
 #define R_A2(r)  ((r)->edx)
+#define R_IP(r)  ((r)->eip)
 
 typedef struct {
     uint32_t prev, sp0, ss0, esp1, ss1, esp2, ss2, cr3, eip, eflags;
@@ -308,7 +328,8 @@ void user_tick(struct uproc *p)
     kpoll_sleep_ms(0);
     task_yield();
     time_check(p);
-    if(task_is_front() && keyboard_take_ctrl_c()) finish(p, UR_STOPPED);
+    if(p->gate) user_check(p);            /* Ctrl+C is Copy there */
+    else if(task_is_front() && keyboard_take_ctrl_c()) finish(p, UR_STOPPED);
     __asm__ volatile("cli");
     FPU_BACK();
 }
@@ -345,11 +366,13 @@ static uintptr_t sys_sleep(uproc_t *p, uint32_t ms)
 
 static uintptr_t sys_alloc(uproc_t *p, uintptr_t bytes)
 {
-    if(!bytes || bytes > ALLOC_MAX) return 0;
+    uint32_t most = p->gate ? APP_PAGES : HEAP_PAGES;
+    if(!bytes || bytes > (p->gate ? (uintptr_t)APP_PAGES * VMM_PAGE_SIZE : ALLOC_MAX)) return 0;
     uint32_t pages = (uint32_t)((bytes + VMM_PAGE_SIZE - 1u) / VMM_PAGE_SIZE);
+    if(p->gate && pmm_low_free_blocks() < pages + APP_LEAVES) return 0;
     int slot = -1;
     for(int i = 0; i < PIECES; i++) if(!p->piece[i].pages){ slot = i; break; }
-    if(slot < 0 || p->heap_pages + pages > HEAP_PAGES) return 0;
+    if(slot < 0 || p->heap_pages + pages > most) return 0;
     /* the lowest place where it fits with an empty page behind it */
     uintptr_t at = HEAP_AT;
     for(int i = 0; i < PIECES; i++){
@@ -448,9 +471,88 @@ void user_syscall(struct uproc *p, void *regs)
     FPU_SAVE();
     __asm__ volatile("sti");
     time_check(p);
-    R_NR(r) = call(p, R_NR(r), R_A0(r), R_A1(r), R_A2(r));
+    if(!p->gate) R_NR(r) = call(p, R_NR(r), R_A0(r), R_A1(r), R_A2(r));
+    else {
+        uint32_t t = boot_ms(), nr = (uint32_t)R_NR(r) - SYS_APP;
+        p->regs = r;
+        R_NR(r) = p->gate(p, nr);
+        p->seen += boot_ms() - t;         /* the time the kernel took is not the app's */
+    }
     __asm__ volatile("cli");
     FPU_BACK();
+}
+
+/* ── what an app's gate uses ─────────────────────────────────────── */
+
+uintptr_t user_arg(struct uproc *p, int i)
+{
+    user_regs_t *r = (user_regs_t *)p->regs;
+    uintptr_t v = 0, at;
+#ifdef __x86_64__
+    switch(i){
+    case 0: return r->rdi;
+    case 1: return r->rsi;
+    case 2: return r->rdx;
+    case 3: return r->rcx;
+    case 4: return r->r8;
+    case 5: return r->r9;
+    }
+    at = r->rsp + 8u * (uintptr_t)(i - 5);        /* past the return address */
+#else
+    at = r->useresp + 4u * (uintptr_t)(i + 1);
+#endif
+    if(vmm_copy_in(p->space, &v, at, sizeof v) != 0) user_bad(p, at);
+    return v;
+}
+pte_t *user_space(struct uproc *p){ return p->space; }
+void user_bad(struct uproc *p, uintptr_t at)
+{
+    p->res.exc = 14; p->res.ip = R_IP((user_regs_t *)p->regs); p->res.addr = at;
+    finish(p, UR_FAULT);
+}
+void user_end(struct uproc *p, int code){ p->res.code = code; finish(p, UR_EXIT); }
+void user_seen(struct uproc *p){ p->seen = boot_ms(); }
+void user_check(struct uproc *p)
+{
+    if(p->hung && (int32_t)(boot_ms() - p->seen) > (int32_t)HUNG_MS && p->hung(p)) finish(p, UR_STOPPED);
+}
+uintptr_t user_mem_alloc(struct uproc *p, uintptr_t bytes){ return sys_alloc(p, bytes); }
+void user_mem_free(struct uproc *p, uintptr_t at){ if(at) sys_free(p, at); }
+
+uintptr_t user_canvas(struct uproc *p, uint32_t *px, uint32_t bytes)
+{
+    uintptr_t at = (uintptr_t)px & ~(uintptr_t)(VMM_PAGE_SIZE - 1u), off = (uintptr_t)px - at;
+    uint32_t  pages = (uint32_t)((off + bytes + VMM_PAGE_SIZE - 1u) / VMM_PAGE_SIZE);
+    if(!bytes || pages > CANVAS_MAX) return 0;
+    if(p->cv_at == at && p->cv_pages == pages) return CANVAS_AT + off;
+    if(!p->cv_scrap && !(p->cv_scrap = pmm_alloc())) return 0;
+    /* what an earlier owner left behind the last pixel */
+    if((off + bytes) % VMM_PAGE_SIZE) memset((uint8_t *)px + bytes, 0, VMM_PAGE_SIZE - (off + bytes) % VMM_PAGE_SIZE);
+    p->cv_at = at;
+    for(uint32_t i = 0; i < pages || i < p->cv_pages; i++){
+        uintptr_t v = CANVAS_AT + (uintptr_t)i * VMM_PAGE_SIZE;
+        if(i >= pages) vmm_unmap_page(p->space, v);
+        else if(vmm_map_page(p->space, v, at + (uintptr_t)i * VMM_PAGE_SIZE, VMM_USER | VMM_WRITE | VMM_NX | VMM_KEEP) != 0){
+            if(p->cv_pages < i) p->cv_pages = i;
+            user_unshare((void *)at, pages);
+            return 0;
+        }
+    }
+    p->cv_pages = pages;
+    return CANVAS_AT + off;
+}
+
+void user_unshare(const void *px, uint32_t pages)
+{
+    uintptr_t a = (uintptr_t)px, e = a + (uintptr_t)pages * VMM_PAGE_SIZE;
+    for(int k = 0; k < PROCS; k++){
+        uproc_t *p = &g_proc[k];
+        if(!p->used || !p->cv_at || p->cv_at >= e || p->cv_at + (uintptr_t)p->cv_pages * VMM_PAGE_SIZE <= a) continue;
+        memset(p->cv_scrap, 0, VMM_PAGE_SIZE);
+        for(uint32_t i = 0; i < p->cv_pages; i++)
+            vmm_map_page(p->space, CANVAS_AT + (uintptr_t)i * VMM_PAGE_SIZE, (uintptr_t)p->cv_scrap, VMM_USER | VMM_WRITE | VMM_NX | VMM_KEEP);
+        p->cv_at = 0;
+    }
 }
 
 /* ── running one ─────────────────────────────────────────────────── */
@@ -460,6 +562,8 @@ static void release(uproc_t *p)
     if(*(uint32_t *)p->kstack != KCANARY)
         klog(KLOG_ERR, "ring 3: a call overran its %d KB kernel stack -- memory below it may be damaged", (int)(KSTACK / 1024u));
     vmm_destroy_address_space(p->space);
+    if(p->cv_scrap) pmm_free(p->cv_scrap);
+    p->cv_scrap = NULL; p->cv_at = 0;
     p->space = NULL;
     p->used = 0;
 }
@@ -484,9 +588,32 @@ static uproc_t *new_proc(void)
     return p;
 }
 
-static void run(const uint8_t *img, uint32_t n, int bare, uint32_t limit, user_result_t *out)
+/* An app's memory, as appload_at() made it, becomes the program's: each page
+   with the rights of the parts that lie in it. */
+static int give_image(pte_t *space, appimg_t *g)
+{
+    uint8_t *mem = (uint8_t *)g->mem;
+    for(uint32_t i = 0; i < g->pages; i++){
+        pte_t f = VMM_USER | VMM_NX;
+        for(int k = 0; k < g->nseg; k++){
+            if(!g->seg[k].bytes || g->seg[k].at / VMM_PAGE_SIZE > i || (g->seg[k].at + g->seg[k].bytes - 1u) / VMM_PAGE_SIZE < i) continue;
+            if(g->seg[k].write) f |= VMM_WRITE;
+            if(g->seg[k].run)   f &= ~VMM_NX;
+        }
+        if(vmm_map_page(space, USER_BASE + (uintptr_t)i * VMM_PAGE_SIZE, (uintptr_t)mem + (uintptr_t)i * VMM_PAGE_SIZE, f) != 0){
+            for(; i < g->pages; i++) pmm_free(mem + (uintptr_t)i * VMM_PAGE_SIZE);
+            g->mem = NULL;
+            return UR_NO_MEMORY;
+        }
+    }
+    g->mem = NULL;                        /* freed with the space from here on */
+    return 0;
+}
+
+static void run(const uint8_t *img, uint32_t n, int bare, uint32_t limit, const user_app_t *app, user_result_t *out)
 {
     uintptr_t entry = USER_BASE;
+    uint32_t  stack = USTACK;
     memset(out, 0, sizeof *out);
     if(!vmm_ready() || !g_ready){ out->how = UR_NO_PAGING; return; }
     uproc_t *p = new_proc();
@@ -495,9 +622,17 @@ static void run(const uint8_t *img, uint32_t n, int bare, uint32_t limit, user_r
     int bad = UR_NO_MEMORY;
     p->space = vmm_create_address_space();
     if(p->space){
-        if(bare) bad = vmm_user_alloc(p->space, entry, n / VMM_PAGE_SIZE + 1u, 0) || vmm_poke(p->space, entry, img, n) ? UR_NO_MEMORY : 0;
+        if(app){
+            stack = (app->stack + VMM_PAGE_SIZE - 1u) & ~(VMM_PAGE_SIZE - 1u);
+            if(stack > USTACK_MAX) stack = USTACK_MAX;
+            p->gate = app->gate; p->hung = app->hung; p->seen = boot_ms();
+            entry = USER_START + app->entry;
+            bad = give_image(p->space, app->img);
+            if(!bad && (vmm_user_alloc(p->space, USER_START, 1, 0) != 0 || vmm_poke(p->space, USER_START, app->start, app->start_bytes) != 0)) bad = UR_NO_MEMORY;
+        }
+        else if(bare) bad = vmm_user_alloc(p->space, entry, n / VMM_PAGE_SIZE + 1u, 0) || vmm_poke(p->space, entry, img, n) ? UR_NO_MEMORY : 0;
         else     bad = userelf_load(p->space, img, n, &entry);
-        if(!bad && vmm_user_alloc(p->space, STACK_TOP - USTACK, USTACK / VMM_PAGE_SIZE, VMM_WRITE | VMM_NX) != 0) bad = UR_NO_MEMORY;
+        if(!bad && vmm_user_alloc(p->space, STACK_TOP - stack, stack / VMM_PAGE_SIZE, VMM_WRITE | VMM_NX) != 0) bad = UR_NO_MEMORY;
     }
     if(bad){ p->res.how = bad; }
     else {
@@ -511,8 +646,10 @@ static void run(const uint8_t *img, uint32_t n, int bare, uint32_t limit, user_r
     release(p);
 }
 
-void userland_run(const uint8_t *elf, uint32_t n, uint32_t limit_ms, user_result_t *out){ run(elf, n, 0, limit_ms, out); }
-void userland_run_code(const void *code, uint32_t n, uint32_t limit_ms, user_result_t *out){ run((const uint8_t *)code, n, 1, limit_ms, out); }
+void userland_run(const uint8_t *elf, uint32_t n, uint32_t limit_ms, user_result_t *out){ run(elf, n, 0, limit_ms, NULL, out); }
+void userland_run_code(const void *code, uint32_t n, uint32_t limit_ms, user_result_t *out){ run((const uint8_t *)code, n, 1, limit_ms, NULL, out); }
+void userland_run_app(const user_app_t *a, user_result_t *out){ run(NULL, 0, 0, 0, a, out); }
+int  userland_ready(void){ return vmm_ready() && g_ready; }
 
 const char *userland_strerror(int how)
 {

@@ -293,6 +293,7 @@ void irq_register(int n, irq_cb_t h) { if(n>=0&&n<16) irq_handlers[n]=h; }
 
 extern void pit_tick(void);   /* in pit.c */
 extern uint32_t get_ticks(void);  /* in pit.c */
+extern void lag_tick(uintptr_t ip) __attribute__((weak));   /* kernel/lag.c: a number put in a list */
 extern void kpoll_tick(void); /* in kpoll.c -- counts and flags, no work */
 /* v0.9.18.8: the one piece of work the tick does. kernel/sound.c's feed
    copies ready sound into the card's ring: integer only, its own state,
@@ -324,6 +325,11 @@ static inline void snd_irq_call(void){ if(snd_irq) snd_irq(); }
  * registered handler rather than after, so a handler that spends time
  * cannot delay the flags.  tools/check_kpoll_sites.py refuses a call
  * to kernel_poll() from this file. */
+#ifdef __x86_64__
+#define TICK_IP(r) ((uintptr_t)(r)->rip)
+#else
+#define TICK_IP(r) ((uintptr_t)(r)->eip)
+#endif
 static void irq_dispatch(regs_t *r) {
     /* v0.9.18: MSI goes to the local APIC, never to the PIC -- so its EOI
        goes there too, and the PIC's must not be sent. 0xFF is the APIC's
@@ -333,7 +339,7 @@ static void irq_dispatch(regs_t *r) {
         extern int lapic_timer_active(void);
         extern void lapic_eoi(void);
         if(lapic_timer_active()){
-            static uint32_t m; pit_tick(); if(++m % 10u == 0){ kpoll_tick(); snd_irq_call(); }
+            static uint32_t m; pit_tick(); if(lag_tick) lag_tick(TICK_IP(r)); if(++m % 10u == 0){ kpoll_tick(); snd_irq_call(); }
             if(irq_handlers[0]) irq_handlers[0]();
             lapic_eoi();
             return;
@@ -347,7 +353,7 @@ static void irq_dispatch(regs_t *r) {
     if(r->int_no == 0xFF) return;
     int irq = (int)r->int_no - 32;
     /* v0.9.15: the PIT runs at 1000 Hz now; kpoll keeps its 100 */
-    if(irq == 0){ static uint32_t n; pit_tick(); if(++n % 10u == 0){ kpoll_tick(); snd_irq_call(); } }
+    if(irq == 0){ static uint32_t n; pit_tick(); if(lag_tick) lag_tick(TICK_IP(r)); if(++n % 10u == 0){ kpoll_tick(); snd_irq_call(); } }
     if(irq >= 0 && irq < 16 && irq_handlers[irq])
         irq_handlers[irq]();
     /* Send EOI */

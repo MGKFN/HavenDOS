@@ -721,12 +721,14 @@ const cmddoc_t cmddb[] = {
       "edit" },
 
     { "perf", NULL, CDB_SYSTEM,
-      "perf [seconds|bench]",
+      "perf [seconds|bench|lag]",
       "How fast the screen is drawn",
       "perf 10 watches for ten seconds while you use the desktop, then says "
       "how much was drawn and how long it took. perf bench draws a fixed set "
       "of things (a window moved, the Terminal scrolled, the whole screen) "
-      "and times each, so two machines or two versions can be compared.",
+      "and times each, so two machines or two versions can be compared. "
+      "perf lag says how long the window in front had to wait while an update, "
+      "a download or a scan ran.",
       NULL,
       "screenshot sysmon" },
 

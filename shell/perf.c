@@ -11,6 +11,10 @@
  *                 moved, 200 lines scrolled, glyphs. The same on two
  *                 machines or two versions is a comparison.
  *
+ *   perf lag      how long the window in front had to wait while an
+ *                 update, a download or a scan ran, since the last
+ *                 `perf lag` (include/lag.h).
+ *
  * Time is the processor's own counter (rdtsc), calibrated against the
  * 100 Hz timer the first time it is needed (a tenth of a second).
  */
@@ -18,6 +22,7 @@
 #include "../include/wm.h"
 #include "../include/pit.h"
 #include "../include/string.h"
+#include "../include/lag.h"
 
 extern void vga_wm_stats(uint32_t *calls, uint64_t *cyc, uint64_t *worst, uint32_t *glyphs,
                          uint32_t *px, uint32_t *scrolls, int reset);
@@ -125,8 +130,32 @@ static void bench(void)
     report("  drawing during the bench:");
 }
 
+/* what background jobs cost the desktop: include/lag.h */
+static void lag_report(void)
+{
+    static const char *const name[LAG_BINS] = { "8 ms", "16 ms", "33 ms", "50 ms", "100 ms", "250 ms", "longer" };
+    lag_t *l = &g_lag;
+    if (!l->looks) { vga_puts("Nothing measured yet: it counts while an update, a download or a scan runs.\n"); return; }
+    vga_puts("While something ran in the background, the window in front waited:\n");
+    for (int i = 0; i < LAG_BINS; i++) vga_printf("  %s %-7s %u times\n", i < LAG_BINS - 1 ? "up to" : "     ", name[i], l->bin[i]);
+    vga_printf("  longest        %u ms, %u of it the background's\n", l->worst_us / 1000u, l->worst_job_us / 1000u);
+    vga_printf("  longest turn   %u ms (background)\n", l->slice_worst_us / 1000u);
+    vga_printf("  background     %u%% of the time\n", l->jobs_us / (l->total_us / 100u + 1u));
+    vga_puts("  where, in waits over 33 ms:");
+    for (int k = 0; k < 12; k++) {
+        int b = -1;
+        for (int i = 0; i < LAG_SPOTS; i++) if (l->spot[i].n && (b < 0 || l->spot[i].n > l->spot[b].n)) b = i;
+        if (b < 0) break;
+        vga_printf("%s%x:%u", k % 6 ? "  " : "\n    ", l->spot[b].ip, l->spot[b].n);
+        l->spot[b].n = 0;
+    }
+    vga_puts("\n");
+    lag_reset();
+}
+
 void cmd_perf(const char *arg)
 {
+    if (arg && !strcmp(arg, "lag")) { lag_report(); return; }
     if (!vga_wm_on()) { vga_puts("perf measures the desktop's drawing: run it in the Terminal on the desktop.\n"); return; }
     if (arg && !strcmp(arg, "bench")) { bench(); return; }
     report("Drawing since the last `perf`:");

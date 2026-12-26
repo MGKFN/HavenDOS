@@ -79,6 +79,11 @@ KEYS = {"chess": ["up", "ret", "up", "up", "ret", "wait3"], "doom": ["esc", "ret
 GAMES = {"2048": ["left", "up", "left", "up", "right", "down"], "tetris": ["left", "up", "spc", "right", "right", "spc", "wait2"],
          "snake": ["ret", "right", "wait2", "down", "wait5"], "memory": ["ret", "right", "ret", "wait2"], "tictactoe": ["ret", "wait2", "right", "ret", "wait2"],
          "breakout": ["spc", "left", "left", "wait2", "right"], "pong": ["ret", "spc", "up", "up", "wait2", "down"], "mines": ["ret", "right", "down", "ret", "wait2"]}
+# the other built-in apps: --only=games --apps=more
+MORE = {"calc": ["1", "2", "shift+8", "3", "ret", "wait1"], "todo": ["t", "e", "a", "ret", "wait1", "ret", "wait1"], "notes": ["n", "o", "t", "e", "ret", "wait1"],
+        "calendar": ["right", "right", "down", "wait1"], "clock": ["tab", "wait2"], "stopwatch": ["spc", "wait2", "l", "wait1"],
+        "guide": ["down", "down", "pgdn", "wait1"], "manual": ["l", "s", "wait1", "down"], "legal": ["down", "pgdn", "wait1"]}
+ALL = dict(GAMES, **MORE)
 fails = 0
 
 
@@ -343,13 +348,15 @@ def main():
 
         if "gate" in ONLY:                  # tests/ring3builtin.inc, one part for each game
             cmd(q, "write /HOME/SECRET.TXT hello", 1.0)
-            for g in GAMES:
+            for g in ALL:
                 cmd(q, "app ring3 %s on" % g, 0.7)
             n = count(q, "app 2048: gate"); cmd(q, "open 2048", 1.0)
             s = wait(q, "app 2048: gate", n)
             check("only its own files, and every answer right", s.endswith("good"), s or tail(q)); q.key("esc"); time.sleep(2)
             for g, what in (("snake", "reads the kernel"), ("tetris", "has its input written over the kernel"), ("memory", "has a text drawn from the kernel's memory"),
-                            ("pong", "saves the kernel's memory"), ("tictactoe", "reads a file over the kernel")):
+                            ("pong", "saves the kernel's memory"), ("tictactoe", "reads a file over the kernel"),
+                            ("calc", "has the colours written over the kernel"), ("todo", "keeps the kernel's memory"), ("notes", "has the letters' widths written over the kernel"),
+                            ("clock", "has the next alarm written over the kernel"), ("stopwatch", "sets an alarm from the kernel's memory")):
                 n = count(q, "app %s: stopped by the CPU" % g); cmd(q, "open " + g, 1.0)
                 check("a built-in app that %s is stopped" % what, wait(q, "app %s: stopped by the CPU" % g, n), tail(q)); shot(q, "gate-" + g)
                 q.key("ret"); time.sleep(1.5)
@@ -359,17 +366,17 @@ def main():
             check("the desktop goes on", wait(q, "app breakout: .*loaded", n), tail(q))
 
         for ring in ("0", "3") if "games" in ONLY else ():
-            for g in [x for x in GAMES if not opt("apps") or x in APPS]:
+            for g in [x for x in ALL if x in APPS or (x in MORE and "more" in APPS) or (x in GAMES and not opt("apps"))]:
                 cmd(q, "app ring3 %s %s" % (g, "on" if ring == "3" else "off"), 0.8)
                 n, e = count(q, "app %s: .*loaded" % g), count(q, "app %s: ended" % g)
                 cmd(q, "open " + g, 3.0)
                 check("%s runs in ring %s" % (g, ring), (count(q, "app %s: .*loaded.*ring 3" % g) > n) == (ring == "3"), tail(q))
                 shot(q, "game-%s-%s-1" % (g, ring))
-                for k in GAMES[g]:
+                for k in ALL[g]:
                     if k.startswith("wait"):
                         time.sleep(int(k[4:]))
                     else:
-                        q.key(k); time.sleep(0.4)
+                        q.key(*k.split("+")); time.sleep(0.4)
                 shot(q, "game-%s-%s-2" % (g, ring))
                 snap(q, "left"); shot(q, "game-%s-%s-3" % (g, ring)); snap(q, "up"); snap(q, "up"); time.sleep(1); shot(q, "game-%s-%s-4" % (g, ring))
                 bad = count(q, "app %s: (stopped|did not)" % g)

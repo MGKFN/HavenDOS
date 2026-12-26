@@ -190,8 +190,7 @@ ring3/build/python32.hx: $(PYHOST_SRCS)
 	@mkdir -p ring3/build
 	CC="$(CC)" LD="$(LD)" python3 tools/make_ring3.py python 32 $@
 # the built-in apps that can run in ring 3 (ring3/builtin.c)
-ring3/build/builtin32.hx: ring3/builtin.c ring3/host.inc ring3/syswire.h tools/make_ring3.py sdk/hvbuild.py sdk/lib/rt.c kernel/string.c drivers/px_shapes.inc \
-               shell/pxgames.c shell/pxmore.c shell/gamekit.c shell/mines_model.c $(wildcard include/*.h) sdk/include/haven_abi.h sdk/include/haven_gl.h
+ring3/build/builtin32.hx: $(shell python3 tools/make_ring3.py needs) tools/make_ring3.py sdk/hvbuild.py $(wildcard include/*.h) sdk/include/haven_abi.h sdk/include/haven_gl.h
 	@mkdir -p ring3/build
 	CC="$(CC)" LD="$(LD)" python3 tools/make_ring3.py builtin 32 $@
 

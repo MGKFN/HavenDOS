@@ -26,6 +26,11 @@ static void r3test(const char *id)
         R3((int)sys(SYW_END, 0, 0, 0, 0) == -1);
         R3(wm_icon_find("no such icon") < 0);
         px_text(1 << 30, -(1 << 30), "x", 1 << 30, 1, 1, 1, -5);  px_icon(1 << 30, 5, 1 << 30, 1 << 30, 0);  px_icon(5, 5, -7, -9, 0);  R3(px_icon_size(1 << 30) > 0);
+        px_mono(1 << 30, 5, "x", 1, 1 << 30, 1, 1);  px_mono(-(1 << 30), -5, "abc", 3, -4, 1, 1);
+        R3(vfs_file_size("HOME/SECRET.TXT") < 0);  R3(vfs_file_size("/HOME/SECRET.TXT") < 0);
+        R3((int)sys(SYW_KEEP, P(b), 0, 1, 0) == -1);  R3((int)sys(SYW_KEEP, P(b), RING3_KEEP + 1, 1, 0) == -1);
+        R3(call(-1, 0, 0) == -1);  R3(call(9999, 0, 0) == -1);
+        for (int i = SYC_POLICY; i <= SYC_ALARM_SILENCE; i++) R3(call(i, 0, b) == -1);          /* it has no MAY_ALARMS */
         S->log(bad ? "gate bad" : "gate good");
         return;
     }
@@ -35,5 +40,10 @@ static void r3test(const char *id)
     strcpy(own, "HOME/"); strcat(own, u[0] ? u : "guest"); strcat(own, "/GAMES.TXT");
     if (!strcmp(id, "pong"))      vfs_write(own, (const char *)kern, 4096);
     if (!strcmp(id, "tictactoe")) vfs_read(own, (char *)kern, 4);
+    if (!strcmp(id, "calc"))      sys(SYW_THEME, kern, 0, 0, 0);
+    if (!strcmp(id, "todo"))      sys(SYW_KEEP, kern, 64, 1, 0);
+    if (!strcmp(id, "notes"))     sys(SYW_FACE, kern, 16, 0, 0);
+    if (!strcmp(id, "clock"))     call(SYC_ALARM_NEXT, 0, (void *)kern);
+    if (!strcmp(id, "stopwatch")) call(SYC_ALARM_PUT, 0, (void *)kern);
     if (!strcmp(id, "mines"))     { pxui_begin(); pxui_poll(&in); for (;;) { } }
 }

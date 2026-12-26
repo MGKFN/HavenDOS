@@ -23,7 +23,8 @@ import hvbuild as H     # noqa: E402
 
 MPY = os.path.join(ROOT, "third_party", "micropython")
 # the sources of the apps in ring3/builtin.c, and what they need
-BUILTIN = ["shell/pxgames.c", "shell/pxmore.c", "shell/gamekit.c", "shell/mines_model.c", "kernel/string.c"]
+BUILTIN = ["shell/pxgames.c", "shell/pxmore.c", "shell/gamekit.c", "shell/mines_model.c", "shell/apps2.c", "shell/calc.c", "shell/convert.c",
+           "shell/reminders.c", "shell/guide.c", "shell/legal.c", "shell/man.c", "shell/cmddb.c", "shell/pxdoc.c", "shell/pxstage.c", "kernel/string.c"]
 
 
 def python(base):
@@ -42,12 +43,20 @@ def python(base):
 
 
 def builtin(base):
-    f = base + ["-I" + os.path.join(ROOT, "include")] + (["-DR3TEST"] if os.environ.get("R3TEST") else [])
+    f = base + ["-DRING3_APP", "-I" + os.path.join(ROOT, "include")] + (["-DR3TEST"] if os.environ.get("R3TEST") else [])
     return [(os.path.join(ROOT, n), f + (["-fno-builtin"] if n == "kernel/string.c" else [])) for n in BUILTIN] + [
         (os.path.join(ROOT, "sdk", "lib", "rt.c"), base), (os.path.join(ROOT, "ring3", "builtin.c"), f)]
 
 
+def builtin_needs():
+    """for the Makefiles: what the built-in apps' program is made of"""
+    return " ".join(BUILTIN + ["shell/pxui.c", "drivers/px_shapes.inc", "ring3/builtin.c", "ring3/host.inc", "ring3/syswire.h", "sdk/lib/rt.c"])
+
+
 def main():
+    if sys.argv[1:] == ["needs"]:
+        print(builtin_needs())
+        return
     which = {"python": python, "builtin": builtin}
     if len(sys.argv) != 4 or sys.argv[1] not in which or sys.argv[2] not in H.ARCHS:
         sys.exit(__doc__)

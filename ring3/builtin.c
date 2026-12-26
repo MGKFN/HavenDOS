@@ -13,32 +13,34 @@
 #include "../include/string.h"
 #include "../include/pxui.h"
 #include "../include/wm.h"
+#include "../include/alarms.h"
+#include "../include/reminders.h"
+#include "../include/calc.h"
+#include "../include/ring3app.h"
+#include "../include/task.h"
 #include "../sdk/include/haven_abi.h"
 #include "../sdk/include/haven_gl.h"
 #include "syswire.h"
 #include "host.inc"
 
 extern int app_2048_px(void), app_tetris_px(void), app_snake_px(void), app_memory_px(void), app_tictactoe_px(void), app_breakout_px(void), app_pong_px(void), app_mines_px(void);
+extern int app_clock_px(int tab), app_notes_px(void), app_calendar_px(void), guide_px(void), man_app_px(void), legal_px(void);
+static int call(int what, int a, void *p) { return (int)sys(SYW_CALL, (uintptr_t)what, (uintptr_t)a, P(p), 0); }
+static int r_calc(void)      { g_calc_conv = call(SYC_ARG, 0, 0); return app_calc_px(); }
+static int r_todo(void)      { reminders_load(); return app_todo_px(); }
+static int r_clock(void)     { return app_clock_px(0); }
+static int r_stopwatch(void) { return app_clock_px(1); }
 static const struct { const char *id; int (*run)(void); } APPS[] = {
     { "2048", app_2048_px }, { "tetris", app_tetris_px }, { "snake", app_snake_px }, { "memory", app_memory_px },
     { "tictactoe", app_tictactoe_px }, { "breakout", app_breakout_px }, { "pong", app_pong_px }, { "mines", app_mines_px },
+    { "calc", r_calc }, { "todo", r_todo }, { "notes", app_notes_px }, { "calendar", app_calendar_px }, { "clock", r_clock }, { "stopwatch", r_stopwatch },
+    { "guide", guide_px }, { "manual", man_app_px }, { "legal", legal_px },
 };
-
-/* ── the window ──────────────────────────────────────────────────── */
-
-int  pxui_begin(void)   { stale(); return (int)sys(SYW_BEGIN, 0, 0, 0, 0); }
-void pxui_end(void)     { }
-void pxui_present(void) { S->present(); }
-void pxui_poll(pxui_in_t *in)                  { sys(SYW_INPUT, P(in), (uintptr_t)-1, 0, 0); stale(); }
-int  pxui_wait(pxui_in_t *in)                  { int r = (int)sys(SYW_INPUT, P(in), 0, 0, 0); stale(); return r; }
-int  pxui_wait_max(pxui_in_t *in, uint32_t ms) { int r = (int)sys(SYW_INPUT, P(in), ms ? ms : 1, 0, 0); stale(); return r; }
-int  chrome_take_close(void) { return (int)sys(SYW_CLOSE, 0, 0, 0, 0); }
-void appptr_shape(int shape) { S->pointer(shape); }
-int  pxui_hit(prect_t r, const pxui_in_t *in) { return in && in->in && in->mx >= r.x && in->my >= r.y && in->mx < r.x + r.w && in->my < r.y + r.h; }
 
 /* ── drawing: shapes here, letters and icons in the kernel, which has them ── */
 
-static inline void wm_px(int x, int y, uint32_t c) { if (g_cv && x >= 0 && y >= 0 && x < g_w && y < g_h) g_cv[y * g_w + x] = c; }
+static int g_clip[4], g_active;
+static inline void wm_px(int x, int y, uint32_t c) { if (x >= g_clip[0] && y >= g_clip[1] && x < g_clip[2] && y < g_clip[3]) g_cv[y * g_w + x] = c; }
 static inline uint32_t mix(uint32_t fg, uint32_t bg, uint32_t a)
 {
     uint32_t ia = 255u - a;
@@ -46,22 +48,150 @@ static inline uint32_t mix(uint32_t fg, uint32_t bg, uint32_t a)
            ((fg & 0xFF) * a + (bg & 0xFF) * ia) / 255u;
 }
 static inline uint32_t bg_at(uint32_t bg, int x, int y) { (void)x; (void)y; return bg; }      /* the wallpaper is not an app's */
-#define px_round shape_round
-#define px_line  shape_line
 #include "../drivers/px_shapes.inc"
-#undef px_round
-#undef px_line
-void px_fill(int x, int y, int w, int h, uint32_t c)                              { prect_t r = { x, y, w, h }; pxui_fill(r, c); }
-void px_round(int x, int y, int w, int h, int r, uint32_t c, uint32_t bg)         { vga_wm_canvas(0, 0); shape_round(x, y, w, h, r, c, bg); }
-void px_line(int x0, int y0, int x1, int y1, int t, uint32_t c, uint32_t bg)      { vga_wm_canvas(0, 0); shape_line(x0, y0, x1, y1, t, c, bg); }
+void px_canvas_clip(int x0, int y0, int x1, int y1)
+{
+    if (!g_active) return;
+    g_clip[0] = x0 < 0 ? 0 : x0; g_clip[1] = y0 < 0 ? 0 : y0; g_clip[2] = x1 > g_w ? g_w : x1; g_clip[3] = y1 > g_h ? g_h : y1;
+}
+void px_canvas_begin(uint32_t *cv, int w, int h)
+{
+    (void)cv; (void)w; (void)h;                            /* the window is the only canvas here */
+    g_active = g_cv != 0;
+    if (!g_active) memset(g_clip, 0, sizeof g_clip);
+    px_canvas_clip(0, 0, g_w, g_h);
+}
+void px_canvas_end(void)    { g_active = 0; memset(g_clip, 0, sizeof g_clip); }
+int  px_canvas_active(void) { return g_active; }
+void px_fill(int x, int y, int w, int h, uint32_t c)
+{
+    int x0 = x < g_clip[0] ? g_clip[0] : x, y0 = y < g_clip[1] ? g_clip[1] : y, x1 = w > g_clip[2] - x ? g_clip[2] : x + w, y1 = h > g_clip[3] - y ? g_clip[3] : y + h;
+    if (w <= 0 || h <= 0 || x >= g_clip[2] || y >= g_clip[3]) return;
+    for (int yy = y0; yy < y1; yy++) { uint32_t *d = g_cv + (size_t)yy * (size_t)g_w; for (int xx = x0; xx < x1; xx++) d[xx] = c; }
+}
+static syw_text_t place(int x, int y, int px, int bold, uint32_t fg, uint32_t bg, int maxw)
+{
+    syw_text_t a = { x, y, px, bold, maxw, fg, bg, { g_clip[0], g_clip[1], g_clip[2], g_clip[3] } };
+    return a;
+}
+/* how wide each letter is, asked for once */
+static const syw_face_t *face(int px, int bold)
+{
+    static struct { int px, bold; syw_face_t f; } c[12];
+    static int next;
+    bold = bold != 0;
+    for (int i = 0; i < 12; i++) if (c[i].f.h && c[i].px == px && c[i].bold == bold) return &c[i].f;
+    int i = next;
+    next = (next + 1) % 12;
+    sys(SYW_FACE, P(&c[i].f), (uintptr_t)px, (uintptr_t)bold, 0);
+    c[i].px = px; c[i].bold = bold;
+    return &c[i].f;
+}
+int  px_text_h(int px, int bold) { return face(px, bold)->h; }
+int  px_text_w(const char *s, int px, int bold)
+{
+    const syw_face_t *f = face(px, bold);
+    int w = 0;
+    for (; *s; s++) w += f->adv[(uint8_t)*s];
+    return w;
+}
 int  px_text(int x, int y, const char *s, int px, int bold, uint32_t fg, uint32_t bg, int maxw)
 {
-    syw_text_t a = { x, y, px, bold, maxw, fg, bg };
+    syw_text_t a = place(x, y, px, bold, fg, bg, maxw);
+    if (y >= g_clip[3] || x >= g_clip[2] || y + px_text_h(px, bold) + 4 < g_clip[1]) {             /* not in sight: only its width */
+        int w = px_text_w(s, px, bold);
+        return maxw > 0 && w > maxw ? maxw : w;
+    }
     return (int)sys(SYW_TEXT, P(s), P(&a), 0, 0);
 }
-void px_icon(int x, int y, int icon, int size, uint32_t bg) { syw_text_t a = { x, y, size, icon, 0, 0, bg }; sys(SYW_ICON, P(&a), 0, 0, 0); }
+int  px_mono_w(int px) { int w = (px * 6 + 5) / 10; return w < 5 ? 5 : w > 32 ? 32 : w; }
+int  px_mono_h(int px) { return px_mono_w(px) * 2; }
+int  px_mono(int x, int y, const char *s, int n, int px, uint32_t fg, uint32_t bg)
+{
+    char b[512];
+    int k = 0;
+    if (n < 0) n = (int)strlen(s);
+    syw_text_t a = place(x, y, px, 0, fg, bg, 0);
+    for (; n > 0; n -= k, s += k) {                      /* the call takes text without a 0 in it */
+        for (k = 0; k < n && k < 511; k++) b[k] = s[k] ? s[k] : ' ';
+        b[k] = 0; a.maxw = k;
+        sys(SYW_MONO, P(b), P(&a), 0, 0);
+        a.x += k * px_mono_w(px);
+    }
+    return a.x - x;
+}
+void px_icon(int x, int y, int icon, int size, uint32_t bg) { syw_text_t a = place(x, y, size, icon, 0, bg, 0); sys(SYW_ICON, P(&a), 0, 0, 0); }
 int  px_icon_size(int want)         { return (int)sys(SYW_ICON_SIZE, (uintptr_t)want, 0, 0, 0); }
 int  wm_icon_find(const char *name) { return (int)sys(SYW_ICON_FIND, P(name), 0, 0, 0); }
+
+/* ── the window ──────────────────────────────────────────────────── */
+
+#define g_th g_theme
+static struct { int last_mx, last_my; } g_p[1];            /* where the pointer was when a wait ended */
+static void hov_end(void);
+static int  hover_news(int me, const pxui_in_t *in);
+
+const pxui_theme_t *pxui_theme(void)
+{
+    if (!g_themed) { sys(SYW_THEME, P(&g_theme), 0, 0, 0); g_themed = 1; }
+    return &g_theme;
+}
+int  pxui_begin(void)
+{
+    if (!sys(SYW_BEGIN, 0, 0, 0, 0)) return 0;
+    if (!vga_wm_canvas(0, 0)) return 0;
+    pxui_theme();
+    px_canvas_begin(g_cv, g_w, g_h);
+    return 1;
+}
+void pxui_end(void)     { px_canvas_end(); }
+void pxui_present(void) { hov_end(); S->present(); }
+void pxui_present_rect(prect_t r) { (void)r; pxui_present(); }
+/* a wait forgets the size of the window; a canvas that is on stays on */
+static int input(pxui_in_t *in, intptr_t ms)
+{
+    int a = g_active, r = (int)sys(SYW_INPUT, P(in), (uintptr_t)ms, 0, 0);
+    stale();
+    if (a) { vga_wm_canvas(0, 0); pxui_theme(); px_canvas_begin(g_cv, g_w, g_h); }
+    return r;
+}
+static void went(const pxui_in_t *in) { g_p[0].last_mx = in->mx; g_p[0].last_my = in->my; }
+/* only the pointer moved, and nothing here looks different for it */
+static int idle(const pxui_in_t *in)
+{
+    return in->key < 0 && !in->pressed && !in->released && !in->wheel && !in->right && !in->down && !in->bg && !hover_news(0, in);
+}
+void pxui_poll(pxui_in_t *in) { input(in, -1); }
+static int g_more;                                         /* a frame right after each click or key, as wait_core() does */
+int  pxui_wait(pxui_in_t *in)
+{
+    int more = g_more;
+    do input(in, 0); while (!more && idle(in));
+    went(in);
+    g_more = in->key >= 0 || in->pressed || in->released || in->wheel || in->right;
+    return in->key;
+}
+int  pxui_wait_max(pxui_in_t *in, uint32_t ms)
+{
+    uint32_t t0 = S->ms();
+    int r, more = g_more;
+    for (;;) {
+        uint32_t gone = S->ms() - t0;
+        r = input(in, gone < ms ? (intptr_t)(ms - gone) : 1);
+        if (!r || more || !idle(in)) break;
+        if (S->ms() - t0 >= ms) { r = 0; break; }
+    }
+    went(in);
+    g_more = in->key >= 0 || in->pressed || in->released || in->wheel || in->right;
+    return r;
+}
+void pxui_take_wheel(int on)   { call(SYC_WHEEL, on, 0); }
+int  chrome_take_close(void)   { return (int)sys(SYW_CLOSE, 0, 0, 0, 0); }
+void appptr_shape(int shape)   { S->pointer(shape); }
+
+/* the controls: the kernel's own, drawn here with the app's own input */
+#include "../shell/pxui.c"
+void appptr_show(int on)       { call(SYC_POINTER_SHOW, on, 0); }
 
 /* ── the keyboard, time, chance ──────────────────────────────────── */
 
@@ -71,6 +201,13 @@ void kbd_raw_stop(void)  { }                                                    
 int  keyboard_mods(void) { return S->mods(); }
 int  task_is_front(void) { return (int)sys(SYW_FRONT, 0, 0, 0, 0); }
 uint32_t get_ticks(void)   { return S->ms() / 10u; }
+void rtc_date_str(char *b)                                 /* "25/12/26", as drivers/rtc.c */
+{
+    uint8_t v[3]; uint16_t y;
+    rtc_get_date(&v[0], &v[1], &y);
+    v[2] = (uint8_t)(y % 100);
+    for (int i = 0; i < 3; i++) { b[i * 3] = (char)('0' + v[i] / 10); b[i * 3 + 1] = (char)('0' + v[i] % 10); b[i * 3 + 2] = i < 2 ? '/' : 0; }
+}
 uint32_t entropy_u32(void) { return S->entropy(); }
 
 /* ── files: the few it is listed with ────────────────────────────── */
@@ -84,6 +221,39 @@ const char *current_username(void)
 int vfs_read(const char *p, char *b, uint32_t cap)       { return (int)sys(SYW_READ, P(p), P(b), cap, 0); }
 int vfs_write(const char *p, const char *b, uint32_t n)  { return (int)sys(SYW_WRITE, P(p), P(b), n, 0); }
 int vfs_mkdir(const char *p) { (void)p; return 0; }          /* writing makes the folder */
+int32_t vfs_file_size(const char *p) { return (int32_t)sys(SYW_SIZE, P(p), 0, 0, 0); }
+
+/* ── alarms and sound ──────────────────────────────── */
+
+void     task_set_policy(int p) { call(SYC_POLICY, p == TP_RUN, 0); }
+void     speaker_tone(uint32_t f) { call(SYC_TONE, (int)f, 0); }
+void     speaker_off(void)      { call(SYC_TONE, 0, 0); }
+int      snd_ready(void)        { return call(SYC_SOUND, 0, 0); }
+int      snd_muted(void)        { return call(SYC_SOUND, 1, 0); }
+int      snd_volume(void)       { return call(SYC_SOUND, 2, 0); }
+void     timer_begin(uint32_t cs) { call(SYC_TIMER_BEGIN, (int)cs, 0); }
+void     timer_end(void)        { call(SYC_TIMER_END, 0, 0); }
+int      timer_running(void)    { return call(SYC_TIMER_ON, 0, 0); }
+uint32_t timer_left(void)       { return (uint32_t)call(SYC_TIMER_LEFT, 0, 0); }
+int      alarms_count(void)     { return call(SYC_ALARMS, 0, 0); }
+alarm_t *alarms_get(int i)
+{
+    static alarm_t a[ALARMS_MAX];
+    return i >= 0 && i < ALARMS_MAX && call(SYC_ALARM_GET, i, &a[i]) == 1 ? &a[i] : 0;
+}
+int      alarms_put(int i, const alarm_t *a) { alarm_t b = *a; return call(SYC_ALARM_PUT, i, &b); }
+int      alarms_remove(int i)   { return call(SYC_ALARM_REMOVE, i, 0); }
+void     alarm_days_text(const alarm_t *a, char *out)
+{
+    struct { alarm_t a; char t[40]; } b;
+    b.a = *a; b.t[0] = 0;
+    call(SYC_ALARM_DAYS, 0, &b);
+    memcpy(out, b.t, 40);
+}
+int      alarms_next(char *out) { return call(SYC_ALARM_NEXT, 0, out); }
+void     alarms_silence(int m)  { call(SYC_ALARM_SILENCE, m, 0); }
+/* the desktop warns, not the app */
+void     notif_push(const char *s) { (void)s; }
 
 #ifdef R3TEST
 #include "../tests/ring3builtin.inc"
@@ -93,6 +263,8 @@ int vfs_mkdir(const char *p) { (void)p; return 0; }          /* writing makes th
 
 const struct { char magic[8]; uint32_t bytes; } g_stack __attribute__((used)) = { { 'H', 'V', 'S', 'T', 'A', 'C', 'K', ':' }, 128 * 1024 };
 
+extern char __start_keep[] __attribute__((visibility("hidden"))), __stop_keep[] __attribute__((visibility("hidden")));      /* the KEEP variables */
+
 int32_t __attribute__((used, visibility("default"))) hv_start(const haven_abi_t *abi)
 {
     char id[16];
@@ -100,9 +272,11 @@ int32_t __attribute__((used, visibility("default"))) hv_start(const haven_abi_t 
     S = abi;
     __asm__ volatile("" : : "r"(&g_stack));               /* keeps it in the file */
     if (sys(SYW_START, P(id), 0, 0, 0) < 0) return 0;
+    sys(SYW_KEEP, P(__start_keep), P(__stop_keep) - P(__start_keep), 0, 0);
 #ifdef R3TEST
     r3test(id);
 #endif
     for (unsigned i = 0; i < sizeof APPS / sizeof APPS[0]; i++) if (!strcmp(APPS[i].id, id)) rc = APPS[i].run();
+    sys(SYW_KEEP, P(__start_keep), P(__stop_keep) - P(__start_keep), 1, 0);
     S->exit(rc ? 0 : SYW_NO_WINDOW);
 }

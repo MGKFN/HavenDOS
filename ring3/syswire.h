@@ -19,9 +19,23 @@
 #define SYW_READ      0x229u         /* (path, buf, cap): only the files the app is listed with (shell/ring3apps.c) */
 #define SYW_WRITE     0x22Au         /* (path, buf, bytes) */
 #define SYW_FRONT     0x22Bu         /* () -> 1: this window has the keyboard */
-#define SYW_END       0x22Cu
+#define SYW_THEME     0x22Cu         /* (pxui_theme_t *) */
+#define SYW_MONO      0x22Du         /* (text, syw_text_t *) -> px_mono(); maxw is how many characters */
+#define SYW_KEEP      0x22Eu         /* (at, bytes, save): the KEEP variables, include/ring3app.h */
+#define SYW_CALL      0x22Fu         /* (SYC_..., a, struct): a kernel function that takes and gives numbers */
+#define SYW_SIZE      0x230u         /* (path): vfs_file_size() */
+#define SYW_FACE      0x231u         /* (syw_face_t *, px, bold): to measure text without asking each time */
+#define SYW_END       0x232u
 #define SYW_FILE_MAX  65536u
 #define SYW_NO_WINDOW 77             /* what it ends with when it could not draw: the kernel runs its text version */
 
-typedef struct { int32_t x, y, px, bold, maxw; uint32_t fg, bg; } syw_text_t;
+enum {
+    SYC_POINTER_SHOW, SYC_WHEEL, SYC_ARG,                                                  /* any of them */
+    SYC_POLICY, SYC_TONE, SYC_SOUND, SYC_TIMER_BEGIN, SYC_TIMER_END, SYC_TIMER_ON, SYC_TIMER_LEFT,        /* MAY_ALARMS */
+    SYC_ALARMS, SYC_ALARM_GET, SYC_ALARM_PUT, SYC_ALARM_REMOVE, SYC_ALARM_DAYS, SYC_ALARM_NEXT, SYC_ALARM_SILENCE
+};
+
+/* clip: where the app draws now, as px_canvas_clip() has it */
+typedef struct { int32_t x, y, px, bold, maxw; uint32_t fg, bg; int32_t clip[4]; } syw_text_t;
+typedef struct { int32_t h; uint8_t adv[256]; } syw_face_t;
 #endif

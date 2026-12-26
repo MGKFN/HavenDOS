@@ -435,9 +435,10 @@ static int man_px(void){
     return px_reader("Manual", names, head, br_n, 0, man_text, 1);
 }
 
+int man_app_px(void){ br_build(); return man_px(); }
+
 void man_browse(void){
-    br_build();
-    if (man_px()) return;
+    if (man_app_px()) return;
     int sel = br_next(-1, 1), top = 0;
     for (;;) {
         int rows = vga_rows(), cols = vga_cols();

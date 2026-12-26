@@ -81,8 +81,7 @@ $(B)/python64.hx: ring3/pyhost.c ring3/host.inc ring3/pywire.h tools/make_ring3.
 	@mkdir -p $(B)
 	CC="$(CC)" LD="$(LD)" python3 tools/make_ring3.py python 64 $@
 # the built-in apps that can run in ring 3 (ring3/builtin.c)
-$(B)/builtin64.hx: ring3/builtin.c ring3/host.inc ring3/syswire.h tools/make_ring3.py sdk/hvbuild.py sdk/lib/rt.c kernel/string.c drivers/px_shapes.inc \
-               shell/pxgames.c shell/pxmore.c shell/gamekit.c shell/mines_model.c $(wildcard include/*.h) sdk/include/haven_abi.h sdk/include/haven_gl.h
+$(B)/builtin64.hx: $(shell python3 tools/make_ring3.py needs) tools/make_ring3.py sdk/hvbuild.py $(wildcard include/*.h) sdk/include/haven_abi.h sdk/include/haven_gl.h
 	@mkdir -p $(B)
 	CC="$(CC)" LD="$(LD)" python3 tools/make_ring3.py builtin 64 $@
 

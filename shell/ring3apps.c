@@ -13,6 +13,9 @@
 #include "../include/klog.h"
 #include "../include/pxui.h"
 #include "../include/userland.h"
+#include "../include/ring3app.h"
+#include "../include/calc.h"
+#include "../include/reminders.h"
 #include "../ring3/syswire.h"
 
 extern int vfs_exists(const char *name);
@@ -20,21 +23,34 @@ extern int vfs_read(const char *name, char *buf, uint32_t bufsz);
 extern int vfs_write(const char *name, const char *data, uint32_t size);
 extern int vfs_is_dir(const char *name);
 extern int vfs_mkdir(const char *name);
-extern int nativeapp_builtin(const char *id, const char *files, int *rc, char *why, int cap);
+extern int nativeapp_builtin(const ring3app_t *a, int *rc, char *why, int cap);
 
 #define FILE_ON "APPS/RING3"
-/* files: what of the person's own folder it may read and write */
-static const struct { const char *id, *name, *files; } BI[] = {
-    { "2048", "2048", "GAMES.TXT" }, { "tetris", "Tetris", "GAMES.TXT" }, { "snake", "Snake", "GAMES.TXT" },
-    { "memory", "Memory", "GAMES.TXT" }, { "tictactoe", "Tic-Tac-Toe", "GAMES.TXT" }, { "breakout", "Breakout", "GAMES.TXT" },
-    { "pong", "Pong", "GAMES.TXT" }, { "mines", "Minefield", "GAMES.TXT" },
+static const ring3app_t BI[] = {
+    { "2048", "2048", "GAMES.TXT", 0 }, { "tetris", "Tetris", "GAMES.TXT", 0 }, { "snake", "Snake", "GAMES.TXT", 0 },
+    { "memory", "Memory", "GAMES.TXT", 0 }, { "tictactoe", "Tic-Tac-Toe", "GAMES.TXT", 0 }, { "breakout", "Breakout", "GAMES.TXT", 0 },
+    { "pong", "Pong", "GAMES.TXT", 0 }, { "mines", "Minefield", "GAMES.TXT", 0 },
+    { "calc", "Calculator", "/.calc_history", 0 }, { "todo", "Reminders", "/.reminders", 0 }, { "notes", "Notes", "NOTES.TXT", 0 },
+    { "calendar", "Calendar", "", 0 }, { "clock", "Clock", "", MAY_ALARMS }, { "stopwatch", "Stopwatch", "", MAY_ALARMS },
+    { "guide", "User Guide", "", 0 }, { "manual", "Manual", "", 0 }, { "legal", "Terms and Privacy", "", 0 },
 };
 #define NBI ((int)(sizeof BI / sizeof BI[0]))
+_Static_assert(sizeof BI / sizeof BI[0] <= 32, "chosen() has a bit for each");
+
+/* How it was opened: the Calculator with Convert in front. */
+int ring3apps_arg(const ring3app_t *a)
+{
+    int r = 0;
+    if (!strcmp(a->id, "calc")) { r = g_calc_conv; g_calc_conv = 0; }
+    return r;
+}
+/* It wrote one of its files, and the kernel has what is in it too. */
+void ring3apps_wrote(const ring3app_t *a) { if (!strcmp(a->id, "todo")) reminders_reload(); }
 
 static int find(const char *id) { for (int i = 0; id && i < NBI; i++) if (!strcmp(BI[i].id, id)) return i; return -1; }
 static uint32_t chosen(void)                     /* a bit for each */
 {
-    char b[256], w[16];
+    char b[512], w[16];
     uint32_t on = 0;
     int n = vfs_exists(FILE_ON) ? vfs_read(FILE_ON, b, sizeof b - 1) : 0;
     b[n > 0 && n < (int)sizeof b ? n : 0] = 0;
@@ -56,7 +72,7 @@ int ring3apps_on(int i) { return chosen() >> i & 1u; }
 int ring3apps_set(int i, int on)
 {
     uint32_t c = chosen(), want = on > 0 ? c | 1u << i : c & ~(1u << i);
-    char b[256] = "";
+    char b[512] = "";
     if (want == c) return 0;
     for (int k = 0; k < NBI; k++) if (want >> k & 1u) { strcat(b, BI[k].id); strcat(b, " "); }
     if (!vfs_is_dir("APPS")) vfs_mkdir("APPS");
@@ -71,7 +87,7 @@ int ring3apps_run(const char *id)
     char why[96];
     if (i < 0 || !userland_ready() || !ring3apps_on(i) || !pxui_begin()) return 0;      /* no pixels: the text version */
     pxui_end();
-    int bad = nativeapp_builtin(id, BI[i].files, &rc, why, sizeof why);
+    int bad = nativeapp_builtin(&BI[i], &rc, why, sizeof why);
     if (bad < 0) { klog(KLOG_WARN, "app %s: not in ring 3 this time: %s", id, why); return 0; }
     if (bad) {
         static const char *const ok[] = { "Close" };

@@ -37,6 +37,7 @@ uint32_t *vga_wm_canvas(int *w, int *h)
 int  pxui_w(void) { vga_wm_canvas(0, 0); return g_w; }
 int  pxui_h(void) { vga_wm_canvas(0, 0); return g_h; }
 
+#ifndef RING3_APP                        /* the built-in apps have shell/pxui.c itself */
 const pxui_theme_t *pxui_theme(void)
 {
     if (!g_themed) {
@@ -89,6 +90,7 @@ int  pxui_textfield(prect_t r, char *buf, int cap, int *focus, const char *hint,
 void pxui_progress(prect_t r, int pct) { S->progress(r.x, r.y, r.w, r.h, pct); }
 int  pxui_menu(int x, int y, const char *const *items, int n) { int r = S->menu(x, y, items, n); stale(); return r; }
 int  pxui_dialog(const char *title, const char *msg, const char *const *buttons, int n) { int r = S->dialog(title, msg, buttons, n); stale(); return r; }
+#endif
 void toast_info(const char *m)    { S->toast(m, 0); }
 void toast_success(const char *m) { S->toast(m, 1); }
 void toast_warning(const char *m) { S->toast(m, 2); }

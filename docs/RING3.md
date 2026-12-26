@@ -96,39 +96,75 @@ program like any other, one for each open app:
 ### Built-in apps
 
 A built-in app is part of the kernel. In ring 3 it is the same source, built
-a second time into one program for all of them. So far the eight games: 2048,
-Tetris, Snake, Memory, Tic-Tac-Toe, Breakout, Pong and Minefield. All are off
-by default; `app ring3 snake on` turns one on, and `APPS/RING3` keeps which.
+a second time into one program for all of them. These 23 can run there:
 
-- `tools/make_ring3.py` builds it (about 50 KB); the kernel carries it.
+- the games 2048, Tetris, Snake, Memory, Tic-Tac-Toe, Breakout, Pong and
+  Minefield;
+- Calculator, Reminders, Notes, Calendar, Clock, Stopwatch, User Guide,
+  Manual, Terms and Privacy;
+- Images, Event Log, Music, Text Editor, Haven Code and the Python prompt.
+
+All are off by default; `app ring3 snake on` turns one on, and `APPS/RING3`
+keeps which.
+
+- `tools/make_ring3.py` builds it; the kernel carries it.
 - `ring3/builtin.c` stands in the place of the kernel there, with
   `ring3/host.inc`, which it shares with Python. Shapes are drawn in the app
   (`drivers/px_shapes.inc`, the kernel's own code), letters and icons by the
   kernel.
 - `ring3/syswire.h` has the calls that go beyond the native apps' table;
-  `sys_gate()` in `shell/appgate.inc` answers them, for built-in apps only.
-- `shell/ring3apps.c` has the list: the apps, and for each the files in the
-  person's own folder it may use. Any other file is refused, and `dmesg` says
-  so.
-- `app_run_inline()` in `shell/desktop.c` asks there first. An app that is not
-  in the list, or that cannot start in ring 3, runs as before.
-- What was one variable in the kernel is one for each open app here. The
-  games kept their scores in one table, so `shell/gamekit.c` now reads the
-  file again before it writes and changes only its own lines.
+  `sys_gate()` in `shell/sysgate.inc` answers them, for built-in apps only.
+- `app_run_inline()` in `shell/desktop.c` asks `shell/ring3apps.c` first. An
+  app that is not in the list, or that cannot start in ring 3, runs as before.
+- What was one variable in the kernel is one for each open app here. A
+  variable marked `KEEP` is still there the next time the app opens. The
+  Stopwatch goes on with the Clock's, and the Text Editor with Haven Code's.
+
+`shell/ring3apps.c` has the list, with what each app may use:
+
+- Files. `X` is a file in the person's own folder, `/X` one in the top folder,
+  `*.png` that kind of file anywhere, `*` every file. The passwords, the
+  accounts, the sign-in log, the settings, Discord's sign-in and `APPS/RING3`
+  are refused to all of them. `dmesg` says what was refused.
+- `MAY_ALARMS`, `MAY_FOLDERS` (look in folders), `MAY_NET`, `MAY_WALL` (set
+  the wallpaper), `MAY_LOG` (read the log), `MAY_MUSIC` (the player).
 
 To move an app: its source in `tools/make_ring3.py`, its name in
 `ring3/builtin.c` and `shell/ring3apps.c`. The link names what it calls and
-`ring3/builtin.c` does not have yet.
+`ring3/builtin.c` does not have yet. A new kernel function in one of these
+apps needs the same.
 
-What is still missing before every app can move:
+What this does and does not protect:
 
-1. The Python prompt, `python file.py` and Haven Code's Run: they use the
-   kernel's own interpreter, in the folder you are in.
-2. The other built-in apps. What they need and the games did not: the
-   controls that read the app's own input (buttons, fields, lists), more
-   files than one, and for some of them settings, disks or the network, each
-   of which needs a check of its own in `sys_gate()`.
-3. Measurements on a real PC.
+- A mistake in an app cannot change the kernel or another app, and a hung app
+  can be closed.
+- The Text Editor, Haven Code and Python may open any file but the ones above.
+  To allow only the file a person picked, the kernel would have to show the
+  file picker itself.
+- Music's decoder still runs in the kernel; only its window moved.
+
+These stay part of the system, because their work is the system's own:
+
+| App | Why |
+| --- | --- |
+| Terminal | runs the commands, which are the kernel's |
+| Settings, User Manager | change the settings, the accounts and the passwords |
+| System | reads all hardware and stops other apps |
+| Updates, App Library | install and start software |
+| Install HavenDOS, Disk Utility | write to whole disks |
+| Self Test, Crash Tester, Ring 3 Demo | test the kernel itself |
+| The desktop, taskbar, notifications, screensaver, the Classic look | draw and run the apps |
+
+These could move later, each with a gate and checks of its own:
+
+| App | What it takes |
+| --- | --- |
+| File Manager, with Trash | its code has to come out of `shell/desktop.c` first; it needs every file |
+| Discord | encrypted connections, work in the background, notifications |
+| Retro PC | reading real disks; the emulators themselves can move |
+| Camera | a way to the USB camera |
+
+Not measured on a real PC yet.
 
 ## Make a small program
 

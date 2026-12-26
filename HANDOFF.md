@@ -148,15 +148,16 @@ two looks at its keys while a job ran, and samples who had the processor.
   kernel/gl.c is what lets a drawing without end be stopped.
 - Python apps (branch ring3-python): MicroPython a second time as a ring 3
   program, ring3/pyhost.c, built by tools/make_ring3.py. **A kernel function
-  that is new to modhaven.c needs a line in ring3/pyhost.c.** The Python
-  prompt, `python file.py` and Haven Code still use the kernel's own.
-- Built-in apps (branch ring3-builtin): the eight games of pxgames.c and
-  pxmore.c, the same source a second time as one ring 3 program,
-  ring3/builtin.c, calls in ring3/syswire.h, answered by sys_gate(); the list
-  is shell/ring3apps.c. ALL OFF by default (`app ring3 snake on`). **A kernel
-  function that is new to one of these games needs a line in
-  ring3/builtin.c**; the link names it.
-- NOT done: the other built-in apps, any measurement on a real PC.
+  that is new to modhaven.c needs a line in ring3/pyhost.c.**
+- Built-in apps (branch ring3-builtin): 23 of them, the same source a second
+  time as one ring 3 program, ring3/builtin.c, calls in ring3/syswire.h,
+  answered by sys_gate() in shell/sysgate.inc; the list, with the files and
+  rights of each, is shell/ring3apps.c. ALL OFF by default (`app ring3 snake
+  on`). **A kernel function that is new to one of these apps needs a line in
+  ring3/builtin.c**; the link names it. docs/RING3.md says which apps stay in
+  the kernel, and why.
+- NOT done: File Manager, Discord, Retro PC, Camera; any measurement on a real
+  PC.
 - Tests: harness/ring3apps_0922.py (--only=speed compares with ring 0),
   test_vmm, test_apploader, test_gl through ring 3, test_glgate (nonsense in
   the list of 3D calls; give it more rounds with -fsanitize=address after a

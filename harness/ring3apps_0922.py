@@ -206,7 +206,7 @@ def main():
         subprocess.check_call(["mcopy", "-i", img + "@@1M", opt("film"), "::FILM.MP4"])
 
     print("apps in ring 3 on the %s-bit kernel" % BITS)
-    if "music" in opt("part", "music"):      # two songs: forty seconds of a tone each
+    if {"music", "search"} & set(opt("part", "music").split(",")):      # two songs: forty seconds of a tone each
         import math
         import struct
         import wave

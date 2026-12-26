@@ -438,12 +438,16 @@ static const char *reg_alias(const char *id)
     return m && m->app ? m->app : id;
 }
 
-/* The Settings page an app became ("updates", "themes"), or 0: for `open`. */
-const char *desktop_moved_page(const char *id)
+/* v0.9.21.2: Settings or System on one of its pages, in its own window, for
+   the Terminal's commands. They ran it right there: the Terminal's window
+   became Settings, and kept its picture when that closed. 0: there are no
+   windows (the Classic look, Shell Mode), so the caller runs it itself. */
+int desktop_open_page(const char *app, const char *page)
 {
-    if (boot_is_classic()) return 0;
-    const reg_moved_t *m = reg_moved(id);
-    return m && !m->app ? m->sect : 0;
+    extern void settings_next(const char *), system_next(const char *);
+    if (!vga_wm_on() || boot_is_classic()) return 0;
+    if (!strcmp(app, "system")) system_next(page); else settings_next(page);
+    return desktop_open_app(app);
 }
 
 /* v0.9.19: shell/applib.c calls this after installing or removing an app
@@ -678,7 +682,7 @@ int desktop_switch_to(int slot);
 static char lcase(char c){ return (c>='A'&&c<='Z')?(char)(c+32):c; }
 int desktop_open_by_name(const char *w){
     if(!w||!w[0]) return -1;
-    w=reg_alias(w);
+    if(!boot_is_classic() && reg_moved(w)) return desktop_open_app(w) ? 0 : -1;     /* v0.9.21.2: on its page, in its own window */
     for(int i=0;i<NREG;i++) if(!strcmp(appreg[i].id,w)){ desktop_run_app(appreg[i].fn,appreg[i].name,appreg[i].fits); return i; }
     int n=(int)strlen(w);
     for(int i=0;i<NREG;i++){

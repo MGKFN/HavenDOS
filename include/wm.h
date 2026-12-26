@@ -177,6 +177,7 @@ void px_canvas_end(void);
 int  px_canvas_active(void);   /* v0.9.11 */
 /* v0.9.10: the current task's window drawn by the app, in pixels */
 uint32_t *vga_wm_canvas(int *w, int *h);
+void vga_wm_text(void);
 void vga_wm_present(int x, int y, int w, int h);
 /* v0.9.10: Settings -> Display -> Best performance; a picture wallpaper */
 void vga_wm_set_lite(int on);

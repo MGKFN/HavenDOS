@@ -53,6 +53,7 @@ extern int   vfs_exists(const char *name);
 extern int   vfs_is_dir(const char *name);
 extern int   vfs_delete(const char *name);
 extern int   vfs_mkdir(const char *name);
+extern int   vfs_file_size(const char *name);
 extern void  vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t));
 extern uint32_t *vga_wm_canvas(int *w, int *h);
 extern void  vga_wm_title(int slot, const char *title);

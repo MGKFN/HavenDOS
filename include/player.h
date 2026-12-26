@@ -1,5 +1,6 @@
 #pragma once
 #include "types.h"
+#include "string.h"
 /* shell/player.c -- what plays music: a queue of files (MP3, WAV), the
    one that is playing, and its position. v0.9.17.
 
@@ -58,7 +59,16 @@ void player_radio_end(void);                       /* the connection closed */
 uint32_t player_radio_buffered_ms(void);
 
 /* the file types it plays, by name */
-int  player_can_play(const char *name);
+static inline int player_can_play(const char *name)
+{
+    const char *dot = 0;
+    for (const char *p = name; *p; p++) if (*p == '.') dot = p;
+    if (!dot) return 0;
+    char e[5]; int k = 0;
+    for (const char *p = dot + 1; *p && k < 4; p++) e[k++] = (char)(*p >= 'a' && *p <= 'z' ? *p - 32 : *p);
+    e[k] = 0;
+    return !strcmp(e, "MP3") || !strcmp(e, "WAV");
+}
 
 /* for tests: open a file already in memory (the buffer is taken) */
 int  player_open_mem(uint8_t *data, uint32_t len, const char *name);

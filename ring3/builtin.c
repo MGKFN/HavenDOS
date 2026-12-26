@@ -24,12 +24,15 @@
 #include "../include/usbvol.h"
 #include "../include/klog.h"
 #include "../include/vga.h"
+#include "../include/sound.h"
+#include "../include/player.h"
+#include "../include/radio.h"
 #include "syswire.h"
 #include "pywire.h"
 #include "host.inc"
 
 extern int app_2048_px(void), app_tetris_px(void), app_snake_px(void), app_memory_px(void), app_tictactoe_px(void), app_breakout_px(void), app_pong_px(void), app_mines_px(void);
-extern void app_images(void), app_events(void), app_textedit_px(void), app_hcode(void);
+extern void app_images(void), app_music(void), app_events(void), app_textedit_px(void), app_hcode(void);
 extern int python_px(void);
 extern int app_clock_px(int tab), app_notes_px(void), app_calendar_px(void), guide_px(void), man_app_px(void), legal_px(void);
 static int call(int what, int a, void *p) { return (int)sys(SYW_CALL, (uintptr_t)what, (uintptr_t)a, P(p), 0); }
@@ -40,6 +43,7 @@ static int r_stopwatch(void) { return app_clock_px(1); }
 static int window(void)      { int r = pxui_begin(); if (r) pxui_end(); return r; }
 static int r_images(void)    { if (!window()) return 0; app_images(); return 1; }
 static int r_events(void)    { if (!window()) return 0; app_events(); return 1; }
+static int r_music(void)     { if (!window()) return 0; app_music(); return 1; }
 static int r_edit(void)      { if (!window()) return 0; app_textedit_px(); return 1; }
 static int r_code(void)      { if (!window()) return 0; app_hcode(); return 1; }
 static const struct { const char *id; int (*run)(void); } APPS[] = {
@@ -47,7 +51,7 @@ static const struct { const char *id; int (*run)(void); } APPS[] = {
     { "tictactoe", app_tictactoe_px }, { "breakout", app_breakout_px }, { "pong", app_pong_px }, { "mines", app_mines_px },
     { "calc", r_calc }, { "todo", r_todo }, { "notes", app_notes_px }, { "calendar", app_calendar_px }, { "clock", r_clock }, { "stopwatch", r_stopwatch },
     { "guide", guide_px }, { "manual", man_app_px }, { "legal", legal_px },
-    { "images", r_images }, { "events", r_events }, { "edit", r_edit }, { "code", r_code }, { "python", python_px },
+    { "images", r_images }, { "events", r_events }, { "music", r_music }, { "edit", r_edit }, { "code", r_code }, { "python", python_px },
 };
 
 /* ── drawing: shapes here, letters and icons in the kernel, which has them ── */
@@ -169,10 +173,14 @@ static int input(pxui_in_t *in, intptr_t ms)
     return r;
 }
 static void went(const pxui_in_t *in) { g_p[0].last_mx = in->mx; g_p[0].last_my = in->my; }
-/* only the pointer moved, and nothing here looks different for it */
+/* only the pointer moved, and nothing here looks different for it. Nothing at
+   all: the desktop woke the app, to open a file. */
 static int idle(const pxui_in_t *in)
 {
-    return in->key < 0 && !in->pressed && !in->released && !in->wheel && !in->right && !in->down && !in->bg && !hover_news(0, in);
+    static int mx, my;
+    int moved = in->mx != mx || in->my != my;
+    mx = in->mx; my = in->my;
+    return moved && in->key < 0 && !in->pressed && !in->released && !in->wheel && !in->right && !in->down && !in->bg && !hover_news(0, in);
 }
 void pxui_poll(pxui_in_t *in) { input(in, -1); }
 static int g_more;                                         /* a frame right after each click or key, as wait_core() does */
@@ -316,6 +324,66 @@ int  klog_level(int i)           { return line(i)->level; }
 const char *klog_text(int i)     { return line(i)->text; }
 int  current_user_admin(void)    { return call(SYC_ADMIN, 0, 0) == 1; }
 const char *audit_text(void)     { static char b[4096]; if ((int)sys(SYW_SIGNINS, P(b), sizeof b, 0, 0) < 0) b[0] = 0; return b; }
+
+/* ── Music: the kernel plays, so it goes on when the window is closed ── */
+
+static syw_player_t g_pl;
+static const syw_player_t *pl(void) { sys(SYW_PLAYER, P(&g_pl), 0, 0, 0); return &g_pl; }
+int  player_state(void)         { return pl()->state; }
+int  player_index(void)         { return pl()->index; }
+int  player_queue_count(void)   { return pl()->count; }
+const char *player_queue_path(int i) { return i == pl()->index ? g_pl.path : ""; }      /* only the one that plays is asked for */
+int  player_shuffle(void)       { return pl()->shuffle; }
+int  player_repeat(void)        { return pl()->repeat; }
+int  player_is_radio(void)      { return pl()->radio; }
+uint32_t player_changes(void)   { return pl()->changes; }
+uint32_t player_pos_ms(void)    { return pl()->pos; }
+uint32_t player_len_ms(void)    { return pl()->len; }
+const char *player_title(void)  { return pl()->title; }
+const char *player_artist(void) { return pl()->artist; }
+const char *player_album(void)  { return pl()->album; }
+const char *player_format(void) { return pl()->format; }
+const char *player_error(void)  { return pl()->error; }
+const char *player_radio_station(void) { return pl()->station; }
+void player_queue_clear(void)   { call(SYC_CLEAR, 0, 0); }
+int  player_queue_add(const char *p)  { return (int)sys(SYW_SONG, P(p), 0, 0, 0); }
+int  player_play_file(const char *p)  { return (int)sys(SYW_SONG, P(p), 1, 0, 0); }
+int  player_play_index(int i)   { return call(SYC_PLAY, i, 0); }
+void player_toggle(void)        { call(SYC_TOGGLE, 0, 0); }
+void player_stop(void)          { call(SYC_STOP, 0, 0); }
+void player_next(void)          { call(SYC_NEXT, 0, 0); }
+void player_prev(void)          { call(SYC_PREV, 0, 0); }
+void player_seek_ms(uint32_t t) { call(SYC_SEEK, (int)t, 0); }
+void player_set_shuffle(int on) { call(SYC_SHUFFLE, on, 0); }
+void player_set_repeat(int k)   { call(SYC_REPEAT, k, 0); }
+void snd_set_volume(int v)      { call(SYC_VOLUME, v, 0); }
+void snd_set_muted(int on)      { call(SYC_MUTE, on, 0); }
+void cfg_save(void)             { call(SYC_KEEP_VOLUME, 0, 0); }                         /* the volume is all it changed */
+int  cdv_present(void)          { return pl()->cd; }
+int  radio_count(void)          { return call(SYC_RADIO_COUNT, 0, 0); }
+const char *radio_error(void)   { return pl()->radio_error; }
+int  radio_search(int kind, const char *what)
+{
+    char w[48] = "";
+    strncat(w, what, sizeof w - 1);
+    return call(SYC_RADIO_FIND, kind, w);
+}
+int  radio_play(int i)          { return call(SYC_RADIO_PLAY, i, 0); }
+const radio_station_t *radio_get(int i)
+{
+    static radio_station_t r;
+    syw_station_t s;
+    memset(&r, 0, sizeof r);
+    if (call(SYC_RADIO_GET, i, &s) == 1) { memcpy(r.name, s.name, sizeof r.name); memcpy(r.info, s.info, sizeof r.info); r.kbps = s.kbps; }
+    return &r;
+}
+int  music_take_open(char *path)
+{
+    syw_open_t o;
+    if (sys(SYW_OPEN, P(&o), 0, 0, 0) != 1) return 0;
+    strcpy(path, o.path);
+    return 1;
+}
 
 /* ── Haven Code and Python ───────────────────────────────────────── */
 

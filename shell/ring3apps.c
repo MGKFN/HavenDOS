@@ -21,6 +21,7 @@
 
 int ring3apps_on(int i);
 extern int images_take_open(char *path);
+extern int music_take_open(char *path);
 extern int hcode_take_open(char *path, int *hex);
 extern int vfs_exists(const char *name);
 extern int vfs_read(const char *name, char *buf, uint32_t bufsz);
@@ -38,6 +39,7 @@ static const ring3app_t BI[] = {
     { "calendar", "Calendar", "", 0 }, { "clock", "Clock", "", MAY_ALARMS }, { "stopwatch", "Stopwatch", "", MAY_ALARMS },
     { "guide", "User Guide", "", 0 }, { "manual", "Manual", "", 0 }, { "legal", "Terms and Privacy", "", 0 },
     { "images", "Images", "*.png *.bmp *.jpg *.jpeg *.gif", MAY_FOLDERS | MAY_WALL }, { "events", "Event Log", "/EVENTS.TXT //USB/EVENTS.TXT", MAY_LOG },
+    { "music", "Music", "*.mp3 *.wav", MAY_FOLDERS | MAY_MUSIC },
     { "edit", "Text Editor", "*", MAY_FOLDERS }, { "code", "Haven Code", "*", MAY_FOLDERS | MAY_NET }, { "python", "Python", "*", MAY_FOLDERS | MAY_NET },
 };
 #define NBI ((int)(sizeof BI / sizeof BI[0]))
@@ -57,6 +59,7 @@ int ring3apps_open(const ring3app_t *a, char *path, int32_t *hex)
 {
     int h = 0, r = 0;
     if (!strcmp(a->id, "images")) r = images_take_open(path);
+    else if (!strcmp(a->id, "music")) r = music_take_open(path);
     else if ((!strcmp(a->id, "edit") || !strcmp(a->id, "code")) && task_is_front()) r = hcode_take_open(path, &h);
     *hex = h;
     return r;

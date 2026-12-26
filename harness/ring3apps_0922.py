@@ -85,7 +85,7 @@ GAMES = {"2048": ["left", "up", "left", "up", "right", "down"], "tetris": ["left
 MORE = {"calc": ["1", "2", "shift+8", "3", "ret", "wait1"], "todo": ["t", "e", "a", "ret", "wait1", "ret", "wait1"], "notes": ["n", "o", "t", "e", "ret", "wait1"],
         "calendar": ["right", "right", "down", "wait1"], "clock": ["tab", "wait2"], "stopwatch": ["spc", "wait2", "l", "wait1"],
         "guide": ["down", "down", "pgdn", "wait1"], "manual": ["l", "s", "wait1", "down"], "legal": ["down", "pgdn", "wait1"],
-        "images": ["wait1", "e", "wait1"], "events": ["w", "i", "f", "i", "wait1", "up"], "edit": ["h", "i", "ret", "o", "k", "wait1"],
+        "images": ["wait1", "e", "wait1"], "events": ["w", "i", "f", "i", "wait1", "up"], "music": ["wait1", "tab", "wait1", "tab"], "edit": ["h", "i", "ret", "o", "k", "wait1"],
         "code": ["ctrl+shift+p", "wait1", "esc", "ctrl+n", "wait1"], "python": ["1", "2", "shift+8", "3", "ret", "wait1"]}
 CLOSE = {"edit": ["right", "ret"]}       # Save, Don't save, Cancel
 ALL = dict(GAMES, **MORE)
@@ -206,9 +206,19 @@ def main():
         subprocess.check_call(["mcopy", "-i", img + "@@1M", opt("film"), "::FILM.MP4"])
 
     print("apps in ring 3 on the %s-bit kernel" % BITS)
+    if "music" in opt("part", "music"):      # two songs: forty seconds of a tone each
+        import math
+        import struct
+        import wave
+        for name, hz in (("SONG ONE.WAV", 440), ("SONG TWO.WAV", 660)):
+            f = "/tmp/hd_r3apps_%s.wav" % TAG
+            with wave.open(f, "wb") as w:
+                w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+                w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * hz * i / 22050))) for i in range(22050 * 40)))
+            subprocess.check_call(["mcopy", "-i", img + "@@1M", f, "::" + name])
     with Q.Qemu(iso=ISO, mem=1024, usbstick=img, sock="/tmp/hd_r3apps_%s.sock" % TAG,
                 binary="qemu-system-x86_64" if BITS == "64" else "qemu-system-i386",
-                extra=["-smp", opt("smp", "1"), "-nic", "user,model=e1000"]) as q:
+                extra=["-smp", opt("smp", "1"), "-nic", "user,model=e1000", "-audiodev", "none,id=snd", "-device", "intel-hda", "-device", "hda-output,audiodev=snd"]) as q:
         for _ in range(60):
             time.sleep(1)
             if count(q, "ring 3: ready"):
@@ -365,7 +375,7 @@ def main():
                             ("calc", "has the colours written over the kernel"), ("todo", "keeps the kernel's memory"), ("notes", "has the letters' widths written over the kernel"),
                             ("clock", "has the next alarm written over the kernel"), ("stopwatch", "sets an alarm from the kernel's memory"),
                             ("edit", "has a folder listed over the kernel"), ("code", "has the file to open written over the kernel"), ("events", "has the log written over the kernel"),
-                            ("images", "makes the kernel's memory the wallpaper"), ("manual", "has the letters written over the kernel"), ("guide", "has a path written over the kernel")):
+                            ("images", "makes the kernel's memory the wallpaper"), ("music", "has what plays written over the kernel"), ("manual", "has the letters written over the kernel"), ("guide", "has a path written over the kernel")):
                 n = count(q, "app %s: stopped by the CPU" % g); cmd(q, "open " + g, 1.0)
                 check("a built-in app that %s is stopped" % what, wait(q, "app %s: stopped by the CPU" % g, n), tail(q)); shot(q, "gate-" + g)
                 q.key("ret"); time.sleep(1.5)
@@ -407,17 +417,20 @@ def main():
             def shut(app, *more):
                 n = count(q, "app %s: ended" % app); snap(q, "up"); click(q, 1266, 14); time.sleep(1.5); keys(*more)
                 check("%s closes" % app, RING == "0" or wait(q, "app %s: ended" % app, n), tail(q))
-            for g in ("images", "events", "edit", "code", "python"):
+            for g in ("images", "events", "music", "edit", "code", "python", "calc", "todo", "clock", "stopwatch"):
                 cmd(q, "app ring3 %s %s" % (g, "off" if RING == "0" else "on"), 0.8)
             cmd(q, "write /HOME/guest/T.PY print(6*7, sum(range(10)))", 1.0)
             cmd(q, "write /HOME/guest/LOOP.PY while 1: pass", 1.0); cmd(q, "screenshot", 3.0)
-            part = opt("part", "images,events,edit,code,python").split(",")
+            part = opt("part", "images,events,music,edit,code,search,keep,python").split(",")
             if "images" in part:
                 cmd(q, "open images", 5.0); shot(q, "work-images"); keys("w", wait=3); shot(q, "work-wall"); keys("e"); snap(q, "up"); snap(q, "up"); time.sleep(1); shot(q, "work-edit")
                 click(q, 50, 58); time.sleep(3); shot(q, "work-turn"); keys("ctrl+s", wait=5); shot(q, "work-copy"); shut("images"); cmd(q, "ls /usb/Pictures", 1.5); shot(q, "work-copies")
             if "events" in part:
                 cmd(q, "open events", 3.0); q.type("ring"); time.sleep(2); keys("up"); shot(q, "work-events"); snap(q, "up"); snap(q, "up"); time.sleep(1); click(q, 1229, 151); time.sleep(3); shot(q, "work-saved"); shut("events")
                 cmd(q, "tail /EVENTS.TXT", 2.0); shot(q, "work-tail")
+            if "music" in part:
+                cmd(q, "open music", 5.0); shot(q, "work-music"); keys("down"); keys("ret", wait=3); shot(q, "work-plays"); keys("right", "minus", "s", "r", wait=1); shot(q, "work-player")
+                shut("music"); cmd(q, "open music", 4.0); shot(q, "work-again"); keys("spc", wait=1); shot(q, "work-paused"); keys("tab", wait=1); shot(q, "work-radio"); shut("music")
             if "edit" in part:
                 cmd(q, "open edit", 3.0); q.type("hello from ring three"); time.sleep(1); keys("ctrl+s", wait=1.5); q.type("three"); keys("ret", wait=2); shot(q, "work-named"); shut("edit")
                 cmd(q, "cat /HOME/guest/three.TXT", 1.5); shot(q, "work-cat")
@@ -425,6 +438,28 @@ def main():
                 cmd(q, "open code", 3.0); keys("ctrl+p", wait=1.5); q.type("t.py"); keys("ret", wait=2); keys("f5", wait=3); shot(q, "work-py")
                 keys("ctrl+p", wait=1.5); q.type("loop"); keys("ret", wait=2); keys("f5", wait=8); shot(q, "work-loop"); keys("ctrl+c", wait=2); shot(q, "work-stop")
                 keys("ctrl+p", wait=1.5); q.type("hello.b"); keys("ret", wait=2); keys("f5", wait=4); shot(q, "work-h"); keys("esc"); shot(q, "work-h2"); shut("code")
+            if "keep" in part:                  # what an app still knows the next time, and what goes on without it
+                cmd(q, "open stopwatch", 3.0); keys("spc", wait=3); shut("stopwatch"); cmd(q, "open stopwatch", 4.0); shot(q, "work-keep-watch"); shut("stopwatch")
+                cmd(q, "open convert", 3.0); shot(q, "work-keep-convert"); shut("calc")
+                cmd(q, "open calc", 3.0); keys("6", "shift+8", "7", "ret", wait=1); shut("calc"); cmd(q, "open calc", 3.0); shot(q, "work-keep-calc"); shut("calc")
+                cmd(q, "open todo", 3.0); q.type("milk"); keys("ret", wait=1.5); shot(q, "work-keep-todo1"); keys("ret", wait=1.5); shot(q, "work-keep-todo2"); shut("todo"); cmd(q, "open todo", 3.0); shot(q, "work-keep-todo3"); shut("todo")
+                cmd(q, "open edit", 3.0); q.type("twice "); keys("ctrl+a", "ctrl+c", "end", "ctrl+v", wait=1); shot(q, "work-keep-paste"); shut("edit", "right", "ret")
+                cmd(q, "open clock", 3.0)
+                for k in range(3):
+                    keys("tab", wait=1); shot(q, "work-keep-clock%d" % k)
+                shut("clock")
+            if "alarm" in part:                 # added in the app, rung by the desktop after the app has closed
+                cmd(q, "date", 1.0); cmd(q, "open clock", 3.0); keys("tab", "n", wait=1.5); shot(q, "work-alarm-new")
+                q.type(time.strftime("%H:%M", time.gmtime(time.time() + 100))); keys("ret", wait=1.5); shot(q, "work-alarm-name"); keys("ret", wait=1.5); shot(q, "work-alarm-set"); shut("clock")
+                cmd(q, "open clock", 3.0); keys("tab", wait=1); shot(q, "work-alarm-again"); shut("clock")
+                time.sleep(max(0, 100)); shot(q, "work-alarm-rings")
+            if "search" in part:                # a file opened from Start, with the app closed and with it open
+                cmd(q, "write /HOME/guest/ALPHA.TXT first", 1.0); cmd(q, "write /HOME/guest/BETA.TXT second", 1.0)
+                for app, a, b in (("edit", "alpha.txt", "beta.txt"), ("music", "song one", "song two")):
+                    n = count(q, "app %s: .*loaded" % app)
+                    for k, f in enumerate((a, b)):
+                        keys("meta_l", wait=1.5); q.type(f); time.sleep(2.5); shot(q, "work-find-%s%d" % (app, k)); keys("ret", wait=4); shot(q, "work-found-%s%d" % (app, k))
+                    check("%s takes both files in one window" % app, RING == "0" or count(q, "app %s: .*loaded" % app) == n + 1, tail(q)); shut(app)
             if "python" in part:
                 n = count(q, "app python: may not use"); cmd(q, "open python", 4.0)
                 for s in ("import haven", "haven.write('/HOME/guest/P.TXT', 'from python')", "haven.read('/.accounts')", "haven.write('/APPS/RING3', 'x')", "[n for n in dir(haven)][:4]", "print(2**100)"):

@@ -38,18 +38,22 @@
 #define SYW_OPEN      0x23Bu         /* (syw_open_t *) -> 1: a file it is asked to open */
 #define SYW_CWD       0x23Cu         /* (name, buf[128]): make_path() */
 #define SYW_PIN       0x23Du         /* (path): desktop_pin_file() */
-#define SYW_END       0x23Eu
+#define SYW_PLAYER    0x23Eu         /* (syw_player_t *): what plays. MAY_MUSIC */
+#define SYW_SONG      0x23Fu         /* (path, now): to the queue, or a queue of one that starts. MAY_MUSIC */
+#define SYW_END       0x240u
 #define SYW_FONT_SIZE (256u * 32u * 64u / 2u)
 #define SYW_FILE_MAX  65536u         /* what it may write; with MAY_FOLDERS 64 MB */
 #define SYW_NO_WINDOW 77             /* what it ends with when it could not draw: the kernel runs its text version */
 
 enum {
-    SYC_POINTER_SHOW, SYC_WHEEL, SYC_ARG, SYC_CTRL_C, SYC_CLASSIC,                         /* any of them */
-    SYC_POLICY, SYC_TONE, SYC_SOUND, SYC_TIMER_BEGIN, SYC_TIMER_END, SYC_TIMER_ON, SYC_TIMER_LEFT,        /* MAY_ALARMS */
+    SYC_POINTER_SHOW, SYC_WHEEL, SYC_ARG, SYC_CTRL_C, SYC_SOUND, SYC_CLASSIC,                      /* any of them */
+    SYC_POLICY, SYC_TONE, SYC_TIMER_BEGIN, SYC_TIMER_END, SYC_TIMER_ON, SYC_TIMER_LEFT,        /* MAY_ALARMS */
     SYC_ALARMS, SYC_ALARM_GET, SYC_ALARM_PUT, SYC_ALARM_REMOVE, SYC_ALARM_DAYS, SYC_ALARM_NEXT, SYC_ALARM_SILENCE,
     SYC_USB, SYC_FAT16,                                                                    /* MAY_FOLDERS */
     SYC_WALL_NOW, SYC_WALL_NONE,                                                           /* MAY_WALL */
-    SYC_LOG_COUNT, SYC_LOG_DROPPED, SYC_ADMIN                                              /* MAY_LOG */
+    SYC_LOG_COUNT, SYC_LOG_DROPPED, SYC_ADMIN,                                             /* MAY_LOG */
+    SYC_PLAY, SYC_TOGGLE, SYC_STOP, SYC_NEXT, SYC_PREV, SYC_SEEK, SYC_SHUFFLE, SYC_REPEAT, SYC_CLEAR, SYC_VOLUME, SYC_MUTE, SYC_KEEP_VOLUME,
+    SYC_RADIO_COUNT, SYC_RADIO_GET, SYC_RADIO_FIND, SYC_RADIO_PLAY                         /* MAY_MUSIC */
 };
 
 /* clip: where the app draws now, as px_canvas_clip() has it */
@@ -59,5 +63,11 @@ typedef struct { uint32_t size; uint8_t dir, len; char name[]; } syw_entry_t;   
 #define SYW_ENTRY(len) ((6u + (uint32_t)(len) + 1u + 3u) & ~3u)
 typedef struct { int32_t w, h, has, lite; char path[FM_PATH]; } syw_wall_t;
 typedef struct { uint32_t ms; int32_t level; char text[96]; } syw_line_t;
+typedef struct {
+    int32_t state, index, count, shuffle, repeat, radio, sound, muted, volume, cd;
+    uint32_t changes, pos, len;
+    char title[128], artist[96], album[96], format[64], error[128], radio_error[128], station[64], path[FM_PATH];
+} syw_player_t;
+typedef struct { int32_t kbps; char name[64], info[64]; } syw_station_t;
 typedef struct { int32_t hex; char path[FM_PATH]; } syw_open_t;
 #endif

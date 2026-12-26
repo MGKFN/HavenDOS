@@ -27,7 +27,7 @@ MPY = os.path.join(ROOT, "third_party", "micropython")
 # the sources of the apps in ring3/builtin.c, and what they need
 BUILTIN = ["shell/pxgames.c", "shell/pxmore.c", "shell/gamekit.c", "shell/mines_model.c", "shell/apps2.c", "shell/calc.c", "shell/convert.c",
            "shell/reminders.c", "shell/guide.c", "shell/legal.c", "shell/man.c", "shell/cmddb.c", "shell/pxdoc.c", "shell/pxstage.c",
-           "shell/images.c", "shell/photoedit.c", "kernel/png.c", "kernel/jpeg.c", "shell/events.c", "shell/hcode.c", "shell/boot_lang.c", "shell/pxcon.c",
+           "shell/images.c", "shell/photoedit.c", "kernel/png.c", "kernel/jpeg.c", "shell/events.c", "shell/music.c", "shell/hcode.c", "shell/boot_lang.c", "shell/pxcon.c",
            "kernel/klog.c", "kernel/string.c"]
 
 

@@ -17,6 +17,7 @@
 #define MAY_FOLDERS 2u                     /* see what is in every folder, make one */
 #define MAY_NET     4u                     /* get a web page */
 #define MAY_WALL    8u                     /* the desktop's picture */
+#define MAY_MUSIC   32u                    /* what plays: the queue, the radio, the volume */
 #define MAY_LOG     16u                    /* the system's log; who signed in, for an administrator */
 
 typedef struct {

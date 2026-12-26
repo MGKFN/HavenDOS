@@ -3,6 +3,8 @@
 #include "../include/alarms.h"
 #include "../include/sound.h"
 #include "../include/task.h"
+#include "../include/player.h"
+#include "../include/radio.h"
 
 extern const char *current_username(void);
 extern void speaker_tone(uint32_t freq);
@@ -19,6 +21,8 @@ extern int  current_user_admin(void);
 extern const unsigned char *vga_font_aa(void);
 extern void make_path(char *dst, const char *name);
 extern int  desktop_pin_file(const char *path);
+extern int  cdv_present(void);
+extern void cfg_save(void);
 
 /* What no app in ring 3 may read or write, whoever is signed in: passwords,
    accounts, the settings, and which apps are in ring 3 at all. FAT knows a
@@ -131,6 +135,22 @@ static int32_t sys_wall(struct uproc *p)
     a_free(k);
     return r;
 }
+static int32_t sys_player(struct uproc *p)
+{
+    static syw_player_t s;
+    int i = player_index();
+    memset(&s, 0, sizeof s);
+    s.state = player_state(); s.index = i; s.count = player_queue_count(); s.shuffle = player_shuffle(); s.repeat = player_repeat(); s.radio = player_is_radio();
+    s.sound = snd_ready(); s.muted = snd_muted(); s.volume = snd_volume(); s.cd = cdv_present();
+    s.changes = player_changes(); s.pos = player_pos_ms(); s.len = player_len_ms();
+#define PUT(f, v) do { const char *v_ = (v); if (v_) strncpy(s.f, v_, sizeof s.f - 1); } while (0)
+    PUT(title, player_title()); PUT(artist, player_artist()); PUT(album, player_album()); PUT(format, player_format());
+    PUT(error, player_error()); PUT(radio_error, radio_error()); PUT(station, player_radio_station());
+    if (i >= 0) PUT(path, player_queue_path(i));
+#undef PUT
+    out(p, user_arg(p, 0), &s, sizeof s);
+    return 0;
+}
 static int32_t sys_log(struct uproc *p)
 {
     int from = I(p, 0), most = I(p, 2), k = 0;
@@ -147,21 +167,35 @@ static int32_t sys_log(struct uproc *p)
     return k;
 }
 
-/* what the app keeps while it is closed: one block for each */
-static struct { const ring3app_t *a; uint32_t n; uint8_t b[RING3_KEEP]; } *g_keep[8];
+/* what the app keeps while it is closed: one block for each, for as long as
+   the system runs (so not from a_alloc(), which ends with the app) */
+typedef struct keep { struct keep *next; const char *of; uint32_t n; uint8_t b[]; } keep_t;
+static keep_t *g_keep;
+/* The Stopwatch is a page of the Clock, and the Text Editor is Haven Code with
+   less around it: they go on with each other's. */
+static const char *keep_of(const ring3app_t *a)
+{
+    return !strcmp(a->id, "stopwatch") ? "clock" : !strcmp(a->id, "edit") ? "code" : a->id;
+}
 static int32_t sys_keep(struct uproc *p, inst_t *m)
 {
     uintptr_t at = user_arg(p, 0);
     uint32_t n = U(p, 1);
-    int save = I(p, 2), k = 0;
+    int save = I(p, 2);
+    const char *of = keep_of(m->sys);
+    keep_t *k = g_keep;
     if (!n || n > RING3_KEEP) return -1;
     room(p, at, n, !save);
-    while (k < 8 && g_keep[k] && g_keep[k]->a != m->sys) k++;
-    if (k == 8) return -1;
-    if (!save) { if (!g_keep[k] || g_keep[k]->n != n) return 0; out(p, at, g_keep[k]->b, n); return 1; }
-    if (!g_keep[k] && !(g_keep[k] = a_alloc(sizeof *g_keep[k]))) return -1;
-    in(p, g_keep[k]->b, at, n);
-    g_keep[k]->a = m->sys; g_keep[k]->n = n;
+    while (k && strcmp(k->of, of)) k = k->next;
+    if (k && k->n != n) return -1;                                     /* the size is the program's: it never changes */
+    if (!save) { if (k) out(p, at, k->b, n); return k != 0; }
+    if (!k) {
+        if (!(k = kmalloc(sizeof *k + n))) return -1;
+        k->of = of; k->n = n; k->next = g_keep;
+        memset(k->b, 0, n);
+        g_keep = k;
+    }
+    in(p, k->b, at, n);
     return 1;
 }
 
@@ -169,7 +203,7 @@ static int32_t sys_call(struct uproc *p, inst_t *m)
 {
     int what = I(p, 0), a = I(p, 1);
     uintptr_t at = user_arg(p, 2);
-    uint32_t need = what <= SYC_CLASSIC ? 0 : what <= SYC_ALARM_SILENCE ? MAY_ALARMS : what <= SYC_FAT16 ? MAY_FOLDERS : what <= SYC_WALL_NONE ? MAY_WALL : MAY_LOG;
+    uint32_t need = what <= SYC_CLASSIC ? 0 : what <= SYC_ALARM_SILENCE ? MAY_ALARMS : what <= SYC_FAT16 ? MAY_FOLDERS : what <= SYC_WALL_NONE ? MAY_WALL : what <= SYC_ADMIN ? MAY_LOG : MAY_MUSIC;
     alarm_t al, *ap;
     char t[40];
     if (what < 0 || (m->sys->may & need) != need) return -1;
@@ -215,6 +249,28 @@ static int32_t sys_call(struct uproc *p, inst_t *m)
     case SYC_LOG_COUNT: return klog_count();
     case SYC_LOG_DROPPED: return klog_dropped();
     case SYC_ADMIN: return current_user_admin();
+    case SYC_PLAY: return a >= 0 && a < player_queue_count() ? player_play_index(a) : -1;
+    case SYC_TOGGLE: player_toggle(); return 0;
+    case SYC_STOP: player_stop(); return 0;
+    case SYC_NEXT: player_next(); return 0;
+    case SYC_PREV: player_prev(); return 0;
+    case SYC_SEEK: player_seek_ms(a < 0 ? 0 : (uint32_t)a); return 0;
+    case SYC_SHUFFLE: player_set_shuffle(a != 0); return 0;
+    case SYC_REPEAT: player_set_repeat(a < 0 || a > 2 ? 0 : a); return 0;
+    case SYC_CLEAR: player_queue_clear(); return 0;
+    case SYC_VOLUME: snd_set_volume(a < 0 ? 0 : a > 100 ? 100 : a); return 0;
+    case SYC_MUTE: snd_set_muted(a != 0); return 0;
+    case SYC_KEEP_VOLUME: cfg_save(); return 0;
+    case SYC_RADIO_COUNT: return radio_count();
+    case SYC_RADIO_GET: {
+        const radio_station_t *r = a >= 0 && a < radio_count() ? radio_get(a) : 0;
+        syw_station_t s; memset(&s, 0, sizeof s);
+        if (!r) return 0;
+        s.kbps = r->kbps; strncpy(s.name, r->name, sizeof s.name - 1); strncpy(s.info, r->info, sizeof s.info - 1);
+        out(p, at, &s, sizeof s);
+        return 1; }
+    case SYC_RADIO_FIND: { char w[48]; if (text_at(p, at, w, sizeof w) < 0) user_bad(p, at); return radio_search(a, w); }
+    case SYC_RADIO_PLAY: return a >= 0 && a < radio_count() ? radio_play(a) : -1;
     }
     return -1;
 }
@@ -271,9 +327,9 @@ static int32_t sys_gate(struct uproc *p, inst_t *m, uint32_t nr)
     case SYW_THEME: { pxui_theme_t th = *pxui_theme(); out(p, user_arg(p, 0), &th, sizeof th); break; }
     case SYW_READ:
         T(p, 0, a, FM_PATH + 1);
-        r = sys_path(m, a, 0) ? g_read(p, FROM_SYS, a, user_arg(p, 1), U(p, 2), size_at(a)) : -1;
+        r = sys_path(m, a, 0) ? g_read(p, FROM_SYS, a, user_arg(p, 1), U(p, 2), vfs_file_size(a)) : -1;
         break;
-    case SYW_SIZE: T(p, 0, a, FM_PATH + 1); r = sys_path(m, a, 0) ? size_at(a) : -1; break;
+    case SYW_SIZE: T(p, 0, a, FM_PATH + 1); r = sys_path(m, a, 0) ? vfs_file_size(a) : -1; break;
     case SYW_WRITE: {
         uint32_t n = U(p, 2);
         T(p, 0, a, FM_PATH + 1);
@@ -301,6 +357,8 @@ static int32_t sys_gate(struct uproc *p, inst_t *m, uint32_t nr)
         if ((r = ring3apps_open(m->sys, o.path, &o.hex))) out(p, user_arg(p, 0), &o, sizeof o);
         break; }
     case SYW_CWD: { char full[128] = ""; T(p, 0, a, FM_PATH + 1); make_path(full, a); out(p, user_arg(p, 1), full, sizeof full); break; }
+    case SYW_PLAYER: r = m->sys->may & MAY_MUSIC ? sys_player(p) : -1; break;
+    case SYW_SONG: T(p, 0, a, FM_PATH + 1); r = !(m->sys->may & MAY_MUSIC) || !sys_path(m, a, 0) ? -1 : I(p, 1) ? player_play_file(a) : player_queue_add(a); break;
     case SYW_PIN: T(p, 0, a, FM_PATH + 1); r = sys_folder(m, a) ? desktop_pin_file(a) : -1; break;
     case SYW_FRONT: r = task_is_front(); break;
     case SYW_KEEP: r = sys_keep(p, m); break;

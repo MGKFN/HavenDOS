@@ -55,6 +55,8 @@ extern void keyboard_inject(int c);
 extern void keyboard_usb_mods(uint8_t mods);   /* v0.9.6: Alt, for Alt+Tab */
 extern int  kbd_caps(void);                    /* v0.9.21.1: Caps Lock, one for all keyboards */
 extern void kbd_caps_press(void);
+extern int  kbd_num(void);                     /* v0.9.21.2: Num Lock of USB and Bluetooth keyboards */
+extern void kbd_num_press(void);
 extern void mouse_feed(uint8_t data);
 extern void mouse_wheel_add(int notches);
 /* v0.8.8.1: and the pointer-present count, which is drivers/mouse.c's
@@ -117,7 +119,19 @@ static int usage_to_key(uint8_t u, uint8_t mods)
         if (ctrl && c >= 'A' && c <= 'Z') return c & 0x1F;
         return (int)(unsigned char)c;
     }
+    /* v0.9.21.2: the number pad. 1..9, 0 and the point are digits with Num
+       Lock on, else the key written under them; Shift gives the other. */
+    if (u >= 0x59 && u <= 0x63) {
+        static const uint16_t nav[11] = { 0x14F, 0x150, 0x151, 0x14B, 0, 0x14D, 0x147, 0x148, 0x149, 0x152, 0x153 };
+        return (kbd_num() != 0) != ((mods & 0x22) != 0) ? "1234567890."[u - 0x59] : nav[u - 0x59];
+    }
     switch (u) {
+    case 0x54: return '/';
+    case 0x55: return '*';
+    case 0x56: return '-';
+    case 0x57: return '+';
+    case 0x58: return '\n';
+    case 0x67: return '=';     /* on some */
     /* v0.9.7: F1-F4, the codes drivers/keyboard.c has always pushed for
        them. A USB keyboard produced none, so F4 -- Retro PC's way out --
        and every other F-key use worked on the laptop's keyboard only. */
@@ -219,11 +233,12 @@ static void keyboard_report(hid_t *h, const uint8_t *r)
         if (was) continue;
         { extern void mouse_note_typing(void); mouse_note_typing(); }   /* v0.9.7.10: hide the arrow */
         /* v0.9.6.5: F11, and Alt+Enter, switch a window to full screen */
-        if (u == 0x44 || (u == 0x28 && (r[0] & 0x44))) {
+        if (u == 0x44 || ((u == 0x28 || u == 0x58) && (r[0] & 0x44))) {
             keyboard_inject(KEY_FULLSCREEN);
             continue;
         }
         if (u == 0x39) { kbd_caps_press(); continue; }     /* v0.9.21.1: Caps Lock */
+        if (u == 0x53) { kbd_num_press(); continue; }      /* v0.9.21.2: Num Lock */
         if (r[0] & MOD_GUI) {                  /* Windows + a key */
             gui_used = 1;
             if (u == 0x0F) keyboard_inject(KEY_LOCK);   /* L */
@@ -547,13 +562,13 @@ void usb_hid_poll(void)
     }
     xhci_gate_report(found && !asked);
 
-    /* v0.9.21.1: the Caps Lock light. A USB keyboard does not switch its own:
+    /* v0.9.21.1: the Caps Lock light, and Num Lock's (bit 0). A USB keyboard does not switch its own:
        it is told, with one byte (bit 1 is Caps Lock here; PS/2 has it in
        bit 2). Sent when it changes, once: a receiver that refuses it, or
        doesn't answer, is not asked again until the next change. */
     for (i = 0; i < g_nhid; i++) {
         static uint8_t led;
-        uint8_t want = kbd_caps() ? 0x02 : 0x00;
+        uint8_t want = (uint8_t)((kbd_caps() ? 0x02 : 0x00) | (kbd_num() ? 0x01 : 0x00));
         hid_t *h = &g_hid[i];
         if (h->proto != HID_PROTO_KEYBOARD || h->leds == want) continue;
         h->leds = want; led = want;

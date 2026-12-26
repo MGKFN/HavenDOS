@@ -68,6 +68,9 @@ void kbd_raw_put(int code, int down){ (void)code; (void)down; }   /* v0.9.20 */
 static int g_caps;                                               /* v0.9.21.1 */
 int  kbd_caps(void){ return g_caps; }
 void kbd_caps_press(void){ g_caps = !g_caps; }
+static int g_num;                                                /* v0.9.21.2 */
+int  kbd_num(void){ return g_num; }
+void kbd_num_press(void){ g_num = !g_num; }
 static int g_led_if = -1, g_led_val = -1, g_led_len, g_nled;
 
 /* ════════════════════════════════════════════════════════════════════
@@ -478,6 +481,29 @@ int main(void)
         g_caps = 1; usb_hid_init(); g_nled = 0; usb_hid_poll();
         ck("a keyboard plugged in with Caps Lock on gets its light", g_nled == 2 && g_led_val == 2, g_nled);
         g_caps = 0;
+    }
+
+    head("v0.9.21.2: the number pad on USB, and Num Lock");
+    {
+        static const char want[] = "/*-+\n1234567890.";
+        static const int nav[11] = { 0x14F, 0x150, 0x151, 0x14B, -1, 0x14D, 0x147, 0x148, 0x149, 0x152, 0x153 };
+        int bad = 0, off = 0, up = 0;
+        sim_reset(); plug(0, KEYBOARD, sizeof KEYBOARD, 0x04D9, 0x1503);
+        usb_enumerate(); g_num = 1; usb_hid_init();
+        g_nled = 0; usb_hid_poll();
+        ck("Num Lock starts on: its light, bit 0", g_nled == 1 && g_led_val == 1, g_nled);
+        #define PAD(m, u, k) do { uint8_t p_[8] = { (m), 0, (uint8_t)(u), 0, 0, 0, 0, 0 }; g_nkeys = 0; \
+            report(0, 0x81, p_, 8); usb_hid_poll(); report(0, 0x81, REP_NONE, 8); usb_hid_poll(); (k) = g_nkeys == 1 ? g_keys[0] : -1; } while(0)
+        for(int i = 0; i < 16; i++){ int k; PAD(0, 0x54 + i, k); if(k != want[i]) bad++; }
+        ck("every key types what is on it", bad == 0, bad);
+        for(int i = 0; i < 11; i++){ int k; PAD(2, 0x59 + i, k); if(k != nav[i]) up++; }
+        ck("with Shift: End, arrows, Home, Ins, Del; 5 is nothing", up == 0, up);
+        { int k; PAD(0, 0x53, k); ck("Num Lock types nothing, goes off, and its light too", k == -1 && g_num == 0 && g_led_val == 0, k); }
+        for(int i = 0; i < 11; i++){ int k; PAD(0, 0x59 + i, k); if(k != nav[i]) off++; }
+        ck("off: the pad moves", off == 0, off);
+        { int k; PAD(2, 0x5D, k); ck("  ... and Shift+5 is 5", k == '5', k);
+          PAD(4, 0x58, k); ck("Alt+Enter on the pad is full screen too", k == KEY_FULLSCREEN, k); }
+        g_num = 0;
     }
 
     head("more boot interfaces than the table holds");

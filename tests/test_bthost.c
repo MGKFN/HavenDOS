@@ -52,7 +52,7 @@ int vfs_write(const char *name, const char *d, uint32_t n)
 static uint8_t kbd_last[8]; static int kbd_reports, kbd_resets;
 static uint8_t mouse_last[4]; static int mouse_reports, mouse_attached;
 void hid_feed_keyboard(int slot, const uint8_t r[8]) { (void)slot; memcpy(kbd_last, r, 8); kbd_reports++; }
-static int g_caps; int kbd_caps(void) { return g_caps; }          /* v0.9.21.1 */
+static int g_caps, g_num; int kbd_num(void) { return g_num; } int kbd_caps(void) { return g_caps; }          /* v0.9.21.1 */
 void hid_feed_keyboard_reset(int slot) { (void)slot; kbd_resets++; }
 void hid_feed_mouse(const uint8_t *r, int len) { memset(mouse_last, 0, 4); memcpy(mouse_last, r, len > 4 ? 4 : len); mouse_reports++; }
 void hid_feed_mouse_attach(void) { mouse_attached = 1; }
@@ -842,7 +842,9 @@ int main(void)
     { uint16_t cid = 0; int n = 0; const uint8_t *d, *last = 0;
       g_caps = 1; bthost_tick(); while ((d = l2_next(&cid, &n, 0))) if (cid == 0x0071) { last = d; break; }
       CHECK(last && n == 3 && last[0] == 0xA2 && last[1] == 1 && last[2] == 2, "Caps Lock: its light on, over the interrupt channel");
-      g_caps = 0; bthost_tick(); }
+      g_caps = 0; g_num = 1; bthost_tick(); last = 0; while ((d = l2_next(&cid, &n, 0))) if (cid == 0x0071) { last = d; break; }
+      CHECK(last && n == 3 && last[2] == 1, "Num Lock's: bit 0");
+      g_num = 0; bthost_tick(); }
     handle_ev(0x05, K, 0, 0x13);
     CHECK(kbd_resets >= 1, "keyboard gone: every key let go");
 

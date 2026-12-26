@@ -14,9 +14,16 @@
 
 /* what an app may do besides drawing and its files */
 #define MAY_ALARMS  1u                     /* alarms, the timer, a tone; go on behind the front */
+#define MAY_FOLDERS 2u                     /* see what is in every folder, make one */
+#define MAY_NET     4u                     /* get a web page */
+#define MAY_WALL    8u                     /* the desktop's picture */
+#define MAY_LOG     16u                    /* the system's log; who signed in, for an administrator */
 
 typedef struct {
     const char *id, *name;
-    const char *files;                     /* a space between them; "/X" in the top folder, else in the person's own */
+    /* a space between them: "X" in the person's own folder, "/X" in the top
+       one, "*.png" that kind anywhere, "*" all. Never the system's own, like
+       the passwords (sys_secret() in shell/sysgate.inc). */
+    const char *files;
     uint32_t    may;
 } ring3app_t;

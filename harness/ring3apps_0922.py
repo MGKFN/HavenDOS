@@ -15,6 +15,8 @@ answers from the kernel's log, read out of the guest's memory.
          closes with its X
   apps   the real ones: each opens in ring 3, runs, takes some keys
   games  the built-in games, each in ring 0 and in ring 3 (--apps= for a few)
+  work   Images, Event Log, Text Editor, Haven Code and Python with files,
+         programs and a wallpaper (--ring=0 to compare, --part=code for one of them)
   gate   needs a kernel made with R3TEST=1 (tests/ring3builtin.inc): what a
          built-in app in ring 3 may not do
 
@@ -69,7 +71,7 @@ ONLY = opt("only", "test,bad,ring0,apps").split(",")  # and py, speed
 APPS = [a for a in opt("apps", "chess").split(",") if a]
 TAG = opt("tag", BITS)
 RING = opt("ring", "3")                # --ring=0: the apps in ring 0, to compare
-ELF = os.path.join(ROOT, "havendos.elf" if BITS == "32" else "build64/havendos64.elf")
+ELF = opt("elf", os.path.join(ROOT, "havendos.elf" if BITS == "32" else "build64/havendos64.elf"))       # the kernel in the ISO
 AT, SIZE = max(((int(a, 16), int(n, 16)) for a, n in re.findall(
     r"^([0-9a-f]+) ([0-9a-f]+) . g_lines$", subprocess.check_output(["nm", "-S", ELF], text=True), re.M)), key=lambda x: x[1])
 KEYS = {"chess": ["up", "ret", "up", "up", "ret", "wait3"], "doom": ["esc", "ret", "ret", "ret", "ret", "wait4", "up", "ctrl"],
@@ -82,7 +84,10 @@ GAMES = {"2048": ["left", "up", "left", "up", "right", "down"], "tetris": ["left
 # the other built-in apps: --only=games --apps=more
 MORE = {"calc": ["1", "2", "shift+8", "3", "ret", "wait1"], "todo": ["t", "e", "a", "ret", "wait1", "ret", "wait1"], "notes": ["n", "o", "t", "e", "ret", "wait1"],
         "calendar": ["right", "right", "down", "wait1"], "clock": ["tab", "wait2"], "stopwatch": ["spc", "wait2", "l", "wait1"],
-        "guide": ["down", "down", "pgdn", "wait1"], "manual": ["l", "s", "wait1", "down"], "legal": ["down", "pgdn", "wait1"]}
+        "guide": ["down", "down", "pgdn", "wait1"], "manual": ["l", "s", "wait1", "down"], "legal": ["down", "pgdn", "wait1"],
+        "images": ["wait1", "e", "wait1"], "events": ["w", "i", "f", "i", "wait1", "up"], "edit": ["h", "i", "ret", "o", "k", "wait1"],
+        "code": ["ctrl+shift+p", "wait1", "esc", "ctrl+n", "wait1"], "python": ["1", "2", "shift+8", "3", "ret", "wait1"]}
+CLOSE = {"edit": ["right", "ret"]}       # Save, Don't save, Cancel
 ALL = dict(GAMES, **MORE)
 fails = 0
 
@@ -353,10 +358,14 @@ def main():
             n = count(q, "app 2048: gate"); cmd(q, "open 2048", 1.0)
             s = wait(q, "app 2048: gate", n)
             check("only its own files, and every answer right", s.endswith("good"), s or tail(q)); q.key("esc"); time.sleep(2)
+            n = count(q, "app python: gate"); cmd(q, "open python", 1.0); s = wait(q, "app python: gate", n)
+            check("all files but the passwords and settings", s.endswith("good"), s or tail(q)); q.key("esc"); time.sleep(2)
             for g, what in (("snake", "reads the kernel"), ("tetris", "has its input written over the kernel"), ("memory", "has a text drawn from the kernel's memory"),
                             ("pong", "saves the kernel's memory"), ("tictactoe", "reads a file over the kernel"),
                             ("calc", "has the colours written over the kernel"), ("todo", "keeps the kernel's memory"), ("notes", "has the letters' widths written over the kernel"),
-                            ("clock", "has the next alarm written over the kernel"), ("stopwatch", "sets an alarm from the kernel's memory")):
+                            ("clock", "has the next alarm written over the kernel"), ("stopwatch", "sets an alarm from the kernel's memory"),
+                            ("edit", "has a folder listed over the kernel"), ("code", "has the file to open written over the kernel"), ("events", "has the log written over the kernel"),
+                            ("images", "makes the kernel's memory the wallpaper"), ("manual", "has the letters written over the kernel"), ("guide", "has a path written over the kernel")):
                 n = count(q, "app %s: stopped by the CPU" % g); cmd(q, "open " + g, 1.0)
                 check("a built-in app that %s is stopped" % what, wait(q, "app %s: stopped by the CPU" % g, n), tail(q)); shot(q, "gate-" + g)
                 q.key("ret"); time.sleep(1.5)
@@ -382,11 +391,47 @@ def main():
                 bad = count(q, "app %s: (stopped|did not)" % g)
                 for _ in range(3):
                     click(q, 1266, 14); time.sleep(1.5)
+                    for k in CLOSE.get(g, ()):
+                        q.key(k); time.sleep(0.7)
                     if ring == "0" or count(q, "app %s: ended" % g) > e:
                         break
                 check("%s closes with its X" % g, not bad and (ring == "0" or count(q, "app %s: ended" % g) > e), tail(q)); shot(q, "game-%s-%s-5" % (g, ring))
         if "games" in ONLY:
             cmd(q, "app ring3", 1.0); shot(q, "games-list"); cmd(q, "cat /APPS/RING3", 1.0); cmd(q, "cat /HOME/guest/GAMES.TXT", 1.0); shot(q, "games-scores")
+
+        if "work" in ONLY:                  # Images, Event Log, the editors and Python: real work, in ring 3
+            def keys(*ks, wait=0.5):
+                for k in ks:
+                    q.key(*k.split("+")); time.sleep(wait)
+
+            def shut(app, *more):
+                n = count(q, "app %s: ended" % app); snap(q, "up"); click(q, 1266, 14); time.sleep(1.5); keys(*more)
+                check("%s closes" % app, RING == "0" or wait(q, "app %s: ended" % app, n), tail(q))
+            for g in ("images", "events", "edit", "code", "python"):
+                cmd(q, "app ring3 %s %s" % (g, "off" if RING == "0" else "on"), 0.8)
+            cmd(q, "write /HOME/guest/T.PY print(6*7, sum(range(10)))", 1.0)
+            cmd(q, "write /HOME/guest/LOOP.PY while 1: pass", 1.0); cmd(q, "screenshot", 3.0)
+            part = opt("part", "images,events,edit,code,python").split(",")
+            if "images" in part:
+                cmd(q, "open images", 5.0); shot(q, "work-images"); keys("w", wait=3); shot(q, "work-wall"); keys("e"); snap(q, "up"); snap(q, "up"); time.sleep(1); shot(q, "work-edit")
+                click(q, 50, 58); time.sleep(3); shot(q, "work-turn"); keys("ctrl+s", wait=5); shot(q, "work-copy"); shut("images"); cmd(q, "ls /usb/Pictures", 1.5); shot(q, "work-copies")
+            if "events" in part:
+                cmd(q, "open events", 3.0); q.type("ring"); time.sleep(2); keys("up"); shot(q, "work-events"); snap(q, "up"); snap(q, "up"); time.sleep(1); click(q, 1229, 151); time.sleep(3); shot(q, "work-saved"); shut("events")
+                cmd(q, "tail /EVENTS.TXT", 2.0); shot(q, "work-tail")
+            if "edit" in part:
+                cmd(q, "open edit", 3.0); q.type("hello from ring three"); time.sleep(1); keys("ctrl+s", wait=1.5); q.type("three"); keys("ret", wait=2); shot(q, "work-named"); shut("edit")
+                cmd(q, "cat /HOME/guest/three.TXT", 1.5); shot(q, "work-cat")
+            if "code" in part:
+                cmd(q, "open code", 3.0); keys("ctrl+p", wait=1.5); q.type("t.py"); keys("ret", wait=2); keys("f5", wait=3); shot(q, "work-py")
+                keys("ctrl+p", wait=1.5); q.type("loop"); keys("ret", wait=2); keys("f5", wait=8); shot(q, "work-loop"); keys("ctrl+c", wait=2); shot(q, "work-stop")
+                keys("ctrl+p", wait=1.5); q.type("hello.b"); keys("ret", wait=2); keys("f5", wait=4); shot(q, "work-h"); keys("esc"); shot(q, "work-h2"); shut("code")
+            if "python" in part:
+                n = count(q, "app python: may not use"); cmd(q, "open python", 4.0)
+                for s in ("import haven", "haven.write('/HOME/guest/P.TXT', 'from python')", "haven.read('/.accounts')", "haven.write('/APPS/RING3', 'x')", "[n for n in dir(haven)][:4]", "print(2**100)"):
+                    q.line(s); time.sleep(1.5)
+                shot(q, "work-prompt"); shut("python")
+                check("Python may not read the accounts", RING == "0" or count(q, "app python: may not use") > n, tail(q))
+                cmd(q, "cat /HOME/guest/P.TXT", 1.5); cmd(q, "cat /APPS/RING3", 1.5); shot(q, "work-end")
 
         if "speed" in ONLY:                 # with --only=speed --apps=tour3d, and --smp=4: 3D in ring 0 and in ring 3
             for ring in ("0", "3", "0", "3")[:int(opt("rounds", "4"))]:

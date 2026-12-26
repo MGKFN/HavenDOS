@@ -20,21 +20,34 @@
 #include "../include/task.h"
 #include "../sdk/include/haven_abi.h"
 #include "../sdk/include/haven_gl.h"
+#include "../include/http_types.h"
+#include "../include/usbvol.h"
+#include "../include/klog.h"
+#include "../include/vga.h"
 #include "syswire.h"
+#include "pywire.h"
 #include "host.inc"
 
 extern int app_2048_px(void), app_tetris_px(void), app_snake_px(void), app_memory_px(void), app_tictactoe_px(void), app_breakout_px(void), app_pong_px(void), app_mines_px(void);
+extern void app_images(void), app_events(void), app_textedit_px(void), app_hcode(void);
+extern int python_px(void);
 extern int app_clock_px(int tab), app_notes_px(void), app_calendar_px(void), guide_px(void), man_app_px(void), legal_px(void);
 static int call(int what, int a, void *p) { return (int)sys(SYW_CALL, (uintptr_t)what, (uintptr_t)a, P(p), 0); }
 static int r_calc(void)      { g_calc_conv = call(SYC_ARG, 0, 0); return app_calc_px(); }
 static int r_todo(void)      { reminders_load(); return app_todo_px(); }
 static int r_clock(void)     { return app_clock_px(0); }
 static int r_stopwatch(void) { return app_clock_px(1); }
+static int window(void)      { int r = pxui_begin(); if (r) pxui_end(); return r; }
+static int r_images(void)    { if (!window()) return 0; app_images(); return 1; }
+static int r_events(void)    { if (!window()) return 0; app_events(); return 1; }
+static int r_edit(void)      { if (!window()) return 0; app_textedit_px(); return 1; }
+static int r_code(void)      { if (!window()) return 0; app_hcode(); return 1; }
 static const struct { const char *id; int (*run)(void); } APPS[] = {
     { "2048", app_2048_px }, { "tetris", app_tetris_px }, { "snake", app_snake_px }, { "memory", app_memory_px },
     { "tictactoe", app_tictactoe_px }, { "breakout", app_breakout_px }, { "pong", app_pong_px }, { "mines", app_mines_px },
     { "calc", r_calc }, { "todo", r_todo }, { "notes", app_notes_px }, { "calendar", app_calendar_px }, { "clock", r_clock }, { "stopwatch", r_stopwatch },
     { "guide", guide_px }, { "manual", man_app_px }, { "legal", legal_px },
+    { "images", r_images }, { "events", r_events }, { "edit", r_edit }, { "code", r_code }, { "python", python_px },
 };
 
 /* ── drawing: shapes here, letters and icons in the kernel, which has them ── */
@@ -220,7 +233,131 @@ const char *current_username(void)
 }
 int vfs_read(const char *p, char *b, uint32_t cap)       { return (int)sys(SYW_READ, P(p), P(b), cap, 0); }
 int vfs_write(const char *p, const char *b, uint32_t n)  { return (int)sys(SYW_WRITE, P(p), P(b), n, 0); }
-int vfs_mkdir(const char *p) { (void)p; return 0; }          /* writing makes the folder */
+int vfs_mkdir(const char *p) { return (int)sys(SYW_MKDIR, P(p), 0, 0, 0); }        /* the person's own folder is made when a file is written there */
+int vfs_delete(const char *p) { return (int)sys(SYW_DELETE, P(p), 0, 0, 0); }
+int vfs_exists(const char *p) { return sys(SYW_STAT, P(p), 0, 0, 0) > 0; }
+int vfs_is_dir(const char *p) { return sys(SYW_STAT, P(p), 0, 0, 0) == 2; }
+void vfs_list_dir(const char *dir, void (*cb)(const char *, int, uint32_t))
+{
+    uint32_t cap = 16384;
+    for (;;) {
+        char *b = kmalloc(cap);
+        int32_t n = b ? (int32_t)sys(SYW_LIST, P(dir), P(b), cap, 0) : -1;
+        if (n > (int32_t)cap && cap < 1u << 20) { kfree(b); cap = 1u << 20; continue; }
+        for (uint32_t at = 0; n > 0 && at + 8u <= (uint32_t)n && at + 8u <= cap; ) {
+            syw_entry_t *e = (syw_entry_t *)(void *)(b + at);
+            if (at + SYW_ENTRY(e->len) > cap) break;
+            cb(e->name, e->dir, e->size);
+            at += SYW_ENTRY(e->len);
+        }
+        kfree(b);
+        return;
+    }
+}
+int  vfs_using_fat16(void)  { return call(SYC_FAT16, 0, 0) == 1; }
+int  usbv_present(void)     { return call(SYC_USB, 0, 0) > 0; }
+int  usbv_writable(void)    { return call(SYC_USB, 0, 0) == 3; }
+void screenshot_dir(char *out)                             /* as shell/screenshot.c */
+{
+    const char *u = current_username();
+    if (u[0]) { strcpy(out, "HOME/"); strncat(out, u, 24); strcat(out, "/Pictures"); } else strcpy(out, "Pictures");
+}
+void make_path(char *d, const char *s)                     /* from the Terminal's folder; the callers have room for 80 */
+{
+    char full[128] = "";
+    sys(SYW_CWD, P(s), P(full), 0, 0);
+    full[79] = 0;
+    strcpy(d, full);
+}
+
+/* ── the desktop ─────────────────────────────────────────────────── */
+
+int  boot_is_classic(void)  { return call(SYC_CLASSIC, 0, 0) == 1; }
+int  hcode_take_open(char *path, int *hex)
+{
+    syw_open_t o;
+    if (sys(SYW_OPEN, P(&o), 0, 0, 0) != 1) return 0;
+    strcpy(path, o.path); *hex = o.hex;
+    return 1;
+}
+int  desktop_pin_file(const char *p) { return (int)sys(SYW_PIN, P(p), 0, 0, 0); }
+static syw_wall_t *wall(void) { static syw_wall_t w; call(SYC_WALL_NOW, 0, &w); return &w; }
+int  vga_wm_has_wallpaper(void)  { return wall()->has; }
+int  vga_wm_lite(void)           { return wall()->lite; }
+const char *cfg_wall_img(void)   { return wall()->path; }
+int  images_wall_set(const uint32_t *px, int w, int h, const char *path)
+{
+    syw_wall_t a = { w, h, 0, 0, "" };
+    strncpy(a.path, path, sizeof a.path - 1);
+    return (int)sys(SYW_WALL, P(&a), P(px), 0, 0);
+}
+void images_wall_none(void) { call(SYC_WALL_NONE, 0, 0); }
+
+/* ── the log: a line never changes, so each is asked for once ────── */
+
+static syw_line_t *g_line;
+static int g_lines, g_lost = -1, g_room;
+int  klog_count(void)
+{
+    int n = call(SYC_LOG_COUNT, 0, 0), lost = call(SYC_LOG_DROPPED, 0, 0);
+    if (lost != g_lost) { g_lines = 0; g_lost = lost; }        /* it is full: every line moved up */
+    if (n > g_room) {
+        syw_line_t *b = kmalloc((size_t)(n + 256) * sizeof *b);
+        if (!b) return g_lines;
+        kfree(g_line);
+        g_line = b; g_room = n + 256; g_lines = 0;
+    }
+    if (n > g_lines) { int k = (int)sys(SYW_LOG, (uintptr_t)g_lines, P(g_line + g_lines), (uintptr_t)(n - g_lines), 0); if (k > 0) g_lines += k; }
+    return g_lines;
+}
+static syw_line_t *line(int i)   { static syw_line_t none; return i >= 0 && i < g_lines ? &g_line[i] : &none; }
+uint32_t klog_ms(int i)          { return line(i)->ms; }
+int  klog_level(int i)           { return line(i)->level; }
+const char *klog_text(int i)     { return line(i)->text; }
+int  current_user_admin(void)    { return call(SYC_ADMIN, 0, 0) == 1; }
+const char *audit_text(void)     { static char b[4096]; if ((int)sys(SYW_SIGNINS, P(b), sizeof b, 0, 0) < 0) b[0] = 0; return b; }
+
+/* ── Haven Code and Python ───────────────────────────────────────── */
+
+const unsigned char *vga_font_aa(void)
+{
+    static unsigned char *f;
+    if (!f && (f = kmalloc(SYW_FONT_SIZE))) sys(SYW_FONT, P(f), SYW_FONT_SIZE, 0, 0);
+    return f;
+}
+int  keyboard_take_ctrl_c(void) { return call(SYC_CTRL_C, 0, 0) == 1; }
+int  keyboard_getchar(void)
+{
+    pxui_in_t in;
+    pxui_poll(&in);
+    return in.key < 0 ? 0 : in.key;
+}
+int  keyboard_waitchar(void)                               /* input() */
+{
+    pxui_in_t in;
+    do pxui_wait(&in); while (in.key < 0 || in.key == KEY_RESIZE);
+    return in.key;
+}
+void sleep_ms(uint32_t ms)      { kpoll_sleep_ms(ms); }
+int  task_current(void)         { return 0; }
+uint32_t task_id(int s)         { (void)s; return 1; }
+int  task_find_id(uint32_t id)  { (void)id; return 0; }
+static pyw_http_t g_http;
+int  http_get(const char *url, http_resp_t *r)
+{
+    memset(&g_http, 0, sizeof g_http);
+    if (sys(SYW_HTTP, P(url), P(r->body), (uintptr_t)r->body_max, P(&g_http)) < 0) return -1;
+    r->status = g_http.status; r->body_len = g_http.len;
+    return g_http.rc;
+}
+const char *http_strerror(int e) { (void)e; return g_http.why[0] ? g_http.why : "the internet did not answer"; }
+/* text on a screen of letters, which a window of pixels does not have */
+void vga_putchar(char c)        { (void)c; }
+void vga_puts(const char *s)    { (void)s; }
+void vga_flush(void)            { }
+void appx_bootlog(void)         { }
+void vga_clear(void)            { }
+void vga_set_color(vga_color_t f, vga_color_t b) { (void)f; (void)b; }
 int32_t vfs_file_size(const char *p) { return (int32_t)sys(SYW_SIZE, P(p), 0, 0, 0); }
 
 /* ── alarms and sound ──────────────────────────────── */

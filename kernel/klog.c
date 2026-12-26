@@ -15,6 +15,7 @@
 #include "../include/vga.h"
 #include "../include/klog.h"
 
+#ifndef RING3_APP                       /* a program in ring 3 has only the formatter */
 extern uint32_t boot_ms(void);          /* kernel/pit.c */
 
 /* ── v0.8.9.6: THE BOOT IS PINNED, EVERYTHING AFTER IT ROTATES ─────────
@@ -80,6 +81,7 @@ const char *klog_text(int i)       { klog_line_t *l = line_at(i); return l ? l->
 /* Where the gap is, for a reader that prints one: the logical index of
    the first ring line, or -1 when nothing has rotated out. */
 int         klog_gap_at(void)      { return g_dropped ? KLOG_PIN : -1; }
+#endif
 
 /* ── a small formatter ────────────────────────────────────────────────
    The same specifiers vga_printf takes, written into a bounded buffer so a
@@ -143,6 +145,7 @@ static int klog_format(char *buf, int cap, const char *fmt, va_list ap)
 
 /* ── echo ─────────────────────────────────────────────────────────────── */
 
+#ifndef RING3_APP
 static const char *tag_of(int level)
 {
     switch (level) {
@@ -244,6 +247,7 @@ void klog_dump(void)
 }
 
 /* ── the one entry point ──────────────────────────────────────────────── */
+#endif
 
 /* v0.9.15: the same formatting into a caller's buffer (kernel/acpi.c) */
 int klog_snprintf(char *buf, int cap, const char *fmt, ...)
@@ -254,6 +258,7 @@ int klog_snprintf(char *buf, int cap, const char *fmt, ...)
     return n;
 }
 
+#ifndef RING3_APP
 void klog(int level, const char *fmt, ...)
 {
     char text[KLOG_LINE_LEN];
@@ -309,3 +314,4 @@ void klog(int level, const char *fmt, ...)
 
     if (g_echo) echo_line(ms, level, text);
 }
+#endif

@@ -39,6 +39,7 @@
 #include "../include/ring3app.h"
 extern int  ring3apps_arg(const ring3app_t *a);
 extern void ring3apps_wrote(const ring3app_t *a);
+extern int  ring3apps_open(const ring3app_t *a, char *path, int32_t *hex);
 extern void pxui_hover_none(void);
 #include "../sdk/include/haven_abi.h"
 
@@ -106,7 +107,7 @@ typedef struct {
     hv_glctx *gl[NGL];
     char      title[64]; int retitle;
     int       kmods;                 /* Shift and so on, as they were when in.key was pressed */
-    int       code;
+    int       code, ctrl_c;
     const ring3app_t *sys;           /* a built-in app in ring 3 (nativeapp_builtin): what it may do; else 0 */
     const char *pymain;              /* ring 3's Python (nativeapp_python): the .py file it runs, */
     void    (*pyout)(const char *s, int n);                  /* and where its text goes */

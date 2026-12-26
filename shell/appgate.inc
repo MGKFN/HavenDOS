@@ -213,7 +213,7 @@ static int32_t py_http(struct uproc *p, inst_t *m)
     uintptr_t at = user_arg(p, 1);
     memset(&h, 0, sizeof h);
     T(p, 0, url, sizeof url);
-    if (!m->net || !cap || cap > DATAMAX || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8))) return -1;
+    if (!(m->sys ? (m->sys->may & MAY_NET) != 0 : m->net) || !cap || cap > DATAMAX || (strncmp(url, "http://", 7) && strncmp(url, "https://", 8))) return -1;
     room(p, at, cap, 1);
     http_resp_t r; memset(&r, 0, sizeof r);
     r.body = (uint8_t *)a_alloc(cap); r.body_max = (int)cap; r.follow_redirect = 1;
@@ -462,11 +462,14 @@ static uintptr_t gate(struct uproc *p, uint32_t nr)
 }
 
 /* The app has not asked for a frame in three seconds: nobody there to take
-   the keys or the X of its window. So this takes them. 1: the X. */
+   the keys or the X of its window. So this takes them. 1: the X. A Ctrl+C
+   is kept: a program in Haven Code that never stops still asks for that. */
 static int gate_hung(struct uproc *p)
 {
+    int k = keyboard_getchar();
     (void)p;
-    return keyboard_getchar() == 0x1B && chrome_take_close && chrome_take_close();
+    if (k == 3) me()->ctrl_c = 1;
+    return k == 0x1B && chrome_take_close && chrome_take_close();
 }
 
 /* The page at USER_START: the table, a stub for each call, and the first

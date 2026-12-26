@@ -16,8 +16,12 @@
 #include "../include/ring3app.h"
 #include "../include/calc.h"
 #include "../include/reminders.h"
+#include "../include/task.h"
 #include "../ring3/syswire.h"
 
+int ring3apps_on(int i);
+extern int images_take_open(char *path);
+extern int hcode_take_open(char *path, int *hex);
 extern int vfs_exists(const char *name);
 extern int vfs_read(const char *name, char *buf, uint32_t bufsz);
 extern int vfs_write(const char *name, const char *data, uint32_t size);
@@ -33,6 +37,8 @@ static const ring3app_t BI[] = {
     { "calc", "Calculator", "/.calc_history", 0 }, { "todo", "Reminders", "/.reminders", 0 }, { "notes", "Notes", "NOTES.TXT", 0 },
     { "calendar", "Calendar", "", 0 }, { "clock", "Clock", "", MAY_ALARMS }, { "stopwatch", "Stopwatch", "", MAY_ALARMS },
     { "guide", "User Guide", "", 0 }, { "manual", "Manual", "", 0 }, { "legal", "Terms and Privacy", "", 0 },
+    { "images", "Images", "*.png *.bmp *.jpg *.jpeg *.gif", MAY_FOLDERS | MAY_WALL }, { "events", "Event Log", "/EVENTS.TXT //USB/EVENTS.TXT", MAY_LOG },
+    { "edit", "Text Editor", "*", MAY_FOLDERS }, { "code", "Haven Code", "*", MAY_FOLDERS | MAY_NET }, { "python", "Python", "*", MAY_FOLDERS | MAY_NET },
 };
 #define NBI ((int)(sizeof BI / sizeof BI[0]))
 _Static_assert(sizeof BI / sizeof BI[0] <= 32, "chosen() has a bit for each");
@@ -42,6 +48,17 @@ int ring3apps_arg(const ring3app_t *a)
 {
     int r = 0;
     if (!strcmp(a->id, "calc")) { r = g_calc_conv; g_calc_conv = 0; }
+    return r;
+}
+/* The file it is asked to open: from Files, the desktop, or Search. The
+   Text Editor and Haven Code are asked in the same place, so the one in
+   front takes it. */
+int ring3apps_open(const ring3app_t *a, char *path, int32_t *hex)
+{
+    int h = 0, r = 0;
+    if (!strcmp(a->id, "images")) r = images_take_open(path);
+    else if ((!strcmp(a->id, "edit") || !strcmp(a->id, "code")) && task_is_front()) r = hcode_take_open(path, &h);
+    *hex = h;
     return r;
 }
 /* It wrote one of its files, and the kernel has what is in it too. */
@@ -68,6 +85,9 @@ int ring3apps_count(void) { return NBI; }
 const char *ring3apps_id(int i) { return BI[i].id; }
 const char *ring3apps_name(int i) { return BI[i].name; }
 int ring3apps_find(const char *id) { return find(id); }
+/* 1: Text Editor and Haven Code are two programs, so both can be open. In
+   ring 0 they are one, with one set of files. */
+int ring3apps_editors(void) { return ring3apps_on(find("edit")) || ring3apps_on(find("code")); }
 int ring3apps_on(int i) { return chosen() >> i & 1u; }
 int ring3apps_set(int i, int on)
 {

@@ -5,11 +5,13 @@
     python3 tools/make_ring3.py builtin 64 build64/builtin64.hx
 
 python: MicroPython for Python apps (ring3/pyhost.c). builtin: the built-in
-apps that can run in ring 3 (ring3/builtin.c). The same sources as in the
+apps that can run in ring 3 (ring3/builtin.c), with a MicroPython of their own
+for Haven Code and the Python prompt. The same sources as in the
 kernel, built as a native app is (sdk/hvbuild.py): position independent, no
 library from outside, HVAP header. The kernel carries the results
 (shell/nativeapp.c).
 """
+import glob
 import os
 import struct
 import subprocess
@@ -24,33 +26,43 @@ import hvbuild as H     # noqa: E402
 MPY = os.path.join(ROOT, "third_party", "micropython")
 # the sources of the apps in ring3/builtin.c, and what they need
 BUILTIN = ["shell/pxgames.c", "shell/pxmore.c", "shell/gamekit.c", "shell/mines_model.c", "shell/apps2.c", "shell/calc.c", "shell/convert.c",
-           "shell/reminders.c", "shell/guide.c", "shell/legal.c", "shell/man.c", "shell/cmddb.c", "shell/pxdoc.c", "shell/pxstage.c", "kernel/string.c"]
+           "shell/reminders.c", "shell/guide.c", "shell/legal.c", "shell/man.c", "shell/cmddb.c", "shell/pxdoc.c", "shell/pxstage.c",
+           "shell/images.c", "shell/photoedit.c", "kernel/png.c", "kernel/jpeg.c", "shell/events.c", "shell/hcode.c", "shell/boot_lang.c", "shell/pxcon.c",
+           "kernel/klog.c", "kernel/string.c"]
 
 
-def python(base):
-    # the compiler's own headers, as in the kernel's build: the SDK's have no alloca.h
-    mpy = [f for i, f in enumerate(base) if "-isystem" not in (f, base[i - 1]) and
-           f not in ("-nostdinc", "-nostdlibinc", "-std=gnu11", "-O2", "-Wall", "-ffreestanding")] + [
+def own_headers(flags):
+    """the compiler's own headers, as in the kernel's build: the SDK's have no alloca.h, and no limits.h for gcc"""
+    return [f for i, f in enumerate(flags) if "-isystem" not in (f, flags[i - 1]) and f not in ("-nostdinc", "-nostdlibinc")]
+
+
+def micropython(base):
+    mpy = [f for f in own_headers(base) if f not in ("-std=gnu11", "-O2", "-Wall", "-ffreestanding")] + [
         "-ffreestanding", "-std=gnu99", "-Os", "-DNDEBUG", "-U_FORTIFY_SOURCE", "-D_FORTIFY_SOURCE=0", "-fbuiltin", "-w",
         "-DMICROPY_ROM_TEXT_COMPRESSION=1", "-I" + os.path.join(MPY, "port"), "-I" + MPY]
     libm = mpy + ["-U__FLT_EVAL_METHOD__", "-D__FLT_EVAL_METHOD__=0"]
     names = open(os.path.join(MPY, "SOURCES")).read().split() + ["port/havendos_port.c", "port/lib.c", "port/modhaven.c", "port/modhaven3d.c"]
+    return [(os.path.join(MPY, n), libm if n.startswith("lib/libm/") else mpy) for n in names]
+
+
+def python(base):
     # MicroPython brings its own memchr and strrchr
     text = base + ["-fno-builtin", "-Dmemchr=sdk_memchr", "-Dstrrchr=sdk_strrchr"]
-    return [(os.path.join(MPY, n), libm if n.startswith("lib/libm/") else mpy) for n in names] + [
+    return micropython(base) + [
         (os.path.join(ROOT, "sdk", "lib", "string.c"), text), (os.path.join(ROOT, "sdk", "lib", "rt.c"), base),
         (os.path.join(ROOT, "kernel", "png.c"), base), (os.path.join(ROOT, "ring3", "pyhost.c"), base)]
 
 
 def builtin(base):
     f = base + ["-DRING3_APP", "-I" + os.path.join(ROOT, "include")] + (["-DR3TEST"] if os.environ.get("R3TEST") else [])
-    return [(os.path.join(ROOT, n), f + (["-fno-builtin"] if n == "kernel/string.c" else [])) for n in BUILTIN] + [
+    return micropython(base) + [(os.path.join(ROOT, n), own_headers(f) if n == "kernel/jpeg.c" else f + (["-fno-builtin"] if n == "kernel/string.c" else [])) for n in BUILTIN] + [
         (os.path.join(ROOT, "sdk", "lib", "rt.c"), base), (os.path.join(ROOT, "ring3", "builtin.c"), f)]
 
 
 def builtin_needs():
     """for the Makefiles: what the built-in apps' program is made of"""
-    return " ".join(BUILTIN + ["shell/pxui.c", "drivers/px_shapes.inc", "ring3/builtin.c", "ring3/host.inc", "ring3/syswire.h", "sdk/lib/rt.c"])
+    port = [os.path.relpath(f, ROOT) for d in ("port", "genhdr") for f in sorted(glob.glob(os.path.join(MPY, d, "*.[ch]")))]
+    return " ".join(BUILTIN + port + ["shell/pxui.c", "drivers/px_shapes.inc", "ring3/builtin.c", "ring3/host.inc", "ring3/syswire.h", "ring3/pywire.h", "sdk/lib/rt.c"])
 
 
 def main():

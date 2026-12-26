@@ -4864,6 +4864,7 @@ static void app_task_entry(void *arg)
 static void   (*slot_fn[TASK_MAX])(void);
 static uint32_t slot_id[TASK_MAX];
 
+extern int ring3apps_editors(void);
 static int app_open_slot(void (*fn)(void))
 {
     if(fn == app_shell) return -1;
@@ -4873,7 +4874,7 @@ static int app_open_slot(void (*fn)(void))
            of open files, so whichever is open takes the other's place. It
            left an empty Text Editor window behind Haven Code. */
         int same = slot_fn[s] == fn || (!boot_is_classic() &&
-                   (fn == app_texteditor || fn == app_hcode) &&
+                   (fn == app_texteditor || fn == app_hcode) && !ring3apps_editors() &&
                    (slot_fn[s] == app_texteditor || slot_fn[s] == app_hcode));
         if((st == TS_READY || st == TS_WAIT) && same &&
            slot_id[s] == task_id(s))
@@ -4897,8 +4898,8 @@ static void desktop_run_app(void (*fn)(void), const char *name, int fits)
         int open = app_open_slot(fn);
         if(open >= 0){
             if(fn == app_hcode && slot_fn[open] == app_texteditor){      /* v0.9.19.7 */
-                extern void hcode_become_code(void);
-                hcode_become_code(); slot_fn[open] = app_hcode;
+                extern int hcode_become_code(void);
+                if(hcode_become_code()) slot_fn[open] = app_hcode;
             }
             { extern void pxui_wake(int s); pxui_wake(open); }
             /* v0.9.21.1: a minimised window stayed on the taskbar when its

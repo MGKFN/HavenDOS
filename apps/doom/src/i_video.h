@@ -27,6 +27,19 @@
 #define SCREENWIDTH  320
 #define SCREENHEIGHT 200
 
+// HAVENDOS: the picture can have more pixels than that: hires times as many
+// across and down. Everything flat (status bar, menus, texts) still counts in
+// 320x200, and v_video.c draws each of its pixels as a block. The 3D view
+// (r_*.c), the map and the melting count in real pixels.
+
+#define MAXHIRES 4
+#define MAXVIDW  (SCREENWIDTH*MAXHIRES)
+#define MAXVIDH  (SCREENHEIGHT*MAXHIRES)
+
+extern int hires, vid_w, vid_h;
+extern int hires_wanted;                // taken over before the next picture
+boolean I_SetHires (void);              // true if it was another one
+
 // Screen width used for "squash" scale functions
 
 #define SCREENWIDTH_4_3 256

@@ -17,6 +17,7 @@
 //
 
 #include <string.h>
+#include <stdlib.h>
 
 #include "z_zone.h"
 #include "i_video.h"
@@ -49,7 +50,7 @@ wipe_shittyColMajorXform
     int		y;
     short*	dest;
 
-    dest = (short*) Z_Malloc(width*height*2, PU_STATIC, 0);
+    dest = (short*) malloc(width*height*2);              // HAVENDOS: too large for the zone
 
     for(y=0;y<height;y++)
 	for(x=0;x<width;x++)
@@ -57,7 +58,7 @@ wipe_shittyColMajorXform
 
     memcpy(array, dest, width*height*2);
 
-    Z_Free(dest);
+    free(dest);
 
 }
 
@@ -149,12 +150,18 @@ wipe_initMelt
     // (y<0 => not ready to scroll yet)
     y = (int *) Z_Malloc(width*sizeof(int), PU_STATIC, 0);
     y[0] = -(M_Random()%16);
-    for (i=1;i<width;i++)
+    for (i=1;i<width/hires;i++)
     {
 	r = (M_Random()%3) - 1;
 	y[i] = y[i-1] + r;
 	if (y[i] > 0) y[i] = 0;
 	else if (y[i] == -16) y[i] = -15;
+    }
+    // HAVENDOS: strips as wide as they always were
+    for (i=width/hires-1;i>=0;i--)
+    {
+	int k;
+	for (k=0;k<hires;k++) y[i*hires+k] = y[i];
     }
 
     return 0;
@@ -187,7 +194,7 @@ wipe_doMelt
 	    }
 	    else if (y[i] < height)
 	    {
-		dy = (y[i] < 16) ? y[i]+1 : 8;
+		dy = (y[i] < 16*hires) ? y[i]+hires : 8*hires;
 		if (y[i]+dy >= height) dy = height - y[i];
 		s = &((short *)wipe_scr_end)[i*height+y[i]];
 		d = &((short *)wipe_scr)[y[i]*width+i];
@@ -222,8 +229,8 @@ wipe_exitMelt
   int	ticks )
 {
     Z_Free(y);
-    Z_Free(wipe_scr_start);
-    Z_Free(wipe_scr_end);
+    free(wipe_scr_start);
+    free(wipe_scr_end);
     return 0;
 }
 
@@ -234,7 +241,7 @@ wipe_StartScreen
   int	width,
   int	height )
 {
-    wipe_scr_start = Z_Malloc(SCREENWIDTH * SCREENHEIGHT, PU_STATIC, NULL);
+    wipe_scr_start = malloc(MAXVIDW * MAXVIDH);
     I_ReadScreen(wipe_scr_start);
     return 0;
 }
@@ -246,9 +253,9 @@ wipe_EndScreen
   int	width,
   int	height )
 {
-    wipe_scr_end = Z_Malloc(SCREENWIDTH * SCREENHEIGHT, PU_STATIC, NULL);
+    wipe_scr_end = malloc(MAXVIDW * MAXVIDH);
     I_ReadScreen(wipe_scr_end);
-    V_DrawBlock(x, y, width, height, wipe_scr_start); // restore start scr.
+    memcpy(I_VideoBuffer, wipe_scr_start, vid_w * vid_h); // restore start scr.
     return 0;
 }
 

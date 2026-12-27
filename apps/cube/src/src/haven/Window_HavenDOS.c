@@ -15,6 +15,10 @@
 #include "../Funcs.h"
 #include "../Bitmap.h"
 #include "../Options.h"
+#include "../Builder.h"
+#include "../Entity.h"
+#include "../Lighting.h"
+#include "../MapRenderer.h"
 #include "../Errors.h"
 #include "../Game.h"
 #include "../Gui.h"
@@ -65,9 +69,8 @@ static void Detail_Tick(void) {
 	cc_uint32 now = hv_ms(), ms = now - since;
 
 	frames++;
-	if (Haven_Bench) { size4 = FULL_SIZE; return; }
-	if (detail != DETAIL_AUTO) {
-		size4 = detail == DETAIL_FULL ? 4 : detail == DETAIL_HALF ? 2 : 1;
+	if (detail != DETAIL_AUTO || Haven_Bench) {         /* a benchmark is no place for Auto */
+		size4 = detail == DETAIL_HALF ? 2 : detail == DETAIL_LOW ? 1 : 4;
 		return;
 	}
 	if (ms < 1000) return;
@@ -88,18 +91,67 @@ static void Detail_Set(int v) {
 	Options_Set(OPT_DETAIL, &str);
 }
 
+/* One button for the settings that cost time. What is on is found by looking at
+   them, so any of them can still be changed by itself: that is Custom. */
+static const struct Quality { int detail, distance, smooth, lighting, shadows; } qualities[] = {
+	{ DETAIL_HALF,  64, false, LIGHTING_MODE_CLASSIC, SHADOW_MODE_NONE },
+	{ DETAIL_AUTO, 128, false, LIGHTING_MODE_CLASSIC, SHADOW_MODE_NONE },
+	{ DETAIL_FULL, 256, true,  LIGHTING_MODE_CLASSIC, SHADOW_MODE_CIRCLE },
+	{ DETAIL_FULL, 512, true,  LIGHTING_MODE_FANCY,   SHADOW_MODE_CIRCLE },
+};
+#define QUALITY_COUNT Array_Elems(qualities)
+static const char* const qualityNames[QUALITY_COUNT + 1] = { "Low", "Medium", "High", "Ultra", "Custom" };
+
+static int Quality_Get(void) {
+	int i;
+	for (i = 0; i < QUALITY_COUNT; i++) {
+		const struct Quality* q = &qualities[i];
+		if (q->detail == detail && q->distance == Game_UserViewDistance && q->smooth == !!Builder_SmoothLighting
+			&& q->lighting == Lighting_Mode && q->shadows == Entities.ShadowsMode) return i;
+	}
+	return QUALITY_COUNT;
+}
+const char* Haven_QualityName(void) { return qualityNames[Quality_Get()]; }
+
+static void Quality_Set(int v) {
+	const struct Quality* q = &qualities[v];
+	cc_string str;
+
+	Detail_Set(q->detail);
+	Game_UserSetViewDistance(q->distance);
+
+	str = String_FromReadonly(ShadowMode_Names[q->shadows]);
+	Entities.ShadowsMode = q->shadows;
+	Options_Set(OPT_ENTITY_SHADOW, &str);
+
+	Builder_SmoothLighting = q->smooth;
+	Options_SetBool(OPT_SMOOTH_LIGHTING, q->smooth);
+	if (!Lighting_ModeLockedByServer) {
+		str = String_FromReadonly(LightingMode_Names[q->lighting]);
+		Options_Set(OPT_LIGHTING_MODE, &str);
+		Lighting_ModeSetByServer = false;
+		Lighting_SetMode(q->lighting, false);
+	}
+	Builder_ApplyActive();
+	MapRenderer_Refresh();
+}
+
 static const char* const benchNames[1] = { "Start" };
 static int  Bench_Get(void) { return 0; }
 static void Bench_Set(int v) { Haven_BenchStart(); }
 
 cc_bool Gfx_GetUIOptions(struct MenuOptionsScreen* s) {
+	MenuOptionsScreen_AddEnum(s, "Quality", qualityNames, QUALITY_COUNT, Quality_Get, Quality_Set,
+		"&eLow, Medium, High or Ultra: sets the detail, the view distance,\n" \
+		"&ethe lighting and the shadows in one go.\n" \
+		"&eCustom: you chose them one by one.");
 	MenuOptionsScreen_AddEnum(s, "Detail", detailNames, DETAIL_COUNT, Detail_Get, Detail_Set,
 		"&eHow finely the world is drawn. Your processor draws it,\n" \
 		"&eso a large window is smoother with less.\n" \
 		"&eAuto: as much as stays smooth.");
 	MenuOptionsScreen_AddEnum(s, "Benchmark", benchNames, 1, Bench_Get, Bench_Set,
 		"&eHow fast is this PC? The same flight over the same world,\n" \
-		"&ein full screen and full detail. It takes half a minute.\n" \
+		"&ein full screen, with the quality chosen here. It takes half a minute.\n" \
 		"&eYour own world is saved first and comes back afterwards.");
 	return false;
 }

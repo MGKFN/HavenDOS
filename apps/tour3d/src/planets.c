@@ -44,15 +44,19 @@ static void make(void)
         p[x] = p[128 + x] = (rgb(0.78f + n * 0.2f, 0.68f + n * 0.2f, 0.52f + n * 0.2f) & 0xffffff) | a << 24;
     }
     tx[RING] = texture(128, 2, p, 0);
+    li_ball = glGenLists(2); li_stars = li_ball + 1;
+}
+static void tune(void)
+{
+    static const int round[3] = { 8, 16, 32 }, stars[3] = { 400, 1100, 2600 };
     GLUquadric *q = gluNewQuadric();
     gluQuadricTexture(q, GL_TRUE);
-    li_ball = glGenLists(2); li_stars = li_ball + 1;
-    glNewList(li_ball, GL_COMPILE); gluSphere(q, 1, 32, 20); glEndList();
+    glNewList(li_ball, GL_COMPILE); gluSphere(q, 1, round[look.detail] * 2, round[look.detail] * 5 / 4); glEndList();
     gluDeleteQuadric(q);
     srand(5);
     glNewList(li_stars, GL_COMPILE);
     glBegin(GL_POINTS);
-    for (int i = 0; i < 1100; i++) {
+    for (int i = 0; i < stars[look.detail]; i++) {
         float z = (float)(rand() % 20001) / 10000 - 1, a = (float)(rand() % 62832) / 10000, r = sqrtf(1 - z * z), b = 0.25f + (float)(rand() % 100) / 133;
         glColor3f(b, b * (i % 5 ? 1 : 0.85f), b * (i % 7 ? 1 : 0.7f));
         glVertex3f(r * cosf(a) * 80, z * 80, r * sinf(a) * 80);
@@ -112,4 +116,4 @@ static void draw(const tick_t *k)
     glEnd();
     glPopMatrix();
 }
-const place_t planets = { "Planets", "Drag to turn, wheel to come closer or go out", make, draw };
+const place_t planets = { "Planets", "Drag to turn, wheel to come closer or go out", make, tune, draw };

@@ -18,7 +18,11 @@ typedef struct {
     int   show;                  /* the benchmark: go where the time says, whatever was seen before */
 } tick_t;
 
-typedef struct { const char *name, *hint; void (*make)(void); void (*draw)(const tick_t *k); } place_t;
+/* tune: makes the shapes again, finer or coarser, for tour_look.detail */
+typedef struct { const char *name, *hint; void (*make)(void); void (*tune)(void); void (*draw)(const tick_t *k); } place_t;
+/* the graphics settings, see main.c */
+typedef struct { int far, detail, full; } look_t;           /* 0..2, 0..2, water one can see through and mirrors */
+extern look_t look;
 extern const place_t island, shapes, planets;
 
 float    noise(float x, float y, int seed);          /* 0..1, smooth */

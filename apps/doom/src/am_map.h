@@ -41,6 +41,7 @@ void AM_Drawer (void);
 // Called to force the automap to quit
 // if the level is completed while it is up.
 void AM_Stop (void);
+void AM_NewSize (void);         // HAVENDOS
 
 
 extern cheatseq_t cheat_amap;

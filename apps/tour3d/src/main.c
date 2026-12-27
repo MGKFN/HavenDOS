@@ -24,13 +24,41 @@ float cloud(float x, float y, int seed)
 {
     return noise(x, y, seed) * 0.53f + noise(x * 2, y * 2, seed + 1) * 0.27f + noise(x * 4, y * 4, seed + 2) * 0.13f + noise(x * 8, y * 8, seed + 3) * 0.07f;
 }
+/* ── the graphics settings (sdk/include/haven.h, hv_setting) ── */
+enum { G_SIZE, G_FAR, G_DETAIL, G_SMOOTH, G_FULL, G_FPS, G_N };
+static const char *const size_[] = { "Auto", "50 %", "67 %", "100 %" }, *const far_[] = { "Near", "Normal", "Far" },
+                  *const detail_[] = { "Low", "Normal", "High" }, *const off_on[] = { "Off", "On" };
+static hv_setting gfx[G_N] = {
+    { "Resolution", size_, 4, 0, { 1, 2, 3, 3 } },
+    { "View distance", far_, 3, 0, { 0, 1, 1, 2 } },
+    { "Shapes and trees", detail_, 3, 0, { 0, 1, 1, 2 } },
+    { "Smooth textures", off_on, 2, 0, { 0, 1, 1, 1 } },
+    { "Clear water and mirrors", off_on, 2, 0, { 0, 1, 1, 1 } },
+    { "Show fps", off_on, 2, 1, { -1, -1, -1, -1 } },
+};
+look_t look;
+static GLuint tex[16];
+static int    ntex, tuned = 1, tuned_for[3];         /* tuned: how often the settings changed */
+
+static void filter(void)
+{
+    int s = gfx[G_SMOOTH].now;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, s ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, s ? GL_LINEAR : GL_NEAREST);
+}
+static void settings(void)
+{
+    look.far = gfx[G_FAR].now; look.detail = gfx[G_DETAIL].now; look.full = gfx[G_FULL].now;
+    tuned++;
+}
+
 GLuint texture(int w, int h, const uint32_t *argb, int repeat)
 {
     GLuint id;
     glGenTextures(1, &id);
     glBindTexture(GL_TEXTURE_2D, id);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    if (ntex < 16) tex[ntex++] = id;
+    filter();
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, argb);
@@ -65,9 +93,18 @@ static int made[3];
 /* One picture of a place. 0: no memory for it. */
 static int picture(int i, const tick_t *k)
 {
+    static const int percent[] = { 100, 50, 67, 100 };
+    int p = percent[gfx[G_SIZE].now];
+    if (!gfx[G_SIZE].now && !k->show) hv_gl_auto(60);
+    else if (p == 100) hv_gl_resolution(0, 0);
+    else hv_gl_resolution(hv_width() * p / 100, hv_height() * p / 100);
     if (!hv_gl_begin()) return 0;
     glPushAttrib(GL_ALL_ATTRIB_BITS);                      /* each place starts from the same state */
     if (!made[i]) { place[i]->make(); made[i] = 1; }
+    if (tuned_for[i] != tuned) {
+        for (int t = 0; t < ntex; t++) { glBindTexture(GL_TEXTURE_2D, tex[t]); filter(); }
+        place[i]->tune(); tuned_for[i] = tuned;
+    }
     glClear(GL_DEPTH_BUFFER_BIT);
     place[i]->draw(k);
     glPopAttrib();
@@ -75,16 +112,17 @@ static int picture(int i, const tick_t *k)
     return 1;
 }
 
-/* The benchmark: eight seconds in every place, full screen, in full detail,
-   along a way that only the time decides. 0: the window was closed. */
+/* The benchmark: eight seconds in every place, full screen, with the
+   graphics settings as they are ("Auto" is 100 %), along a way that only the
+   time decides. 0: the window was closed. */
 static int benchmark(void)
 {
     static hv_bench b;
     hv_input in;
     int again;
-    hv_gl_resolution(0, 0);
     do {
         hv_bench_begin(&b);
+        b.quality = hv_graphics_name(gfx, G_N);
         for (int i = 0; i < 3; i++) {
             tick_t k = { 0 };
             uint32_t start = 0;
@@ -111,10 +149,13 @@ static int benchmark(void)
 
 int main(void)
 {
-    int now = 0, half = 0, full = 0, mx = 0, my = 0, drag = 0, frames = 0, fps = 0;
+    int now = 0, full = 0, mx = 0, my = 0, drag = 0;
     uint8_t held[256] = { 0 };
-    uint32_t start = hv_ms(), last = start, since = start;
+    uint32_t start = hv_ms(), last = start;
     hv_input in;
+
+    hv_graphics_load(gfx, G_N, HV_HIGH);
+    settings();
 
     while (hv_poll(&in)) {
         int w = hv_width(), h = hv_height(), code, down, bar = 52;
@@ -127,7 +168,7 @@ int main(void)
         k.side = (KEY(HV_SC_D) || KEY(HV_SC_RIGHT)) - (KEY(HV_SC_A) || KEY(HV_SC_LEFT));
         k.run  = KEY(HV_SC_LSHIFT) || KEY(HV_SC_RSHIFT);
         if (in.key >= '1' && in.key <= '3') now = in.key - '1';
-        if (in.key == 'r' || in.key == 'R') half = !half;
+        if (in.key == 'r' || in.key == 'R') gfx[G_SIZE].now = gfx[G_SIZE].now == 1 ? 3 : 1;
         if (in.key == 'f' || in.key == 'F') { full = !full; hv_fullscreen(full); }
 
         if (in.pressed && in.my < h - bar) drag = 1;
@@ -140,7 +181,6 @@ int main(void)
         last = ms;
         if (h > 0) k.aspect = (float)w / (float)h;
 
-        hv_gl_resolution(half ? w / 2 : 0, half ? h / 2 : 0);
         if (!picture(now, &k)) {
             hv_clear(0x101014);
             hv_text(20, 20, "There is not enough memory for a 3D picture of this size.", 0, 0, 0xffffff, 0x101014);
@@ -149,22 +189,26 @@ int main(void)
         }
 
         /* what goes on top */
-        frames++;
-        if (ms - since >= 500) { fps = (int)(((uint32_t)frames * 1000 + (ms - since) / 2) / (ms - since)); frames = 0; since = ms; }
-        hv_round(14, 14, 86, 30, 9, 0x16181d);
-        hv_textf(26, 20, 15, 1, 0xffffff, 0x16181d, "%d fps", fps);
+        if (gfx[G_FPS].now) hv_fps(14, 14);
         hv_fill(0, h - bar, w, bar, 0x16181d);
         int x = 12, y = h - bar + 9;
         for (int i = 0; i < 3; i++) {
             if (hv_button(x, y, 88, 34, place[i]->name, i == now)) now = i;
             x += 94;
         }
-        if (hv_button(x + 10, y, 116, 34, half ? "Half detail" : "Full detail", 0)) half = !half;
-        x += 132;
+        if (hv_button(x + 10, y, 100, 34, "Graphics", 0) || in.key == 'g' || in.key == 'G') {
+            int r = hv_graphics("3D Tour", gfx, G_N);
+            if (r < 0) break;
+            if (r) settings();
+            memset(held, 0, sizeof held);
+            last = hv_ms();
+            continue;
+        }
+        x += 116;
         if (hv_button(x, y, 106, 34, "Benchmark", 0) || in.key == 'b' || in.key == 'B') {
             if (!benchmark()) break;
             memset(held, 0, sizeof held);
-            last = since = hv_ms(); frames = 0;
+            last = hv_ms();
             continue;
         }
         x += 122;

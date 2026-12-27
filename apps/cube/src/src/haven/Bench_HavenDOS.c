@@ -1,5 +1,6 @@
 /* Bench_HavenDOS.c -- ClassiCube's benchmark on HavenDOS (Options >
-   Graphics options > Benchmark): the same flight over the same made-up world on every PC.
+   Graphics options > Benchmark): the same flight over the same made-up world on
+   every PC, with the quality that is chosen there.
    Copyright 2026 Tech Haven Studios | Licensed under BSD-3, as ClassiCube is
 
    The person's own world is kept first, as when the game closes, and opened
@@ -23,7 +24,6 @@
 #define SEED      1977
 #define WIDTH     128
 #define HEIGHT    64
-#define DISTANCE  128        /* how far one sees */
 #define SETTLE_MS 5000       /* the world is built up around the player first */
 #define FLY_MS    16000
 
@@ -32,7 +32,6 @@ static enum { B_OFF, B_ASKED, B_SETTLE, B_FLY } state;
 static hv_bench bench;
 static cc_uint32 since;
 static cc_bool hadHideGui, stopped;
-static int hadDistance;
 
 void Haven_BenchStart(void) { if (state == B_OFF) state = B_ASKED; }
 void Haven_BenchStop(void) { stopped = true; }
@@ -43,6 +42,7 @@ static void NewWorld(void) {
 	while ((s = Gui.InputGrab)) Gui_Remove(s);
 	Gen_Start(&NotchyGen, SEED, WIDTH, HEIGHT, WIDTH);
 	hv_bench_begin(&bench);
+	bench.quality = Haven_QualityName();
 	since = 0; state = B_SETTLE; stopped = false;
 }
 
@@ -53,7 +53,6 @@ static void Begin(void) {
 
 	Haven_Bench = true;
 	hadHideGui  = Game_HideGui;
-	hadDistance = Game_ViewDistance;
 	Gfx_SetVSync(false);
 	Game_SetMinFrameTime(0);
 	NewWorld();
@@ -63,7 +62,6 @@ static void End(void) {
 	static const cc_string last = String_FromConst(HAVEN_LAST_WORLD);
 	Haven_Bench  = false; state = B_OFF;
 	Game_HideGui = hadHideGui;
-	Game_SetViewDistance(hadDistance);
 	Game_SetFpsLimit(Game_FpsLimit);
 	Map_LoadFrom(&last);
 }
@@ -94,7 +92,6 @@ void Haven_BenchTick(void) {
 	if (!since) {
 		since = now;
 		Game_HideGui = true;
-		Game_SetViewDistance(DISTANCE);
 	}
 	if (state == B_SETTLE) {
 		Fly(0);

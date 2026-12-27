@@ -90,7 +90,7 @@
 #define INITSCALEMTOF (.2*FRACUNIT)
 // how much the automap moves window per tic in frame-buffer coordinates
 // moves 140 pixels in 1 second
-#define F_PANINC	4
+#define F_PANINC	(4*hires)
 // how much zoom-in per tic
 // goes to 2x in 1 second
 #define M_ZOOMIN        ((int) (1.02*FRACUNIT))
@@ -198,8 +198,9 @@ static int 	grid = 0;
 static int 	leveljuststarted = 1; 	// kluge until AM_LevelInit() is called
 
 boolean    	automapactive = false;
-static int 	finit_width = SCREENWIDTH;
-static int 	finit_height = SCREENHEIGHT - 32;
+static int 	lastlevel = -1, lastepisode = -1;
+#define finit_width	vid_w			// HAVENDOS
+#define finit_height	(vid_h - 32*hires)
 
 // location of window on screen
 static int 	f_x;
@@ -548,13 +549,18 @@ void AM_Stop (void)
     stopped = true;
 }
 
+// HAVENDOS: the screen has another resolution
+void AM_NewSize (void)
+{
+    if (automapactive) AM_Stop();
+    lastlevel = -1;
+}
+
 //
 //
 //
 void AM_Start (void)
 {
-    static int lastlevel = -1, lastepisode = -1;
-
     if (!stopped) AM_Stop();
     stopped = false;
     if (lastlevel != gamemap || lastepisode != gameepisode)
@@ -1318,12 +1324,12 @@ void AM_drawMarks(void)
 	{
 	    //      w = SHORT(marknums[i]->width);
 	    //      h = SHORT(marknums[i]->height);
-	    w = 5; // because something's wrong with the wad, i guess
-	    h = 6; // because something's wrong with the wad, i guess
+	    w = 5*hires; // because something's wrong with the wad, i guess
+	    h = 6*hires; // because something's wrong with the wad, i guess
 	    fx = CXMTOF(markpoints[i].x);
 	    fy = CYMTOF(markpoints[i].y);
 	    if (fx >= f_x && fx <= f_w - w && fy >= f_y && fy <= f_h - h)
-		V_DrawPatch(fx, fy, marknums[i]);
+		V_DrawPatch(fx / hires, fy / hires, marknums[i]);
 	}
     }
 
@@ -1331,7 +1337,7 @@ void AM_drawMarks(void)
 
 void AM_drawCrosshair(int color)
 {
-    fb[(f_w*(f_h+1))/2] = color; // single point for now
+    fb[(f_h/2)*f_w + f_w/2] = color; // single point for now
 
 }
 

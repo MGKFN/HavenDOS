@@ -217,6 +217,25 @@ void	VL_SetVGAPlaneMode (void)
     CHECKMALLOCRESULT(wallheight);
 }
 
+// HAVENDOS: another number of pixels, any time between two pictures. What is
+// on the screen is gone; the colours stay as they are.
+
+void VL_SetResolution (unsigned width, unsigned height)
+{
+    SDL_Color pal[256];
+
+    memcpy(pal, curpal, sizeof(pal));
+    free(pixelangle);
+    free(wallheight);
+    VL_Shutdown();
+    screenWidth = width;
+    screenHeight = height;
+    VL_SetVGAPlaneMode();
+    VL_SetPalette(pal, false);
+    VH_Startup();
+    NewViewSize(viewsize);
+}
+
 /*
 =============================================================================
 

@@ -14,6 +14,7 @@
 #	include <stdarg.h>
 #endif
 #include "SDL3/SDL.h"          /* HAVENDOS: the one in this folder */
+#define USE_SHADING              /* HAVENDOS: wl_shade.cpp */
 
 #if !defined O_BINARY
 #	define O_BINARY 0
@@ -736,6 +737,9 @@ extern  int         singlestep, extravbls;
 */
 
 void OwnScores (void);           // HAVENDOS
+void HavenGraphics (boolean playing);           // haven_gfx.cpp
+void HavenGraphicsLoad (void);
+const char *HavenGraphicsName (void);
 void PG13(void);
 void DrawHighScores(void);
 void CheckHighScore (int32_t score,word other);

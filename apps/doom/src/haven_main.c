@@ -5,8 +5,9 @@
  * id Software's DOOM. GPL 2 or later, like the rest: see LICENSE.
  *
  * Changed in the engine itself, marked HAVENDOS there: i_sound.c (does not
- * ask for SDL), i_system.c (errors in a dialog) and g_game.c (what comes
- * after a timed demo). */
+ * ask for SDL), i_system.c (errors in a dialog), g_game.c (what comes after a
+ * timed demo), m_menu.c (Graphic Detail opens the panel below), and all that
+ * draws, for pictures of up to 1280x800: begin at i_video.h. */
 #include <haven.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,15 +16,42 @@
 #include "doomtype.h"
 #include "d_event.h"
 #include "doomstat.h"
+#include "i_video.h"
+#include "w_wad.h"
+#include "z_zone.h"
 
 HV_STACK(1024 * 1024);
 
 extern void haven_mix(void);
-struct color { uint32_t b : 8, g : 8, r : 8, a : 8; };      /* i_video.h */
-extern struct color colors[256];
 
 static hv_input g_in;
 static int      g_down;
+
+/* ── graphics: G, or Options > Graphic Detail ── */
+enum { G_SIZE, G_LIGHT, G_SHAPE, G_FPS, G_N };
+static const char *const size_[] = { "320 x 200", "640 x 400", "960 x 600", "1280 x 800" },
+                  *const light_[] = { "Normal", "+ 1", "+ 2", "+ 3", "+ 4" },
+                  *const shape_[] = { "4:3, as in 1993", "Whole window" }, *const off_on[] = { "Off", "On" };
+static hv_setting g_gfx[G_N] = {
+    { "Resolution", size_, 4, 0, { 0, 1, 2, 3 } },
+    { "Brightness", light_, 5, 0, { -1, -1, -1, -1 } },
+    { "Picture", shape_, 2, 0, { -1, -1, -1, -1 } },
+    { "Show fps", off_on, 2, 0, { -1, -1, -1, -1 } },
+};
+static int g_panel;                              /* asked for: opens between two pictures */
+static int g_release;                            /* and the keys held before it are let go */
+static uint8_t g_held[256];
+
+void haven_graphics(void) { g_panel = 1; }
+static void settings(void) { hires_wanted = g_gfx[G_SIZE].now + 1; usegamma = g_gfx[G_LIGHT].now; }
+static void panel(void)
+{
+    g_panel = 0;
+    int r = hv_graphics("DOOM", g_gfx, G_N);
+    if (r < 0) exit(0);
+    if (r) { settings(); I_SetPalette(W_CacheLumpName("PLAYPAL", PU_CACHE)); }
+    g_release = 1;
+}
 
 void haven_error(const char *msg) { hv_message("DOOM stopped", msg); }
 
@@ -40,6 +68,13 @@ void D_StartTitle(void);
 
 void haven_bench_done(void) { if (g_bench == B_RUN) g_bench = B_DONE; }      /* g_game.c: the demo is over */
 static int on_title(void) { return !usergame && !menuactive && g_bench == B_OFF; }
+static void bench_start(void)
+{
+    hv_bench_begin(&g_b);
+    g_b.quality = hv_graphics_name(g_gfx, G_N);
+    G_TimeDemo("demo1");
+    g_bench = B_RUN;
+}
 static void bench_step(void)
 {
     static int n;
@@ -55,7 +90,7 @@ static void bench_step(void)
     else {
         int r = hv_bench_result(&g_b, "DOOM");
         if (r < 0) exit(0);
-        if (r) { hv_bench_begin(&g_b); G_TimeDemo("demo1"); g_bench = B_RUN; return; }
+        if (r) { bench_start(); return; }
     }
     g_bench = B_OFF;
     D_StartTitle();
@@ -66,8 +101,8 @@ void DG_SetWindowTitle(const char *title) { (void)title; }
 uint32_t DG_GetTicksMs(void) { return hv_ms(); }
 void DG_SleepMs(uint32_t ms) { haven_mix(); hv_sleep(ms); }
 
-/* 320x200 into the window: as large as fits at 4:3, which is what those
-   pixels were on a monitor in 1993 */
+/* The picture into the window: as large as fits at 4:3, which is what 320x200
+   was on a monitor in 1993, or all of it */
 void DG_DrawFrame(void)
 {
     static int xs[4096];
@@ -79,24 +114,28 @@ void DG_DrawFrame(void)
     uint32_t *c = hv_canvas(&w, &h);
     if (!c || w > 4096) return;
     int dw = w, dh = w * 3 / 4;
-    if (dh > h) { dh = h; dw = h * 4 / 3; }
+    if (g_gfx[G_SHAPE].now) dh = h;
+    else if (dh > h) { dh = h; dw = h * 4 / 3; }
     int x0 = (w - dw) / 2, y0 = (h - dh) / 2;
     if (dw <= 0 || dh <= 0) return;
     memcpy(pal, colors, sizeof pal);
     for (int i = 0; i < 256; i++) pal[i] &= 0xFFFFFF;
-    for (int x = 0; x < dw; x++) xs[x] = x * 320 / dw;
+    for (int x = 0; x < dw; x++) xs[x] = x * vid_w / dw;
     if (y0) { hv_fill(0, 0, w, y0, 0); hv_fill(0, y0 + dh, w, h - y0 - dh, 0); }
     if (x0) { hv_fill(0, 0, x0, h, 0); hv_fill(x0 + dw, 0, w - x0 - dw, h, 0); }
     int last = -1;
     for (int y = 0; y < dh; y++) {
         uint32_t *d = c + (y0 + y) * w + x0;
-        int sy = y * 200 / dh;
+        int sy = y * vid_h / dh;
         if (sy == last) { memcpy(d, d - w, (size_t)dw * 4); continue; }
-        const uint8_t *s = (const uint8_t *)DG_ScreenBuffer + sy * 320;
+        const uint8_t *s = I_VideoBuffer + sy * vid_w;
         for (int x = 0; x < dw; x++) d[x] = pal[s[xs[x]]];
         last = sy;
     }
+    if (g_gfx[G_FPS].now) hv_fps(x0 + 10, y0 + 10);
     if (on_title()) {
+        hv_round(x0 + 12, y0 + dh - 40, 112, 28, 8, 0x181818);
+        hv_text_center(x0 + 12, y0 + dh - 35, 112, "G  Graphics", 14, 0, 0xd8d8d8, 0x181818);
         hv_round(x0 + dw - 134, y0 + dh - 40, 122, 28, 8, 0x181818);
         hv_text_center(x0 + dw - 134, y0 + dh - 35, 122, "B  Benchmark", 14, 0, 0xd8d8d8, 0x181818);
     }
@@ -124,7 +163,12 @@ int DG_GetKey(int *pressed, unsigned char *key)
     static unsigned char also;                       /* a second meaning, still to send */
     static int also_down;
     int code, down;
-    if (also) { *key = also; *pressed = also_down; also = 0; return 1; }
+    if (g_release) {
+        also = 0;
+        for (int i = 0; i < 256; i++) if (g_held[i]) { g_held[i] = 0; *key = (unsigned char)i; *pressed = 0; return 1; }
+        g_release = 0;
+    }
+    if (also) { *key = also; *pressed = also_down; g_held[also] = (uint8_t)also_down; also = 0; return 1; }
     while (hv_key_event(&code, &down)) {
         unsigned char k = 0;
         switch (code) {
@@ -148,13 +192,14 @@ int DG_GetKey(int *pressed, unsigned char *key)
         }
         if (!k) continue;
         if (g_bench != B_OFF) { if (down && k == 27 && g_bench == B_RUN && demoplayback) g_bench = B_STOP; continue; }
-        if (down && k == 'b' && on_title()) { hv_bench_begin(&g_b); G_TimeDemo("demo1"); g_bench = B_RUN; continue; }
+        if (down && k == 'b' && on_title()) { bench_start(); continue; }
+        if (down && k == 'g' && !menuactive) { g_panel = 1; continue; }
         /* WASD walk, and stay letters too: for the menu, and for cheats */
         if (!menuactive || !down) {
             also = k == 'w' ? KEY_UPARROW : k == 's' ? KEY_DOWNARROW : k == 'a' ? KEY_STRAFE_L : k == 'd' ? KEY_STRAFE_R : 0;
             also_down = down;
         }
-        *pressed = down; *key = k;
+        *pressed = down; *key = k; g_held[k] = (uint8_t)down;
         return 1;
     }
     return 0;
@@ -163,6 +208,13 @@ int DG_GetKey(int *pressed, unsigned char *key)
 int main(void)
 {
     static char *args[] = { "doom", "-iwad", "doom1.wad", 0 };
+    hv_graphics_load(g_gfx, G_N, HV_MEDIUM);
+    settings();
     doomgeneric_Create(3, args);
-    for (;;) { doomgeneric_Tick(); if (g_bench != B_OFF) bench_step(); }
+    settings();                                  /* DOOM read its own file */
+    for (;;) {
+        doomgeneric_Tick();
+        if (g_bench != B_OFF) bench_step();
+        else if (g_panel) panel();
+    }
 }

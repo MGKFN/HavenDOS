@@ -884,6 +884,7 @@ void SetupWalls (void)
 void SignonScreen (void)                        // VGA version
 {
     // HAVENDOS: no picture of memory and devices to look at first
+    HavenGraphicsLoad ();                       // HAVENDOS
     VL_SetVGAPlaneMode ();
 }
 
@@ -1603,6 +1604,11 @@ if (!param_demotest)
             StartCPMusic(INTROSONG);
         }
         haven_title = 0;
+        if (LastScan == SDLK_G)                 // HAVENDOS
+        {
+            HavenGraphics (false);
+            continue;
+        }
         if (LastScan == SDLK_B)                 // HAVENDOS
         {
             LastScan = 0;

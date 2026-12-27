@@ -61,6 +61,8 @@ void V_DrawAltTLPatch(int x, int y, patch_t * patch);
 void V_DrawShadowedPatch(int x, int y, patch_t *patch);
 void V_DrawXlaPatch(int x, int y, patch_t * patch);     // villsa [STRIFE]
 void V_DrawPatchDirect(int x, int y, patch_t *patch);
+void V_DrawPatchColumn(int x, patch_t *patch, int col);          // HAVENDOS
+void V_TileFlat(byte *dest, byte *flat, int height);             // HAVENDOS
 
 // Draw a linear block of pixels into the view buffer.
 

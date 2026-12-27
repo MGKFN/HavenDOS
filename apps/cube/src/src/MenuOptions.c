@@ -145,6 +145,18 @@ static void MenuOptionsScreen_Update(struct MenuOptionsScreen* s, struct ButtonW
 	ButtonWidget_Set(btn, &title, &s->titleFont);
 }
 
+/* After a click or a new value */
+static void MenuOptionsScreen_Changed(struct MenuOptionsScreen* s, struct ButtonWidget* btn) {
+#ifdef CC_BUILD_HAVENDOS
+	/* Quality (haven/Window_HavenDOS.c) and the settings it stands for change each other */
+	int i;
+	for (i = 0; i < s->numButtons; i++) {
+		if (&s->buttons[i] != btn) MenuOptionsScreen_Update(s, &s->buttons[i]);
+	}
+#endif
+	MenuOptionsScreen_Update(s, btn);
+}
+
 CC_NOINLINE static void MenuOptionsScreen_FreeExtHelp(struct MenuOptionsScreen* s) {
 	Elem_Free(&s->extHelp);
 	s->extHelp.lines = 0;
@@ -194,7 +206,7 @@ static void MenuOptionsScreen_OnDone(const cc_string* value, cc_bool valid) {
 		struct MenuOptionMetaBool* meta = (struct MenuOptionMetaBool*)btn->meta.ptr;
 		
 		meta->SetText(btn, value);
-		MenuOptionsScreen_Update(s, btn);
+		MenuOptionsScreen_Changed(s, btn);
 		/* Marking screen as dirty fixes changed option widget appearing wrong */
 		/*  for a few frames (e.g. Chatlines options changed from '12' to '1') */
 		s->dirty = true;
@@ -272,7 +284,7 @@ static void MenuOptionsScreen_BoolClick(void* screen, void* widget) {
 	cc_bool value = meta->GetValue();
 
 	meta->SetValue(!value);
-	MenuOptionsScreen_Update(s, btn);
+	MenuOptionsScreen_Changed(s, btn);
 }
 
 void MenuOptionsScreen_AddBool(struct MenuOptionsScreen* s, const char* name, 
@@ -301,7 +313,7 @@ static void MenuOptionsScreen_EnumClick(void* screen, void* widget) {
 
 	raw = (raw + 1) % meta->count;
 	meta->SetValue(raw);
-	MenuOptionsScreen_Update(s, btn);
+	MenuOptionsScreen_Changed(s, btn);
 }
 
 void MenuOptionsScreen_AddEnum(struct MenuOptionsScreen* s, const char* name,

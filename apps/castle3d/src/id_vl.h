@@ -35,6 +35,7 @@ extern SDL_Color gamepal[256];
 void VL_SetVGAPlaneMode (void);
 void VL_SetTextMode (void);
 void VL_Shutdown (void);
+void VL_SetResolution (unsigned width, unsigned height);     // HAVENDOS
 
 void VL_ConvertPalette(byte *srcpal, SDL_Color *destpal, int numColors);
 void VL_FillPalette (int red, int green, int blue);

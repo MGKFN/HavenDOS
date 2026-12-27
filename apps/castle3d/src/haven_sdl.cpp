@@ -19,7 +19,8 @@ SDL_Surface *SDL_CreateSurface(int w, int h, SDL_PixelFormat f)
     if (!s->pixels) { free(s); return NULL; }
     return s;
 }
-void SDL_DestroySurface(SDL_Surface *s) { if (s) { free(s->pixels); free(s); } }
+static const Uint32 *g_px;                       /* the last picture */
+void SDL_DestroySurface(SDL_Surface *s) { if (s) { if (g_px == s->pixels) g_px = NULL; free(s->pixels); free(s); } }
 SDL_Palette *SDL_CreatePalette(int n)
 {
     SDL_Palette *p = (SDL_Palette *)calloc(1, sizeof *p);
@@ -68,13 +69,13 @@ bool SDL_SaveBMP(SDL_Surface *, const char *) { return false; }     /* HavenDOS 
 /* ── the window ── */
 struct SDL_Window { int x; } g_win;
 static hv_input g_in;
-static const Uint32 *g_px;                       /* the last picture */
 static int g_pw, g_ph, g_pitch, g_aw = 4, g_ah = 3;
 static int g_cw, g_ch, g_closed;
 static Uint32 g_polled;
 static void mix(void);
 
-int haven_title;                                 /* the title is shown: B starts the benchmark */
+int haven_whole, haven_fps;                      /* haven_gfx.cpp: over the whole window; how fast */
+int haven_title;                                 /* the title is shown: B starts the benchmark, G the settings */
 
 /* The picture as large as fits, in the shape it had on a monitor of 1992 */
 static void draw(void)
@@ -86,7 +87,8 @@ static void draw(void)
     if (!c || w > 4096) return;
     if (!g_px) { hv_clear(0); return; }
     int dw = w, dh = w * g_ah / g_aw;
-    if (dh > h) { dh = h; dw = h * g_aw / g_ah; }
+    if (haven_whole) dh = h;
+    else if (dh > h) { dh = h; dw = h * g_aw / g_ah; }
     int x0 = (w - dw) / 2, y0 = (h - dh) / 2, last = -1;
     if (dw <= 0 || dh <= 0) return;
     if (y0) { hv_fill(0, 0, w, y0, 0); hv_fill(0, y0 + dh, w, h - y0 - dh, 0); }
@@ -101,7 +103,10 @@ static void draw(void)
         else for (int x = 0; x < dw; x++) d[x] = s[xs[x]];
         last = sy;
     }
+    if (haven_fps) hv_fps(x0 + 10, y0 + 10);
     if (haven_title) {
+        hv_round(x0 + 12, y0 + dh - 40, 112, 28, 8, 0x181818);
+        hv_text_center(x0 + 12, y0 + dh - 35, 112, "G  Graphics", 14, 0, 0xd8d8d8, 0x181818);
         hv_round(x0 + dw - 134, y0 + dh - 40, 122, 28, 8, 0x181818);
         hv_text_center(x0 + dw - 134, y0 + dh - 35, 122, "B  Benchmark", 14, 0, 0xd8d8d8, 0x181818);
     }

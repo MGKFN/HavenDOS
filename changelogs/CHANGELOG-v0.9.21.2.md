@@ -19,7 +19,7 @@ it's Esc > Options > Graphics options > Quality.
 - **ClassiCube**: one Quality button sets the detail, the view distance, the
   light and the shadows. Change one of them yourself and it says Custom.
 - DOOM, Castle 3D and 3D Tour can show the pictures a second while you play,
-  and the benchmarks say which quality they ran in.
+  and the benchmarks say which quality and what picture size they ran in.
 
 These four are version 1.2.0 in the App Library, and also run on an older
 HavenDOS that could already run them. For makers of apps, the SDK has the

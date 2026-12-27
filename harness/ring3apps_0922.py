@@ -462,7 +462,7 @@ def main():
                 cmd(q, "date", 1.0); cmd(q, "open clock", 3.0); keys("tab", "n", wait=1.5); shot(q, "work-alarm-new")
                 q.type(time.strftime("%H:%M", time.gmtime(time.time() + 100))); keys("ret", wait=1.5); shot(q, "work-alarm-name"); keys("ret", wait=1.5); shot(q, "work-alarm-set"); shut("clock")
                 cmd(q, "open clock", 3.0); keys("tab", wait=1); shot(q, "work-alarm-again"); shut("clock")
-                time.sleep(max(0, 100)); shot(q, "work-alarm-rings")
+                time.sleep(100); shot(q, "work-alarm-rings"); keys("esc", wait=1.5)     # it takes the keys (S is Snooze) until it is stopped
             if "search" in part:                # a file opened from Start, with the app closed and with it open
                 cmd(q, "write /HOME/" + USER + "/ALPHA.TXT first", 1.0); cmd(q, "write /HOME/" + USER + "/BETA.TXT second", 1.0)
                 for app, a, b in (("edit", "alpha.txt", "beta.txt"), ("music", "song one", "song two")):

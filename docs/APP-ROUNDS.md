@@ -67,5 +67,7 @@ apps: `tests/test_smallapps.c` (with a bot that clicks at random) and
 | Memory | 25 Dec 2026, 0.9.21.1 | three sizes, more pictures | two players |
 | Minefield | 25 Dec 2026, 0.9.21.1 | best times, a number opens its neighbours | your own size |
 | Camera, Clock's alarms, Images, Terminal tabs, zip | 24 Dec 2026, 0.9.21 | new, or a large addition | |
-| Settings, Trash | the version after 0.9.21 | by their own threads | |
+| Settings, Trash | 25 Dec 2026, 0.9.21.1 | by their own threads | |
 | Music, Text Editor, File Manager, User Guide, Event Log | 24 Dec 2026 or before | | start the next round here |
+
+For every window: Alt+F4 does nothing yet, people who know Windows will try it.

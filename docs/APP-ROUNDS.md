@@ -46,10 +46,17 @@ app and takes pictures; add steps for what is new. On 32 and 64-bit.
 
 The games' scores and choices are in `HOME/<name>/GAMES.TXT`, one "name
 value" a line (`include/gamekit.h`). Test: `tests/test_pxgames.c`, where bots
-play for hours of game time, and `harness/games_rounds.py`.
+play for hours of game time, and `harness/games_rounds.py`. The five small
+apps: `tests/test_smallapps.c` (with a bot that clicks at random) and
+`harness/smallapps_09212.py`.
 
 | App | Last round | What it got | Next time, maybe |
 |---|---|---|---|
+| Calculator | 27 Dec 2026, 0.9.21.2 | brackets, root, powers, pi, "Too big" | sin, cos and log |
+| Notes | 27 Dec 2026, 0.9.21.2 | 100 long notes, Find, Copy, To the top | colours you choose |
+| Reminders | 27 Dec 2026, 0.9.21.2 | "tomorrow 9:30", repeats, changing one | "again in 10 minutes" |
+| Calendar | 27 Dec 2026, 0.9.21.2 | the reminders of a day, week numbers | a week at a time |
+| Stopwatch, Timer | 27 Dec 2026, 0.9.21.2 | 60 laps, fastest and slowest, common times | two timers |
 | 2048 | 25 Dec 2026, 0.9.21.1 | tiles that slide, undo, the game is kept | a 5 x 5 board |
 | Tetris | 25 Dec 2026, 0.9.21.1 | hold, three pieces to come, full rows light up | keys held down move smoothly |
 | Snake | 25 Dec 2026, 0.9.21.1 | three speeds, no walls, golden apples, pause | obstacles, held keys |
@@ -60,4 +67,4 @@ play for hours of game time, and `harness/games_rounds.py`.
 | Minefield | 25 Dec 2026, 0.9.21.1 | best times, a number opens its neighbours | your own size |
 | Camera, Clock's alarms, Images, Terminal tabs, zip | 24 Dec 2026, 0.9.21 | new, or a large addition | |
 | Settings, Trash | the version after 0.9.21 | by their own threads | |
-| Calculator, Notepad, To-do, Calendar, Stopwatch | 22 Dec 2026 or before | | start the next round here |
+| Music, Text Editor, File Manager, User Guide, Event Log | 24 Dec 2026 or before | | start the next round here |

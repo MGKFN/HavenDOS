@@ -87,6 +87,7 @@ static const char *const pages[] = {
 "> Manual\tevery command, browsable\n"
 "> Calculator\talso converts units, on its Convert tab\n"
 "> Notes / Stopwatch\tthe Stopwatch runs behind other apps\n"
+"> Reminders\ttype when, like tomorrow 9:30 or every day 8:00\n"
 "> 2048 / Breakout\tnew games, with Tic-Tac-Toe and Memory\n"
 "\n"
 "Apps written for an 80x25 screen open in a centred box on a bigger one; "

@@ -2,7 +2,28 @@
 
 Released 27 December 2026. **Stable.** Tested in QEMU, not on a real PC.
 
-@@GRAPHICS@@
+## Graphics quality in the 3D games
+
+DOOM, Castle 3D, 3D Tour and ClassiCube have graphics settings now, from Low
+to Ultra: Low for speed, Ultra for the best picture. Press G; in ClassiCube
+it's Esc > Options > Graphics options > Quality.
+
+- **DOOM** draws at up to 1280 x 800, instead of 320 x 200 as in 1993. There
+  is a setting for the brightness too.
+- **Castle 3D** goes up to 1280 x 800 as well, and walls can get darker in the
+  distance.
+- **3D Tour**: resolution, view distance, shapes and trees, smooth textures,
+  clear water and mirrors. Auto resolution lowers itself until the picture
+  moves well.
+- **ClassiCube**: one Quality button sets the detail, the view distance, the
+  light and the shadows. Change one of them yourself and it says Custom.
+- DOOM, Castle 3D and 3D Tour can show the pictures a second while you play,
+  and the benchmarks say which quality they ran in.
+
+These four are version 1.2.0 in the App Library, and also run on an older
+HavenDOS that could already run them. For makers of apps, the SDK has the
+settings panel ready to use: `hv_graphics()` in haven.h.
+
 ## Five apps that do more
 
 Every app gets a turn, a few with each version. This time:

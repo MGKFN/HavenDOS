@@ -10,7 +10,7 @@ HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page 
 
 ## Current version: 0.9.21.2 "Dionysus"
 
-@@GRAPHICS@@Reminders understands "tomorrow 9:30" and "every day 8:00", and Calendar shows them. Notes, Calculator, Stopwatch and Timer do more too. The number pad works on every keyboard, and 23 built-in apps and all Python apps can run in ring 3 if you turn it on. See [the changelog](changelogs/CHANGELOG-v0.9.21.2.md).
+DOOM, Castle 3D, 3D Tour and ClassiCube have graphics settings from Low to Ultra, and DOOM draws at up to 1280 x 800. Reminders understands "tomorrow 9:30" and "every day 8:00", and Calendar shows them. Notes, Calculator, Stopwatch and Timer do more too. The number pad works on every keyboard, and 23 built-in apps and all Python apps can run in ring 3 if you turn it on. See [the changelog](changelogs/CHANGELOG-v0.9.21.2.md).
 
 In 0.9.21.1 games and 3D draw with all processor cores, and four of them have a benchmark. The desktop stays smooth while HavenDOS updates or an app downloads. Settings has five clear categories, a **Reset** with three choices, and a Security page. Eight built-in games got new things to play with and remember your best scores. Trash is a folder in File Manager, Caps Lock's light works, and Chess runs in ring 3, walled off from the system by the processor. See [its changelog](changelogs/CHANGELOG-v0.9.21.1.md).
 
@@ -31,7 +31,7 @@ The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitair
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
 
-- **0.9.21.2.** @@GSHORT@@Reminders that repeat and understand "tomorrow 9:30", a Calendar that shows them, more in Notes, Calculator, Stopwatch and Timer, the number pad, 23 built-in apps in ring 3 for who turns it on. [Changelog](changelogs/CHANGELOG-v0.9.21.2.md).
+- **0.9.21.2.** Graphics quality in the 3D games, Reminders that repeat and understand "tomorrow 9:30", a Calendar that shows them, more in Notes, Calculator, Stopwatch and Timer, the number pad, 23 built-in apps in ring 3 for who turns it on. [Changelog](changelogs/CHANGELOG-v0.9.21.2.md).
 - **0.9.21.1.** A small feature update: faster games and 3D on all processor cores, benchmarks, no lag during updates and downloads, Settings with Reset and Security, games that remember, Caps Lock's light, Trash as a folder, Chess in ring 3. [Changelog](changelogs/CHANGELOG-v0.9.21.1.md).
 - **0.9.21.** Slides, Video Player, Weather, Camera, alarms, zip files, picture editing, Terminal tabs. [Changelog](changelogs/CHANGELOG-v0.9.21.md).
 - **0.9.20.4.** ClassiCube, faster 3D, Bluetooth headphones, more wired network cards, more of Discord, Betas beside Stable. [Changelog](changelogs/CHANGELOG-v0.9.20.4.md).

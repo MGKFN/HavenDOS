@@ -23,6 +23,7 @@ app and takes pictures; add steps for what is new. On 32 and 64-bit.
 
 | App | Last round | What it got | Next time, maybe |
 |---|---|---|---|
+| DOOM, Castle 3D, 3D Tour, ClassiCube | 27 Dec 2026, 1.2.0 | graphics quality from Low to Ultra | |
 | Dice | 25 Dec 2026, 1.1.0 | dice of 4 to 100 sides, hold and roll again, earlier totals | a score sheet for five dice |
 | Lights Out | 25 Dec 2026, 1.1.0 | stars, earlier levels, undo, hint | bigger boards |
 | Hangman | 25 Dec 2026, 1.1.0 | three subjects more, a hint, a word from a friend | Dutch words |
@@ -31,15 +32,15 @@ app and takes pictures; add steps for what is new. On 32 and 64-bit.
 | Hacker Mode | 25 Dec 2026, 1.1.0 | four colours, three kinds of code | a full screen of its own |
 | Four in a Row | 25 Dec 2026, 1.1.0 | undo, hint, a kept score, who begins changes | a stronger Hard |
 | Weather, Slides, Video Player | 25 Dec 2026, new | | |
-| ClassiCube, Clock & Calendar | 24 Dec 2026, new | | |
+| Clock & Calendar | 24 Dec 2026, new | | |
 | Writer, Sheets | 24 Dec 2026 | presentations beside them | |
 | Paint | 23 Dec 2026, 1.0.2 | a crash fixed | bigger pictures, text, your own colours |
-| Castle 3D, GB Player, 3D Tour | 23 Dec 2026, new | | |
+| GB Player | 23 Dec 2026, new | | |
 | Solitaire | 22 Dec 2026, new | | three cards at a time, best time |
 | Sudoku | 22 Dec 2026, new | | best times, mistakes shown or not |
 | Comets | 22 Dec 2026, new | | a list of best scores, more to pick up |
 | Quiz | 22 Dec 2026, new | | more questions, two players |
-| Chess, Pinball, DOOM | 22 Dec 2026, new | | |
+| Chess, Pinball | 22 Dec 2026, new | | |
 | Hello | 21 Dec 2026, new | | show the newer calls of `haven` |
 
 ## Built-in apps

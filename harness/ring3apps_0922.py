@@ -20,6 +20,9 @@ answers from the kernel's log, read out of the guest's memory.
   gate   needs a kernel made with R3TEST=1 (tests/ring3builtin.inc): what a
          built-in app in ring 3 may not do
 
+On an installed system: --disk=<image> --user=<name> --password=<password>,
+with an ISO that starts the desktop without `live`. It works on a copy.
+
 SHOTS=<dir> keeps pictures. Several can run side by side with their own --tag.
 """
 import http.server
@@ -71,6 +74,7 @@ ONLY = opt("only", "test,bad,ring0,apps").split(",")  # and py, speed
 APPS = [a for a in opt("apps", "chess").split(",") if a]
 TAG = opt("tag", BITS)
 RING = opt("ring", "3")                # --ring=0: the apps in ring 0, to compare
+USER = opt("user", "guest")
 ELF = opt("elf", os.path.join(ROOT, "havendos.elf" if BITS == "32" else "build64/havendos64.elf"))       # the kernel in the ISO
 AT, SIZE = max(((int(a, 16), int(n, 16)) for a, n in re.findall(
     r"^([0-9a-f]+) ([0-9a-f]+) . g_lines$", subprocess.check_output(["nm", "-S", ELF], text=True), re.M)), key=lambda x: x[1])
@@ -216,14 +220,20 @@ def main():
                 w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
                 w.writeframes(b"".join(struct.pack("<h", int(8000 * math.sin(2 * math.pi * hz * i / 22050))) for i in range(22050 * 40)))
             subprocess.check_call(["mcopy", "-i", img + "@@1M", f, "::" + name])
-    with Q.Qemu(iso=ISO, mem=1024, usbstick=img, sock="/tmp/hd_r3apps_%s.sock" % TAG,
+    disk = opt("disk")                          # an installed system: a copy of it, so the next run starts from the same one
+    if disk:
+        subprocess.check_call(["cp", "--sparse=always", disk, "/tmp/hd_r3apps_%s_disk.img" % TAG]); disk = "/tmp/hd_r3apps_%s_disk.img" % TAG
+    with Q.Qemu(iso=ISO, mem=1024, usbstick=img, disk=disk or None, sock="/tmp/hd_r3apps_%s.sock" % TAG,
                 binary="qemu-system-x86_64" if BITS == "64" else "qemu-system-i386",
                 extra=["-smp", opt("smp", "1"), "-nic", "user,model=e1000", "-audiodev", "none,id=snd", "-device", "intel-hda", "-device", "hda-output,audiodev=snd"]) as q:
         for _ in range(60):
             time.sleep(1)
             if count(q, "ring 3: ready"):
                 break
-        time.sleep(float(os.environ.get("BOOT_WAIT", "14"))); shot(q, "desktop")
+        time.sleep(float(os.environ.get("BOOT_WAIT", "14")))
+        if opt("password"):
+            shot(q, "signin"); q.type(opt("password")); q.key("ret"); time.sleep(8)
+        shot(q, "desktop")
         W9.open_app(q, "terminal", settle=2.5)
         for p in paths:
             a = os.path.basename(p)
@@ -407,7 +417,7 @@ def main():
                         break
                 check("%s closes with its X" % g, not bad and (ring == "0" or count(q, "app %s: ended" % g) > e), tail(q)); shot(q, "game-%s-%s-5" % (g, ring))
         if "games" in ONLY:
-            cmd(q, "app ring3", 1.0); shot(q, "games-list"); cmd(q, "cat /APPS/RING3", 1.0); cmd(q, "cat /HOME/guest/GAMES.TXT", 1.0); shot(q, "games-scores")
+            cmd(q, "app ring3", 1.0); shot(q, "games-list"); cmd(q, "cat /APPS/RING3", 1.0); cmd(q, "cat /HOME/" + USER + "/GAMES.TXT", 1.0); shot(q, "games-scores")
 
         if "work" in ONLY:                  # Images, Event Log, the editors and Python: real work, in ring 3
             def keys(*ks, wait=0.5):
@@ -419,8 +429,8 @@ def main():
                 check("%s closes" % app, RING == "0" or wait(q, "app %s: ended" % app, n), tail(q))
             for g in ("images", "events", "music", "edit", "code", "python", "calc", "todo", "clock", "stopwatch"):
                 cmd(q, "app ring3 %s %s" % (g, "off" if RING == "0" else "on"), 0.8)
-            cmd(q, "write /HOME/guest/T.PY print(6*7, sum(range(10)))", 1.0)
-            cmd(q, "write /HOME/guest/LOOP.PY while 1: pass", 1.0); cmd(q, "screenshot", 3.0)
+            cmd(q, "write /HOME/" + USER + "/T.PY print(6*7, sum(range(10)))", 1.0)
+            cmd(q, "write /HOME/" + USER + "/LOOP.PY while 1: pass", 1.0); cmd(q, "screenshot", 3.0)
             part = opt("part", "images,events,music,edit,code,search,keep,python").split(",")
             if "images" in part:
                 cmd(q, "open images", 5.0); shot(q, "work-images"); keys("w", wait=3); shot(q, "work-wall"); keys("e"); snap(q, "up"); snap(q, "up"); time.sleep(1); shot(q, "work-edit")
@@ -433,7 +443,7 @@ def main():
                 shut("music"); cmd(q, "open music", 4.0); shot(q, "work-again"); keys("spc", wait=1); shot(q, "work-paused"); keys("tab", wait=1); shot(q, "work-radio"); shut("music")
             if "edit" in part:
                 cmd(q, "open edit", 3.0); q.type("hello from ring three"); time.sleep(1); keys("ctrl+s", wait=1.5); q.type("three"); keys("ret", wait=2); shot(q, "work-named"); shut("edit")
-                cmd(q, "cat /HOME/guest/three.TXT", 1.5); shot(q, "work-cat")
+                cmd(q, "cat /HOME/" + USER + "/three.TXT", 1.5); shot(q, "work-cat")
             if "code" in part:
                 cmd(q, "open code", 3.0); keys("ctrl+p", wait=1.5); q.type("t.py"); keys("ret", wait=2); keys("f5", wait=3); shot(q, "work-py")
                 keys("ctrl+p", wait=1.5); q.type("loop"); keys("ret", wait=2); keys("f5", wait=8); shot(q, "work-loop"); keys("ctrl+c", wait=2); shot(q, "work-stop")
@@ -454,7 +464,7 @@ def main():
                 cmd(q, "open clock", 3.0); keys("tab", wait=1); shot(q, "work-alarm-again"); shut("clock")
                 time.sleep(max(0, 100)); shot(q, "work-alarm-rings")
             if "search" in part:                # a file opened from Start, with the app closed and with it open
-                cmd(q, "write /HOME/guest/ALPHA.TXT first", 1.0); cmd(q, "write /HOME/guest/BETA.TXT second", 1.0)
+                cmd(q, "write /HOME/" + USER + "/ALPHA.TXT first", 1.0); cmd(q, "write /HOME/" + USER + "/BETA.TXT second", 1.0)
                 for app, a, b in (("edit", "alpha.txt", "beta.txt"), ("music", "song one", "song two")):
                     n = count(q, "app %s: .*loaded" % app)
                     for k, f in enumerate((a, b)):
@@ -462,11 +472,11 @@ def main():
                     check("%s takes both files in one window" % app, RING == "0" or count(q, "app %s: .*loaded" % app) == n + 1, tail(q)); shut(app)
             if "python" in part:
                 n = count(q, "app python: may not use"); cmd(q, "open python", 4.0)
-                for s in ("import haven", "haven.write('/HOME/guest/P.TXT', 'from python')", "haven.read('/.accounts')", "haven.write('/APPS/RING3', 'x')", "[n for n in dir(haven)][:4]", "print(2**100)"):
+                for s in ("import haven", "haven.write('/HOME/" + USER + "/P.TXT', 'from python')", "haven.read('/.accounts')", "haven.write('/APPS/RING3', 'x')", "[n for n in dir(haven)][:4]", "print(2**100)"):
                     q.line(s); time.sleep(1.5)
                 shot(q, "work-prompt"); shut("python")
                 check("Python may not read the accounts", RING == "0" or count(q, "app python: may not use") > n, tail(q))
-                cmd(q, "cat /HOME/guest/P.TXT", 1.5); cmd(q, "cat /APPS/RING3", 1.5); shot(q, "work-end")
+                cmd(q, "cat /HOME/" + USER + "/P.TXT", 1.5); cmd(q, "cat /APPS/RING3", 1.5); shot(q, "work-end")
 
         if "speed" in ONLY:                 # with --only=speed --apps=tour3d, and --smp=4: 3D in ring 0 and in ring 3
             for ring in ("0", "3", "0", "3")[:int(opt("rounds", "4"))]:

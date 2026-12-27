@@ -138,11 +138,7 @@ static boolean MouseShouldBeGrabbed(void)
    if (!window_focused)
       return false;
 
-   // always grab the mouse when full screen (dont want to
-   // see the mouse pointer)
-
-   if (fullscreen)
-      return true;
+   // HAVENDOS: in full screen the menu needs the pointer just as much
 
    // if we specify not to grab the mouse, never grab
 

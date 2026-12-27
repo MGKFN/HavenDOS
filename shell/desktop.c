@@ -4210,8 +4210,8 @@ static int  notif_unread = 0;
 int notif_get_count(void)  { return notif_count; }
 int notif_get_unread(void) { return notif_unread; }
 
-void notif_push(const char *msg){
-    { extern int snd_system(int which); snd_system(1); }   /* v0.9.17: SND_SYS_NOTIFY */
+/* into the list under the bell, without a sound */
+static void notif_add(const char *msg){
     if(notif_count < NOTIF_MAX){
         int j=0;
         while(msg[j]&&j<47){notif_msgs[notif_count][j]=msg[j];j++;}
@@ -4226,26 +4226,32 @@ void notif_push(const char *msg){
     }
     notif_unread++;
 }
+void notif_push(const char *msg){
+    { extern int snd_system(int which); snd_system(1); }   /* v0.9.17: SND_SYS_NOTIFY */
+    notif_add(msg);
+}
 
 /* v0.9.8.2: for the bell's flyout (shell/startmenu.c) */
 const char *notif_msg(int i){ return (i >= 0 && i < notif_count) ? notif_msgs[i] : ""; }
 void notif_read_all(void){ notif_unread = 0; }
 void notif_clear_all(void){ notif_count = 0; notif_unread = 0; }
+/* What the bell lists when it is opened with nothing in it. Silent: these
+   are up to four lines at once, and none of them is news. */
 static int notif_seeded;
 void notif_seed(void){
     if(notif_seeded) return;
     notif_seeded = 1;
     if(notif_count == 0){
-        notif_push("HavenDOS " HAVENDOS_VER " running");
-        notif_push("System boot OK");
+        notif_add("HavenDOS " HAVENDOS_VER " running");
+        notif_add("System boot OK");
         /* v0.8.5.4: this said "VirtIO disk mounted" for whatever disk
            had been mounted, which on a laptop is an NVMe one. There is
            no disk index to hand here -- vfs_using_disk() is a boolean --
            so it says the true thing it knows rather than guessing a bus. */
-        if(vfs_using_disk())  notif_push("Disk mounted");
-        if(vfs_using_fat16()) notif_push("FAT16 filesystem OK");
+        if(vfs_using_disk())  notif_add("Disk mounted");
+        if(vfs_using_fat16()) notif_add("FAT16 filesystem OK");
         else { extern int vfs_using_fat32(void);
-               if(vfs_using_fat32()) notif_push("FAT32 filesystem OK"); }
+               if(vfs_using_fat32()) notif_add("FAT32 filesystem OK"); }
     }
 }
 
@@ -5336,7 +5342,7 @@ void desktop_run(void){
     uint8_t last_rtc_s=0xFF;  /* track RTC seconds for clock update */
     /* Welcome toast + notification */
     toast_success("Welcome to HavenDOS " HAVENDOS_VER "!");
-    notif_push("HavenDOS " HAVENDOS_VER " started");
+    notif_add("HavenDOS " HAVENDOS_VER " started");     /* silent: music_startup() is playing */
     /* v0.9.18: reaching here confirms an update (fs/safeboot.c), and a
        rollback that just happened is said out loud. */
     { extern void safeboot_reached(void);

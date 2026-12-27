@@ -71,6 +71,7 @@ struct SDL_Window { int x; } g_win;
 static hv_input g_in;
 static int g_pw, g_ph, g_pitch, g_aw = 4, g_ah = 3;
 static int g_cw, g_ch, g_closed;
+static int g_x0, g_y0, g_dw, g_dh;               /* where the picture is in the window */
 static Uint32 g_polled;
 static void mix(void);
 
@@ -91,6 +92,7 @@ static void draw(void)
     else if (dh > h) { dh = h; dw = h * g_aw / g_ah; }
     int x0 = (w - dw) / 2, y0 = (h - dh) / 2, last = -1;
     if (dw <= 0 || dh <= 0) return;
+    g_x0 = x0; g_y0 = y0; g_dw = dw; g_dh = dh;
     if (y0) { hv_fill(0, 0, w, y0, 0); hv_fill(0, y0 + dh, w, h - y0 - dh, 0); }
     if (x0) { hv_fill(0, 0, x0, h, 0); hv_fill(x0 + dw, 0, w - x0 - dw, h, 0); }
     for (int x = 0; x < dw; x++) xs[x] = x * g_pw / dw;
@@ -188,10 +190,35 @@ static void push_button(int b, int down)
     e.button.button = (Uint8)b;
     SDL_PushEvent(&e);
 }
+static void push_key(SDL_Keycode k)
+{
+    SDL_Event e;
+    SDL_zero(e);
+    e.key.key = k;
+    e.type = SDL_EVENT_KEY_DOWN; SDL_PushEvent(&e);
+    e.type = SDL_EVENT_KEY_UP;   SDL_PushEvent(&e);
+}
+/* The pointer in the engine's 320 x 200; 0: it is somewhere else. *moved: since the last time */
+int HavenPointer(int *x, int *y, int *moved)
+{
+    static int lx, ly;
+    *moved = g_in.mx != lx || g_in.my != ly;
+    lx = g_in.mx; ly = g_in.my;
+    if (g_relative || !g_in.inside || !g_dw || !g_dh) return 0;
+    *x = (lx - g_x0) * 320 / g_dw; *y = (ly - g_y0) * 200 / g_dh;
+    return lx >= g_x0 && ly >= g_y0 && *x < 320 && *y < 200;
+}
 static void buttons(void)
 {
     if (g_closed) return;
+    static int pill;                             /* a click on "Graphics" or "Benchmark" is its key */
     int d = g_in.down && g_in.inside;
+    if (haven_title && g_in.pressed && g_in.inside && g_dh) {
+        int x = g_in.mx - g_x0, y = g_in.my - g_y0 - g_dh;
+        if (y >= -40 && y < -12) pill = x >= 12 && x < 124 ? SDLK_G : x >= g_dw - 134 && x < g_dw - 12 ? SDLK_B : 0;
+        if (pill) push_key((SDL_Keycode)pill);
+    }
+    if (pill) { d = 0; if (!g_in.down) pill = 0; }
     if (g_right) { push_button(SDL_BUTTON_RIGHT, 0); g_right = 0; }
     if (g_in.right && g_in.inside) { push_button(SDL_BUTTON_RIGHT, 1); g_right = 1; }
     if (d != g_down) { push_button(SDL_BUTTON_LEFT, d); g_down = d; }

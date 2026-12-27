@@ -16,6 +16,7 @@ void appptr_show(int on);         /* 1/0 around a dialog or a menu of that task:
 int  appptr_capture(void);        /* the task looks around with the mouse: 1 while it has the mouse */
 
 int  appptr_hidden(void);         /* the driver: no pointer here now */
+int  appptr_back(void);           /* the driver: the pointer shows, although a key was the last thing */
 int  appptr_frozen(void);         /* the driver: movement counts, the pointer stays */
 int  appptr_kind(void);           /* the window manager: PTR_... over the content in front */
 void appptr_key(int sc, int e0);  /* a key went down */

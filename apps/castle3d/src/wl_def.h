@@ -740,6 +740,7 @@ void OwnScores (void);           // HAVENDOS
 void HavenGraphics (boolean playing);           // haven_gfx.cpp
 void HavenGraphicsLoad (void);
 const char *HavenGraphicsName (void);
+int HavenPointer (int *x, int *y, int *moved);  // haven_sdl.cpp
 void PG13(void);
 void DrawHighScores(void);
 void CheckHighScore (int32_t score,word other);

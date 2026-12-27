@@ -296,9 +296,13 @@ int snd_effect(const int16_t *pcm, uint32_t frames, int rate, int channels)
     if (outn > SND_RATE * 30u) outn = SND_RATE * 30u;          /* 30 s at most */
     int16_t *o = (int16_t *)kmalloc((size_t)outn * 4u);
     if (!o) return 0;
-    uint32_t step = (uint32_t)(((uint64_t)(uint32_t)rate << 16) / SND_RATE), pos = 0;
+    uint32_t step = (uint32_t)(((uint64_t)(uint32_t)rate << 16) / SND_RATE);
+    /* 64 bits: with 32, the place in the source wrapped to 0 after 65536
+       frames, so anything longer than 1.37 s at 48 kHz began again. The
+       startup sound did, at full strength, and was cut off 0.4 s later. */
+    uint64_t pos = 0;
     for (uint32_t i = 0; i < (uint32_t)outn; i++, pos += step) {
-        uint32_t k = pos >> 16, f = (pos & 0xFFFF) >> 1;
+        uint32_t k = (uint32_t)(pos >> 16), f = ((uint32_t)pos & 0xFFFF) >> 1;
         uint32_t k1 = k + 1 < frames ? k + 1 : k;
         if (k >= frames) { k = k1 = frames - 1; f = 0; }
         for (int c = 0; c < 2; c++) {
@@ -681,7 +685,8 @@ static void render(int16_t *buf, uint32_t frames, const note_t *n, int count)
     }
 }
 
-static int play_notes(const note_t *n, int count)
+/* `cap`: the sound is no louder than at this volume, 0 for no limit */
+static int play_notes_cap(const note_t *n, int count, int cap)
 {
     if (!snd_ready()) return 0;
     uint32_t end = 0;
@@ -693,10 +698,17 @@ static int play_notes(const note_t *n, int count)
     int16_t *b = (int16_t *)kmalloc(frames * 2u);
     if (!b) return 0;
     render(b, frames, n, count);
+    int vol = g_vol;
+    if (cap > 0 && vol > cap) {          /* the mixer's gain is volume squared (gain_q16) */
+        int32_t q = (int32_t)((uint32_t)(cap * cap) * 32768u / (uint32_t)(vol * vol));
+        for (uint32_t i = 0; i < frames; i++) b[i] = (int16_t)((b[i] * q) / 32768);
+    }
     int ok = snd_effect(b, frames, SND_RATE, 1);
     kfree(b);
     return ok;
 }
+
+static int play_notes(const note_t *n, int count) { return play_notes_cap(n, count, 0); }
 
 int snd_tone(uint32_t hz, uint32_t ms)
 {
@@ -707,10 +719,14 @@ int snd_tone(uint32_t hz, uint32_t ms)
 }
 
 /* C5 523, E5 659, G5 784, C6 1047, E6 1319, G6 1568, A4 440, F4 349 */
+/* The startup sound's notes overlap, so their levels add up: with the
+   volumes of the other sounds it peaked at -4 dB, 4 to 5 dB above a
+   notification. It is the one sound nobody has asked for at that moment,
+   so it is the quietest of them. */
 static const note_t s_startup[] = {
-    { 523,   0, 900, 120, 40 }, { 659, 110, 900, 110, 40 },
-    { 784, 220, 900, 110, 40 }, {1047, 330,1400, 130, 50 },
-    { 523, 330,1400,  60, 20 },
+    { 523,   0, 900, 45, 40 }, { 659, 110, 900, 41, 40 },
+    { 784, 220, 900, 41, 40 }, {1047, 330,1400, 49, 50 },
+    { 523, 330,1400, 22, 20 },
 };
 static const note_t s_notify[]  = { {1319, 0, 420, 110, 30 }, {1047, 120, 600, 110, 30 } };
 static const note_t s_error[]   = { { 440, 0, 260, 140, 60 }, { 330, 140, 420, 140, 60 } };
@@ -726,15 +742,35 @@ static const note_t s_test[]    = { { 659, 0, 500, 120, 30 }, { 784, 180, 500, 1
 static const note_t s_alarm[]   = { { 988, 0, 260, 170, 50 }, {1319, 150, 300, 170, 50 },
                                     { 988, 520, 260, 170, 50 }, {1319, 670, 300, 170, 50 } };
 
+/* The volume is kept from the last time, so music played at 100% used to
+   mean a startup sound at 100% the next morning. */
+#define STARTUP_MAX_VOL 60
+
+/* Several notifications (or errors) in the same instant are one sound: the
+   same samples on top of each other are not more news, only louder. */
+#define SAME_SOUND_TICKS 20u             /* 200 ms */
+static int same_sound_again(int which)
+{
+    static uint32_t at[2];
+    static uint8_t  was[2];
+    if (which != SND_SYS_NOTIFY && which != SND_SYS_ERROR) return 0;
+    int i = which == SND_SYS_ERROR;
+    uint32_t t = get_ticks();
+    if (was[i] && t - at[i] < SAME_SOUND_TICKS) return 1;
+    was[i] = 1; at[i] = t;
+    return 0;
+}
+
 int snd_system(int which)
 {
     if (!snd_ready()) return 0;
     cfg_once();
     if (!g_sys && which != SND_SYS_TEST && which != SND_SYS_VOLUME
         && which != SND_SYS_LEVELUP && which != SND_SYS_GAMEOVER && which != SND_SYS_ALARM) return 1;  /* off, but handled */
+    if (same_sound_again(which)) return 1;
 #define PLAY(a) play_notes(a, (int)(sizeof a / sizeof a[0]))
     switch (which) {
-    case SND_SYS_STARTUP:  return PLAY(s_startup);
+    case SND_SYS_STARTUP:  return play_notes_cap(s_startup, (int)(sizeof s_startup / sizeof s_startup[0]), STARTUP_MAX_VOL);
     case SND_SYS_NOTIFY:   return PLAY(s_notify);
     case SND_SYS_ERROR:    return PLAY(s_error);
     case SND_SYS_LOGIN:    return PLAY(s_login);

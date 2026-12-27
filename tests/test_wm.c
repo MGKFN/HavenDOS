@@ -56,6 +56,11 @@ static uint16_t sim_text[VGA_TEXT_COLS_MAX * VGA_TEXT_ROWS_MAX];
 static uint32_t *fb;
 #include "../kernel/string.c"
 #include "pmm_host.inc"
+/* the clock and the setting the animations go by (drivers/wm_anim.inc) */
+static uint32_t t_us = 5000000u; static int t_anim;
+uint32_t kpoll_clock_us(void){ return t_us; }
+int      cfg_animations(void){ return t_anim; }
+int      taskbar_slot_x(int slot, int *x0, int *x1){ *x0 = 300 + slot * 60; *x1 = *x0 + 50; return 1; }
 #include "../drivers/vga.c"
 
 static uint32_t px(int x, int y){ return fb[(size_t)y * W + x]; }
@@ -603,6 +608,106 @@ int main(void)
     { long d = stale_px("pointer moved"); ck("moved in small steps and reshaped, it leaves nothing behind", d == 0, d); }
     vga_pointer_kind(PTR_ARROW); vga_pointer_hide();
     vga_wm_set_bar(bar_fn);
+
+    head("animations (drivers/wm_anim.inc)");
+    {
+        extern void vga_wm_morph(int); extern void vga_wm_anim_step(void); extern int vga_wm_anim_busy(void);
+        #define OWN() ((long)(wm_w[1].surf_pg + wm_w[1].gl_pg + wm_w[2].surf_pg + wm_w[2].gl_pg))
+        long blocks = g_pmm_live, own = OWN();
+        #define RUN(ms) do { t_us += (ms) * 1000u; vga_wm_anim_step(); } while(0)
+        vga_wm_minimize(2, 1);
+        vga_wm_geometry(1, 20, 5, 40, 12, 700, 300, WM_FLOAT);
+        vga_wm_set_menu(0, 0, 0, 0, 0);
+        vga_wm_repaint_all();
+        ck("switched off, nothing begins", vga_wm_anim_busy() == 0, vga_wm_anim_busy());
+        t_anim = 1;
+
+        uint32_t was = px(300, 300);
+        vga_wm_set_menu(250, 250, 200, 100, pop_fn);
+        ck("a menu: begun, and already seen a little", vga_wm_anim_busy() == 1 && px(300, 300) != was && px(300, 300) != 0x00FEDCBAu, (long)px(300, 300));
+        ck("  ... though a click there is the menu's at once", vga_wm_click_is_app(300, 300) == 0, 0);
+        ck("  ... and the copy has it whole", wm_mir[(size_t)300 * wm_mir_w + 300] == 0x00FEDCBAu, 0);
+        uint32_t early = px(300, 300);
+        RUN(40);
+        ck("  ... more of it 40 ms later", px(300, 300) != early, (long)px(300, 300));
+        RUN(400);
+        ck("  ... over: solid, and its memory given back", vga_wm_anim_busy() == 0 && px(300, 300) == 0x00FEDCBAu && g_pmm_live == blocks, g_pmm_live - blocks);
+        { long d = stale_px("menu open"); ck("  ... and the panel is what a repaint draws", d == 0, d); }
+        vga_wm_set_menu(0, 0, 0, 0, 0);
+        ck("closed: still there, fading", vga_wm_anim_busy() == 1 && px(300, 300) != was, (long)px(300, 300));
+        RUN(400);
+        { long d = stale_px("menu closed"); ck("  ... and then gone", d == 0 && px(300, 300) == was, d); }
+
+        vga_wm_minimize(1, 1);
+        RUN(60);
+        ck("minimised: on its way down to its button", vga_wm_anim_busy() == 1 && !near(px(720, 320), RED, 40), (long)px(720, 320));
+        vga_wm_minimize(1, 0);
+        ck("brought back half way: one animation, not two", vga_wm_anim_busy() == 1, vga_wm_anim_busy());
+        vga_ctx_save(&c0); vga_ctx_load(&c1);
+        vga_phys_write(25, 8, (uint16_t)(0x4F00 | 'Q')); vga_flush();
+        vga_ctx_save(&c1); vga_ctx_load(&c0);
+        RUN(400);
+        { long d = stale_px("restored"); ck("  ... what the app drew meanwhile is in it", d == 0, d); }
+        { int f = vga_wm_front_slot();
+          vga_wm_front(1); RUN(400); vga_wm_minimize(1, 1); vga_wm_front(0); RUN(400);
+          vga_wm_minimize(1, 0); vga_wm_front(1); RUN(400);
+          long d = stale_px("restored to the front"); ck("  ... and back in front its outline has the front's colour", d == 0, d);
+          vga_wm_front(f); RUN(400);
+          d = stale_px("no longer in front"); ck("  ... and behind another it loses it again", d == 0, d); }
+
+        vga_wm_morph(1); vga_wm_geometry(1, 20, 5, 40, 12, 200, 100, WM_FLOAT); vga_wm_morph(0);
+        RUN(60);
+        ck("moved with vga_wm_morph(): in between the two places", vga_wm_anim_busy() == 1 && !near(px(210, 110), RED, 40), (long)px(210, 110));
+        vga_wm_move(1, 260, 130);
+        ck("  ... and a drag ends it at once", vga_wm_anim_busy() == 0, vga_wm_anim_busy());
+        { long d = stale_px("dragged"); ck("  ... with nothing left behind", d == 0, d); }
+
+        vga_wm_set_popup(20, H - vga_wm_bar_h() - 508, 400, 500, pop_fn);
+        RUN(30);
+        ck("a panel comes up from behind the taskbar, never over it", px(100, H - 2) == 0x00ABCDEFu, (long)px(100, H - 2));
+        vga_wm_repaint_all();
+        ck("a repaint of everything ends all of them", vga_wm_anim_busy() == 0 && g_pmm_live == blocks, g_pmm_live - blocks);
+        vga_wm_set_popup(0, 0, 0, 0, 0); RUN(400);
+
+        /* anything, in any order, at any moment */
+        unsigned r = 12345; long worst = 0, left = 0; int seen = 0, pop = 0, menu = 0;
+        #define RND(n) ((int)((r = r * 1103515245u + 12345u) >> 16 & 0x7FFF) % (n))
+        for(int round = 0; round < 40; round++){
+            for(int k = 0; k < 12; k++){
+                int s2 = 1 + RND(2);
+                switch(RND(10)){
+                case 0: vga_wm_minimize(s2, !vga_wm_is_min(s2)); break;
+                case 1: vga_wm_raise(s2); break;
+                case 2: vga_wm_move(s2, RND(1800) - 200, 40 + RND(900)); break;
+                case 3: case 4: vga_wm_morph(1);
+                    vga_wm_geometry(s2, 20, 5, 10 + RND(50), 4 + RND(20), RND(1500) - 100, 40 + RND(800), RND(3)); vga_wm_morph(0); break;
+                case 5: pop = !pop; if(pop) vga_wm_set_popup(RND(1200), RND(500), 300 + RND(300), 200 + RND(300), pop_fn); else vga_wm_set_popup(0, 0, 0, 0, 0); break;
+                case 6: menu = !menu; if(menu) vga_wm_set_menu(RND(1900), RND(1070), 50 + RND(300), 50 + RND(300), pop_fn); else vga_wm_set_menu(0, 0, 0, 0, 0); break;
+                case 7: vga_pointer_show(RND(100), RND(30), RND(8), RND(16), RND(2)); break;
+                case 8: { vga_ctx_t *c = s2 == 1 ? &c1 : &c2; vga_ctx_save(&c0); vga_ctx_load(c);
+                    for(int j = 0; j < 30; j++) vga_phys_write(20 + RND(40), 5 + RND(12), (uint16_t)((s2 == 1 ? 0x4F00 : 0x1F00) | (33 + RND(90))));
+                    vga_flush(); vga_ctx_save(c); vga_ctx_load(&c0); break; }
+                case 9: vga_wm_ghost(s2, RND(900), RND(500), RND(3) ? 300 : 0, 300); break;
+                }
+                seen += vga_wm_anim_busy() > 0;
+                RUN(RND(90));
+            }
+            vga_wm_ghost(0, 0, 0, 0, 0);
+            RUN(600); left += vga_wm_anim_busy();
+            vga_pointer_hide();
+            long d = stale_px("at random"); if(d > worst) worst = d;
+        }
+        ck("480 changes at random, most of them during an animation", seen > 200, seen);
+        ck("  ... each time all of them end", left == 0, left);
+        ck("  ... and the panel is what a repaint draws", worst == 0, worst);
+        if(pop) vga_wm_set_popup(0, 0, 0, 0, 0);
+        if(menu) vga_wm_set_menu(0, 0, 0, 0, 0);
+        RUN(600);
+        t_anim = 0;
+        vga_wm_minimize(1, 0); vga_wm_minimize(2, 0);
+        vga_wm_geometry(1, 20, 5, 40, 12, 700, 300, WM_FLOAT); vga_wm_repaint_all();
+        ck("no memory kept but the windows' own", g_pmm_live - OWN() == blocks - own, g_pmm_live - OWN() - (blocks - own));
+    }
 
     head("closing");
     vga_wm_close(1);

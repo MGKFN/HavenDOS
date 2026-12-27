@@ -179,6 +179,13 @@ int  px_canvas_active(void);   /* v0.9.11 */
 uint32_t *vga_wm_canvas(int *w, int *h);
 void vga_wm_text(void);
 void vga_wm_present(int x, int y, int w, int h);
+/* Animations (drivers/wm_anim.inc). A change is made at once and only shown
+   gradually, so nobody has to wait for one; whoever waits for something else
+   calls vga_wm_anim_step() (kernel/kpoll.c does). */
+void vga_wm_anim_step(void);
+int  vga_wm_anim_busy(void);
+void vga_wm_anim_hold(int on);      /* 1: none begins, until 0 */
+void vga_wm_morph(int on);          /* 1: the window's next vga_wm_place() moves there gradually; 0 after it */
 /* v0.9.10: Settings -> Display -> Best performance; a picture wallpaper */
 void vga_wm_set_lite(int on);
 int  vga_wm_lite(void);

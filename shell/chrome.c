@@ -510,6 +510,9 @@ static void wm_sync(ch_task_t *t)
     }
 }
 
+/* ... and the window is seen going there (drivers/wm_anim.inc) */
+static void wm_sync_to(ch_task_t *t){ vga_wm_morph(1); wm_sync(t); vga_wm_morph(0); }
+
 /* Paint everything outside the app's box. With the viewport cleared,
    so the surround's ordinary drawing lands on the screen. */
 static void wm_sync(ch_task_t *t);
@@ -1232,7 +1235,7 @@ static int wm_hook(ch_task_t *t, int key)
             if(t->click_t && now - t->click_t < 40u){
                 t->click_t = 0;
                 t->maxed = !t->maxed;            /* v0.9.20.2: a snapped one too, and back to its place */
-                wm_sync(t); vga_wm_repaint_bar();
+                wm_sync_to(t); vga_wm_repaint_bar();
                 break;
             }
             t->click_t = now;
@@ -1252,7 +1255,7 @@ static int wm_hook(ch_task_t *t, int key)
             /* v0.9.20.2: a snapped one fills the screen, and goes back to
                its place (it became a loose window until now) */
             t->maxed = !t->maxed;
-            wm_sync(t); vga_wm_repaint_bar();
+            wm_sync_to(t); vga_wm_repaint_bar();
         }
         break;
     case WMP_CLOSE:

@@ -28,6 +28,31 @@ The app round of this version (docs/APP-ROUNDS.md).
   (--ring=3 too).
 
 ## v0.9.21.3: the pointer in the menus of games (27 Dec 2026)
+## After v0.9.21.2: animations on the desktop (27 Dec 2026)
+
+Kyan: "now I'm missing animations in the OS". There never were any before.
+
+- drivers/wm_anim.inc (its header explains it): the window manager changes
+  its RAM copy of the screen at once, as before; an animation is only a way of
+  SHOWING the copy (an_compose() in wm_show()), timed by the clock. Nothing
+  waits for one, and clicks go to where things are, not where they seem to be.
+- Animated: windows (open, close, minimise, restore, maximise, snap), Start,
+  the taskbar's panels, menus. Not: full screen, sign-in and lock, tabs,
+  toasts, a window being dragged, anything inside an app.
+- vga_wm_anim_step() draws the next picture: from kernel_poll(), after drawing
+  and with the pointer. At most half of the processor's time; none at all on a
+  PC that needs more than 25 ms for a picture (AN_MAX_US).
+- To move a window with an animation: vga_wm_morph(1), place it, vga_wm_morph(0)
+  (chrome.c wm_sync_to()). Without that a window jumps, as a drag needs.
+- Settings > Display > Animations (config "animations", on by default). Best
+  performance leaves them out too.
+- vga_wm_front() paints the whole outline in the new colour: a window brought
+  back from the taskbar kept the grey one (in 0.9.21.2 as well).
+- Tests: tests/test_wm.c, harness/animations.py (films each one). `perf bench`
+  in QEMU: no difference that stands out from its own spread.
+- NOT on a real PC.
+
+## After v0.9.21.2: the pointer in the menus of games (27 Dec 2026)
 
 Kyan: "when entering pause menus in games the cursor doesn't come back
 automatically".

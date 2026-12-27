@@ -39,7 +39,12 @@ STEPS = {
     "lights": ["ret", "right", "ret"], "hangman": ["e", "a", "t"], "comets": ["ret", "left", "spc", "up"],
     "quiz": ["ret", "1", "ret"], "hacker": ["a", "b", "c", "d", "e"], "fortune": ["spc"], "asciiart": ["h", "i"],
     "chess": ["up", "ret", "up", "up", "ret", "wait4", "shot", "right", "right", "ret", "shotb"],
-    "dice": ["spc"], "pinball": ["hold2:down", "shot", "wait1", "left", "shotb", "right", "left"], "doom": ["esc", "ret", "ret", "ret", "ret", "wait3", "shot", "hold2:up", "hold1:ctrl", "shotb", "f11", "wait2"],
+    # the graphics settings (0.9.21.2): the panel, another level, and the game again; then one benchmark
+    "tour3d": ["wait2", "g", "wait1", "shot", "left", "left", "wait1", "shotb", "esc", "wait2", "shotc", "b", "wait35", "shotd"],
+    "castle3d": ["wait4", "g", "wait1", "shot", "right", "right", "wait1", "shotb", "esc", "wait3", "shotc", "b", "wait25", "shotd"],
+    "cube": ["wait15", "esc", "wait2", "down", "ret", "wait1", "down", "down", "down", "ret", "wait2", "down", "down", "down",
+             "down", "down", "down", "down", "wait1", "shot", "ret", "wait4", "shotb"],
+    "dice": ["spc"], "pinball": ["hold2:down", "shot", "wait1", "left", "shotb", "right", "left"], "doom": ["g", "wait1", "right", "wait1", "shotp", "esc", "wait1", "esc", "ret", "ret", "ret", "ret", "wait3", "shot", "hold2:up", "hold1:ctrl", "shotb", "f11", "wait2"],
 }
 
 

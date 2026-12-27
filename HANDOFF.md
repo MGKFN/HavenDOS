@@ -9,6 +9,31 @@ chat, with the bundle zip, to pick up where this left off.
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
 after 0.9.21 is 0.9.21.1.
 
+## v0.9.21.2: graphics settings in the games (27 Dec 2026)
+
+Kyan asked for "settings for graphics quality" in 3D Tour and the ported games.
+Only apps and the SDK changed, so they run on the versions they ran on before.
+
+- **sdk/lib/graphics.c** (hv_graphics*, hv_setting, hv_fps): the panel, kept as
+  numbers in graphics.dat in the app's DATA folder. New rows go at the end.
+  sdk/lib/gl.c hv_gl_auto(): 50, 67, 80 or 100 % by the time a picture took.
+- **3D Tour** (G, or the button): resolution, view distance, shapes and trees,
+  smooth textures, water and mirrors. High is the picture of 0.9.21.1.
+- **DOOM** (G, or Options > Graphic Detail): the engine draws at 320x200 times
+  `hires` 1 to 4 (i_video.c I_SetHires); menus and the status bar are drawn in
+  blocks. Medium, 640x400, is new and the default; Low is the old picture.
+- **Castle 3D** (G on the title and in the game): the same four sizes
+  (id_vl.cpp VL_SetResolution), and Wolf4SDL's shading with a table of ours
+  (wl_shade.cpp). Medium is the picture of 0.9.21.1.
+- **ClassiCube** (Options > Graphics options > Quality): sets detail, view
+  distance, lighting and shadows (haven/Window_HavenDOS.c). Medium is 0.9.21.1.
+- Benchmarks run with the chosen settings and say so. Compare results only
+  within one level.
+- DOOM and Castle 3D still draw on one core; only the copy to the screen is
+  shared. 3D Tour and ClassiCube draw on all.
+- Checked on Linux with AddressSanitizer (DOOM, Castle 3D) and in QEMU, 32 and
+  64-bit. NOT on the HP.
+
 ## After v0.9.21.1: Settings from the Terminal, the number pad (26 Dec 2026)
 
 - `open matrix` (stars, pipes, themes, updates), `settings <page>` and

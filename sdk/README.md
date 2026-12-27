@@ -177,6 +177,34 @@ app's folder. `hv_bench_stop()` is for a person who presses Esc. It works on
 every HavenDOS the app runs on. 3D Tour, DOOM, ClassiCube and Castle 3D have
 one.
 
+## Graphics settings in your game
+
+What is smooth on one PC is slow on the next, so let people choose. You list
+the settings and what Low, Medium, High and Ultra make of them; the SDK draws
+the panel, for the mouse and the keys, and keeps the answer in `graphics.dat`
+in the app's folder.
+
+```c
+static const char *const off_on[] = { "Off", "On" }, *const far[] = { "Near", "Normal", "Far" };
+static hv_setting gfx[] = {
+    { "View distance", far, 3, 0, { 0, 1, 2, 2 } },      /* its number in Low, Medium, High, Ultra */
+    { "Shadows", off_on, 2, 0, { 0, 0, 1, 1 } },
+    { "Show fps", off_on, 2, 0, { -1, -1, -1, -1 } },    /* not part of the levels */
+};
+
+hv_graphics_load(gfx, 3, HV_MEDIUM);                     /* at the start */
+if (key == 'g') hv_graphics("My Game", gfx, 3);          /* waits until it is closed */
+draw(gfx[0].now, gfx[1].now);
+if (gfx[2].now) hv_fps(10, 10);
+```
+
+The setting that helps most is the resolution: `hv_gl_resolution()` for a
+fixed one, `hv_gl_auto(30)` once for each picture to lower it only while there
+are fewer than 30 pictures a second. In a benchmark, set
+`b.quality = hv_graphics_name(gfx, 3)` after `hv_bench_begin()`: the result
+then says which settings it is for. 3D Tour, DOOM and Castle 3D use this
+panel.
+
 ## Documents
 
 From 0.9.20.2 an app can open and save files anywhere: in the person's own

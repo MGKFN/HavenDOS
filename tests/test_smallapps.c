@@ -282,6 +282,6 @@ int main(void)
         if (outside && s < 3) bad++;
         OK(depth == 0 && rem_count >= 0 && rem_count <= REM_MAX && nnotes >= 0 && nnotes <= NOTES_MAX);
     }
-    printf("test_smallapps: %d checks, %d failed\n", n, bad);
+    printf("%d/%d passed\n", bad > n ? 0 : n - bad, n);
     return bad != 0;
 }

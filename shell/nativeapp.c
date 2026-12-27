@@ -589,9 +589,11 @@ static const haven_abi_t g_abi = {
 
 /* ── running one ─────────────────────────────────────────────────── */
 
-/* The apps that were tried in ring 3 and work there. The person can choose
-   for each app (`app ring3 <id> on|off`): a file RING in its folder, which
-   the app itself cannot write. */
+/* What decides, the first that says something: the person's choice for this
+   app (`app ring3 <id> on|off`), a file RING in its folder, which the app
+   itself cannot write; the switch for all apps in Settings > Security; this
+   list, the apps that are in ring 3 with that switch off. */
+extern int cfg_ring3_apps(void);
 static const char *const ring3_apps[] = { "chess", 0 };
 static void ring_file(char *p, const char *root) { strcpy(p, root); strcat(p, "/RING"); }
 int nativeapp_ring3(const char *id, const char *root)
@@ -599,6 +601,7 @@ int nativeapp_ring3(const char *id, const char *root)
     char p[48], b[4] = "";
     ring_file(p, root);
     if (vfs_exists(p) && vfs_read(p, b, sizeof b - 1) > 0) return b[0] == '3';
+    if (cfg_ring3_apps()) return 1;
     for (int i = 0; ring3_apps[i]; i++) if (!strcmp(ring3_apps[i], id)) return 1;
     return 0;
 }

@@ -193,7 +193,7 @@ static const struct { const char *words, *sect, *label; } g_setq[] = {
     { "desktop icons info strip",                                  "desktop",    "Desktop icons" },
     { "sound volume audio speaker headphones mute",                "sound",      "Sound" },
     { "accounts user password login sign people administrator",    "accounts",   "Accounts" },
-    { "security safety lock password auto-lock away privacy sign-ins protect", "security", "Security" },
+    { "security safety lock password auto-lock away privacy sign-ins protect ring 3 ring3 sandbox isolate apps crash", "security", "Security" },
     { "reset factory restore wipe erase remove everything start again reinstall format", "reset", "Reset HavenDOS" },
     { "power battery lid sleep charger energy",                    "power",      "Power and battery" },
     { "bluetooth headphones mouse keyboard pair",                  "bluetooth",  "Bluetooth" },

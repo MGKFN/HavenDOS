@@ -17,6 +17,8 @@ answers from the kernel's log, read out of the guest's memory.
   games  the built-in games, each in ring 0 and in ring 3 (--apps= for a few)
   work   Images, Event Log, Text Editor, Haven Code and Python with files,
          programs and a wallpaper (--ring=0 to compare, --part=code for one of them)
+  switch the switch for all apps in Settings > Security, and what is chosen
+         by hand next to it. --by-switch: the other tests with that switch on
   gate   needs a kernel made with R3TEST=1 (tests/ring3builtin.inc): what a
          built-in app in ring 3 may not do
 
@@ -75,6 +77,7 @@ APPS = [a for a in opt("apps", "chess").split(",") if a]
 TAG = opt("tag", BITS)
 RING = opt("ring", "3")                # --ring=0: the apps in ring 0, to compare
 USER = opt("user", "guest")
+BY_SWITCH = "--by-switch" in sys.argv
 ELF = opt("elf", os.path.join(ROOT, "havendos.elf" if BITS == "32" else "build64/havendos64.elf"))       # the kernel in the ISO
 AT, SIZE = max(((int(a, 16), int(n, 16)) for a, n in re.findall(
     r"^([0-9a-f]+) ([0-9a-f]+) . g_lines$", subprocess.check_output(["nm", "-S", ELF], text=True), re.M)), key=lambda x: x[1])
@@ -150,6 +153,39 @@ def shot(q, name):
 def cmd(q, line, settle=1.0):
     """In the one Terminal, which is in front again when an app has ended."""
     q.line(line); time.sleep(settle)
+
+
+def set_ring(q, app, on):
+    cmd(q, "app ring3 %s %s" % (app, "off" if not on else "auto" if BY_SWITCH else "on"), 0.8)
+
+
+def turn(q, name):
+    """The switch in Settings > Security, by keyboard."""
+    cmd(q, "settings security", 4.0)
+    for _ in range(5):
+        q.key("down"); time.sleep(0.3)
+    q.key("ret"); time.sleep(1.5); shot(q, name); q.key("esc"); time.sleep(0.8); q.key("esc"); time.sleep(2)
+
+
+def the_switch(q):
+    def where(app, close=True):
+        """the ring app opens in: a built-in one in ring 0 says nothing in the log"""
+        n = count(q, r"app %s: .*ring 3" % app); cmd(q, ("app open " if app == "ring3app" else "open ") + app, 3.5); r = count(q, r"app %s: .*ring 3" % app) > n
+        snap(q, "up"); click(q, 1266, 14); time.sleep(2)
+        return r
+    check("off at first: Calculator is in ring 0", not where("calc"))
+    cmd(q, "app ring3 snake on", 0.8)
+    check("... and an app chosen by hand is not", where("snake"))
+    turn(q, "switch-on")
+    check("on: Calculator is in ring 3", where("calc"), tail(q)); check("... and Notes", where("notes"), tail(q))
+    check("... and an app from the App Library", where("ring3app"), tail(q))
+    cmd(q, "app ring3 calc off", 0.8); check("off by hand wins", not where("calc"))
+    cmd(q, "app ring3 ring3app off", 0.8); check("... for the App Library too", not where("ring3app"))
+    cmd(q, "app ring3 calc auto", 0.8); cmd(q, "app ring3 ring3app auto", 0.8); check("auto follows the switch again", where("calc") and where("ring3app"), tail(q))
+    cmd(q, "clear", 0.5); cmd(q, "app ring3", 1.0); shot(q, "switch-list")
+    turn(q, "switch-off")
+    check("off again: Calculator is in ring 0", not where("calc")); check("... Snake stays in ring 3", where("snake"), tail(q))
+    cmd(q, "app ring3 snake auto", 0.8)
 
 
 def start(q, app, ring="3"):
@@ -239,9 +275,13 @@ def main():
             a = os.path.basename(p)
             cmd(q, "app add /usb/%s.hap" % a, 2.5)
             q.key("y"); time.sleep(3.0 if len(paths) < 3 else 4.0)
-        cmd(q, "app ring3 ring3app on", 1.0)
+        if "switch" in ONLY:
+            the_switch(q)
+        if BY_SWITCH:                       # every app, by the switch in Settings instead of one by one
+            turn(q, "switched")
+        set_ring(q, "ring3app", 1)
         for a in real:
-            cmd(q, "app ring3 %s on" % a, 0.7)
+            set_ring(q, a, 1)
         cmd(q, "app ring3", 1.0); shot(q, "ring3-list")
 
         if "test" in ONLY and start(q, "ring3app"):
@@ -308,7 +348,7 @@ def main():
 
         for a in [x for x in real if "apps" in ONLY]:
             if RING == "0":
-                cmd(q, "app ring3 %s off" % a, 0.7)
+                set_ring(q, a, 0)
             if not start(q, a, RING):
                 continue
             time.sleep(5); shot(q, "app-%s-1" % a)
@@ -374,7 +414,7 @@ def main():
         if "gate" in ONLY:                  # tests/ring3builtin.inc, one part for each game
             cmd(q, "write /HOME/SECRET.TXT hello", 1.0)
             for g in ALL:
-                cmd(q, "app ring3 %s on" % g, 0.7)
+                set_ring(q, g, 1)
             n = count(q, "app 2048: gate"); cmd(q, "open 2048", 1.0)
             s = wait(q, "app 2048: gate", n)
             check("only its own files, and every answer right", s.endswith("good"), s or tail(q)); q.key("esc"); time.sleep(2)
@@ -396,7 +436,7 @@ def main():
 
         for ring in ("0", "3") if "games" in ONLY else ():
             for g in [x for x in ALL if x in APPS or (x in MORE and "more" in APPS) or (x in GAMES and not opt("apps"))]:
-                cmd(q, "app ring3 %s %s" % (g, "on" if ring == "3" else "off"), 0.8)
+                set_ring(q, g, ring == "3")
                 n, e = count(q, "app %s: .*loaded" % g), count(q, "app %s: ended" % g)
                 cmd(q, "open " + g, 3.0)
                 check("%s runs in ring %s" % (g, ring), (count(q, "app %s: .*loaded.*ring 3" % g) > n) == (ring == "3"), tail(q))
@@ -428,7 +468,7 @@ def main():
                 n = count(q, "app %s: ended" % app); snap(q, "up"); click(q, 1266, 14); time.sleep(1.5); keys(*more)
                 check("%s closes" % app, RING == "0" or wait(q, "app %s: ended" % app, n), tail(q))
             for g in ("images", "events", "music", "edit", "code", "python", "calc", "todo", "clock", "stopwatch"):
-                cmd(q, "app ring3 %s %s" % (g, "off" if RING == "0" else "on"), 0.8)
+                set_ring(q, g, RING != "0")
             cmd(q, "write /HOME/" + USER + "/T.PY print(6*7, sum(range(10)))", 1.0)
             cmd(q, "write /HOME/" + USER + "/LOOP.PY while 1: pass", 1.0); cmd(q, "screenshot", 3.0)
             part = opt("part", "images,events,music,edit,code,search,keep,python").split(",")

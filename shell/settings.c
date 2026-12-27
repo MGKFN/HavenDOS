@@ -1461,6 +1461,8 @@ static int page_power(int k, int *sel){
    nobody is there: shell/powermgr.c. */
 extern int  cfg_lock_after(void);  extern void cfg_set_lock_after(int);
 extern int  cfg_lock_saver(void);  extern void cfg_set_lock_saver(int);
+extern int  cfg_ring3_apps(void);  extern void cfg_set_ring3_apps(int);
+extern int  applib_ring3_count(int *of), userland_ready(void);
 extern int  audit_recent(int n, char *who, char *what, char *when);
 static int g_goto = -1;                 /* a page opens another one */
 static const int lock_steps[] = { 0, 60, 120, 300, 600, 1800 };
@@ -1505,7 +1507,7 @@ static void change_mine(void){
 }
 static int page_security(int k, int *sel){
     int admin=current_user_admin();
-    enum { P_MINE, P_OTHERS, P_AUTO, P_AWAY, P_SAVER, P_N };
+    enum { P_MINE, P_OTHERS, P_AUTO, P_AWAY, P_SAVER, P_RING3, P_N };
     int act = k=='\n'||k=='\r'||k==' ', side = k==KEY_LEFT||k==KEY_RIGHT;
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<P_N-1) (*sel)++;
@@ -1523,6 +1525,11 @@ static int page_security(int k, int *sel){
             int at=0; for(int i=0;i<NLOCK;i++) if(lock_steps[i]<=cfg_lock_after()) at=i;
             cfg_set_lock_after(lock_steps[(at+(k==KEY_LEFT?NLOCK-1:1))%NLOCK]); cfg_save();
             say(VGA_LIGHT_GREEN,cfg_lock_after()?"Saved. Games and films keep it open.":"Saved. Windows+L locks it now.");
+        }
+        else if(*sel==P_RING3){
+            if(!userland_ready()) say(VGA_YELLOW,"This PC can't do that: ring 3 did not start.");
+            else { cfg_set_ring3_apps(!cfg_ring3_apps()); cfg_save();
+                   say(VGA_LIGHT_GREEN,cfg_ring3_apps()?"On, for every app you open from now on.":"Off, for every app you open from now on."); }
         }
         else { cfg_set_lock_saver(!cfg_lock_saver()); cfg_save();
                if(cfg_lock_saver() && !cfg_screensaver_timeout()) say(VGA_YELLOW,"Saved, but the screensaver itself is off.");
@@ -1544,6 +1551,12 @@ static int page_security(int k, int *sel){
       if(!s) strcpy(b,"< Never >"); else klog_snprintf(b,sizeof b,"< After %d min >",(s+59)/60);
       row(y++,*sel==P_AWAY,"Lock when I am away",b,VGA_WHITE); }
     row(y++,*sel==P_SAVER,"Password after the screensaver",cfg_lock_saver()?"on":"off",VGA_WHITE);
+    /* Kyan, 27 Dec 2026: ring 3 in the normal release, "Off, with a Settings switch" */
+    put(PX+1,++y-1,"Apps that crash or hang can't take HavenDOS with them",VGA_DARK_GREY,VGA_BLACK);
+    row(y++,*sel==P_RING3,"Run apps in ring 3",cfg_ring3_apps()?"on":"off",VGA_WHITE);
+    { int of, n=applib_ring3_count(&of);
+      klog_snprintf(b,sizeof b,"%d of %d",userland_ready()?n:0,of);
+      info(y++,"Apps in ring 3 now",b,VGA_WHITE); }
     { char who[16], what[40], when[20], l[84];
       int room=(g_px?(g_ph-12-g_top)/g_rh+2:H-3)-(y+1), n=0; if(room>8) room=8;
       for(;n<room && audit_recent(n,who,what,when);n++){

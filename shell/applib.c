@@ -77,6 +77,7 @@ extern int   nativeapp_python(const char *id, const char *root, const char *file
 extern int   userland_ready(void);
 extern int   ring3apps_count(void), ring3apps_find(const char *id), ring3apps_on(int i), ring3apps_set(int i, int on);
 extern const char *ring3apps_id(int i), *ring3apps_name(int i);          /* shell/ring3apps.c */
+extern int   cfg_ring3_apps(void);
 extern int   nativeapp_ring3(const char *id, const char *root);
 extern int   nativeapp_set_ring3(const char *root, int on);
 extern int   nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap);
@@ -1166,7 +1167,10 @@ void app_applib(void)
                 pxui_text_px(pad, y, "Permissions", t->px, 1, t->text, t->bg, W - 2 * pad); y += lh + 6;
                 pxui_text(pad, y, c->net ? "Uses the internet." : "No internet.", t->muted, t->bg, W - 2 * pad); y += lh + 2;
                 /* a native app is not walled in the way Python is: do not say it is */
-                pxui_text(pad, y, c->kind == K_NATIVE ? "Runs as a full program, not in a sandbox. Checked and signed by the HavenDOS project."
+                char root[32]; app_dir(root, c->id);
+                pxui_text(pad, y, c->kind == K_NATIVE ? userland_ready() && nativeapp_ring3(c->id, root)
+                                                      ? "Runs in ring 3: a crash stays in the app. Checked and signed by the HavenDOS project."
+                                                      : "Runs as a full program, not in a sandbox. Checked and signed by the HavenDOS project."
                                                       : "Keeps its files in its own folder; cannot read yours or other apps'.", t->muted, t->bg, W - 2 * pad); y += lh + 18;
             }
             pxui_text_px(pad, y, "About", t->px, 1, t->text, t->bg, W - 2 * pad); y += lh + 6;
@@ -1519,8 +1523,19 @@ int applib_shell_word(const char *w)
     return 1;
 }
 
+/* How many apps have memory of their own, of how many that can. For Settings. */
+int applib_ring3_count(int *of)
+{
+    int k = 0;
+    if (!g_scanned) applib_scan();
+    for (int i = 0; i < g_nrun; i++) { char root[32]; app_dir(root, g_in[i].id); k += nativeapp_ring3(g_in[i].id, root) != 0; }
+    for (int i = 0; i < ring3apps_count(); i++) k += ring3apps_on(i) != 0;
+    *of = g_nrun + ring3apps_count();
+    return k;
+}
 /* app ring3 [<id> [on|off|auto]]: which apps have memory of their own, and
-   cannot reach the rest of HavenDOS (shell/nativeapp.c). */
+   cannot reach the rest of HavenDOS (shell/nativeapp.c). `auto` is what
+   Settings > Security says for all of them. */
 static void cmd_ring3(const char *arg)
 {
     char id[16]; int n = 0;
@@ -1548,6 +1563,7 @@ static void cmd_ring3(const char *arg)
         put_row(g_in[i].id, g_in[i].name, "", where[nativeapp_ring3(g_in[i].id, root) != 0]);
     }
     for (int i = 0; !n && i < ring3apps_count(); i++) put_row(ring3apps_id(i), ring3apps_name(i), "", where[ring3apps_on(i)]);
+    if (!n) { vga_puts("For all apps at once: Settings > Security, now "); vga_puts(cfg_ring3_apps() ? "on.\n" : "off.\n"); }
 }
 
 /* app [list | search <word> | install <id> | remove <id> | update [<id>] |

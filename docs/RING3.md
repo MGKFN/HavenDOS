@@ -23,13 +23,20 @@ runs small programs that try to break out, and says whether each was stopped.
 
 ## App Library apps
 
+Settings > Security has one switch, "Run apps in ring 3", for all App Library
+apps and the built-in apps below. It is off by default, only an administrator
+can change it, and it counts from the next time an app opens. It is kept as
+`ring3_apps` in the settings file, so a settings reset turns it off.
+
 An app needs no change and no rebuild. `app ring3` in the Terminal shows for
-each app where it runs, and changes it:
+each app where it runs, and changes it for one app. That goes before the
+switch:
 
     app ring3 doom on       memory of its own, from the next time it opens
     app ring3 doom off      part of the system
-    app ring3 doom auto     what HavenDOS chooses: ring 3 for the apps in
-                            ring3_apps[] in shell/nativeapp.c (now: Chess)
+    app ring3 doom auto     what the switch says. With the switch off, ring 3
+                            is for the apps in ring3_apps[] in
+                            shell/nativeapp.c (now: Chess)
 
 An app that uses memory that is not its own is stopped, and says so in its
 window. One that hangs for three seconds closes with its X. The log
@@ -104,8 +111,8 @@ a second time into one program for all of them. These 23 can run there:
   Manual, Terms and Privacy;
 - Images, Event Log, Music, Text Editor, Haven Code and the Python prompt.
 
-All are off by default; `app ring3 snake on` turns one on, and `APPS/RING3`
-keeps which.
+They follow the switch in Settings > Security; `app ring3 snake on` or `off`
+chooses for one app. `APPS/RING3` keeps that: `snake` is on, `-snake` is off.
 
 - `tools/make_ring3.py` builds it; the kernel carries it.
 - `ring3/builtin.c` stands in the place of the kernel there, with

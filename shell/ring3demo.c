@@ -136,7 +136,7 @@ static void draw_side(gx_t *g, prect_t c, int x, int r3, const side_t *s, int rh
     px_round(ix, y + h1 / 2 - 5, 10, 10, 5, mine, g->card);
     px_text(ix + 18, y, r3 ? "In ring 3" : "Without ring 3", f + 3, 1, g->tx, g->card, iw - 18);
     y += h1;
-    px_text(ix + 18, y, r3 ? "walled off from HavenDOS" : "how other apps run today", f, 0, g->mu, g->card, iw - 18);
+    px_text(ix + 18, y, r3 ? "walled off from HavenDOS" : "apps with ring 3 off", f, 0, g->mu, g->card, iw - 18);
     y += h0 + 10;
 
     int kh = h0 + 46, ph = 2 * h0 + 18, gap = c.y + c.h - 12 - rh - 10 - y - kh - ph;

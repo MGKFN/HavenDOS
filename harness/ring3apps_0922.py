@@ -370,11 +370,16 @@ def main():
             snap(q, "left"); shot(q, "app-%s-3" % a); snap(q, "up"); snap(q, "up"); time.sleep(1)
             check("%s runs in a window of another size" % a, not count(q, r"app %s: (stopped|ended|did not)|applib: %s stopped" % (a, a)), tail(q))
             time.sleep(2); click(q, 1266, 14)       # a game may ask first
-            if not wait(q, r"app %s: ended" % a, 0, 8):     # the click may only have shut "Put here as well"
-                click(q, 1266, 14)
-            if not wait(q, r"app %s: ended" % a, 0, 8):
+            for _ in range(3):                      # the click may only have shut "Put here as well"
+                if wait(q, r"app %s: ended" % a, 0, 5):
+                    break
                 shot(q, "app-%s-4" % a)
-                q.key("right"); time.sleep(0.5); q.key("ret")      # "Don't save"
+                if a in ("writer", "sheets", "slides"):                 # "Don't save"; in a game any key takes the mouse again
+                    q.key("right"); time.sleep(0.5); q.key("ret")
+                if wait(q, r"app %s: ended" % a, 0, 5):
+                    break
+                click(q, 1266, 14)
+            else:
                 check("%s closes" % a, wait(q, r"app %s: ended" % a), tail(q))
         if "py" in ONLY:                    # Python, with memory of its own
             for ring in ("0", "3"):

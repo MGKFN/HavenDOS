@@ -1,0 +1,11 @@
+{
+  "name": "Ring 3 internet",
+  "version": "1.0",
+  "author": "tests",
+  "category": "Apps",
+  "summary": "haven.get() from ring 3.",
+  "description": "A test: harness/ring3apps_0922.py --only=py. The harness is the server.",
+  "main": "main.py",
+  "permissions": ["net"],
+  "min_havendos": "0.9.22"
+}

@@ -63,7 +63,7 @@ extern int   haven_name_ok(const char *s, int slashes);   /* the rule for apps' 
 #define SEG_UDATA   (0x20 | 3)
 #endif
 
-#define PROCS       7                     /* programs at once: six apps, and one more */
+#define PROCS       8                     /* programs at once: seven apps, and one more */
 #define KSTACK      (96u * 1024)          /* what a call may use: as a task has */
 #define KCANARY     0x52494E47u
 #define USTACK      (256u * 1024)

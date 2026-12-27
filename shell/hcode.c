@@ -25,6 +25,7 @@
 #include "../include/keys.h"
 #include "../include/string.h"
 #include "../include/toast.h"
+#include "../include/ring3app.h"
 
 extern void *kmalloc(uint32_t size);
 extern void  kfree(void *p);
@@ -50,7 +51,7 @@ extern int   mouse_get_wheel(void);
 
 /* ═══ the code font ═════════════════════════════════════════════════ */
 
-static int      g_cw = 9, g_ch = 18;      /* the cell */
+KEEP static int g_cw = 9, g_ch = 18;      /* the cell */
 static uint8_t *g_glyph;                  /* 256 glyphs of cw*ch alpha */
 static int      g_gw, g_gh;               /* the size g_glyph was made for */
 
@@ -156,7 +157,7 @@ static const hc_theme_t THEMES[3] = {
       0x000000, 0xFFFFFF, 0x000000, 0xFFFFFF, 0xFFFF00, 0x806000,
       0xFFFFFF, 0x6CC4FF, 0x4EF0C8, 0xFFD24A, 0xFFB070, 0x8CE08C, 0xFF8AB0, 0xA0D8FF, 0xFFFFFF, 0xFFD24A },
 };
-static int g_theme;
+KEEP static int g_theme;
 #define T (&THEMES[g_theme])
 
 /* ═══ documents ════════════════════════════════════════════════════ */
@@ -730,8 +731,8 @@ typedef struct { char path[160]; char name[48]; uint8_t depth, dir, open; } node
 #define MAXNODE 600
 static node_t g_node[MAXNODE];
 static int    g_nn, g_tree_top;
-static char   g_root[96];
-static int    g_side = 1, g_mini = 1;
+KEEP static char g_root[96];
+KEEP static int g_side = 1, g_mini = 1;
 static int    g_notepad;           /* v0.9.19: running as the Text Editor */
 static const char *app_name(void) { return g_notepad ? "Text Editor" : "Haven Code"; }
 static void say(const char *what)
@@ -809,7 +810,8 @@ static void tree_root(const char *dir)
 #define PL_W 160
 static char g_pl[PL_N][PL_W];
 static uint8_t g_plc[PL_N];
-static int  g_npl, g_panel, g_running;
+static int  g_npl, g_running;
+KEEP static int g_panel;
 static int  g_panel_h = 200;
 
 static void panel_newline(void)
@@ -1910,6 +1912,18 @@ static void mouse(const pxui_in_t *in, int mods)
 
 static char g_open_arg[FM_PATH];
 void hcode_open_hex(void) { g_open_hex = 1; }        /* the next file, as bytes */
+#ifdef RING3_APP
+extern int hcode_take_open(char *path, int *hex);
+#else
+/* for the one in ring 3: the file it is asked to open */
+int  hcode_take_open(char *path, int *hex)
+{
+    int r = g_open_arg[0] != 0;
+    strcpy(path, g_open_arg); *hex = g_open_hex;
+    if (r) g_open_arg[0] = 0, g_open_hex = 0;
+    return r;
+}
+#endif
 void hcode_set_open(const char *path) { strncpy(g_open_arg, path ? path : "", sizeof g_open_arg - 1); }
 
 /* v0.9.19: the Text Editor is this editor, plainer: no folder tree, no
@@ -1921,7 +1935,7 @@ static int g_hc_running;
 /* v0.9.19.7: Haven Code was opened with the Text Editor open. They share
    the open files, so that window becomes Haven Code, files and all. */
 static struct { int side, mini, theme, panel, set, become; } g_te;
-void hcode_become_code(void) { if (g_notepad) g_te.become = 1; }
+int  hcode_become_code(void) { if (g_notepad && g_hc_running) g_te.become = 1; return g_te.become; }      /* 0: the Text Editor is not here, but in ring 3 */
 static void te_restore(void)
 {
     if (!g_te.set) return;
@@ -1944,6 +1958,9 @@ void app_textedit_px(void)
     int light = ((bg >> 16 & 255) * 3 + (bg >> 8 & 255) * 6 + (bg & 255)) / 10 >= 128;
     g_notepad = 1; g_side = 0; g_mini = 0; g_theme = pxui_theme()->hc ? 2 : light ? 1 : 0;
     g_untitled = 0;
+#ifdef RING3_APP
+    hcode_take_open(g_open_arg, &g_open_hex);
+#endif
     if (!g_open_arg[0] && g_nd == 0) new_page();
     app_hcode();
     te_restore();
@@ -1961,7 +1978,9 @@ void app_hcode(void)
     pxui_take_wheel(1);
     g_hc_running = 1;
     if (!g_root[0]) { char h[96]; home_dir(h); tree_root(h); }
-    if (g_open_arg[0]) { open_doc(g_open_arg); g_open_arg[0] = 0; }
+#ifdef RING3_APP
+    else { char h[96]; strcpy(h, g_root); tree_root(h); }      /* it knows which folder, not what was in it */
+#endif
     for (;;) {
         if (g_te.become) {
             extern void task_set_name(const char *name) __attribute__((weak));
@@ -1970,7 +1989,10 @@ void app_hcode(void)
             if (task_set_name) task_set_name("Haven Code");
             if (chrome_retitle) chrome_retitle("Haven Code");
         }
-        if (g_open_arg[0]) { open_doc(g_open_arg); g_open_arg[0] = 0; }   /* asked for while open */
+#ifdef RING3_APP
+        if (!g_open_arg[0]) hcode_take_open(g_open_arg, &g_open_hex);
+#endif
+        if (g_open_arg[0]) { open_doc(g_open_arg); g_open_arg[0] = 0; }   /* also when asked for while open */
         render();
         int key = pxui_wait(&in);
         int mods = keyboard_mods();

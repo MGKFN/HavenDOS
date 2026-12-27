@@ -36,6 +36,11 @@
 #include "../include/gl3d.h"
 #include "../include/filepick.h"
 #include "../include/userland.h"
+#include "../include/ring3app.h"
+extern int  ring3apps_arg(const ring3app_t *a);
+extern void ring3apps_wrote(const ring3app_t *a);
+extern int  ring3apps_open(const ring3app_t *a, char *path, int32_t *hex);
+extern void pxui_hover_none(void);
 #include "../sdk/include/haven_abi.h"
 
 extern void *kmalloc(size_t size);
@@ -48,6 +53,7 @@ extern int   vfs_exists(const char *name);
 extern int   vfs_is_dir(const char *name);
 extern int   vfs_delete(const char *name);
 extern int   vfs_mkdir(const char *name);
+extern int   vfs_file_size(const char *name);
 extern void  vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t));
 extern uint32_t *vga_wm_canvas(int *w, int *h);
 extern void  vga_wm_title(int slot, const char *title);
@@ -75,7 +81,7 @@ extern void  toast_error(const char *m);
 extern int   haven_name_ok(const char *s, int slashes);          /* modhaven.c: the same rule as Python apps */
 extern void  haven_round(int x, int y, int w, int h, int r, uint32_t c);
 
-#define NINST   6
+#define NINST   7                    /* as many as there can be tasks beside the desktop */
 #define NBLK    24
 #define NGL     4                    /* 3D drawings of one app; the SDK uses one */
 #define PATHCAP 256
@@ -102,7 +108,10 @@ typedef struct {
     hv_glctx *gl[NGL];
     char      title[64]; int retitle;
     int       kmods;                 /* Shift and so on, as they were when in.key was pressed */
-    int       code;
+    int       code, ctrl_c;
+    const ring3app_t *sys;           /* a built-in app in ring 3 (nativeapp_builtin): what it may do; else 0 */
+    const char *pymain;              /* ring 3's Python (nativeapp_python): the .py file it runs, */
+    void    (*pyout)(const char *s, int n);                  /* and where its text goes */
     void     *jb[5];
 } inst_t;
 static inst_t g_i[NINST];
@@ -671,10 +680,21 @@ static void run_ring3(inst_t *m, char *why, int cap)
     strncpy(why, s, (size_t)cap - 1); why[cap - 1] = 0;
 }
 
-/* Runs root/file. opened: the document it was started with, or 0. Returns
-   0, or with why[] set to a sentence for the person: -1, it did not start,
-   or 1, it was stopped. */
-int nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap)
+/* The Python of ring 3 (ring3/pyhost.c) and the built-in apps (ring3/
+   builtin.c): apps like any other but for where they come from. */
+#ifdef __x86_64__
+#define OURS(name) "build64/" name "64.hx"
+#else
+#define OURS(name) "ring3/build/" name "32.hx"
+#endif
+__asm__(".section .rodata\n.balign 16\npyhost_hx:\n.incbin \"" OURS("python") "\"\npyhost_end:\n"
+        ".balign 16\nbuiltin_hx:\n.incbin \"" OURS("builtin") "\"\nbuiltin_end:\n.previous\n");
+extern const uint8_t pyhost_hx[], pyhost_end[], builtin_hx[], builtin_end[];
+
+/* file: root's app32.hx; with pymain set the Python program that ring 3's
+   Python runs; with sys set nothing, id is a built-in app. *code: what it
+   ended with. */
+static int run_app(const char *id, const char *root, const char *file, const ring3app_t *sys, const char *pymain, void (*pyout)(const char *s, int n), int net, const char *opened, int *code, char *why, int cap)
 {
     nativeapp_sweep();
     why[0] = 0;
@@ -683,12 +703,15 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     if (!m) { strncpy(why, "Six of these apps are open already. Close one first.", (size_t)cap); return -1; }
     memset(m, 0, sizeof *m);
 
-    int32_t n = size_of(root, file);
+    int ours = pymain || sys;
+    int32_t n = ours ? 0 : size_of(root, file);
     char p[96]; strcpy(p, root); strcat(p, "/"); strcat(p, file);
     uint32_t fp = n > 0 ? ((uint32_t)n + 4096u + 16u) / 4096u : 0;
     uint8_t *f = fp ? (uint8_t *)pmm_alloc_contig(fp) : 0;
-    int rc = APPLOAD_DAMAGED, ring3 = userland_ready() && nativeapp_ring3(id, root);
-    if (f && vfs_read(p, (char *)f, (uint32_t)n + 1u) == n) rc = appload_at(f, (uint32_t)n, ring3 ? USER_BASE : 0, &m->img);
+    int rc = APPLOAD_DAMAGED, ring3 = ours || (userland_ready() && nativeapp_ring3(id, root));
+    if (pymain) rc = appload_at(pyhost_hx, (uint32_t)(pyhost_end - pyhost_hx), USER_BASE, &m->img);
+    else if (sys) rc = appload_at(builtin_hx, (uint32_t)(builtin_end - builtin_hx), USER_BASE, &m->img);
+    else if (f && vfs_read(p, (char *)f, (uint32_t)n + 1u) == n) rc = appload_at(f, (uint32_t)n, ring3 ? USER_BASE : 0, &m->img);
     if (f) pmm_free_contig(f, fp);
     if (rc) {
         strncpy(why, n < 0 ? "This app has no version for this HavenDOS." : appload_strerror(rc), (size_t)cap - 1); why[cap - 1] = 0;
@@ -705,11 +728,12 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     strncpy(m->id, id, sizeof m->id - 1);
     strncpy(m->root, root, sizeof m->root - 1);
     if (opened) { strncpy(m->opened, opened, sizeof m->opened - 1); if (opened[0]) allow(m, m->opened); }
-    m->net = net; m->again = 1; m->in.key = -1;
+    m->net = net; m->again = 1; m->in.key = -1; m->sys = sys; m->pymain = pymain; m->pyout = pyout;
     m->task = task_id(task_current());
     m->used = 1;
     klog(KLOG_INFO, "app %s: %s loaded, %u KB, stack %u KB, ring %d", id, file, m->img.pages * 4u, m->stack_pages * 4u, ring3 ? 3 : 0);
-    pxui_take_wheel(1);
+    pxui_take_wheel(!ours);              /* these ask for it */
+    pxui_hover_none();
     inst_t *volatile vm = m;             /* read after the longjmp of exit() */
     if (ring3) run_ring3(m, why, cap);
     else if (!__builtin_setjmp(m->jb))
@@ -717,9 +741,30 @@ int nativeapp_run(const char *id, const char *root, const char *file, int net, c
     m = vm;
     if (m->open) pxui_end();
     pxui_take_wheel(0);
-    int code = m->code;
-    klog(KLOG_INFO, "app %s: ended (%d)", m->id, code);
+    *code = m->code;
+    klog(KLOG_INFO, "app %s: ended (%d)", m->id, *code);
     appptr_shape(APPPTR_ARROW);
     release(m);
     return why[0] ? 1 : 0;
+}
+
+/* Runs root/file. opened: the document it was started with, or 0. Returns
+   0, or with why[] set to a sentence for the person: -1, it did not start,
+   or 1, it was stopped. */
+int nativeapp_run(const char *id, const char *root, const char *file, int net, const char *opened, char *why, int cap)
+{
+    int code;
+    return run_app(id, root, file, 0, 0, 0, net, opened, &code, why, cap);
+}
+/* The same for a Python app, in ring 3: file is its .py, out gets what it
+   prints, *rc is python_main()'s. */
+int nativeapp_python(const char *id, const char *root, const char *file, int net, void (*out)(const char *s, int n), int *rc, char *why, int cap)
+{
+    return run_app(id, root, file, 0, file, out, net, 0, rc, why, cap);
+}
+/* A built-in app, in ring 3 (shell/ring3apps.c). *rc: SYW_NO_WINDOW, it
+   could not draw. */
+int nativeapp_builtin(const ring3app_t *a, int *rc, char *why, int cap)
+{
+    return run_app(a->id, "", a->id, a, 0, 0, 0, 0, rc, why, cap);
 }

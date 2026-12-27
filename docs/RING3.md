@@ -6,8 +6,9 @@ If it does something it may not, the program ends and HavenDOS goes on.
 
 Two kinds of program run this way: small programs with text output (below),
 and native apps of the App Library, with their windows, sound, files,
-internet and 3D. The desktop's own apps and Python apps do **not** yet: they
-are still part of the kernel's world.
+internet and 3D, and Python apps. The desktop's own apps do **not** yet, nor
+do the Python prompt and what Haven Code runs: they are still part of the
+kernel's world.
 
 The first memory manager and ring 3 code are by JSplashh (#70).
 
@@ -23,7 +24,7 @@ runs small programs that try to break out, and says whether each was stopped.
 ## App Library apps
 
 An app needs no change and no rebuild. `app ring3` in the Terminal shows for
-each native app where it runs, and changes it:
+each app where it runs, and changes it:
 
     app ring3 doom on       memory of its own, from the next time it opens
     app ring3 doom off      part of the system
@@ -73,13 +74,97 @@ down in the app's own memory and handed over together:
   corners in the app's own memory give `GL_INVALID_OPERATION`. Put both in
   buffers, or neither.
 
-What is still missing before every app can move:
+### Python apps
 
-1. Python apps: the interpreter is part of the kernel. It has to become a
-   ring 3 program itself.
-2. The built-in apps call the kernel directly, hundreds of functions. Each
-   has to be moved to the table first.
-3. Measurements on a real PC.
+A Python app cannot reach memory by itself, but the interpreter can, and a
+mistake in it was a mistake in the kernel. In ring 3 the interpreter is a
+program like any other, one for each open app:
+
+- `tools/make_ring3.py` builds `third_party/micropython` a second time, as
+  a native app. The kernel carries it as bytes (about 200 KB).
+- `ring3/pyhost.c` stands in the place of the kernel there: the functions
+  MicroPython and the `haven` module call, made of the native apps' table and
+  the calls of `ring3/pywire.h`, which `py_gate()` in `shell/appgate.inc`
+  answers for the interpreter only.
+- So `haven` is one source for both. **A kernel function that `modhaven.c`
+  did not call before needs a line in `ring3/pyhost.c`**; without it the link
+  fails and names it.
+- Pictures (`haven.load_image()`) are decoded in the app, not in the kernel.
+- Different from ring 0: Ctrl+C does not stop a program that hangs, its X
+  does, after three seconds.
+
+### Built-in apps
+
+A built-in app is part of the kernel. In ring 3 it is the same source, built
+a second time into one program for all of them. These 23 can run there:
+
+- the games 2048, Tetris, Snake, Memory, Tic-Tac-Toe, Breakout, Pong and
+  Minefield;
+- Calculator, Reminders, Notes, Calendar, Clock, Stopwatch, User Guide,
+  Manual, Terms and Privacy;
+- Images, Event Log, Music, Text Editor, Haven Code and the Python prompt.
+
+All are off by default; `app ring3 snake on` turns one on, and `APPS/RING3`
+keeps which.
+
+- `tools/make_ring3.py` builds it; the kernel carries it.
+- `ring3/builtin.c` stands in the place of the kernel there, with
+  `ring3/host.inc`, which it shares with Python. Shapes are drawn in the app
+  (`drivers/px_shapes.inc`, the kernel's own code), letters and icons by the
+  kernel.
+- `ring3/syswire.h` has the calls that go beyond the native apps' table;
+  `sys_gate()` in `shell/sysgate.inc` answers them, for built-in apps only.
+- `app_run_inline()` in `shell/desktop.c` asks `shell/ring3apps.c` first. An
+  app that is not in the list, or that cannot start in ring 3, runs as before.
+- What was one variable in the kernel is one for each open app here. A
+  variable marked `KEEP` is still there the next time the app opens. The
+  Stopwatch goes on with the Clock's, and the Text Editor with Haven Code's.
+
+`shell/ring3apps.c` has the list, with what each app may use:
+
+- Files. `X` is a file in the person's own folder, `/X` one in the top folder,
+  `*.png` that kind of file anywhere, `*` every file. The passwords, the
+  accounts, the sign-in log, the settings, Discord's sign-in and `APPS/RING3`
+  are refused to all of them. `dmesg` says what was refused.
+- `MAY_ALARMS`, `MAY_FOLDERS` (look in folders), `MAY_NET`, `MAY_WALL` (set
+  the wallpaper), `MAY_LOG` (read the log), `MAY_MUSIC` (the player).
+
+To move an app: its source in `tools/make_ring3.py`, its name in
+`ring3/builtin.c` and `shell/ring3apps.c`. The link names what it calls and
+`ring3/builtin.c` does not have yet. A new kernel function in one of these
+apps needs the same.
+
+What this does and does not protect:
+
+- A mistake in an app cannot change the kernel or another app, and a hung app
+  can be closed.
+- The Text Editor, Haven Code and Python may open any file but the ones above.
+  To allow only the file a person picked, the kernel would have to show the
+  file picker itself.
+- Music's decoder still runs in the kernel; only its window moved.
+
+These stay part of the system, because their work is the system's own:
+
+| App | Why |
+| --- | --- |
+| Terminal | runs the commands, which are the kernel's |
+| Settings, User Manager | change the settings, the accounts and the passwords |
+| System | reads all hardware and stops other apps |
+| Updates, App Library | install and start software |
+| Install HavenDOS, Disk Utility | write to whole disks |
+| Self Test, Crash Tester, Ring 3 Demo | test the kernel itself |
+| The desktop, taskbar, notifications, screensaver, the Classic look | draw and run the apps |
+
+These could move later, each with a gate and checks of its own:
+
+| App | What it takes |
+| --- | --- |
+| File Manager, with Trash | its code has to come out of `shell/desktop.c` first; it needs every file |
+| Discord | encrypted connections, work in the background, notifications |
+| Retro PC | reading real disks; the emulators themselves can move |
+| Camera | a way to the USB camera |
+
+Not measured on a real PC yet.
 
 ## Make a small program
 
@@ -142,5 +227,7 @@ the system disk.
 Tests: `make test` (test_vmm, test_apploader, test_gl through ring 3,
 test_glgate), `ring3 test`,
 `harness/ring3_09203.py`, and for apps `harness/ring3apps_0922.py` with
-`tests/ring3app`.
+`tests/ring3app`, `tests/ring3py` and `tests/ring3net`; the built-in games with
+`--only=games`, and what they may not do with `--only=gate` on a kernel made
+with `R3TEST=1` (`tests/ring3builtin.inc`).
 Not tested on a real PC yet.

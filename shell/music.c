@@ -28,6 +28,7 @@
 #include "../include/vga.h"
 #include "../include/keys.h"
 #include "../include/theme.h"
+#include "../include/ring3app.h"
 
 extern void  vfs_list_dir(const char *dir, void (*cb)(const char*, int, uint32_t));
 extern int   usbv_present(void);
@@ -49,6 +50,11 @@ void music_set_open(const char *path)
     strncpy(g_open, path ? path : "", sizeof g_open - 1);
     g_open[sizeof g_open - 1] = 0;
 }
+#ifdef RING3_APP
+extern int music_take_open(char *path);
+#else
+int music_take_open(char *path) { int r = g_open[0] != 0; strcpy(path, g_open); g_open[0] = 0; return r; }      /* for ring 3 */
+#endif
 
 /* ── the library ─────────────────────────────────────────────────── */
 #define DIRS_MAX 24
@@ -95,7 +101,7 @@ static void walk(const char *dir, int depth)
 static int g_mark = -1;                /* the row marked as playing */
 
 /* ── v0.9.18.9: the Radio tab ────────────────────────────────────── */
-static int  g_tab;                     /* 0 the library, 1 the radio */
+KEEP static int g_tab;                     /* 0 the library, 1 the radio */
 static char g_rrow[RADIO_MAX][140];
 static const char *g_ritems[RADIO_MAX];
 static int  g_rn, g_rsel, g_rtop, g_rfocus;
@@ -271,6 +277,7 @@ static int wait_tick(pxui_in_t *in, uint32_t ms, uint32_t ch0)
     return in->key;
 }
 
+#ifndef RING3_APP
 /* v0.9.19.5: the Classic look and Shell only -- the library as a list of
    text rows, the same player under it */
 static void music_text(void)
@@ -340,25 +347,42 @@ static void music_text(void)
     }
 }
 
-void app_music(void)
+#endif
+/* the song Files or Search asked for */
+static void asked(int *sel)
 {
-    pxui_in_t in; memset(&in, 0, sizeof in);
-    if (!pxui_begin()) { music_text(); return; }
-    pxui_end();
-    if (!g_scanned) scan();
-    int sel = 0, top = 0, dragging_vol = 0;
-    if (player_index() >= 0) { int k = lib_find(player_queue_path(player_index())); if (k >= 0) sel = k; }
+#ifdef RING3_APP
+    if (!g_open[0]) music_take_open(g_open);
+#endif
     if (g_open[0]) {
         int k = lib_find(g_open);
         if (k < 0) { scan(); k = lib_find(g_open); }
-        if (k >= 0) { sel = k; play_from(k); }
+        if (k >= 0) { *sel = k; play_from(k); }
         else if (player_play_file(g_open) < 0) {
             char m[140]; strcpy(m, "Cannot play this file: "); strncat(m, player_error(), 100); toast_error(m);
         }
         g_open[0] = 0;
     }
+}
+void app_music(void)
+{
+    pxui_in_t in; memset(&in, 0, sizeof in);
+    if (!pxui_begin()) {
+#ifndef RING3_APP
+        music_text();
+#endif
+        return;
+    }
+    pxui_end();
+    if (!g_scanned) scan();
+    int sel = 0, top = 0, dragging_vol = 0;
+    if (player_index() >= 0) { int k = lib_find(player_queue_path(player_index())); if (k >= 0) sel = k; }
     uint32_t ch = player_changes();
+#ifdef RING3_APP
+    if (g_tab == 1) radio_rows();
+#endif
     for (;;) {
+        asked(&sel);                     /* also a song opened in Files while this window was open */
         mark_playing();
         if (!pxui_begin()) break;
         const pxui_theme_t *t = pxui_theme();

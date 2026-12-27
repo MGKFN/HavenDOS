@@ -86,16 +86,6 @@ static void base_name(const char *path, char *out, int cap)
     for (int i = k - 1; i > 0; i--) if (out[i] == '.') { out[i] = 0; break; }
 }
 
-int player_can_play(const char *name)
-{
-    const char *dot = 0;
-    for (const char *p = name; *p; p++) if (*p == '.') dot = p;
-    if (!dot) return 0;
-    char e[5]; int k = 0;
-    for (const char *p = dot + 1; *p && k < 4; p++) e[k++] = (char)(*p >= 'a' && *p <= 'z' ? *p - 32 : *p);
-    e[k] = 0;
-    return !strcmp(e, "MP3") || !strcmp(e, "WAV");
-}
 
 /* ── WAV ─────────────────────────────────────────────────────────── */
 static int wav_open(void)

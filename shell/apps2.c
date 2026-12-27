@@ -454,6 +454,7 @@ void app_notes(void){
 #include "wm.h"
 #include "rtc.h"
 #include "chrome.h"
+#include "ring3app.h"
 extern int  vfs_is_dir(const char *p);
 
 static const int16_t sin60[60] = { 0,105,208,309,407,500,588,669,743,809,866,914,951,978,995,1000,995,978,951,914,
@@ -592,10 +593,11 @@ int app_clock_px(int tab){
     gx_t g; pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
     if(!pxui_begin()) return 0;
     pxui_end();
-    static int running, rang; static uint32_t base, acc, laps[8], tset = 5 * 60 * 100, tleft = 5 * 60 * 100; static int nlaps;
+    /* the stopwatch goes on with the app closed */
+    KEEP static int running, rang; KEEP static uint32_t base, acc, laps[8], tset = 5 * 60 * 100, tleft = 5 * 60 * 100; KEEP static int nlaps;
     static const char *const tabs[4] = { "Clock", "Alarms", "Stopwatch", "Timer" };
     static const uint8_t shown[4] = { 0, 3, 1, 2 };
-    static int was; uint8_t last_s = 99;
+    KEEP static int was; uint8_t last_s = 99;
     int dirty = 1;
     for(;;){
         uint32_t now = get_ticks();

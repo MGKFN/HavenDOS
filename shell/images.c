@@ -99,6 +99,7 @@ static void scan(void)
 /* v0.9.13: a picture to open first -- Files and the desktop ask for one */
 static char g_open_next[FM_PATH];
 void images_set_open(const char *path) { strncpy(g_open_next, path ? path : "", sizeof g_open_next - 1); }
+int  images_take_open(char *path) { int r = g_open_next[0] != 0; strcpy(path, g_open_next); g_open_next[0] = 0; return r; }      /* for ring 3 */
 static int open_next_index(void)
 {
     if (!g_open_next[0]) return 0;
@@ -339,23 +340,34 @@ static void blit(uint32_t *cv, int cw, prect_t v, int *shown_scale)
     }
 }
 
-static void set_wallpaper(void)
+#ifndef RING3_APP
+/* the desktop's picture; path is what it is read from the next time */
+int images_wall_set(const uint32_t *px, int w, int h, const char *path)
 {
-    if (!g_img) return;
-    if (vga_wm_lite()) { toast_warning("Best performance is on (Settings -> Display): no wallpaper picture"); return; }
-    if (vga_wm_set_wallpaper(g_img, g_iw, g_ih)) { toast_error("Not enough memory for a wallpaper this size"); return; }
-    cfg_set_wall_img(g_path[g_cur]);
+    if (vga_wm_lite() || vga_wm_set_wallpaper(px, w, h)) return -1;
+    cfg_set_wall_img(path);
     if (ui_desk_pattern()) ui_set_desk_pattern(0);         /* the pattern's dots would be on top */
     cfg_save();
-    toast_success("Wallpaper set");
+    return 0;
 }
-static void clear_wallpaper(void)
+void images_wall_none(void)
 {
     vga_wm_set_wallpaper(0, 0, 0);
     cfg_set_wall_img("");
     cfg_save();
-    toast_info("Wallpaper removed");
 }
+#else
+extern int  images_wall_set(const uint32_t *px, int w, int h, const char *path);
+extern void images_wall_none(void);
+#endif
+static void set_wallpaper(void)
+{
+    if (!g_img) return;
+    if (vga_wm_lite()) { toast_warning("Best performance is on (Settings -> Display): no wallpaper picture"); return; }
+    if (images_wall_set(g_img, g_iw, g_ih, g_path[g_cur])) { toast_error("Not enough memory for a wallpaper this size"); return; }
+    toast_success("Wallpaper set");
+}
+static void clear_wallpaper(void) { images_wall_none(); toast_info("Wallpaper removed"); }
 
 extern int boot_is_classic(void);
 void app_images(void)
@@ -518,6 +530,7 @@ void app_images(void)
     g_cur = -1; edit_end();
 }
 
+#ifndef RING3_APP
 /* v0.9.10: at the desktop's start -- Best performance, or the picture
    wallpaper set last time (read and decoded again: what is kept is its
    path, in the config) */
@@ -555,3 +568,4 @@ void images_desktop_start(void)
         kfree(f); cap <<= 1;
     }
 }
+#endif

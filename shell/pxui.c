@@ -34,7 +34,9 @@ extern int  mouse_buttons_raw(void);
 extern void kpoll_sleep_ms(uint32_t ms);
 extern int  kbd_shift(void);
 
+#ifndef RING3_APP
 static uint32_t *g_cv; static int g_w, g_h;
+#endif
 
 /* ── colours ── */
 static uint32_t lift(uint32_t c, int amt)     /* toward white (amt>0) or black */
@@ -46,6 +48,10 @@ static uint32_t lift(uint32_t c, int amt)     /* toward white (amt>0) or black *
 }
 static int luma(uint32_t c){ return (int)(((c >> 16) & 255) * 3 + ((c >> 8) & 255) * 6 + (c & 255)) / 10; }
 
+/* RING3_APP: the controls below are also built into the built-in apps in ring
+   3 (ring3/builtin.c), which have the window, the input and the theme from
+   the kernel, that is from here. */
+#ifndef RING3_APP
 static pxui_theme_t g_th;
 const pxui_theme_t *pxui_theme(void)
 {
@@ -260,6 +266,10 @@ void pxui_wake(int s) { g_wake = s; }
 /* v0.9.20.2: include/bgjob.h */
 extern uint32_t bg_seq(void) __attribute__((weak));
 static struct { uint8_t on; uint32_t seq, at; } g_watch[8];
+#else
+static int slot_here(void) { return 0; }
+#endif
+#ifndef RING3_APP
 static int slot_here(void) { int s = task_current ? task_current() : 0; return s > 0 && s < 8 ? s : 0; }
 void pxui_watch_jobs(int on) { int s = slot_here(); g_watch[s].on = (uint8_t)(on != 0); if (bg_seq) g_watch[s].seq = bg_seq(); }
 static int job_news(void)
@@ -269,6 +279,7 @@ static int job_news(void)
     g_watch[s].seq = bg_seq(); g_watch[s].at = get_ticks();
     return 1;
 }
+#endif
 /* ── v0.9.21.1: what the pointer changes ──────────────────────────────
    Every move of the pointer used to draw the whole window again, and most
    moves change nothing in it. An app whose looks follow the pointer only
@@ -287,6 +298,10 @@ static int hov_slot(void)
 }
 static void hov_end(void) { g_hov[slot_here()].done = 1; }
 void pxui_hover_hits(void) { g_hov[hov_slot()].only = 1; }
+#ifndef RING3_APP
+/* an app in ring 3 begins: it keeps its own */
+void pxui_hover_none(void) { int me = slot_here(); g_hov[me].only = 0; g_hov[me].done = 0; g_hov[me].n = 0; }
+#endif
 static int over(prect_t r, const pxui_in_t *in)
 {
     return in && in->in && in->mx >= r.x && in->my >= r.y && in->mx < r.x + r.w && in->my < r.y + r.h;
@@ -307,6 +322,7 @@ static int hover_news(int me, const pxui_in_t *in)
     return 0;
 }
 int pxui_hover_news(const pxui_in_t *in) { return hover_news(slot_here(), in); }
+#ifndef RING3_APP
 /* until: in ticks, with `out`, which says whether the time was up */
 static int wait_core(pxui_in_t *in, uint32_t until, int *out)
 {
@@ -350,6 +366,7 @@ int pxui_wait_max(pxui_in_t *in, uint32_t ms)
     wait_core(in, get_ticks() + ms / 10u, &out);
     return !out;
 }
+#endif
 
 /* ── drawing ── */
 void pxui_fill(prect_t r, uint32_t c){ px_fill(r.x, r.y, r.w, r.h, c); }

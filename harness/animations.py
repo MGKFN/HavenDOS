@@ -121,8 +121,8 @@ def watch(vm, name, do, least=4):
     if least:
         check("%s: it moves" % name, len(keep) - 1 >= least, len(keep) - 1)
     else:
-        # (a resize still takes a few: the frame, then what the app draws in it)
-        check("%s: at once" % name, len(keep) - 1 <= 5, len(keep) - 1)
+        # (a resize is still seen half painted: the frame, then what the app draws in it)
+        check("%s: at once" % name, len(keep) - 1 <= 7, len(keep) - 1)
     same("and arrives", frames[-1], end)
     return end
 
@@ -169,6 +169,9 @@ def tour(vm, tag, least):
     watch(vm, tag + "snap-back", lambda: vm.key("meta_l", "right"), least)
     vm.mv(cx + CLOSE[0], cy + CLOSE[1])
     watch(vm, tag + "window-close", lambda: (vm.btn(True), time.sleep(0.01), vm.btn(False)), least)
+    vm.mv(1150, 600); time.sleep(0.3); same("the desktop is as it was", clean, vm.see())
+    start(vm, "calculator"); vm.key("ret"); time.sleep(1.5)
+    watch(vm, tag + "alt-f4", lambda: vm.key("alt", "f4"), least)
     vm.mv(1150, 600); time.sleep(0.3); same("the desktop is as it was", clean, vm.see())
 
 

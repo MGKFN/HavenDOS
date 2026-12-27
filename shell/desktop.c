@@ -3993,8 +3993,7 @@ static void app_todo(void){
         if(c==0x148&&sel>0) sel--;
         if(c==0x150&&sel<rem_count-1) sel++;
         if(c==' '&&rem_count>0){
-            reminders[sel].done=!reminders[sel].done;
-            if(reminders[sel].done) rem_alerted[sel]=1;
+            reminders_tick(sel);
             reminders_save();
         }
         if((c=='s'||c=='S')) reminders_save();
@@ -4018,7 +4017,7 @@ static void app_todo(void){
             if(!tbuf[0]) continue;
 
             /* Ask for due date */
-            vga_puts_at("Due (YYYY-MM-DD HH:MM or blank): ",11,22,VGA_WHITE,VGA_BLACK);
+            vga_puts_at("Due (like tomorrow 9:30, blank): ",11,22,VGA_WHITE,VGA_BLACK);
             char dbuf[20]=""; int dp=0; vga_set_cursor(44,22);
             for(int x=44;x<65;x++) vga_putchar_at('_',x,22,VGA_DARK_GREY,VGA_BLACK);
             vga_set_cursor(44,22);
@@ -4037,18 +4036,14 @@ static void app_todo(void){
             memset(r,0,sizeof(*r));
             strncpy(r->text,tbuf,REM_TEXT-1);
             r->done=0;
-            parse_due(dbuf,&r->due_y,&r->due_mo,&r->due_d,&r->due_h,&r->due_min);
+            reminders_parse(dbuf,r);
             rem_alerted[rem_count]=0;
             rem_count++;
             reminders_save();
         }
 
         if((c=='d'||c=='D')&&rem_count>0){
-            for(int i=sel;i<rem_count-1;i++){
-                reminders[i]=reminders[i+1];
-                rem_alerted[i]=rem_alerted[i+1];
-            }
-            rem_count--;
+            reminders_remove(sel);
             if(sel>=rem_count&&sel>0) sel--;
             reminders_save();
         }

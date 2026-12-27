@@ -532,6 +532,10 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  bots play the built-in games for hours of game time (half a minute here)"
 	@$(TESTCC) -g -O1 -fsanitize=address,undefined -Iinclude -w -o /tmp/hd_tpg tests/test_pxgames.c && \
 	  python3 tools/run_suite.py --name test_pxgames --min 123 -- /tmp/hd_tpg
+	@echo "── test_smallapps ─────────────────────────"
+	@echo "  Calculator, Reminders, Notes, Calendar, Stopwatch: sums, dates, files, and a bot (v0.9.21.2)"
+	@$(TESTCC) -g -O1 -fsanitize=address,undefined -Iinclude -w -o /tmp/hd_tsa tests/test_smallapps.c shell/pxgames.c shell/gamekit.c && \
+	  python3 tools/run_suite.py --name test_smallapps --min 213 -- /tmp/hd_tsa
 	@echo "── test_alarms ────────────────────────────"
 	@echo "  when an alarm rings, and ALARMS.TXT (v0.9.21)"
 	@$(TESTCC) -Iinclude -w -o /tmp/hd_tal tests/test_alarms.c && \

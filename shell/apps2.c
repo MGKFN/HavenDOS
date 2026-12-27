@@ -330,10 +330,11 @@ void app_convert(void){
 /* ================================================================
    NOTES
    ================================================================ */
-#define NOTES_MAX 18
-#define NOTE_LEN  64
+#define NOTES_MAX 100                   /* v0.9.21.2: was 18, of 63 letters */
+#define NOTE_LEN  200
 static char notes[NOTES_MAX][NOTE_LEN];
 static int  nnotes;
+#define NOTES_FULL "That is a hundred notes. Delete one first."
 
 static void notes_path(char *p){
     const char *u=current_username(); int n=0;
@@ -353,7 +354,9 @@ static void notes_load(void){
     buf[r]=0;
     for(char *s=buf; *s && nnotes<NOTES_MAX; ){
         char *e=s; while(*e && *e!='\n') e++;
-        int l=(int)(e-s); if(l>NOTE_LEN-1) l=NOTE_LEN-1;
+        int l=(int)(e-s);
+        if(l && s[l-1]=='\r') l--;          /* the welcome file, and one from Windows, end a line in CR LF */
+        if(l>NOTE_LEN-1) l=NOTE_LEN-1;
         if(l>0){ memcpy(notes[nnotes],s,(size_t)l); notes[nnotes][l]=0; nnotes++; }
         s = *e ? e+1 : e;
     }
@@ -390,10 +393,12 @@ static int notes_edit(int y, char *buf){
 void app_notes(void){
     if(app_notes_px()) return;   /* v0.9.19.2: in pixels when it has a window */
     notes_load();
-    int sel=0;
+    int sel=0, top=0;                   /* eighteen of them fit */
     const char *msg=0;
     for(;;){
         if(sel>=nnotes) sel = nnotes ? nnotes-1 : 0;
+        if(sel<top) top=sel;
+        if(sel>top+17) top=sel-17;
         vga_begin_frame();
         ui_kit_begin("Notes","A add   Enter edit   D delete   Up/Down choose   Q quit");
         {
@@ -405,13 +410,13 @@ void app_notes(void){
             ap_put(3,5,"No notes yet.",VGA_WHITE,VGA_BLACK);
             ap_put(3,6,"Press A to write one.",VGA_DARK_GREY,VGA_BLACK);
         }
-        for(int i=0;i<nnotes;i++){
+        for(int i=top;i<nnotes&&i<top+18;i++){
             char t[80]; int n=0;
             t[n++]=' ';
             for(const char *c=notes[i];*c&&n<72;c++) t[n++]=*c;
             t[n]=0;
-            ui_kit_row(3,4+i,74,i==sel,t);
-            if(i!=sel) vga_putchar_at(' ',3,4+i,VGA_BLACK,ui_theme()->accent&7?(vga_color_t)(ui_theme()->accent&7):VGA_LIGHT_GREY);
+            ui_kit_row(3,4+i-top,74,i==sel,t);
+            if(i!=sel) vga_putchar_at(' ',3,4+i-top,VGA_BLACK,ui_theme()->accent&7?(vga_color_t)(ui_theme()->accent&7):VGA_LIGHT_GREY);
         }
         if(msg) ap_put(3,23,msg,VGA_YELLOW,VGA_BLACK);
         vga_end_frame();
@@ -422,16 +427,16 @@ void app_notes(void){
         if(k==KEY_UP && sel>0) sel--;
         if(k==KEY_DOWN && sel<nnotes-1) sel++;
         if(k=='a'||k=='A'){
-            if(nnotes>=NOTES_MAX){ msg="That is eighteen notes -- delete one first."; continue; }
+            if(nnotes>=NOTES_MAX){ msg=NOTES_FULL; continue; }
             char b[NOTE_LEN]="";
-            if(notes_edit(4+nnotes,b)){
+            if(notes_edit(4+(nnotes<17?nnotes:17),b)){
                 memcpy(notes[nnotes],b,NOTE_LEN); nnotes++; sel=nnotes-1;
                 msg = notes_save() ? 0 : "Could not save -- is this a live session?";
             }
         }
         if((k=='\n'||k=='\r') && nnotes){
             char b[NOTE_LEN]; memcpy(b,notes[sel],NOTE_LEN);
-            if(notes_edit(4+sel,b)){ memcpy(notes[sel],b,NOTE_LEN); msg = notes_save()?0:"Could not save."; }
+            if(notes_edit(4+sel-top,b)){ memcpy(notes[sel],b,NOTE_LEN); msg = notes_save()?0:"Could not save."; }
         }
         if((k=='d'||k=='D'||k==KEY_DEL) && nnotes){
             for(int i=sel;i<nnotes-1;i++) memcpy(notes[i],notes[i+1],NOTE_LEN);
@@ -455,6 +460,9 @@ void app_notes(void){
 #include "rtc.h"
 #include "chrome.h"
 #include "ring3app.h"
+#include "reminders.h"
+#include "toast.h"
+extern int  clip_set(const char *s, int n);
 extern int  vfs_is_dir(const char *p);
 
 static const int16_t sin60[60] = { 0,105,208,309,407,500,588,669,743,809,866,914,951,978,995,1000,995,978,951,914,
@@ -588,17 +596,24 @@ static int alarms_page(gx_t *g, pxui_in_t *in){
     return again;
 }
 
+#define LAPS 60
+#define LAP(i) (laps[i] - ((i) ? laps[(i) - 1] : 0))
+static void lap_str(uint32_t t, char *o){                /* 02:07.45, and 1:02:07.45 from an hour on */
+    uint32_t s = t / 100; int n = 0;
+    if(s >= 3600){ gx_u2s(s / 3600, o); n = (int)strlen(o); o[n++] = ':'; }
+    two_px(o + n, s / 60 % 60); o[n + 2] = ':'; two_px(o + n + 3, s % 60); o[n + 5] = '.'; two_px(o + n + 6, t % 100); o[n + 8] = 0;
+}
 /* the first tab: 0 Clock, 1 Stopwatch, 3 Alarms (the Timer is 2) */
 int app_clock_px(int tab){
     gx_t g; pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
     if(!pxui_begin()) return 0;
     pxui_end();
     /* the stopwatch goes on with the app closed */
-    KEEP static int running, rang; KEEP static uint32_t base, acc, laps[8], tset = 5 * 60 * 100, tleft = 5 * 60 * 100; KEEP static int nlaps;
+    KEEP static int running, rang; KEEP static uint32_t base, acc, laps[LAPS], tset = 5 * 60 * 100, tleft = 5 * 60 * 100; KEEP static int nlaps;
     static const char *const tabs[4] = { "Clock", "Alarms", "Stopwatch", "Timer" };
     static const uint8_t shown[4] = { 0, 3, 1, 2 };
     KEEP static int was; uint8_t last_s = 99;
-    int dirty = 1;
+    int dirty = 1, ltop = 0;              /* ltop: laps scrolled past */
     for(;;){
         uint32_t now = get_ticks();
         /* the timer counts and rings in shell/alarms.c, this app open or not */
@@ -613,8 +628,8 @@ int app_clock_px(int tab){
             const char *hint = tab == 0 ? "Tab goes to the next page   Esc closes"
                              : tab == 3 ? (A_edit >= 0 ? "Type the time or use the arrows   Tab name   Enter saves   Esc back"
                                                        : "N new   Up/Down choose   Space on or off   Enter changes   Delete removes   Esc closes")
-                             : tab == 1 ? "Space starts and stops   L lap   R resets   Tab next   Esc closes"
-                                        : "Space starts and stops   Up/Down a minute more or less   R resets   Esc closes";
+                             : tab == 1 ? "Space starts and stops   L lap   Up/Down older laps   R resets   Tab next   Esc closes"
+                                        : "Space starts and stops   Up/Down a minute, Left/Right ten seconds   R resets   Esc closes";
             int at = tab == 0 ? 0 : tab == 3 ? 1 : tab + 1;
             if(!gx_begin(&g, tabs[at], hint)) break;
             pxui_hover_hits();
@@ -670,18 +685,57 @@ int app_clock_px(int tab){
                 if(k1) in.key = (tab == 1 && running) ? 'l' : 'r';
                 cy += px_text_h(g.fp, 1) + 40;
                 if(tab == 1){
-                    for(int i = nlaps - 1, y = cy; i >= 0 && y + px_text_h(g.fp, 0) < g.bot; i--, y += px_text_h(g.fp, 0) + 14){
+                    /* the newest first; the fastest green and the slowest red, from three on */
+                    int lh = px_text_h(g.fp, 0) + 14, x0 = g.W / 2 - 190, fast = -1, slow = -1, copy = 0;
+                    if(nlaps && !running){
+                        int w = gx_button_w(&g, "Copy laps");
+                        copy = gx_button(&g, (g.W - w) / 2, g.bot - px_text_h(g.fp, 1) - 14, "Copy laps", 0, &in);
+                    }
+                    for(int i = 0; i < nlaps && nlaps > 2; i++){
+                        uint32_t t = LAP(i);
+                        if(fast < 0 || t < LAP(fast)) fast = i;
+                        if(slow < 0 || t > LAP(slow)) slow = i;
+                    }
+                    if(fast >= 0 && LAP(fast) == LAP(slow)) fast = slow = -1;
+                    int fit = (g.bot - cy - (nlaps && !running ? px_text_h(g.fp, 1) + 24 : 0)) / lh;
+                    if(fit < 0) fit = 0;
+                    if(ltop > nlaps - fit) ltop = nlaps - fit;
+                    if(ltop < 0) ltop = 0;
+                    for(int i = nlaps - 1 - ltop, y = cy; i >= 0 && i > nlaps - 1 - ltop - fit; i--, y += lh){
                         char l[12] = "Lap "; char b[8]; gx_u2s((uint32_t)i + 1, b); strcat(l, b);
-                        uint32_t lt = laps[i] - (i ? laps[i - 1] : 0); char lb[16]; uint32_t ls = lt / 100;
-                        two_px(lb, ls / 60 % 60); lb[2] = ':'; two_px(lb + 3, ls % 60); lb[5] = '.'; two_px(lb + 6, lt % 100); lb[8] = 0;
-                        int x0 = g.W / 2 - 150;
-                        px_text(x0, y, l, g.fp, 0, g.mu, g.bg, 150);
-                        px_text(x0 + 300 - px_text_w(lb, g.fp, 1), y, lb, g.fp, 1, g.tx, g.bg, 150);
-                        px_fill(x0, y + px_text_h(g.fp, 0) + 6, 300, 1, g.card2);
+                        uint32_t c = i == fast ? 0x34c759 : i == slow ? 0xff453a : g.tx;
+                        char lb[16], tb[16]; lap_str(LAP(i), lb); lap_str(laps[i], tb);
+                        px_text(x0, y, l, g.fp, 0, g.mu, g.bg, 90);
+                        if(i == fast || i == slow) px_text(x0 + 80, y, i == fast ? "fastest" : "slowest", g.fp, 0, c, g.bg, 90);
+                        px_text(x0 + 250 - px_text_w(lb, g.fp, 1), y, lb, g.fp, 1, c, g.bg, 150);
+                        px_text(x0 + 380 - px_text_w(tb, g.fp, 0), y, tb, g.fp, 0, g.mu, g.bg, 150);
+                        px_fill(x0, y + lh - 8, 380, 1, g.card2);
+                    }
+                    if(fit > 0 && nlaps > fit){ prect_t sb = { x0 + 392, cy, 4, fit * lh }; int was_top = ltop; pxui_scrollbar(sb, nlaps, fit, &ltop, &in); if(ltop != was_top) dirty = 1; }
+                    if(copy){
+                        char all[LAPS * 36]; all[0] = 0;
+                        for(int i = 0; i < nlaps; i++){ char b[16]; strcat(all, "Lap "); gx_u2s((uint32_t)i + 1, b); strcat(all, b); strcat(all, "\t"); lap_str(LAP(i), b); strcat(all, b); strcat(all, "\t"); lap_str(laps[i], b); strcat(all, b); strcat(all, "\n"); }
+                        clip_set(all, (int)strlen(all)); toast_success("Laps copied");
                     }
                 } else {
-                    char st[24] = "Set to "; char b[8]; gx_u2s(tset / 6000, b); strcat(st, b); strcat(st, " min");
+                    char st[40] = "Set to "; char b[8]; gx_u2s(tset / 6000, b); strcat(st, b); strcat(st, " min");
+                    if(tset / 100 % 60){ strcat(st, " "); gx_u2s(tset / 100 % 60, b); strcat(st, b); strcat(st, " s"); }
                     px_text((g.W - px_text_w(st, g.fp, 0)) / 2, cy, st, g.fp, 0, g.mu, g.bg, g.W);
+                    /* the times that are asked for most */
+                    static const uint8_t pre[8] = { 1, 3, 5, 10, 15, 25, 45, 60 };
+                    int pw = 0, py = cy + px_text_h(g.fp, 0) + 18; char pl[8];
+                    for(int i = 0; i < 8; i++){ gx_u2s(pre[i], pl); strcat(pl, " min"); pw += gx_button_w(&g, pl) + 8; }
+                    int per = pw - 8 <= g.W - 36 ? 8 : 4;
+                    for(int r = 0; r * per < 8 && !trun; r++){
+                        int w = -8; for(int i = 0; i < per; i++){ gx_u2s(pre[r * per + i], pl); strcat(pl, " min"); w += gx_button_w(&g, pl) + 8; }
+                        int x = (g.W - w) / 2, yy = py + r * (px_text_h(g.fp, 1) + 22);
+                        if(yy + px_text_h(g.fp, 1) + 14 > g.bot) break;
+                        for(int i = 0; i < per; i++){
+                            uint32_t v = pre[r * per + i]; gx_u2s(v, pl); strcat(pl, " min");
+                            if(gx_button(&g, x, yy, pl, tset == v * 6000, &in)){ if(rang) alarms_silence(0); rang = 0; tset = tleft = v * 6000; dirty = 1; }
+                            x += gx_button_w(&g, pl) + 8;
+                        }
+                    }
                 }
             }
             gx_end();
@@ -699,7 +753,9 @@ int app_clock_px(int tab){
             if(k < 0) continue;     /* a click: drawn and handled in the next frame */
             if(tab == 3 && k != KEY_RESIZE) continue;               /* and the Alarms page's keys */
         }
-        in.key = -1; dirty = 1;
+        /* the click too: a button gives a key above, and it was given again in
+           every frame, for ever (v0.9.21.2) */
+        in.key = -1; in.pressed = in.released = in.dbl = 0; dirty = 1;
         if(k == KEY_RESIZE) continue;
         if(gx_quit(k)) break;
         if(k == '\t'){ static const uint8_t next[4] = { 3, 2, 0, 1 }; tab = next[tab]; continue; }
@@ -710,11 +766,14 @@ int app_clock_px(int tab){
                    else if(timer_running()){ tleft = timer_left(); timer_end(); was = 0; }
                    else if(tleft) timer_begin(tleft); }
         }
-        if(k == 'l' || k == 'L'){ if(tab == 1 && running && nlaps < 8) laps[nlaps++] = acc + get_ticks() - base; }
+        if(k == 'l' || k == 'L'){ if(tab == 1 && running && nlaps < LAPS){ laps[nlaps++] = acc + get_ticks() - base; ltop = 0; } }
         if(k == 'r' || k == 'R'){ if(tab == 1){ running = 0; acc = 0; nlaps = 0; } else { timer_end(); was = 0; rang = 0; tleft = tset; } }
-        if(tab == 2 && !timer_running() && (k == KEY_UP || k == KEY_DOWN)){
-            if(k == KEY_UP && tset < 99 * 6000) tset += 6000;
-            if(k == KEY_DOWN && tset > 6000) tset -= 6000;
+        if(tab == 1 && k == KEY_DOWN) ltop++;
+        if(tab == 1 && k == KEY_UP && ltop) ltop--;
+        if(tab == 2 && !timer_running() && (k == KEY_UP || k == KEY_DOWN || k == KEY_LEFT || k == KEY_RIGHT)){
+            uint32_t by = k == KEY_UP || k == KEY_DOWN ? 6000 : 1000;
+            if((k == KEY_UP || k == KEY_RIGHT) && tset + by <= 99 * 6000) tset += by;
+            if((k == KEY_DOWN || k == KEY_LEFT) && tset >= by + 1000) tset -= by;
             tleft = tset; rang = 0;
         }
     }
@@ -722,86 +781,159 @@ int app_clock_px(int tab){
     return 1;
 }
 
+/* v0.9.21.2: a note shows whole, on up to four lines. Where the next line of
+   it starts, or 0 at the end; out gets this one. */
+static const char *note_line(const char *s, int fp, int w, char *out){
+    int n = 0, sp = -1, x = 0; char one[2] = { 0, 0 };
+    for(; s[n]; n++){
+        one[0] = s[n]; x += px_text_w(one, fp, 0);
+        if(x > w && n) break;
+        if(s[n] == ' ') sp = n;
+    }
+    if(!s[n]){ strcpy(out, s); return 0; }
+    if(sp > 0) n = sp;                    /* between two words, or in the middle of a long one */
+    memcpy(out, s, (size_t)n); out[n] = 0;
+    while(s[n] == ' ') n++;
+    return s[n] ? s + n : 0;
+}
+#define NOTE_LINES 4
+static int note_rows(const char *s, int fp, int w){
+    char l[NOTE_LEN]; int n = 0;
+    while(s && n < NOTE_LINES){ s = note_line(s, fp, w, l); n++; }
+    return n;
+}
+static int note_has(const char *s, const char *q){          /* small letters or capitals */
+    int l = (int)strlen(q);
+    for(; *s; s++){
+        int k = 0;
+        for(; k < l; k++){ char a = s[k], b = q[k]; if(a >= 'A' && a <= 'Z') a = (char)(a + 32); if(b >= 'A' && b <= 'Z') b = (char)(b + 32); if(a != b) break; }
+        if(k == l) return 1;
+    }
+    return !l;
+}
+static void note_remove(int i){ for(; i < nnotes - 1; i++) memcpy(notes[i], notes[i + 1], NOTE_LEN); nnotes--; }
+static void note_top(int i){
+    char t[NOTE_LEN]; memcpy(t, notes[i], NOTE_LEN);
+    for(; i > 0; i--) memcpy(notes[i], notes[i - 1], NOTE_LEN);
+    memcpy(notes[0], t, NOTE_LEN);
+}
 int app_notes_px(void){
     gx_t g; pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
-    if(!pxui_begin()) return 0;
+    pxui_take_wheel(1);
+    if(!pxui_begin()){ pxui_take_wheel(0); return 0; }
     pxui_end();
     notes_load();
-    char nb[NOTE_LEN] = ""; int focus = 1, sel = -1;
+    char nb[NOTE_LEN] = "", fb[40] = ""; int focus = 1, sel = -1, top = 0, find = 0, follow = 0;   /* sel: a note; top: a row of cards */
+    static const char NOT_SAVED[] = "Could not save. Is this a live session?";
     const char *msg = 0;
     for(;;){
-        if(!gx_begin(&g, "Notes", "Type and press Enter to add   Double-click a note to change it   Delete removes   Esc closes")) break;
+        if(!gx_begin(&g, "Notes", find ? "Type a word that is in the note   Esc shows all of them again"
+                                       : "Enter adds   Double-click changes a note   Ctrl+F finds   Delete removes   Esc closes")) break;
         pxui_hover_hits();
-        char cnt[8]; gx_u2s((uint32_t)nnotes, cnt); gx_chip(&g, "Notes", cnt);
-        int fh = px_text_h(g.fp, 0) + 16;
-        prect_t f = { 18, g.top, g.W - 36, fh };
-        int add = pxui_textfield(f, nb, NOTE_LEN < 70 ? NOTE_LEN : 70, &focus, "New note...", &in);
-        int y = g.top + fh + 14, ch = px_text_h(g.fp, 0) + 22, cols = g.W > 760 ? 2 : 1;
-        int cw = (g.W - 36 - (cols - 1) * 12) / cols;
+        int th = px_text_h(g.fp, 0), fh = th + 16, bh = px_text_h(g.fp, 1) + 14;
+        const char *fl = find ? "Show all" : "Find";
+        int fw = gx_button_w(&g, fl) + 10, flip = gx_button(&g, g.W - 18 - fw + 10, g.top + 1, fl, 0, &in);
+        prect_t f = { 18, g.top, g.W - 36 - fw, fh };
+        int add = find ? (pxui_textfield(f, fb, sizeof fb, &focus, "Find...", &in), 0) : pxui_textfield(f, nb, NOTE_LEN, &focus, "New note...", &in);
+        uint8_t ix[NOTES_MAX]; int n = 0, at = -1;       /* the ones that show, now that a letter was typed */
+        for(int i = 0; i < nnotes; i++) if(!find || note_has(notes[i], fb)){ if(i == sel) at = n; ix[n++] = (uint8_t)i; }
+        if(at < 0) sel = -1;
+        char cnt[8]; gx_u2s((uint32_t)n, cnt); gx_chip(&g, find ? "Found" : "Notes", cnt);
+        int y = g.top + fh + 14, bot = g.bot - (sel >= 0 || msg ? bh + 8 : 0), cols = g.W > 760 ? 2 : 1;
+        int cw = (g.W - 36 - (cols - 1) * 12) / cols, rows = (n + cols - 1) / cols;
         static const uint32_t tint[4] = { 0xffd60a, 0x34c759, 0x0a84ff, 0xff9f0a };
-        int open = -1;
-        if(!nnotes) px_text(18, y + 10, "No notes yet. Type one above.", g.fp, 0, g.mu, g.bg, g.W - 36);
-        for(int i = 0; i < nnotes; i++){
-            int x = 18 + (i % cols) * (cw + 12), yy = y + (i / cols) * (ch + 10);
-            if(yy + ch > g.bot) break;
-            prect_t r = { x, yy, cw, ch };
-            int ov = pxui_hit(r, &in);
-            uint32_t b = i == sel ? gx_mix(g.card, g.acc, 50) : ov ? gx_mix(g.card, g.tx, 12) : g.card;
-            px_round(x, yy, cw, ch, 10, b, g.bg);
-            px_fill(x + 10, yy + 8, 4, ch - 16, tint[i & 3]);
-            px_text(x + 24, yy + 11, notes[i], g.fp, 0, g.tx, b, cw - 34);
-            if(ov && in.pressed){ sel = i; focus = 0; if(in.dbl) open = i; }
+        int open = -1, act = 0, fit = 0;
+        if(!n) px_text(18, y + 10, find ? "No note has that in it." : "No notes yet. Type one above.", g.fp, 0, g.mu, g.bg, g.W - 36);
+        if(in.wheel) top -= in.wheel;
+        if(top >= rows) top = rows - 1;
+        if(top < 0) top = 0;
+        if(follow && at >= 0 && at / cols < top) top = at / cols;
+        for(int r = top; r < rows; r++){
+            int hi = 1;
+            for(int c = 0; c < cols && r * cols + c < n; c++){ int k = note_rows(notes[ix[r * cols + c]], g.fp, cw - 38); if(k > hi) hi = k; }
+            int ch = hi * (th + 3) + 19;
+            if(y + ch > bot && r > top) break;
+            for(int c = 0; c < cols && r * cols + c < n; c++){
+                int i = ix[r * cols + c], x = 18 + c * (cw + 12);
+                prect_t q = { x, y, cw, ch };
+                int ov = pxui_hit(q, &in);
+                uint32_t b = i == sel ? gx_mix(g.card, g.acc, 50) : ov ? gx_mix(g.card, g.tx, 12) : g.card;
+                px_round(x, y, cw, ch, 10, b, g.bg);
+                px_fill(x + 10, y + 8, 4, ch - 16, tint[i & 3]);
+                char l[NOTE_LEN]; const char *s = notes[i];
+                for(int k = 0; s && k < NOTE_LINES; k++){ s = note_line(s, g.fp, cw - 38, l); px_text(x + 24, y + 11 + k * (th + 3), l, g.fp, 0, g.tx, b, cw - 30); }
+                if(ov && in.pressed){ sel = i; focus = 0; msg = 0; if(in.dbl) open = i; }
+            }
+            y += ch + 10; fit++;
         }
-        if(msg) px_text(18, g.bot - px_text_h(g.fp, 0), msg, g.fp, 0, 0xff453a, g.bg, g.W - 36);
+        if(rows > fit){ prect_t sb = { g.W - 14, g.top + fh + 14, 4, bot - g.top - fh - 14 }; pxui_scrollbar(sb, rows, fit, &top, &in); }
+        if(msg) px_text(18, g.bot - th - 4, msg, g.fp, 0, 0xff453a, g.bg, g.W - 36);
+        else if(sel >= 0){
+            static const char *const what[4] = { "Change", "Copy", "To the top", "Delete" };
+            for(int i = 0, x = 18; i < 4; i++){ if(gx_button(&g, x, g.bot - bh, what[i], 0, &in)) act = i + 1; x += gx_button_w(&g, what[i]) + 10; }
+        }
         gx_end();
+        if(follow && at >= 0 && at / cols >= top + fit && fit){ top++; continue; }          /* down to the chosen one */
+        follow = 0;
+        if(flip){ find = !find; fb[0] = 0; focus = 1; top = 0; memset(&in, 0, sizeof in); in.key = -1; continue; }
         if(add && nb[0]){
-            if(nnotes >= NOTES_MAX) msg = "That is eighteen notes -- delete one first.";
-            else { memcpy(notes[nnotes], nb, NOTE_LEN); nnotes++; nb[0] = 0; msg = notes_save() ? 0 : "Could not save -- is this a live session?"; }
+            if(nnotes >= NOTES_MAX) msg = NOTES_FULL;
+            else { memcpy(notes[nnotes], nb, NOTE_LEN); nnotes++; nb[0] = 0; msg = notes_save() ? 0 : NOT_SAVED; top = nnotes; }
             memset(&in, 0, sizeof in); in.key = -1; continue;
         }
+        if(!focus && sel >= 0 && (in.key == '\n' || in.key == '\r')) open = sel;
+        if(act == 1) open = sel;
         if(open >= 0){
             char b[NOTE_LEN]; memcpy(b, notes[open], NOTE_LEN);
-            if(pxui_prompt("Change note", "The note:", b, NOTE_LEN < 70 ? NOTE_LEN : 70, 0)){
-                if(b[0]){ memcpy(notes[open], b, NOTE_LEN); msg = notes_save() ? 0 : "Could not save."; }
-            }
+            if(pxui_prompt("Change note", "The note:", b, NOTE_LEN, 0)){ memcpy(notes[open], b, NOTE_LEN); msg = notes_save() ? 0 : NOT_SAVED; }
             memset(&in, 0, sizeof in); in.key = -1; continue;
         }
+        if(act == 2 || (!focus && sel >= 0 && in.key == 3)){ clip_set(notes[sel], (int)strlen(notes[sel])); toast_success("Copied"); }
+        if(act == 3){ note_top(sel); sel = 0; top = 0; msg = notes_save() ? 0 : NOT_SAVED; }
+        if(act == 4 || (sel >= 0 && !focus && (in.key == KEY_DEL || in.key == 127 || in.key == '\b'))){ note_remove(sel); if(sel >= nnotes) sel = nnotes - 1; msg = notes_save() ? 0 : NOT_SAVED; act = 4; }
+        if(act){ memset(&in, 0, sizeof in); in.key = -1; continue; }
         pxui_wait(&in);
         int k = in.key;
         if(k == KEY_RESIZE) continue;
-        if(k == 0x1B){ chrome_take_close(); break; }
-        if(sel >= 0 && !focus && (k == KEY_DEL || k == 127 || k == '\b')){
-            for(int i = sel; i < nnotes - 1; i++) memcpy(notes[i], notes[i + 1], NOTE_LEN);
-            nnotes--; if(sel >= nnotes) sel = nnotes - 1;
-            msg = notes_save() ? 0 : "Could not save.";
-            in.key = -1;
+        if(k == 0x1B){
+            if(chrome_take_close() || !find) break;
+            find = 0; fb[0] = 0; focus = 1; in.key = -1; continue;
         }
-        if(!focus && k == KEY_UP && sel > 0) sel--;
-        if(!focus && k == KEY_DOWN && sel < nnotes - 1) sel++;
-        if(!focus && (k == '\n' || k == '\r') && sel >= 0){ /* Enter on a note changes it */
-            char b[NOTE_LEN]; memcpy(b, notes[sel], NOTE_LEN);
-            if(pxui_prompt("Change note", "The note:", b, NOTE_LEN < 70 ? NOTE_LEN : 70, 0) && b[0]){ memcpy(notes[sel], b, NOTE_LEN); msg = notes_save() ? 0 : "Could not save."; }
-            memset(&in, 0, sizeof in); in.key = -1;
-        }
-        if(k >= 32 && k < 127 && !focus){ focus = 1; sel = -1; int l = (int)strlen(nb); if(l < 68){ nb[l] = (char)k; nb[l + 1] = 0; } in.key = -1; }
+        if(k == 6){ find = 1; focus = 1; top = 0; sel = -1; in.key = -1; continue; }       /* Ctrl+F */
+        int to = !focus && at >= 0 ? k == KEY_UP ? at - cols : k == KEY_DOWN ? at + cols : k == KEY_LEFT ? at - 1 : k == KEY_RIGHT ? at + 1 : at : at;
+        if(focus && n && k == KEY_DOWN){ to = 0; focus = 0; at = -1; }
+        if(to != at && to >= 0 && to < n){ sel = ix[to]; follow = 1; msg = 0; }
+        if(k >= 32 && k < 127 && !focus){ focus = 1; sel = -1; char *e = find ? fb : nb; int cap = find ? (int)sizeof fb : NOTE_LEN, l = (int)strlen(e); if(l < cap - 1){ e[l] = (char)k; e[l + 1] = 0; } in.key = -1; }
     }
+    pxui_take_wheel(0);
     return 1;
 }
 
 /* Calendar: a month at a time, today marked, Left/Right or the arrows
-   on screen for the month before or after, T back to today. */
-static int dow(int y, int m, int d){       /* 0 Sunday (Sakamoto) */
-    static const int t[12] = { 0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4 };
-    if(m < 3) y--;
-    return (y + y / 4 - y / 100 + y / 400 + t[m - 1] + d) % 7;
-}
-static int mdays(int y, int m){
-    static const int n[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
-    return m == 2 && ((y % 4 == 0 && y % 100) || y % 400 == 0) ? 29 : n[m - 1];
+   on screen for the month before or after, T back to today. v0.9.21.2: the
+   number of each week, and the Reminders of a day, with a dot on it. */
+static int cal_new(int y, int m, int d){                  /* a reminder on that day; 1: there is one more */
+    reminder_t r; memset(&r, 0, sizeof r);
+    static const char *const ok[] = { "OK" };
+    if(rem_count >= REM_MAX){ pxui_dialog("Calendar", "Reminders is full. Delete one there first.", ok, 1); return 0; }
+    if(!pxui_prompt("New reminder", "What is it?", r.text, REM_TEXT - 1, 0)) return 0;
+    char t[24] = ""; const char *msg = "Like 14:30. Empty is the whole day";
+    for(;;){
+        if(!pxui_prompt_any("At what time?", msg, t, sizeof t, 0)) return 0;
+        reminder_t c = r;
+        if(!t[0] || (reminders_parse(t, &c) && !c.rep && strchr(t, ':'))){ r.due_h = t[0] ? c.due_h : 0; r.due_min = t[0] ? c.due_min : 0; break; }
+        msg = "That is not a time. Like 14:30, or leave it empty";
+    }
+    if(rem_count >= REM_MAX) return 0;
+    r.due_y = y; r.due_mo = m; r.due_d = d;
+    reminders[rem_count] = r; rem_alerted[rem_count] = 0; rem_count++;
+    reminders_save();
+    return 1;
 }
 int app_calendar_px(void){
     gx_t g; pxui_in_t in; memset(&in, 0, sizeof in); in.key = -1;
-    if(!pxui_begin()) return 0;
+    pxui_take_wheel(1);
+    if(!pxui_begin()){ pxui_take_wheel(0); return 0; }
     pxui_end();
     static const char *const mn[12] = { "January", "February", "March", "April", "May", "June", "July",
                                         "August", "September", "October", "November", "December" };
@@ -809,50 +941,88 @@ int app_calendar_px(void){
     uint8_t td, tm; uint16_t ty; rtc_get_date(&td, &tm, &ty);
     int y = ty, m = tm, pick = td;
     for(;;){
-        if(!gx_begin(&g, "Calendar", "Left/Right a month   Up/Down a year   T today   Esc closes")) break;
+        if(!gx_begin(&g, "Calendar", "Left/Right a month   Up/Down a year   T today   N new reminder   Esc closes")) break;
         pxui_hover_hits();
         char title[24]; strcpy(title, mn[m - 1]); strcat(title, " "); char yb[8]; gx_u2s((uint32_t)y, yb); strcat(title, yb);
-        int ty0 = g.top;
-        px_text(18, ty0, title, 32, 1, g.tx, g.bg, g.W - 200);
-        int bw = gx_button_w(&g, "Today"), bh = px_text_h(g.fp, 1) + 14, bx = g.W - 18 - bw;
+        int ty0 = g.top, side = g.W > 640 ? (g.W > 1000 ? 320 : g.W / 3) : 0, mw = g.W - side;     /* the day's list on the right, when there is room */
+        px_text(18, ty0, title, 32, 1, g.tx, g.bg, mw - 200);
+        int bw = gx_button_w(&g, "Today"), bx = mw - 18 - bw;
         int go_today = gx_button(&g, bx, ty0 + 4, "Today", 0, &in);
         int nx = gx_button(&g, bx - 8 - gx_button_w(&g, ">"), ty0 + 4, ">", 0, &in);
         int pv = gx_button(&g, bx - 16 - gx_button_w(&g, ">") - gx_button_w(&g, "<"), ty0 + 4, "<", 0, &in);
-        (void)bh;
-        int gy = ty0 + px_text_h(32, 1) + 18;
-        int cw = (g.W - 36) / 7, rh0 = px_text_h(g.fp, 1) + 10;
-        int rows = (dow(y, m, 1) + 6) % 7 + mdays(y, m) > 35 ? 6 : 5;
-        int ch = (g.bot - gy - rh0) / rows; if(ch > cw) ch = cw; if(ch < px_text_h(g.fp, 0) + 8) ch = px_text_h(g.fp, 0) + 8;
-        for(int i = 0; i < 7; i++) px_text(18 + i * cw + (cw - px_text_w(dn[i], g.fp, 1)) / 2, gy, dn[i], g.fp, 1, i >= 5 ? g.mu : g.tx, g.bg, cw);
-        int first = (dow(y, m, 1) + 6) % 7, nd = mdays(y, m);
+        int gy = ty0 + px_text_h(32, 1) + 18, sp = g.fp > 12 ? g.fp - 2 : g.fp, wkw = px_text_w("00", sp, 0) + 14, x0 = 18 + wkw;
+        int cw = (mw - 18 - x0) / 7, rh0 = px_text_h(g.fp, 1) + 10, first = (cal_dow(y, m, 1) + 6) % 7, nd = cal_mdays(y, m);
+        int rows = (first + nd + 6) / 7;
+        int ch = (g.bot - gy - rh0) / (rows < 5 ? 5 : rows); if(ch > cw) ch = cw; if(ch < px_text_h(g.fp, 0) + 8) ch = px_text_h(g.fp, 0) + 8;
+        for(int i = 0; i < 7; i++) px_text(x0 + i * cw + (cw - px_text_w(dn[i], g.fp, 1)) / 2, gy, dn[i], g.fp, 1, i >= 5 ? g.mu : g.tx, g.bg, cw);
+        for(int r = 0; r < rows; r++){
+            char s[4]; int d = r * 7 - first + 1; gx_u2s((uint32_t)cal_week(y, m, d < 1 ? 1 : d), s);
+            px_text(18 + wkw - 10 - px_text_w(s, sp, 0), gy + rh0 + r * ch + (ch - px_text_h(sp, 0)) / 2, s, sp, 0, gx_mix(g.bg, g.mu, 150), g.bg, wkw);
+        }
         for(int d = 1; d <= nd; d++){
-            int cell = first + d - 1, x = 18 + (cell % 7) * cw, yy = gy + rh0 + (cell / 7) * ch;
+            int cell = first + d - 1, x = x0 + (cell % 7) * cw, yy = gy + rh0 + (cell / 7) * ch;
             prect_t r = { x + 3, yy + 3, cw - 6, ch - 6 };
             int ov = pxui_hit(r, &in);
+            if(ov && in.released) pick = d;
             int today = d == td && m == tm && y == ty;
             uint32_t b = today ? 0xff3b30 : d == pick ? g.card2 : ov ? g.card : g.bg;
+            if(today && d == pick) px_round(r.x - 2, r.y - 2, r.w + 4, r.h + 4, 12, g.tx, g.bg);
             if(b != g.bg) px_round(r.x, r.y, r.w, r.h, 10, b, g.bg);
             char s[4]; gx_u2s((uint32_t)d, s);
-            int fs = ch > 50 ? g.fp + 4 : g.fp;
-            px_text(x + (cw - px_text_w(s, fs, today)) / 2, yy + (ch - px_text_h(fs, today)) / 2, s, fs, today,
-                    today ? 0xffffff : (cell % 7 >= 5 ? g.mu : g.tx), b, cw);
-            if(ov && in.released) pick = d;
+            int fs = ch > 50 ? g.fp + 4 : g.fp, sh = px_text_h(fs, today), sy = yy + (ch - sh) / 2, n = 0;
+            px_text(x + (cw - px_text_w(s, fs, today)) / 2, sy, s, fs, today, today ? 0xffffff : (cell % 7 >= 5 ? g.mu : g.tx), b, cw);
+            for(int i = 0; i < rem_count && n < 3; i++) if(!reminders[i].done && reminders_on(&reminders[i], y, m, d)) n++;
+            for(int i = 0; i < n && sy + sh + 5 < yy + ch - 3; i++) px_round(x + cw / 2 - n * 4 + i * 8 + 1, sy + sh, 5, 5, 2, today ? 0xffffff : 0xff9f0a, b);
+        }
+        int make = 0;
+        if(side){
+            int px0 = mw, pw = side - 18, py = ty0, lh = px_text_h(g.fp, 0), bh = px_text_h(g.fp, 1) + 14, n = 0;
+            px_round(px0, py, pw, g.bot - py, 14, g.card, g.bg);
+            static const char *const full[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
+            char t[40]; gx_u2s((uint32_t)pick, yb); strcpy(t, full[cal_dow(y, m, pick)]); strcat(t, " "); strcat(t, yb); strcat(t, " "); strcat(t, mn[m - 1]);
+            px_text(px0 + 16, py + 14, t, g.fp + 2, 1, g.tx, g.card, pw - 32);
+            strcpy(t, "Week "); gx_u2s((uint32_t)cal_week(y, m, pick), yb); strcat(t, yb);
+            px_text(px0 + 16, py + 18 + px_text_h(g.fp + 2, 1), t, g.fp, 0, g.mu, g.card, pw - 32);
+            int ly = py + 34 + px_text_h(g.fp + 2, 1) + lh, end = g.bot - bh - 24, more = 0;
+            for(int pass = 0; pass < 1441; ){                          /* by time: the earliest that was not shown yet */
+                int next = 1441;
+                for(int i = 0; i < rem_count; i++){
+                    reminder_t *r = &reminders[i]; int at = r->due_h * 60 + r->due_min;
+                    if(!reminders_on(r, y, m, pick) || at < pass) continue;
+                    if(at > pass){ if(at < next) next = at; continue; }
+                    n++;
+                    if(ly + lh * 2 + 8 > end){ more++; continue; }
+                    px_fill(px0 + 16, ly + 2, 3, lh * 2, r->done ? g.mu : 0xff9f0a);
+                    char when[24] = "All day";
+                    if(at){ two_px(when, (uint32_t)r->due_h); when[2] = ':'; two_px(when + 3, (uint32_t)r->due_min); when[5] = 0; }
+                    if(r->done) strcat(when, ", done"); else if(r->rep) strcat(when, ", repeats");
+                    px_text(px0 + 28, ly, r->text, g.fp, 1, r->done ? g.mu : g.tx, g.card, pw - 44);
+                    px_text(px0 + 28, ly + lh + 2, when, g.fp, 0, g.mu, g.card, pw - 44);
+                    ly += lh * 2 + 14;
+                }
+                pass = next;
+            }
+            if(!n) px_text(px0 + 16, ly, "Nothing on this day", g.fp, 0, g.mu, g.card, pw - 32);
+            if(more){ strcpy(t, "and "); gx_u2s((uint32_t)more, yb); strcat(t, yb); strcat(t, " more in Reminders"); px_text(px0 + 16, end - lh + 2, t, g.fp, 0, g.mu, g.card, pw - 32); }
+            make = gx_button(&g, px0 + 16, g.bot - bh - 14, "New reminder", 1, &in);
         }
         gx_end();
+        if(make || in.key == 'n' || in.key == 'N'){ cal_new(y, m, pick); memset(&in, 0, sizeof in); in.key = -1; continue; }
         if(go_today){ y = ty; m = tm; pick = td; in.key = -1; in.released = 0; continue; }
-        if(nx){ if(++m > 12){ m = 1; y++; } in.released = 0; continue; }
-        if(pv){ if(--m < 1){ m = 12; y--; } in.released = 0; continue; }
+        if(nx){ if(++m > 12){ m = 1; y++; } if(pick > cal_mdays(y, m)) pick = cal_mdays(y, m); in.released = 0; continue; }
+        if(pv){ if(--m < 1){ m = 12; y--; } if(pick > cal_mdays(y, m)) pick = cal_mdays(y, m); in.released = 0; continue; }
         pxui_wait(&in);
         int k = in.key;
         if(k == KEY_RESIZE) continue;
         if(gx_quit(k)) break;
-        if(k == KEY_RIGHT){ if(++m > 12){ m = 1; y++; } }
-        if(k == KEY_LEFT){ if(--m < 1){ m = 12; y--; } }
-        if(k == KEY_UP) y--;
-        if(k == KEY_DOWN) y++;
+        if(k == KEY_RIGHT || in.wheel < 0){ if(++m > 12){ m = 1; y++; } }
+        if(k == KEY_LEFT || in.wheel > 0){ if(--m < 1){ m = 12; y--; } }
+        if(k == KEY_UP && y > 1970) y--;
+        if(k == KEY_DOWN && y < 9998) y++;
         if(k == 't' || k == 'T'){ y = ty; m = tm; pick = td; }
-        if(pick > mdays(y, m)) pick = mdays(y, m);
+        if(pick > cal_mdays(y, m)) pick = cal_mdays(y, m);
     }
+    pxui_take_wheel(0);
     return 1;
 }
 #endif /* HD_NO_PX */

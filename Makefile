@@ -1034,12 +1034,12 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  the built-in 3D (kernel/gl.c) and the SDK's side of it, 32 and 64-bit"
 	@for m in 32 64; do $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -ffreestanding -DGL_HOSTED -Isdk/include -c -o /tmp/hd_glk$$m.o kernel/gl.c && \
 	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -o /tmp/hd_gl$$m tests/test_gl.c sdk/lib/gl.c sdk/lib/glu.c /tmp/hd_glk$$m.o -lm -lpthread && \
-	  python3 tools/run_suite.py --name test_gl$$m --min 157 -- /tmp/hd_gl$$m || exit 1; done
+	  python3 tools/run_suite.py --name test_gl$$m --min 161 -- /tmp/hd_gl$$m || exit 1; done
 	@echo "── 3D through ring 3: the same pictures, and broken calls ──"
 	@for m in 64 32; do \
 	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -DGL_HOSTED -c -o /tmp/hd_glapp$$m.o ring3/glapp.c && \
 	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -DGL_RING3 -o /tmp/hd_gl3$$m tests/test_gl.c sdk/lib/gl.c sdk/lib/glu.c /tmp/hd_glk$$m.o /tmp/hd_glapp$$m.o -lm -lpthread && \
-	  python3 tools/run_suite.py --name test_gl_ring3_$$m --min 157 -- /tmp/hd_gl3$$m || exit 1; \
+	  python3 tools/run_suite.py --name test_gl_ring3_$$m --min 161 -- /tmp/hd_gl3$$m || exit 1; \
 	  /tmp/hd_gl$$m --sums | grep ' [0-9a-f]\{8\}$$' > /tmp/hd_gls$$m; /tmp/hd_gl3$$m --sums | grep ' [0-9a-f]\{8\}$$' > /tmp/hd_gl3s$$m; \
 	  test -s /tmp/hd_gls$$m && cmp /tmp/hd_gls$$m /tmp/hd_gl3s$$m && \
 	  $(TESTCC) -m$$m -std=gnu11 -Wno-psabi -Isdk/include -DGL_HOSTED -o /tmp/hd_glgate$$m tests/test_glgate.c ring3/glapp.c kernel/gl.c -lm -lpthread && \

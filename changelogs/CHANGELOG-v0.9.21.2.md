@@ -9,7 +9,8 @@ to Ultra: Low for speed, Ultra for the best picture. Press G; in ClassiCube
 it's Esc > Options > Graphics options > Quality.
 
 - **DOOM** draws at up to 1280 x 800, instead of 320 x 200 as in 1993. There
-  is a setting for the brightness too.
+  is a setting for the brightness too. It starts in Medium, 640 x 400, which
+  asks more of your PC than before: Low is the old picture and the old speed.
 - **Castle 3D** goes up to 1280 x 800 as well, and walls can get darker in the
   distance.
 - **3D Tour**: resolution, view distance, shapes and trees, smooth textures,

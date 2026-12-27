@@ -41,6 +41,8 @@ static uint32_t *t_sync(void) { return t_px; }
 static uint32_t *t_canvas(int32_t *w, int32_t *h) { if (w) *w = cw; if (h) *h = ch; return g_px; }
 static const void *t_gl(uint32_t v) { (void)v; return TABLE; }
 static haven_abi_t abi;
+static uint32_t t_clock;
+static uint32_t t_ms(void) { return t_clock; }
 const haven_abi_t *hv_sys = &abi;
 
 static int bad, done;
@@ -191,6 +193,19 @@ static void t_rest(void)
     glGetIntegerv(GL_VIEWPORT, v); ok(v[2] == 200 && v[3] == 100, "the viewport follows the window");
     hv_gl_resolution(100, 50); hv_gl_begin(); glClearColor(1, 0, 1, 1); glClear(GL_COLOR_BUFFER_BIT); hv_gl_end();
     ok(at(0, 0) == 0xFF00FF && at(199, 99) == 0xFF00FF, "a small picture fills the window");
+    /* hv_gl_auto(): a PC that takes 80 ms for the whole picture, and then a fast one */
+    for (int slow = 1; slow >= 0; slow--) {
+        int swings = 0, was = 0;
+        for (int i = 0; i < 400; i++) {
+            hv_gl_auto(30); hv_gl_begin();
+            t_clock += slow ? 80u * (uint32_t)(hv_gl_width() * hv_gl_height()) / (uint32_t)(cw * ch) + 1 : 3;
+            hv_gl_end(); t_clock += 2;
+            if (i >= 200 && hv_gl_width() != was) swings++;
+            was = hv_gl_width();
+        }
+        ok(slow ? was < cw : was == cw, slow ? "auto: fewer pixels on a slow PC" : "auto: all of them on a fast one");
+        ok(swings <= 1, "auto: and it stays there");
+    }
     hv_gl_resolution(0, 0); cw = W; ch = H; hv_gl_begin();
 }
 
@@ -308,7 +323,7 @@ static void t_quick(void)
 
 int main(int argc, char **argv)
 {
-    abi.abi = 2; abi.canvas = t_canvas; abi.gl = t_gl;
+    abi.abi = 2; abi.ms = t_ms; abi.canvas = t_canvas; abi.gl = t_gl;
     for (int i = 0; i < 64; i++) g_px[1920 * 1080 + i] = 0x5A5A5A5A;
     long b0 = blocks, p0 = pages;
     ok(hv_gl_begin(), "a context");

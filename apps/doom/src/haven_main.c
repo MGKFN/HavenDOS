@@ -25,7 +25,8 @@ HV_STACK(1024 * 1024);
 extern void haven_mix(void);
 
 static hv_input g_in;
-static int      g_down;
+static int      g_down, g_had, g_click;    /* the button; the game has the mouse; a click that is not for the game */
+int M_PointAt(int x, int y);               /* m_menu.c */
 
 /* ── graphics: G, or Options > Graphic Detail ── */
 enum { G_SIZE, G_LIGHT, G_SHAPE, G_FPS, G_N };
@@ -143,9 +144,35 @@ void DG_DrawFrame(void)
     hv_sys->present();
     if (g_bench != B_OFF) return;
 
-    /* the mouse turns; up and down do nothing, as people expect today */
-    hv_mouse_motion(&mx, &my);
-    int down = g_in.down && g_in.inside;
+    int down = g_in.down && g_in.inside, x = g_in.mx - x0, y = g_in.my - y0;
+    if (usergame && !menuactive && !paused && gamestate == GS_LEVEL) {
+        /* the mouse turns; up and down do nothing, as people expect today */
+        hv_mouse_motion(&mx, &my);
+        g_had = 1;
+    } else {
+        mx = my = 0;
+        if (g_had) { hv_pointer(HV_PTR_ARROW); g_had = 0; }          /* to choose with */
+    }
+    static int lx, ly;
+    int moved = g_in.mx != lx || g_in.my != ly;                      /* resting on an item does not choose it */
+    lx = g_in.mx; ly = g_in.my;
+    if (menuactive) {
+        if (g_in.inside && (moved || g_in.pressed)) {
+            int key = M_PointAt(x * 320 / dw, y * 200 / dh);
+            if (key && g_in.pressed) {
+                event_t e;
+                memset(&e, 0, sizeof e);
+                e.type = ev_keydown; e.data1 = key;
+                D_PostEvent(&e);
+            }
+        }
+        g_click = down;                                              /* this click is not a shot */
+        down = 0;
+    } else if (on_title() && g_in.pressed && g_in.inside && y >= dh - 40 && y < dh - 12) {
+        if (x >= 12 && x < 124) { g_panel = 1; return; }
+        if (x >= dw - 134 && x < dw - 12) { bench_start(); return; }
+    }
+    if (g_click) { g_click = g_in.down; down = 0; }
     if ((mx && g_in.inside) || down != g_down) {
         event_t e;
         memset(&e, 0, sizeof e);

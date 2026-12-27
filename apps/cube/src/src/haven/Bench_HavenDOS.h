@@ -12,5 +12,6 @@ void Haven_BenchStart(void);                    /* the button in Graphics option
 void Haven_LeaveFrame(void);                    /* Window_HavenDOS.c */
 void Haven_EnterFrame(void);
 void Haven_BenchStop(void);                     /* Esc */
+const char* Haven_QualityName(void);            /* Window_HavenDOS.c: Low ... Ultra, or Custom */
 void Haven_BenchTick(void);                     /* before every picture */
 #endif

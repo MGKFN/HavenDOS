@@ -592,7 +592,8 @@ static int regrid(const char *arg){
     if(c<80||r<25) return 0;
     if(!vga_set_mode(c,r)) return 0;
     if(!strcmp(arg,"reset")) cfg_set_console_grid(0,0);
-    else cfg_set_console_grid(vga_cols(),vga_rows());
+    else cfg_set_console_grid(vga_phys_cols(),vga_phys_rows());   /* the panel's, not this window's */
+    { extern void shell_pref_follow(void); shell_pref_follow(); }
     cfg_save();
     return 1;
 }
@@ -655,7 +656,7 @@ static int page_display(int k, int *sel){
     else if(*sel>=DISP_GRID0 && *sel<DISP_GRID0+NDISP && (k=='\n'||k=='\r')){
         const char *arg=disp_opts[*sel-DISP_GRID0].arg;
         if(g_px && vga_fb_active()){
-            say(regrid(arg)?VGA_LIGHT_GREEN:VGA_YELLOW, vga_cols()>=80 ? "Console size saved." : "That size does not fit this screen.");
+            say(regrid(arg)?VGA_LIGHT_GREEN:VGA_YELLOW, vga_phys_cols()>=80 ? "Console size saved." : "That size does not fit this screen.");
         } else {
             /* The resolution command is the one tested path into a mode
                change, with its revert-if-it-will-not-sync guard; use it. */
@@ -676,7 +677,7 @@ static int page_display(int k, int *sel){
         row(y++,*sel==DISP_SIZE,"Size of text, icons and windows",v,VGA_WHITE); }
     put(PX+1,y++,"125% suits a 1080p laptop. Bigger sizes keep at least 80x25 of text.",VGA_DARK_GREY,VGA_BLACK);
     y++;
-    utoa_s((uint32_t)vga_cols(),a); utoa_s((uint32_t)vga_rows(),b);
+    utoa_s((uint32_t)vga_phys_cols(),a); utoa_s((uint32_t)vga_phys_rows(),b);
     int p=0;
     for(char *c=a;*c;c++) cur[p++]=*c;
     cur[p++]=' '; cur[p++]='x'; cur[p++]=' ';

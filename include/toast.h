@@ -7,3 +7,4 @@ void toast_warning(const char *m);
 void toast_error(const char *m);
 void toast_tick(void);
 void toast_clear(void);
+void toast_dismiss(void);

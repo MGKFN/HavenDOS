@@ -1186,11 +1186,12 @@ const cmddoc_t cmddb[] = {
       "sound music beep" },
 
     { "radio", NULL, CDB_HW,
-      "radio <genre>\nradio find <name>\nradio country <code>\nradio <n>\nradio url <address>\nradio\nradio stop",
+      "radio <genre>\nradio find <name>\nradio country <code>\nradio favourites\nradio <n>\nradio url <address>\nradio\nradio stop",
       "Internet radio: find a station and play it",
       "Searches radio-browser.info, a free list of radio stations, for MP3 "
       "stations by genre (`radio metal`), by name (`radio find bbc`) or by "
       "country (`radio country NL`), most listened-to first, and lists them. "
+      "`radio favourites` lists the ones you kept in Music > Radio. "
       "`radio 3` plays the third. It plays in the background like `play`; "
       "`radio` on its own says what is on, `radio stop` stops. Music > Radio "
       "does the same with buttons. Needs the internet (Wi-Fi, a cable or a phone).",

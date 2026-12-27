@@ -53,6 +53,29 @@ automatically".
 - harness/pointer_09202.py --part=doom|castle|cube|games [--kbd=usb].
 - NOT on a real PC.
 
+## v0.9.21.3: the Terminal keeps its output on a 1080p panel (27 Dec 2026)
+
+Kyan: "terminal seems to just don't show output and just clear instantly".
+On every panel of 1600x900 and up (the size starts at 125 % there), and on any
+other with Settings > Display > Size above 100 %. Since 0.9.19.
+
+- **shell_run()** compared the WINDOW's size with the shell's grid before each
+  prompt, so in a Terminal it called vga_set_mode() every time. It now leaves
+  the grid alone while there is a desktop, and compares the panel's.
+- **vga_set_mode()** took a sized cell for vga_set_mode_fill()'s and never
+  answered "already so": it blanked the console. New flag: fbc_grown.
+- The same call laid the whole desktop out again on 80x25 when a Terminal
+  opened (the taskbar no longer reached the edges). A panel nobody chose a grid
+  for now keeps the one the boot fitted, in Shell Mode too (shell_pref_follow()).
+- Settings and `resolution` saved the window's size as the panel's grid.
+- toast_dismiss(): Enter in the Terminal takes "Full screen -- F11 ..." away
+  first; it was scrolled into the text. ctx_reflow(): a window's text is not
+  indented after the size changed.
+- Test: harness/fixes_09212.py --only=hd. QEMU's 1280x800 is exactly 80x25 and
+  hides all of this; full_hd() makes an ISO that starts in 1920x1080.
+- Open: while Settings is in front after a size change, a Terminal behind it
+  looks garbled until it comes forward.
+
 ## v0.9.21.2: graphics settings in the games (27 Dec 2026)
 
 Kyan asked for "settings for graphics quality" in 3D Tour and the ported games.

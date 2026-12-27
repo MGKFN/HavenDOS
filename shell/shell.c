@@ -598,7 +598,7 @@ void shell_read_line(char *buf, int max, const char *prompt){
         int c=-1;
         while(c==-1){ c=keyboard_getchar(); if(c==-1){toast_tick();{ extern void powermgr_service(void) __attribute__((weak)); if (powermgr_service) powermgr_service(); }sleep_ms(bg_any()?2:10);} }
 
-        if(c=='\n'||c=='\r'){ vga_putchar('\n'); buf[len]=0; return; }
+        if(c=='\n'||c=='\r'){ toast_dismiss(); vga_putchar('\n'); buf[len]=0; return; }
         /* v0.9.6.6: the window's X arrives as ESC, and ESC here does
            nothing, so on the HP the Shell's X did nothing. It is `exit`. */
         if(c==27 && chrome_take_close()){
@@ -3918,8 +3918,15 @@ void shell_run(void){
         /* v0.9.6.1: whatever else is open -- each other app's console is
            re-laid out when it next comes forward. vga_set_mode() refuses
            (and changes nothing) from a console that is not on screen. */
-        if(vga_rows()!=shell_pref_rows()||vga_cols()!=shell_pref_cols())
-            vga_set_mode(shell_pref_cols(),shell_pref_rows());
+        /* Only without a desktop. In a Terminal vga_cols() is the window's
+           width, which is never the panel's, so this ran at every prompt:
+           on a 1080p panel it wiped each command's output and laid the
+           whole desktop out again on 80x25 (Kyan, 27 Dec: "terminal seems
+           to just don't show output and just clear instantly"). */
+        { extern int vga_wm_on(void), chrome_on(void);
+          if(!vga_wm_on() && !chrome_on() &&
+             (vga_phys_rows()!=shell_pref_rows()||vga_phys_cols()!=shell_pref_cols()))
+              vga_set_mode(shell_pref_cols(),shell_pref_rows()); }
         /* v0.9.6: at the prompt the shell is PAUSED behind the front --
            it waits where it is. Running a command it is RUNNING, so a
            `ping` or a `wget` carries on when you Alt+Tab away. */
@@ -4006,6 +4013,7 @@ void shell_run(void){
             if(own) appguard_leave();
         }
         { extern void vga_wm_text(void); vga_wm_text(); }     /* v0.9.21.2: whatever it drew, this is text again */
+        { extern void chrome_no_header(void) __attribute__((weak)); if(chrome_no_header) chrome_no_header(); }
         vga_set_color((vga_color_t)sh_fg,(vga_color_t)sh_bg);
     }
 }

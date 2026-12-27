@@ -5,12 +5,16 @@
            each in a window of its own, and the Terminal is still text after
   pad      the number pad: with Num Lock on and off, and its light, on a USB
            keyboard in a machine without PS/2, and on a PS/2 one
+  hd       a 1920x1080 panel, which starts at 125%: the Terminal keeps what
+           its commands print, and the desktop its layout. QEMU's 1280x800
+           is exactly 80x25 and shows neither bug
 
-  python3 harness/fixes_09212.py [havendos.iso] [--only=open,pad] [--port=N] [-i]
+  python3 harness/fixes_09212.py [havendos.iso] [--only=open,pad,hd] [--port=N] [-i]
 
 64-bit: HAVENDOS_QEMU=qemu-system-x86_64. SHOTS=<dir> keeps the pictures.
 At most two at once: with more, keys arrive before the windows do."""
 import os
+import struct
 import subprocess
 import sys
 import time
@@ -74,7 +78,52 @@ def pad():
         A.check("%s: and moves with Num Lock off" % name, got[1] == "ok", got)
 
 
-ALL = {"open": opened, "pad": pad}
+def full_hd(iso):
+    """A copy of the ISO whose kernel asks GRUB for 1920x1080: the size is in
+    its multiboot header (boot/boot.S), above grub.cfg's gfxmode."""
+    b, n, p = bytearray(open(iso, "rb").read()), 0, -1
+    while (p := b.find(struct.pack("<I", 0x1BADB002), p + 1)) >= 0:
+        m, f, c = struct.unpack_from("<III", b, p)
+        if (m + f + c) & 0xffffffff == 0 and f & 4 and struct.unpack_from("<II", b, p + 36) == (1280, 800):
+            struct.pack_into("<II", b, p + 36, 1920, 1080); n += 1
+    assert n, "no multiboot header with 1280x800 in " + iso
+    out = os.path.join(O.OUT, "hd-%d.iso" % A.PORT)
+    open(out, "wb").write(b)
+    return out
+
+
+def hd():
+    was, A.ISO = A.ISO, full_hd(A.ISO)
+    img, vm = X.boot("hd", extra=["-vga", "std", "-global", "VGA.vgamem_mb=32"])
+    try:
+        with vm as q:
+            P.demo_desktop(q); d = O.Desk(q, "hd")
+            see = lambda n: Image.open(d.shot(n)).convert("RGB")
+            same = lambda a, b, box: ImageChops.difference(a.crop(box), b.crop(box)).getbbox() is None
+            # rows of the Terminal (its window is 80,44 to 1680,956) with any text
+            rows = lambda im: sum(max(im.crop((82, y, 1660, y + 40)).convert("L").tobytes()) > 60 for y in range(44, 924, 40))
+            desk = see("desktop")
+            A.check("hd: the panel is 1920x1080", desk.size == (1920, 1080), desk.size)
+            W9.open_app(q, "terminal", settle=3)
+            if "-i" in sys.argv:
+                return O.talk(d)
+            first = see("terminal")
+            A.check("hd: the Terminal's greeting stays", rows(first) >= 6, rows(first))
+            A.check("hd: the taskbar stays where it was", same(desk, first, (0, 1005, 370, 1075)))
+            q.line("cls"); q.line("ver"); time.sleep(1); q.line("ls /"); time.sleep(2)
+            out = see("commands")
+            A.check("hd: what the commands print stays", rows(out) >= 10, rows(out))
+            q.key("f11"); time.sleep(1); q.line("ls /"); q.line("ls /"); time.sleep(4)      # full, so that the next one scrolls
+            q.key("f11"); time.sleep(1); q.key("f11"); time.sleep(0.7); q.line("ver"); time.sleep(4)
+            full = see("full")
+            cyan = sum(1 for y in range(0, 1080, 8) if full.getpixel((1500, y))[2] > full.getpixel((1500, y))[0] + 60)
+            A.check("hd: the full screen message is not left in the text", cyan == 0, cyan)
+            q.key("f11"); time.sleep(1)
+    finally:
+        A.ISO = was
+
+
+ALL = {"open": opened, "pad": pad, "hd": hd}
 
 if __name__ == "__main__":
     os.makedirs(O.OUT, exist_ok=True); os.makedirs(O.SHOTS, exist_ok=True)

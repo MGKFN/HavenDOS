@@ -34,6 +34,10 @@ extern void *kmalloc(size_t);
 extern void  kfree(void *);
 extern int   kpoll_register(const char *name, uint32_t interval_ms, void (*fn)(void));
 extern int   net_is_up(void) __attribute__((weak));
+extern int   vfs_read(const char *name, char *buf, uint32_t bufsz);
+extern int   vfs_write(const char *name, const char *data, uint32_t size);
+extern int   vfs_mkdir(const char *p);
+extern const char *current_username(void);
 
 /* ── the stations found ──────────────────────────────────────────── */
 static radio_station_t g_st[RADIO_MAX];
@@ -202,9 +206,108 @@ static const char *const g_mirrors[] = {
     "nl1.api.radio-browser.info", "at1.api.radio-browser.info",
 };
 
+/* ── v0.9.21.3: the favourites ────────────────────────────────────────
+   HOME/<name>/RADIO.TXT: a station a line, its name, address, kb/s and
+   info with tabs between. They are kept here and not in the Music app, so
+   that an app in ring 3 can only ask for a station it was given, never
+   for an address of its own. */
+#define FAV_LINE (sizeof(radio_station_t) + 16)
+static radio_station_t g_fav[RADIO_MAX];
+
+static void fav_path(char *p)
+{
+    const char *u = current_username();
+    strcpy(p, "HOME/"); strncat(p, u && u[0] ? u : "guest", 38);
+    vfs_mkdir(p);
+    strcat(p, "/RADIO.TXT");
+}
+/* a field of a line, up to the tab; what follows it */
+static const char *fav_field(const char *s, char *out, int cap)
+{
+    int k = 0;
+    for (; *s && *s != '\t' && *s != '\n'; s++) if ((unsigned char)*s >= 32 && k < cap - 1) out[k++] = *s;
+    out[k] = 0;
+    return *s == '\t' ? s + 1 : s;
+}
+static int fav_load(void)
+{
+    char p[64]; int n = 0;
+    const uint32_t cap = RADIO_MAX * FAV_LINE;
+    char *b = (char *)kmalloc(cap + 1);
+    if (!b) return 0;
+    fav_path(p);
+    int got = vfs_read(p, b, cap);
+    b[got > 0 ? got : 0] = 0;
+    for (const char *s = b; *s && n < RADIO_MAX; ) {
+        radio_station_t *f = &g_fav[n];
+        char kb[8];
+        memset(f, 0, sizeof *f);
+        s = fav_field(s, f->name, sizeof f->name);
+        s = fav_field(s, f->url, sizeof f->url);
+        s = fav_field(s, kb, sizeof kb);
+        s = fav_field(s, f->info, sizeof f->info);
+        while (*s && *s != '\n') s++;
+        if (*s) s++;
+        for (const char *d = kb; *d >= '0' && *d <= '9'; d++) f->kbps = f->kbps * 10 + (*d - '0');
+        f->fav = 1;
+        if (f->name[0] && !strncmp(f->url, "http", 4)) n++;
+    }
+    kfree(b);
+    return n;
+}
+static int fav_save(int n)
+{
+    char p[64]; int k = 0;
+    const int cap = (int)(RADIO_MAX * FAV_LINE);
+    char *b = (char *)kmalloc((size_t)cap + 1);
+    if (!b) return -1;
+    b[0] = 0;
+    for (int i = 0; i < n; i++) {
+        klog_snprintf(b + k, (uint32_t)(cap - k), "%s\t%s\t%d\t%s\n", g_fav[i].name, g_fav[i].url, g_fav[i].kbps, g_fav[i].info);
+        k += (int)strlen(b + k);
+    }
+    fav_path(p);
+    int r = vfs_write(p, b, (uint32_t)k);
+    kfree(b);
+    return r;
+}
+static int fav_find(int n, const char *url)
+{
+    for (int i = 0; i < n; i++) if (!strcmp(g_fav[i].url, url)) return i;
+    return -1;
+}
+/* which of the stations in the list are favourites */
+static void fav_mark(void)
+{
+    int n = fav_load();
+    for (int i = 0; i < g_n; i++) g_st[i].fav = fav_find(n, g_st[i].url) >= 0;
+}
+int radio_fav(int i)
+{
+    g_err[0] = 0;
+    if (i < 0 || i >= g_n) { strcpy(g_err, "no such station"); return -1; }
+    int n = fav_load(), at = fav_find(n, g_st[i].url), on = at < 0;
+    if (on) {
+        if (n >= RADIO_MAX) { klog_snprintf(g_err, sizeof g_err, "%d favourites is the most there can be", RADIO_MAX); return -1; }
+        g_fav[n++] = g_st[i];
+    } else {
+        for (int k = at; k < n - 1; k++) g_fav[k] = g_fav[k + 1];
+        n--;
+    }
+    if (fav_save(n) < 0) { strcpy(g_err, "it could not be written to the disk"); return -1; }
+    g_st[i].fav = on;
+    return on;
+}
+
 int radio_search(int kind, const char *what)
 {
     static const char *const field[] = { "tag", "name", "countrycode" };
+    if (kind == RADIO_FAVS) {
+        g_err[0] = 0;
+        g_n = fav_load();
+        memcpy(g_st, g_fav, sizeof g_st);
+        return g_n;
+    }
     if (kind < 0 || kind > 2) kind = 0;
     g_err[0] = 0;
     char q[96];
@@ -244,6 +347,7 @@ int radio_search(int kind, const char *what)
     if (got > 0) {
         buf[got] = 0;
         n = radio_parse((const char *)buf, got);
+        fav_mark();
         g_err[0] = 0;
         if (!n) strcpy(g_err, "no MP3 stations found for that");
         klog(KLOG_INFO, "radio: %s=%s: %d stations", field[kind], q, n);

@@ -13,10 +13,13 @@
 
    Keys: Space play/pause, Enter play, N next, P previous, Left/Right
    10 s back/forward, + and - volume, S shuffle, R repeat, F5 rescan,
-   Tab Library/Radio, Esc closes (the music goes on).
+   Tab Library/Radio, Ctrl+F find a song, Esc closes (the music goes on).
 
    v0.9.18.9: the Radio tab -- genres, a search by name, the stations
    radio-browser.info knows (shell/radio.c); double click plays one.
+
+   v0.9.21.3: the library is in order of name, with a Find box that looks
+   at the folder too; favourite stations, which the Radio tab opens with.
    ════════════════════════════════════════════════════════════════════ */
 #include "../include/pxui.h"
 #include "../include/wm.h"
@@ -36,12 +39,15 @@ extern int   cdv_present(void) __attribute__((weak));
 extern uint32_t get_ticks(void);
 extern void  kpoll_sleep_ms(uint32_t ms);
 extern void  cfg_save(void);
+extern int   chrome_take_close(void);
 
 #define LIB_MAX PLAYER_QMAX
 #include "../include/fmpath.h"
 static char  g_lib[LIB_MAX][FM_PATH];
 static char  g_row[LIB_MAX][96];
-static const char *g_items[LIB_MAX];
+static int   g_vis[LIB_MAX], g_vn;         /* the songs the Find box leaves, by their place in g_lib */
+static char  g_lq[48];
+static int   g_lfocus;
 static int   g_n, g_scanned;
 static char  g_open[FM_PATH];              /* a file to play when the window opens */
 
@@ -107,6 +113,7 @@ static const char *g_ritems[RADIO_MAX];
 static int  g_rn, g_rsel, g_rtop, g_rfocus;
 static char g_rquery[48];
 static char g_rstatus[120] = "Pick a genre, or search for a station by name.";
+static int  g_rfavs;                       /* the list shows the favourites */
 static const char *const g_genres[] = { "Metal", "Rock", "Pop", "Hip hop", "Dance", "Lo-fi", "Jazz", "Classical", "Dutch" };
 #define NGENRES ((int)(sizeof g_genres / sizeof g_genres[0]))
 
@@ -118,7 +125,8 @@ static void radio_rows(void)
         strcpy(g_rrow[i], player_is_radio() && !strcmp(player_radio_station(), st->name) ? "> " : "");
         strncat(g_rrow[i], st->name, 70);
         strcat(g_rrow[i], "    ");
-        strncat(g_rrow[i], st->info, 139 - strlen(g_rrow[i]));
+        strncat(g_rrow[i], st->info, 139 - 16 - strlen(g_rrow[i]));
+        if (st->fav && !g_rfavs) strcat(g_rrow[i], "    (favourite)");
         g_ritems[i] = g_rrow[i];
     }
 }
@@ -128,6 +136,7 @@ static void radio_find(int kind, const char *what)
 {
     int n = radio_search(kind, what);
     g_rsel = 0; g_rtop = 0;
+    g_rfavs = 0;
     radio_rows();
     if (n < 0) { strcpy(g_rstatus, "Could not get the station list: "); strncat(g_rstatus, radio_error(), 80); }
     else if (n == 0) { strcpy(g_rstatus, "No MP3 stations found for \""); strncat(g_rstatus, what, 40); strcat(g_rstatus, "\"."); }
@@ -136,6 +145,27 @@ static void radio_find(int kind, const char *what)
         strcat(g_rstatus, n == 1 ? " station" : " stations");
         strcat(g_rstatus, ", most listened-to first. Double click one to play it.");
     }
+}
+
+/* the favourites, which need no network */
+static void radio_favs(void)
+{
+    int n = radio_search(RADIO_FAVS, "");
+    g_rsel = 0; g_rtop = 0;
+    g_rfavs = 1;
+    radio_rows();
+    strcpy(g_rstatus, n > 0 ? "Your favourites. Double click one to play it."
+                            : "No favourites yet. Pick a station and press Add to favourites.");
+}
+static void radio_keep(int i)
+{
+    int r = radio_fav(i);
+    if (r < 0) { char m[140]; strcpy(m, "Not kept: "); strncat(m, radio_error(), 100); toast_error(m); }
+    else {
+        strcpy(g_rstatus, r ? "Added to your favourites: " : "Taken out of your favourites: ");
+        strncat(g_rstatus, radio_get(i)->name, 80);
+    }
+    radio_rows();
 }
 
 static void radio_start(int i)
@@ -170,7 +200,78 @@ static void row_text(int i)
     strcat(g_row[i], "    (");
     strncat(g_row[i], where, 95 - strlen(g_row[i]) - 2);
     strcat(g_row[i], ")");
-    g_items[i] = g_row[i];
+}
+
+static char low(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
+static const char *base(const char *p)
+{
+    const char *b = p;
+    for (; *p; p++) if (*p == '/') b = p + 1;
+    return b;
+}
+/* the order of the list: the file's name, a number in it as a number
+   ("2 - Two" before "10 - Ten"); the same name twice, by the folder */
+static int by_name(const char *x, const char *y)
+{
+    const char *a = base(x), *b = base(y);
+    for (;;) {
+        if (*a >= '0' && *a <= '9' && *b >= '0' && *b <= '9') {
+            uint32_t m = 0, n = 0;
+            while (*a >= '0' && *a <= '9') m = m * 10 + (uint32_t)(*a++ - '0');
+            while (*b >= '0' && *b <= '9') n = n * 10 + (uint32_t)(*b++ - '0');
+            if (m != n) return m < n ? -1 : 1;
+            continue;
+        }
+        char c = low(*a), d = low(*b);
+        if (c != d) return (unsigned char)c < (unsigned char)d ? -1 : 1;
+        if (!c) return strcmp(x, y);
+        a++; b++;
+    }
+}
+static void sort_lib(void)
+{
+    static char t[FM_PATH];
+    for (int gap = g_n / 2; gap > 0; gap /= 2)
+        for (int i = gap; i < g_n; i++) {
+            int k = i;
+            strcpy(t, g_lib[i]);
+            for (; k >= gap && by_name(t, g_lib[k - gap]) < 0; k -= gap) strcpy(g_lib[k], g_lib[k - gap]);
+            strcpy(g_lib[k], t);
+        }
+}
+
+/* every word of q somewhere in the path: the song, or the folder it is in */
+static int matches(const char *path, const char *q)
+{
+    while (*q) {
+        while (*q == ' ') q++;
+        int n = 0, hit = 0;
+        while (q[n] && q[n] != ' ') n++;
+        for (const char *p = path; n && *p && !hit; p++) {
+            int k = 0;
+            while (k < n && low(p[k]) == low(q[k])) k++;
+            hit = k == n;
+        }
+        if (n && !hit) return 0;
+        q += n;
+    }
+    return 1;
+}
+static void find_songs(void)
+{
+    g_vn = 0;
+    for (int i = 0; i < g_n; i++) if (matches(g_lib[i], g_lq)) g_vis[g_vn++] = i;
+}
+static const char *shown_row(void *ctx, int k) { (void)ctx; return g_row[g_vis[k]]; }
+/* where song i is in the list; the Find box makes way when it hides it */
+static int shown_at(int i)
+{
+    for (int pass = 0; pass < 2; pass++) {
+        for (int k = 0; k < g_vn; k++) if (g_vis[k] == i) return k;
+        g_lq[0] = 0; g_lfocus = 0;
+        find_songs();
+    }
+    return 0;
 }
 
 /* the playing song gets a mark in the list */
@@ -194,6 +295,8 @@ static void scan(void)
     if (usbv_present()) walk("USB", 1);
     if (cdv_present && cdv_present()) walk("CD", 1);
     walk("", 0);
+    sort_lib();
+    find_songs();
     g_mark = -1;
     for (int i = 0; i < g_n; i++) row_text(i);
     g_scanned = 1;
@@ -357,7 +460,7 @@ static void asked(int *sel)
     if (g_open[0]) {
         int k = lib_find(g_open);
         if (k < 0) { scan(); k = lib_find(g_open); }
-        if (k >= 0) { *sel = k; play_from(k); }
+        if (k >= 0) { *sel = shown_at(k); play_from(k); }
         else if (player_play_file(g_open) < 0) {
             char m[140]; strcpy(m, "Cannot play this file: "); strncat(m, player_error(), 100); toast_error(m);
         }
@@ -376,11 +479,12 @@ void app_music(void)
     pxui_end();
     if (!g_scanned) scan();
     int sel = 0, top = 0, dragging_vol = 0;
-    if (player_index() >= 0) { int k = lib_find(player_queue_path(player_index())); if (k >= 0) sel = k; }
+    if (player_index() >= 0) { int k = lib_find(player_queue_path(player_index())); if (k >= 0) sel = shown_at(k); }
     uint32_t ch = player_changes();
 #ifdef RING3_APP
-    if (g_tab == 1) radio_rows();
+    if (g_tab == 1 && radio_count()) radio_rows();
 #endif
+    if (g_tab == 1 && !g_rn) radio_favs();
     for (;;) {
         asked(&sel);                     /* also a song opened in Files while this window was open */
         mark_playing();
@@ -395,7 +499,8 @@ void app_music(void)
             char s[80]; utoa((uint32_t)g_n, s, 10);
             strcat(s, g_n == 1 ? " song" : " songs");
             if (!snd_ready()) strcat(s, "   -   no sound card is working");
-            pxui_text(pad, pad + lh + 22, s, t->muted, t->bg, W - 2 * pad - 130);
+            if (g_lq[0]) { char f[24]; utoa((uint32_t)g_vn, f, 10); strcat(f, " of "); strcat(f, s); strcpy(s, f); }
+            pxui_text(pad, pad + lh + 32, s, t->muted, t->bg, W - 2 * pad - 270);
         }
         prect_t b_scan = { W - pad - 120, pad + 4, 120, lh + 14 };
         int act_scan = g_tab == 0 ? pxui_button(b_scan, "Rescan", 0, 1, &in) : 0;
@@ -413,13 +518,17 @@ void app_music(void)
         px_fill(0, H - ph, W, 1, t->border);
 
         /* the library */
-        int ly = pad + 2 * lh + 26;
+        int fy = pad + lh + 26, ly = fy + lh + 12 + 8;          /* the Find box, the list */
+        int keyed = in.key, act_favs = 0, act_keep = 0;         /* the key, also when a field took it */
         prect_t lr = { pad, ly, W - 2 * pad, H - ph - ly - pad };
         int opened = 0, r_opened = 0, act_genre = -1, act_search = 0;
         if (g_tab == 1) {
             /* the genres, a search box, what was found */
             int gx = pad, gy = pad + lh + 26;           /* under the tabs */
             int sy = gy + lh + 20;                       /* the status line */
+            prect_t fb = { gx, gy, pxui_text_w("Favourites") + 22, lh + 12 };
+            act_favs = pxui_button(fb, "Favourites", g_rfavs, 1, &in);
+            gx += fb.w + 6;
             for (int gi = 0; gi < NGENRES; gi++) {
                 int bw = pxui_text_w(g_genres[gi]) + 22;
                 if (gx + bw > W - pad - 260) break;
@@ -431,12 +540,24 @@ void app_music(void)
             int done = pxui_textfield(tf, g_rquery, sizeof g_rquery, &g_rfocus, "Station name", &in);
             prect_t sb = { W - pad - 82, gy, 82, lh + 12 };
             act_search = pxui_button(sb, "Search", 1, g_rquery[0] != 0, &in) || (done && g_rquery[0]);
-            pxui_text(pad, sy, g_rstatus, t->muted, t->bg, W - 2 * pad);
-            prect_t rl = { pad, sy + lh + 8, W - 2 * pad, H - ph - sy - lh - 8 - pad };
+            /* keep the station that is picked, or let it go */
+            int kw = pxui_text_w("Remove from favourites") + 22;
+            int isfav = g_rsel >= 0 && g_rsel < g_rn && radio_get(g_rsel)->fav;
+            prect_t kb = { W - pad - kw, sy, kw, lh + 12 };
+            if (g_rn) act_keep = pxui_button(kb, isfav ? "Remove from favourites" : "Add to favourites", 0, 1, &in);
+            pxui_text(pad, sy + 6, g_rstatus, t->muted, t->bg, W - 3 * pad - kw);
+            prect_t rl = { pad, sy + lh + 20, W - 2 * pad, H - ph - sy - lh - 20 - pad };
             if (g_rn) r_opened = pxui_list(rl, g_ritems, g_rn, &g_rsel, &g_rtop, !g_rfocus, &in);
             else px_fill(rl.x, rl.y, rl.w, rl.h, t->bg);
-        } else if (g_n) opened = pxui_list(lr, g_items, g_n, &sel, &top, 1, &in);
-        else {
+        } else if (g_n) {
+            char was[sizeof g_lq]; strcpy(was, g_lq);
+            prect_t tf = { W - pad - 250, fy, 250, lh + 12 };
+            pxui_textfield(tf, g_lq, sizeof g_lq, &g_lfocus, "Find a song or folder", &in);
+            if (strcmp(was, g_lq)) { find_songs(); sel = 0; top = 0; }
+            if (g_lfocus && (in.key == KEY_HOME || in.key == KEY_END)) in.key = -1;
+            if (g_vn) opened = pxui_list_get(lr, shown_row, 0, g_vn, &sel, &top, 1, &in);
+            else pxui_text(pad, ly + 8, "No song or folder has that in its name.", t->muted, t->bg, W - 2 * pad);
+        } else {
             pxui_text(pad, ly + 8, "No music found. Put MP3 or WAV files on a USB stick, a CD or this PC,", t->muted, t->bg, W - 2 * pad);
             pxui_text(pad, ly + 8 + lh + 4, "then press Rescan, or listen to the Radio.", t->muted, t->bg, W - 2 * pad);
         }
@@ -526,10 +647,17 @@ void app_music(void)
         pxui_end();
 
         /* acting on this frame's input */
-        int key = in.key;
+        int key = keyed;
         memset(&in, 0, sizeof in);
         if (act_lib || (key == '\t' && g_tab == 1)) { g_tab = 0; g_rfocus = 0; continue; }
-        if (act_rad || (key == '\t' && g_tab == 0)) { g_tab = 1; radio_rows(); continue; }
+        if (act_rad || (key == '\t' && g_tab == 0)) {
+            g_tab = 1; g_lfocus = 0;
+            if (radio_count()) radio_rows(); else radio_favs();
+            continue;
+        }
+        if (act_favs) { radio_favs(); continue; }
+        if (act_keep) { radio_keep(g_rsel); continue; }
+        if (key == 6) { if (g_tab == 0) g_lfocus = 1; else g_rfocus = 1; continue; }                /* Ctrl+F */
         if (g_tab == 1 && (act_genre >= 0 || act_search)) {
             /* say so before the window waits on the network */
             strcpy(g_rstatus, "Asking radio-browser.info for stations...");
@@ -561,13 +689,14 @@ void app_music(void)
             radio_start(g_rsel);
             continue;
         }
-        if (g_tab == 1 && g_rfocus && key >= 0 && key != 0x1B) { ch = player_changes(); if (wait_tick(&in, 250, ch) == 0x1B) break; continue; }
-        if (act_scan || key == 0x13F) { scan(); if (sel >= g_n) sel = 0; continue; }
-        if (opened && g_n) { play_from(sel); continue; }
-        if (g_tab == 0 && (key == '\r' || key == '\n')) { if (g_n) play_from(sel); continue; }
+        if (act_scan || key == 0x13F) { scan(); if (sel >= g_vn) sel = 0; continue; }
+        if (opened || (g_tab == 0 && (key == '\r' || key == '\n'))) { if (sel >= 0 && sel < g_vn) { g_lfocus = 0; play_from(g_vis[sel]); } continue; }
+        /* a letter for a field is no shortcut */
+        if (g_tab == 1 ? g_rfocus : g_lfocus) { if (key != 0x1B) key = -1; }
         if (act_play || key == ' ') {
-            if (st == PLAYER_STOPPED && g_n && player_queue_count() == 0) play_from(sel);
-            else if (st == PLAYER_STOPPED && g_n && player_index() < 0) play_from(sel);
+            int k = g_vn && sel >= 0 && sel < g_vn ? g_vis[sel] : 0;
+            if (st == PLAYER_STOPPED && g_n && player_queue_count() == 0) play_from(k);
+            else if (st == PLAYER_STOPPED && g_n && player_index() < 0) play_from(k);
             else player_toggle();
             continue;
         }
@@ -586,9 +715,15 @@ void app_music(void)
         if (key == '-') { snd_set_volume(snd_volume() - 5); cfg_save(); continue; }
         if (key == 'm' || key == 'M') { snd_set_muted(!snd_muted()); cfg_save(); continue; }
         if (newvol >= 0) { snd_set_volume(newvol); if (snd_muted()) snd_set_muted(0); continue; }
-        if (key == 0x1B) break;
         ch = player_changes();
-        if (wait_tick(&in, dragging_vol ? 30 : 250, ch) == 0x1B) break;
+        if (wait_tick(&in, dragging_vol ? 30 : 250, ch) == 0x1B) {
+            /* Esc leaves a field first; the window's X never waits for that */
+            int *f = g_tab ? &g_rfocus : &g_lfocus;
+            if (chrome_take_close() || (!*f && (g_tab || !g_lq[0]))) break;
+            if (!g_tab) { int k = sel >= 0 && sel < g_vn ? g_vis[sel] : 0; g_lq[0] = 0; find_songs(); sel = shown_at(k); }
+            *f = 0;
+            memset(&in, 0, sizeof in); in.key = -1;
+        }
     }
     cfg_save();
 }

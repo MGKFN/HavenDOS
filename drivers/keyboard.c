@@ -217,7 +217,7 @@ static void process_sc(uint8_t sc){
             case 0x3B: push_key(0x13B); return;
             case 0x3C: push_key(0x13C); return;
             case 0x3D: push_key(0x13D); return;
-            case 0x3E: push_key(0x13E); return;
+            case 0x3E: push_key(alt_l||alt_r ? KEY_CLOSE : 0x13E); return;     /* v0.9.21.3: Alt+F4 */
             /* v0.9.13: F5-F10 (Haven Code runs on F5); the same codes, scan | 0x100 */
             case 0x3F: case 0x40: case 0x41: case 0x42: case 0x43: case 0x44:
                 push_key(0x100|sc); return;

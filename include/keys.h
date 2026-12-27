@@ -93,6 +93,7 @@
 #define KEY_SNAP_UP     0x1E5
 #define KEY_SNAP_DOWN   0x1E6
 #define KEY_SNAP_MENU   0x1E7
+#define KEY_CLOSE       0x1E8   /* v0.9.21.3: Alt+F4, the same as the window's X */
 #define KEY_IS_SNAP(k)  ((k) >= KEY_SNAP_LEFT && (k) <= KEY_SNAP_MENU)
 
 /* v0.9.13: keyboard_mods() -- what is held now */

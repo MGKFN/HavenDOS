@@ -487,6 +487,11 @@ static void wm_sync(ch_task_t *t)
         vga_wm_tile_edges(s, (t->z.y0 > 0 ? WMT_N : 0) | (t->z.y1 < 1000 ? WMT_S : 0)
                            | (t->z.x0 > 0 ? WMT_W : 0) | (t->z.x1 < 1000 ? WMT_E : 0));
     } else { x = t->rx; y = t->ry; pw = t->rw; ph = t->rh; mode = WM_FLOAT; }
+    /* a smaller grid since (Settings > Display): where vga.c's ctx_reflow() put it */
+    if(t->zoom && (t->vx0 + t->gw > vga_phys_cols() || t->vy0 + t->gh > vga_phys_rows())
+       && vga_phys_cols() >= t->gw && vga_phys_rows() >= t->gh){
+        t->vx0 = (vga_phys_cols() - t->gw) / 2; t->vy0 = (vga_phys_rows() - t->gh) / 2;
+    }
     wm_cells_for(t, pw, ph, &vw, &vh, &cw, &ch);
     /* the app's console: its viewport is the grid the window shows */
     if(t->zoom) vga_viewport_set(t->vx0, t->vy0, vw, vh);
@@ -714,6 +719,16 @@ void chrome_note_header(void)
     if(t->has_rect) t->rh -= t->zoom ? t->rh / (t->gh > 1 ? t->gh : 1) : vga_cell_h();   /* one row less */
     wm_sync(t);
 }
+/* v0.9.21.3: back at the Terminal's prompt after such an app. The first row
+   is text again: after `edit` it stayed hidden, and the prompt with it. */
+void chrome_no_header(void)
+{
+    ch_task_t *t = me();
+    if(!t || !t->on || !t->skip) return;
+    if(t->has_rect) t->rh += t->zoom ? t->rh / (t->gh > 1 ? t->gh - 1 : 1) : vga_cell_h();
+    t->skip = 0;
+    if(wm_managed()) wm_sync(t);
+}
 
 int chrome_on(void){ ch_task_t *t = me(); return t && t->on; }
 /* v0.9.19.3: was this window opened for pixels? (the Classic look keeps
@@ -818,6 +833,7 @@ int chrome_hook(int key)
           return -1;
       }
       if(classic_stage_on && classic_stage_on()){
+          if(key == KEY_CLOSE){ g_close_req = 1; return 27; }
           if(key == KEY_SUPER || key == KEY_FULLSCREEN || KEY_IS_SNAP(key)) return -1;
           if(key != -1){ g_close_req = 0; return key; }
           key = classic_stage_poll();
@@ -828,6 +844,7 @@ int chrome_hook(int key)
     if(vga_wm_on() && !(t && t->on && task_current() == 0)) return wm_hook(t, key);   /* v0.9.8 */
 
     if(KEY_IS_SNAP(key)) return -1;
+    if(key == KEY_CLOSE){ if(!t || !t->on) return -1; g_close_req = 1; return 27; }
     if(!t || !t->on){ return key; }
     if(key == KEY_FULLSCREEN){
         ptr_hide();
@@ -1100,6 +1117,7 @@ static int wm_hook(ch_task_t *t, int key)
     }
     if(key == KEY_SUPER){ startmenu_run(); return -1; }
     if(key == KEY_LOCK){ extern void desktop_lock_screen(void) __attribute__((weak)); if(desktop_lock_screen) desktop_lock_screen(); return -1; }   /* v0.9.19.2: Windows+L */   /* it guards itself (wm_busy) */
+    if(key == KEY_CLOSE){ if(!t || !t->on) return -1; g_close_req = 1; return 27; }      /* v0.9.21.3: Alt+F4 is the X */
     if(key == KEY_FULLSCREEN && t && t->on){ toggle_full(t); return -1; }
     if(KEY_IS_SNAP(key)){ snap_key(t, key); return -1; }                       /* v0.9.20.2: Windows + an arrow */
     if(key != -1){ g_close_req = 0; return key; }

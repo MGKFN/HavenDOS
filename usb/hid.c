@@ -241,6 +241,7 @@ static void keyboard_report(hid_t *h, const uint8_t *r)
             keyboard_inject(KEY_FULLSCREEN);
             continue;
         }
+        if (u == 0x3D && (r[0] & 0x44)) { keyboard_inject(KEY_CLOSE); continue; }      /* v0.9.21.3: Alt+F4 */
         if (u == 0x39) { kbd_caps_press(); continue; }     /* v0.9.21.1: Caps Lock */
         if (u == 0x53) { kbd_num_press(); continue; }      /* v0.9.21.2: Num Lock */
         if (r[0] & MOD_GUI) {                  /* Windows + a key */

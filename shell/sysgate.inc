@@ -266,11 +266,12 @@ static int32_t sys_call(struct uproc *p, inst_t *m)
         const radio_station_t *r = a >= 0 && a < radio_count() ? radio_get(a) : 0;
         syw_station_t s; memset(&s, 0, sizeof s);
         if (!r) return 0;
-        s.kbps = r->kbps; strncpy(s.name, r->name, sizeof s.name - 1); strncpy(s.info, r->info, sizeof s.info - 1);
+        s.kbps = r->kbps; s.fav = r->fav; strncpy(s.name, r->name, sizeof s.name - 1); strncpy(s.info, r->info, sizeof s.info - 1);
         out(p, at, &s, sizeof s);
         return 1; }
     case SYC_RADIO_FIND: { char w[48]; if (text_at(p, at, w, sizeof w) < 0) user_bad(p, at); return radio_search(a, w); }
     case SYC_RADIO_PLAY: return a >= 0 && a < radio_count() ? radio_play(a) : -1;
+    case SYC_RADIO_FAV: return radio_fav(a);
     }
     return -1;
 }

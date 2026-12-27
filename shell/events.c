@@ -6,6 +6,8 @@
    line of the kernel's log since it started (what `dmesg` prints), only
    the problems in it, and who signed in and when. Typing searches; Save
    writes what is shown to a text file, on the USB stick when there is one.
+   v0.9.21.3: Copy puts the chosen line on the clipboard, or, with none
+   chosen, the last lines of what is shown.
 
    With the Classic look, Boot Log and Login Audit Log stay as they were.
    ================================================================ */
@@ -17,6 +19,7 @@
 #include "pxgx.h"
 #include "wm.h"
 #include "usbvol.h"
+#include "clipboard.h"
 
 extern const char *audit_text(void);               /* shell/login.c */
 extern int         current_user_admin(void);
@@ -88,17 +91,38 @@ static void collect(ev_t *e, int tab, const char *q, const gx_t *g)
         if (found(t, (int)strlen(t), q) || found(w, (int)strlen(w), q)) e->idx[e->n++] = (int16_t)i;
     }
 }
+/* row i as a line of text, at most 319 characters; its length, 0 past the end */
+static int as_text(const ev_t *e, int i, int tab, const gx_t *g, char *b)
+{
+    static char t[256]; char w[24]; uint32_t c;
+    if (i < 0 || i >= e->n || !line_of(tab, e->idx[i], w, t, sizeof t, &c, g)) return 0;
+    const char *lv = tab == EV_SIGN ? "" : c == 0xff453a ? "ERROR " : c == 0xff9f0a ? "WARN  " : "      ";
+    klog_snprintf(b, 320, "%s  %s%s\n", w, lv, t);
+    return (int)strlen(b);
+}
+/* the chosen line, or as many of the last ones as the clipboard takes; how many */
+static int copy(const ev_t *e, int sel, int tab, const gx_t *g)
+{
+    static char b[CLIP_MAX]; char l[320];
+    int at = CLIP_MAX, lines = 0;
+    for (int i = sel >= 0 ? sel : e->n - 1; i >= 0; i--) {
+        int n = as_text(e, i, tab, g, l);
+        if (!n || n > at) break;
+        at -= n; memcpy(b + at, l, (size_t)n); lines++;
+        if (sel >= 0) break;
+    }
+    return lines && clip_set(b + at, CLIP_MAX - at) > 0 ? lines : 0;
+}
 /* what the window shows, in a file. The path, or 0 */
 static const char *save(const ev_t *e, int tab, const gx_t *g)
 {
     static char path[32];
     char *b = kmalloc(EV_SAVE); int n = 0;
-    static char t[256]; char w[24]; uint32_t c;
     if (!b) return 0;
     for (int i = 0; i < e->n && n < EV_SAVE - 320; i++) {
-        if (!line_of(tab, e->idx[i], w, t, sizeof t, &c, g)) break;
-        const char *lv = tab == EV_SIGN ? "" : c == 0xff453a ? "ERROR " : c == 0xff9f0a ? "WARN  " : "      ";
-        n += klog_snprintf(b + n, 320, "%s  %s%s\n", w, lv, t);
+        int k = as_text(e, i, tab, g, b + n);
+        if (!k) break;
+        n += k;
     }
     strcpy(path, usbv_present() && usbv_writable() ? "/USB/EVENTS.TXT" : "EVENTS.TXT");
     int r = vfs_write(path, b, (uint32_t)n);
@@ -142,7 +166,7 @@ void app_events(void)
     static char t[256]; char w[24]; uint32_t c;
     pxui_take_wheel(1);
     for (;;) {
-        if (!gx_begin(&g, "Event Log", "Type to search   Up/Down picks a line   Tab the next list   Esc closes")) break;
+        if (!gx_begin(&g, "Event Log", "Type to search   Up/Down picks a line   Ctrl+C copies it   Tab the next list   Esc closes")) break;
         pxui_hover_hits();
         int ot = tab;
         gx_tabs(&g, 18, g.top - 4, names, EV_TABS, &tab, &in);
@@ -150,13 +174,16 @@ void app_events(void)
         if (tab != ot) { sel = -1; top = 1 << 20; msg[0] = 0; }
         int lh = px_text_h(g.fp, 0), fh = lh + 14;
         int y = g.top + lh + 26, dh = lh * 3 + 30;
-        /* the search and Save */
-        int sw = gx_button_w(&g, "Save");
-        prect_t f = { 18, y, g.W - 36 - sw - 10, fh };
+        /* the search, Copy and Save */
+        int sw = gx_button_w(&g, "Save"), cw = gx_button_w(&g, "Copy");
+        prect_t f = { 18, y, g.W - 36 - sw - cw - 20, fh };
+        int cp = in.key == 3 && sel >= 0;
+        if (cp) in.key = -1;                              /* the line, not what is in the search */
         int ql = (int)strlen(q);
         pxui_textfield(f, q, sizeof q, &focus, tab == EV_SIGN ? "Search the sign-ins" : "Search, like wifi or usb", &in);
         if ((int)strlen(q) != ql) { sel = -1; top = 1 << 20; }
-        int want = gx_button(&g, 18 + f.w + 10, y, "Save", 0, &in);
+        cp |= gx_button(&g, 18 + f.w + 10, y, "Copy", 0, &in);
+        int want = gx_button(&g, 18 + f.w + cw + 20, y, "Save", 0, &in);
         y += fh + 10;
         int locked = tab == EV_SIGN && !current_user_admin();
         if (locked) e->n = 0; else collect(e, tab, q, &g);
@@ -202,6 +229,13 @@ void app_events(void)
         else if (sel >= 0 && line_of(tab, e->idx[sel], w, t, sizeof t, &c, &g)) wrapped(34, y + 12, t, g.W - 72, 3, g.fp, g.tx, g.card);
         else px_text(34, y + 12, "Pick a line to read all of it.", g.fp, 0, g.mu, g.card, g.W - 72);
         gx_end();
+        if (cp) {
+            int k = locked ? 0 : copy(e, sel, tab, &g);
+            if (!k) strcpy(msg, "There is nothing to copy.");
+            else if (sel >= 0) strcpy(msg, "Copied this line. Ctrl+V pastes it.");
+            else klog_snprintf(msg, sizeof msg, k < e->n ? "Copied the last %d lines. Ctrl+V pastes them." : "Copied, %d in all. Ctrl+V pastes them.", k);
+            memset(&in, 0, sizeof in); in.key = -1; continue;
+        }
         if (want) {
             const char *p = locked ? 0 : save(e, tab, &g);
             if (p) klog_snprintf(msg, sizeof msg, "Saved as %s", p); else strcpy(msg, "Could not save it.");

@@ -27,8 +27,7 @@ The app round of this version (docs/APP-ROUNDS.md).
 - Tests: tests/test_music.c, tests/test_radio.c, harness/round_09213.py
   (--ring=3 too).
 
-## v0.9.21.3: the pointer in the menus of games (27 Dec 2026)
-## After v0.9.21.2: animations on the desktop (27 Dec 2026)
+## v0.9.21.3: animations on the desktop (27 Dec 2026)
 
 Kyan: "now I'm missing animations in the OS". There never were any before.
 
@@ -52,7 +51,28 @@ Kyan: "now I'm missing animations in the OS". There never were any before.
   in QEMU: no difference that stands out from its own spread.
 - NOT on a real PC.
 
-## After v0.9.21.2: the pointer in the menus of games (27 Dec 2026)
+## v0.9.21.3: long Settings pages scroll (27 Dec 2026)
+
+shell/settings.c scroll_px(): a page that ends below the window scrolls with
+the chosen row, the wheel or its bar; the title stays. Before, Best performance
+and Animations were under the edge of a normal window at 1280x800. The pages
+with a list of their own (Appearance, Desktop, Accounts, Wi-Fi, Bluetooth,
+Screensaver) keep scrolling that with the wheel once the page is at its end.
+Test: harness/round_09213.py --only=long.
+
+## v0.9.21.3: one switch for ring 3 (27 Dec 2026)
+
+Kyan chose "Off, with a Settings switch" for ring 3 in the normal release.
+
+- Settings > Security > "Run apps in ring 3", for administrators.
+  cfg_ring3_apps(), `ring3_apps=` in .havendos_config. The first that says
+  something decides: the choice for one app (APPS/<id>/RING, or APPS/RING3:
+  "snake" on, "-snake" off), the switch, then ring3_apps[] in
+  shell/nativeapp.c (Chess). docs/RING3.md is up to date.
+- Tests: harness/ring3apps_0922.py --by-switch, on an installed disk.
+- NOT on a real PC, nor its speed there with everything in ring 3.
+
+## v0.9.21.3: the pointer in the menus of games (27 Dec 2026)
 
 Kyan: "when entering pause menus in games the cursor doesn't come back
 automatically".

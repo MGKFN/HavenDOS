@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""round_09213.py -- the app round of 0.9.21.3: Music, Event Log, User Guide, Alt+F4.
+"""round_09213.py -- the app round of 0.9.21.3: Music, Event Log, User Guide, Alt+F4,
+and Settings pages that are longer than their window.
 
-  python3 harness/round_09213.py [havendos.iso] [--ring=3] [--only=music,events,guide,close] [--port=N]
+  python3 harness/round_09213.py [havendos.iso] [--ring=3] [--only=music,events,guide,close,long] [--port=N]
 
 A USB stick with a few songs, and two favourite stations that are copied
 into the user's folder. SHOTS=<dir> takes pictures: look at them. Run it in
@@ -18,10 +19,12 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import games_rounds as G
 import qemu as Q
+from mouse_apps import ev
 from usb_storage import make_stick
 
 T, P, W9, check = G.T, G.P, G.W9, G.check
 RING = P.opt("ring", "0")
+ANIMATIONS_Y = 527
 WORK = "/tmp/hd_round_%d" % T.A.PORT
 
 
@@ -90,7 +93,31 @@ def close(q, g):
     check("Alt+F4 closed them, and nothing was stopped by force", "stopped" not in log, [l for l in log.splitlines() if "stopped" in l][:3])
 
 
-PARTS = {"music": music, "events": events, "guide": guide, "close": close}
+def wheel(q, down, n):
+    for _ in range(n):
+        for d in (True, False):
+            ev(q, [{"type": "btn", "data": {"down": d, "button": "wheel-down" if down else "wheel-up"}}])
+        time.sleep(0.05)
+
+
+def long(q, g):
+    """Settings > Display is longer than its window: the wheel, the keys and the bar scroll it"""
+    W9.open_app(q, "animations", settle=3); g.shot("long-a")
+    g.mv(700, 500); wheel(q, True, 20); time.sleep(0.6); g.shot("long-wheel")
+    g.click(900, ANIMATIONS_Y); time.sleep(0.8); g.shot("long-click")   # one click on the row that came in sight
+    q.key("up"); time.sleep(0.4); g.shot("long-up")
+    wheel(q, False, 20); time.sleep(0.6); g.shot("long-back")
+    for _ in range(9):
+        q.key("up"); time.sleep(0.08)
+    for _ in range(9):
+        q.key("down"); time.sleep(0.08)
+    time.sleep(0.4); g.shot("long-keys")
+    q.key("alt", "f4"); time.sleep(1)
+    term(q, g, "grep animations /.havendos_config", shot="long-kept")
+    q.key("alt", "f4"); time.sleep(1)
+
+
+PARTS = {"music": music, "events": events, "guide": guide, "close": close, "long": long}
 IDS = {"music": "music", "events": "events", "guide": "guide"}
 
 

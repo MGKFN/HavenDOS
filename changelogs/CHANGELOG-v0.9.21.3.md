@@ -15,7 +15,14 @@ Settings > Display. That is repaired, and so is what came with it:
 - After `edit`, the prompt is there right away. It was hidden until you
   pressed Enter.
 
-@@ANIM@@
+## Windows and menus move
+
+- Windows open, close, minimise, maximise and snap with a short animation.
+  Start, the taskbar's panels and menus fade in and out too.
+- **Settings > Display > Animations** turns this off. Best performance leaves
+  it out as well, and so does a PC that is too slow for it.
+- A window you bring back from the taskbar no longer keeps the grey outline of
+  one in the background.
 
 ## Games
 
@@ -49,7 +56,24 @@ Every app gets a turn, a few with each version. This time:
 - **Event Log** copies a line, or the last lines of what you see, to paste
   somewhere else.
 
-@@RING3@@
+## Settings scrolls
+
+A page that is longer than the window scrolls, with the wheel, the arrow keys
+or the bar at its right. In a window of the normal size the last rows of
+Display could not be seen before.
+
+## One switch for ring 3
+
+- **Settings > Security > Run apps in ring 3** does it for every app that
+  supports it: 23 built-in apps and the apps from the App Library. An app that
+  crashes or hangs then closes alone, and HavenDOS keeps running.
+- It is **off** until an administrator turns it on, and counts from the next
+  time an app opens. Chess runs in ring 3 either way. Type "ring 3" in Start
+  to find the switch.
+- `app ring3 doom off` in the Terminal still chooses for one app, and
+  `app ring3 doom auto` follows the switch again.
+- File Manager, Discord, Retro PC, Camera, Settings, the Terminal and other
+  parts of the system don't run in ring 3.
 
 ## Good to know
 

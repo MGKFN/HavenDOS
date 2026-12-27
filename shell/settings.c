@@ -189,7 +189,7 @@ static void sel_colors(vga_color_t *fg, vga_color_t *bg){
 }
 
 static void put(int x, int y, const char *s, vga_color_t fg, vga_color_t bg){
-    if(g_px){ if(y>0 && y<H-1 && x>=PX) se_add(SE_TEXT,y,x-PX,0,s,0,fg); return; }
+    if(g_px){ if(y>0 && x>=PX) se_add(SE_TEXT,y,x-PX,0,s,0,fg); return; }
     if(y<0||y>=H) return;
     for(; *s && x<W-1; s++, x++) vga_putchar_at(*s,x,y,fg,bg);
 }
@@ -242,7 +242,8 @@ static void info(int y, const char *label, const char *value, vga_color_t vcol){
    character columns are g_cw pixels wide. H and PW are set so the pages'
    own sums (H-6 rows of list, PW>=60 for a preview beside) still work. */
 static int g_pw, g_ph, g_fp, g_rh, g_sb, g_top, g_cw, g_px0, g_pgw;
-static int py(int y){ return g_top + (y - 2) * g_rh; }
+static int g_scr;                               /* how far the page is scrolled down, in pixels */
+static int py(int y){ return g_top + (y - 2) * g_rh - g_scr; }
 /* a page of cards: they share the window's height when it is low */
 #define CARDS_TOP (g_top + 12)
 static int cards_begin(int n){
@@ -1779,8 +1780,44 @@ static int page_buttons(int s, sbtn_t *b){
     return n;
 }
 
+/* v0.9.21.3: a page longer than the window scrolls: with the chosen row, the
+   wheel, or the bar at the right. Rows below the edge could not be seen before. */
+static int g_scr_max, g_scr_shown, g_scr_follow, g_scr_sect = -1;
+static prect_t g_scr_bar;
+static void scroll_px(const se_t *L, int nl, int sect, int focus){
+    int end = 0, sel = -1, first = -1, last = -1, room = g_ph - 8 - g_top;
+    sbtn_t b[8];
+    if(focus && page_buttons(sect, b)) room -= g_rh + 6;
+    if(sect != g_scr_sect){ g_scr = 0; g_scr_follow = 1; g_scr_sect = sect; }
+    for(int i = 0; i < nl; i++){
+        if(L[i].kind == SE_CARD || L[i].kind == SE_PREVIEW) continue;      /* those fit by themselves */
+        int y = (L[i].y - 2) * g_rh;
+        if(y + g_rh > end) end = y + g_rh;
+        if(L[i].kind != SE_ROW) continue;
+        if(first < 0 || y < first) first = y;
+        if(y > last) last = y;
+        if(L[i].sel) sel = y;
+    }
+    g_scr_shown = room; g_scr_max = end > room ? end - room : 0;
+    if(g_scr_follow && focus && sel >= 0){
+        if(sel == first) g_scr = 0;                                         /* with what is above it */
+        else if(sel - g_rh < g_scr) g_scr = sel - g_rh;                     /* with its heading */
+        if(sel == last) g_scr = g_scr_max;                                  /* with what is below it */
+        else if(sel + g_rh > g_scr + room) g_scr = sel + g_rh - room;
+    }
+    g_scr_follow = 0;
+    if(g_scr > g_scr_max) g_scr = g_scr_max;
+    if(g_scr < 0) g_scr = 0;
+}
+/* a click on what is under the title is not a click on the row there */
+static void hit_row(prect_t r, int idx){
+    if(r.y < g_top && g_scr){ r.h -= g_top - r.y; r.y = g_top; }
+    if(r.h > 0) hit_add(r, 2, idx);
+}
+
 static void render_px(const se_t *L, int nl, int sect, int focus, const char *status){
     if(!pxui_begin()) return;
+    scroll_px(L, nl, sect, focus);
     const pxui_theme_t *t = pxui_theme();
     int dark = ((t->bg >> 16 & 255) * 3 + (t->bg >> 8 & 255) * 6 + (t->bg & 255)) / 10 < 128;
     uint32_t side = dark ? (t->bg & 0xfefefe) / 2 + 0x0a0a0a : t->panel;
@@ -1822,27 +1859,6 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
         else if(c + 1 < C_N) s = S_N + c + 1;
         else break;
     }
-    /* the page's title, after its category's, which is a way back to it */
-    {
-        int x = g_px0, tp = g_fp + 10;
-        const char *m = status && status[0] ? status : g_msg;       /* it comes at the right of this line */
-        int free = g_pgw - (m[0] ? px_text_w(m, g_fp, 0) + 56 : 0);
-        if(sect < S_N){
-            const char *c = sect_names[S_N + open];
-            int w = px_text_w(c, tp, 0);
-            if(w + 24 + px_text_w(sect_names[sect], tp, 1) <= free){
-                prect_t r = { x, 14, w, tp + 14 };
-                px_text(x, 20, c, tp, 0, g_hover == 1000 + S_N + open ? t->text : t->muted, t->bg, 0);
-                hit_add(r, 1, S_N + open);
-                x += w + 9;
-                int ay = 20 + px_text_h(tp, 0) / 2;
-                px_line(x, ay - 5, x + 5, ay, 2, t->muted, t->bg); px_line(x + 5, ay, x, ay + 5, 2, t->muted, t->bg);
-                x += 15;
-            }
-        }
-        px_text(x, 20, sect_names[sect], tp, 1, t->text, t->bg, g_pgw - (x - g_px0));
-    }
-    px_text(g_px0, 20 + g_fp + 16, sect_sub[sect], g_fp - 1, 0, t->muted, t->bg, g_pgw);
     /* the page: cards of rows */
     int full = g_pgw, narrow = g_pgw * 56 / 100;
     int ri = 0, hl = -1;
@@ -1850,7 +1866,7 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
         const se_t *e = &L[i];
         if(e->kind == SE_TEXT){
             int y = py(e->y);
-            if(e->y >= H - 1) continue;
+            if(y <= g_top - g_rh) continue;
             uint32_t c = e->col == VGA_DARK_GREY ? t->muted : e->col == VGA_YELLOW ? 0xE0A030u :
                          e->col == VGA_LIGHT_GREEN ? 0x34C759u : e->col == VGA_LIGHT_RED ? 0xFF453Au : t->text;
             int heading = e->col == VGA_DARK_GREY && i + 1 < nl && (L[i+1].kind == SE_ROW || L[i+1].kind == SE_INFO) && L[i+1].y == e->y + 1;
@@ -1897,6 +1913,7 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
         for(int k = i; k <= j; k++){
             const se_t *r = &L[k];
             int y = py(r->y);
+            if(r->kind == SE_ROW && y <= g_top - g_rh){ if(r->sel) hl = ri; ri++; continue; }
             prect_t rr = { g_px0, y, cw, g_rh };
             uint32_t b = card, fg = t->text, vc = val_rgb(r->col, t);
             int on_sel = r->kind == SE_ROW && r->sel && focus;
@@ -1904,7 +1921,7 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
                 if(on_sel){ b = t->accent; fg = t->on_accent; vc = t->on_accent; }
                 else if(g_hover == r->idx) b = dark ? card + 0x0a0a0a : t->raised;
                 if(b != card) px_round(rr.x + 3, rr.y + 2, rr.w - 6, rr.h - 4, g_fp / 2, b, card);
-                hit_add(rr, 2, r->idx);
+                hit_row(rr, r->idx);
                 if(r->sel) hl = ri;
                 ri++;
             }
@@ -1960,6 +1977,33 @@ static void render_px(const se_t *L, int nl, int sect, int focus, const char *st
         i = j;
     }
     (void)hl;
+    if(g_scr) px_fill(g_sb, 0, g_pw - g_sb, g_top, t->bg);                  /* the title stays */
+    /* the page's title, after its category's, which is a way back to it */
+    {
+        int x = g_px0, tp = g_fp + 10;
+        const char *m = status && status[0] ? status : g_msg;       /* it comes at the right of this line */
+        int free = g_pgw - (m[0] ? px_text_w(m, g_fp, 0) + 56 : 0);
+        if(sect < S_N){
+            const char *c = sect_names[S_N + open];
+            int w = px_text_w(c, tp, 0);
+            if(w + 24 + px_text_w(sect_names[sect], tp, 1) <= free){
+                prect_t r = { x, 14, w, tp + 14 };
+                px_text(x, 20, c, tp, 0, g_hover == 1000 + S_N + open ? t->text : t->muted, t->bg, 0);
+                hit_add(r, 1, S_N + open);
+                x += w + 9;
+                int ay = 20 + px_text_h(tp, 0) / 2;
+                px_line(x, ay - 5, x + 5, ay, 2, t->muted, t->bg); px_line(x + 5, ay, x, ay + 5, 2, t->muted, t->bg);
+                x += 15;
+            }
+        }
+        px_text(x, 20, sect_names[sect], tp, 1, t->text, t->bg, g_pgw - (x - g_px0));
+    }
+    px_text(g_px0, 20 + g_fp + 16, sect_sub[sect], g_fp - 1, 0, t->muted, t->bg, g_pgw);
+    if(g_scr_max){
+        int th = g_scr_shown * g_scr_shown / (g_scr_shown + g_scr_max);
+        g_scr_bar = (prect_t){ g_pw - 18, g_top, 14, g_scr_shown };
+        px_round(g_pw - 14, g_top + (g_scr_shown - th) * g_scr / g_scr_max, 6, th, 3, sep, t->bg);
+    }
     /* the message, the page's buttons */
     {
         const char *m = status && status[0] ? status : g_msg;
@@ -2146,7 +2190,7 @@ void settings_open(const char *section){
                Space on About left the page empty. */
             run_page(sect, focus ? key : 0, &sel[sect]);
             if(g_goto>=0){ sect=g_goto; g_goto=-1; focus=1; key=0; nq=0; g_msg[0]=0; continue; }
-            if(focus && key){ frame(sect,focus,0); run_page(sect,0,&sel[sect]); }
+            if(focus && key){ frame(sect,focus,0); run_page(sect,0,&sel[sect]); g_scr_follow=1; }
             keep_shown(sect,focus);
             if(!nq) render_px(g_se,g_nse,sect,focus,0);
             if(nq){ key=q[0]; for(int i=1;i<nq;i++) q[i-1]=q[i]; nq--; }
@@ -2162,7 +2206,17 @@ void settings_open(const char *section){
                 if(hv>=2000){ /* buttons are numbered by their place in the hits */
                     int b=0; for(int i=0;i<g_nh && i<hv-2000;i++) if(g_hits_s[i].kind==3) b++; hv=2000+b; }
                 int moved = hv!=g_hover; g_hover=hv;
-                if(in.wheel && nq<60){
+                if(g_scr_max && in.down && pxui_hit(g_scr_bar,&in)){
+                    int th=g_scr_shown*g_scr_shown/(g_scr_shown+g_scr_max);
+                    g_scr=(in.my-g_scr_bar.y-th/2)*g_scr_max/(g_scr_shown-th>0?g_scr_shown-th:1);
+                    key=0; continue;
+                }
+                if(in.wheel && (in.wheel>0 ? g_scr>0 : g_scr<g_scr_max)){
+                    g_scr-=in.wheel*g_rh*2; key=0; continue;
+                }
+                /* a long page only scrolls; the ones with a list of their own go on in it */
+                int list=sect==S_APPEAR||sect==S_DESKTOP||sect==S_ACCOUNTS||sect==S_WIFI||sect==S_BT||sect==S_SAVER;
+                if(in.wheel && nq<60 && (list||!g_scr_max)){
                     int n=in.wheel<0?-in.wheel:in.wheel; if(!focus){ focus=1; g_msg[0]=0; }
                     for(int i=0;i<n*3 && nq<60;i++) q[nq++]= in.wheel>0?KEY_UP:KEY_DOWN;
                 }

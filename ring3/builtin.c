@@ -38,6 +38,7 @@ extern int app_clock_px(int tab), app_notes_px(void), app_calendar_px(void), gui
 static int call(int what, int a, void *p) { return (int)sys(SYW_CALL, (uintptr_t)what, (uintptr_t)a, P(p), 0); }
 static int r_calc(void)      { g_calc_conv = call(SYC_ARG, 0, 0); return app_calc_px(); }
 static int r_todo(void)      { reminders_load(); return app_todo_px(); }
+static int r_calendar(void)  { reminders_load(); return app_calendar_px(); }
 static int r_clock(void)     { return app_clock_px(0); }
 static int r_stopwatch(void) { return app_clock_px(1); }
 static int window(void)      { int r = pxui_begin(); if (r) pxui_end(); return r; }
@@ -49,7 +50,7 @@ static int r_code(void)      { if (!window()) return 0; app_hcode(); return 1; }
 static const struct { const char *id; int (*run)(void); } APPS[] = {
     { "2048", app_2048_px }, { "tetris", app_tetris_px }, { "snake", app_snake_px }, { "memory", app_memory_px },
     { "tictactoe", app_tictactoe_px }, { "breakout", app_breakout_px }, { "pong", app_pong_px }, { "mines", app_mines_px },
-    { "calc", r_calc }, { "todo", r_todo }, { "notes", app_notes_px }, { "calendar", app_calendar_px }, { "clock", r_clock }, { "stopwatch", r_stopwatch },
+    { "calc", r_calc }, { "todo", r_todo }, { "notes", app_notes_px }, { "calendar", r_calendar }, { "clock", r_clock }, { "stopwatch", r_stopwatch },
     { "guide", guide_px }, { "manual", man_app_px }, { "legal", legal_px },
     { "images", r_images }, { "events", r_events }, { "music", r_music }, { "edit", r_edit }, { "code", r_code }, { "python", python_px },
 };

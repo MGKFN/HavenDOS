@@ -23,6 +23,7 @@ app and takes pictures; add steps for what is new. On 32 and 64-bit.
 
 | App | Last round | What it got | Next time, maybe |
 |---|---|---|---|
+| DOOM, Castle 3D, 3D Tour, ClassiCube | 27 Dec 2026, 1.2.0 | graphics quality from Low to Ultra | |
 | Dice | 25 Dec 2026, 1.1.0 | dice of 4 to 100 sides, hold and roll again, earlier totals | a score sheet for five dice |
 | Lights Out | 25 Dec 2026, 1.1.0 | stars, earlier levels, undo, hint | bigger boards |
 | Hangman | 25 Dec 2026, 1.1.0 | three subjects more, a hint, a word from a friend | Dutch words |
@@ -31,25 +32,32 @@ app and takes pictures; add steps for what is new. On 32 and 64-bit.
 | Hacker Mode | 25 Dec 2026, 1.1.0 | four colours, three kinds of code | a full screen of its own |
 | Four in a Row | 25 Dec 2026, 1.1.0 | undo, hint, a kept score, who begins changes | a stronger Hard |
 | Weather, Slides, Video Player | 25 Dec 2026, new | | |
-| ClassiCube, Clock & Calendar | 24 Dec 2026, new | | |
+| Clock & Calendar | 24 Dec 2026, new | | |
 | Writer, Sheets | 24 Dec 2026 | presentations beside them | |
 | Paint | 23 Dec 2026, 1.0.2 | a crash fixed | bigger pictures, text, your own colours |
-| Castle 3D, GB Player, 3D Tour | 23 Dec 2026, new | | |
+| GB Player | 23 Dec 2026, new | | |
 | Solitaire | 22 Dec 2026, new | | three cards at a time, best time |
 | Sudoku | 22 Dec 2026, new | | best times, mistakes shown or not |
 | Comets | 22 Dec 2026, new | | a list of best scores, more to pick up |
 | Quiz | 22 Dec 2026, new | | more questions, two players |
-| Chess, Pinball, DOOM | 22 Dec 2026, new | | |
+| Chess, Pinball | 22 Dec 2026, new | | |
 | Hello | 21 Dec 2026, new | | show the newer calls of `haven` |
 
 ## Built-in apps
 
 The games' scores and choices are in `HOME/<name>/GAMES.TXT`, one "name
 value" a line (`include/gamekit.h`). Test: `tests/test_pxgames.c`, where bots
-play for hours of game time, and `harness/games_rounds.py`.
+play for hours of game time, and `harness/games_rounds.py`. The five small
+apps: `tests/test_smallapps.c` (with a bot that clicks at random) and
+`harness/smallapps_09212.py`.
 
 | App | Last round | What it got | Next time, maybe |
 |---|---|---|---|
+| Calculator | 27 Dec 2026, 0.9.21.2 | brackets, root, powers, pi, "Too big" | sin, cos and log |
+| Notes | 27 Dec 2026, 0.9.21.2 | 100 long notes, Find, Copy, To the top | colours you choose |
+| Reminders | 27 Dec 2026, 0.9.21.2 | "tomorrow 9:30", repeats, changing one | "again in 10 minutes" |
+| Calendar | 27 Dec 2026, 0.9.21.2 | the reminders of a day, week numbers | a week at a time |
+| Stopwatch, Timer | 27 Dec 2026, 0.9.21.2 | 60 laps, fastest and slowest, common times | two timers |
 | 2048 | 25 Dec 2026, 0.9.21.1 | tiles that slide, undo, the game is kept | a 5 x 5 board |
 | Tetris | 25 Dec 2026, 0.9.21.1 | hold, three pieces to come, full rows light up | keys held down move smoothly |
 | Snake | 25 Dec 2026, 0.9.21.1 | three speeds, no walls, golden apples, pause | obstacles, held keys |
@@ -60,4 +68,4 @@ play for hours of game time, and `harness/games_rounds.py`.
 | Minefield | 25 Dec 2026, 0.9.21.1 | best times, a number opens its neighbours | your own size |
 | Camera, Clock's alarms, Images, Terminal tabs, zip | 24 Dec 2026, 0.9.21 | new, or a large addition | |
 | Settings, Trash | the version after 0.9.21 | by their own threads | |
-| Calculator, Notepad, To-do, Calendar, Stopwatch | 22 Dec 2026 or before | | start the next round here |
+| Music, Text Editor, File Manager, User Guide, Event Log | 24 Dec 2026 or before | | start the next round here |

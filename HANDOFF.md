@@ -1,13 +1,13 @@
-# HavenDOS — handoff, 25 December 2026
+# HavenDOS — handoff, 27 December 2026
 
-Current release: **v0.9.21.1** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.2** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.1 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.2 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
-after 0.9.21 is 0.9.21.1.
+after 0.9.21 is 0.9.21.1 and 0.9.21.2.
 
 ## v0.9.21.2: graphics settings in the games (27 Dec 2026)
 
@@ -34,7 +34,31 @@ Only apps and the SDK changed, so they run on the versions they ran on before.
 - Checked on Linux with AddressSanitizer (DOOM, Castle 3D) and in QEMU, 32 and
   64-bit. NOT on the HP.
 
-## After v0.9.21.1: Settings from the Terminal, the number pad (26 Dec 2026)
+## v0.9.21.2: a round for five small apps (27 Dec 2026)
+
+- **Reminders** (shell/reminders.c): reminders_parse() reads a date as people
+  type it, reminders_tick() moves one that repeats, reminders_on() says whether
+  it is on a day (the Calendar asks). The file is as it was; a repeat is a word
+  at the end of the text ("|daily", "|monthly 31"), which older versions show.
+  cal_dow(), cal_mdays(), cal_week() and cal_add() are there too.
+- reminders_service() runs from the idle waits (shell/powermgr.c), next to
+  alarms_service(). The desktop's own loop stands still behind an app.
+- **Calculator** (shell/calc.c): six places, 64 bits. Everything that can get
+  too large goes through cx_add(), cx_mul(), cx_div() or cx_pow().
+- **An event stays in `in` until the next pxui_poll()/pxui_wait().** A loop that
+  goes round without one has to clear pressed and released as well as the key:
+  the Stopwatch did not, and clicked its own button for ever.
+- tests/test_smallapps.c plays them by script and at random;
+  harness/smallapps_09212.py is the real window, `--ring=3` the same in ring 3.
+
+## v0.9.21.2: built-in and Python apps in ring 3 (26 Dec 2026)
+
+- docs/RING3.md has all of it. shell/ring3apps.c lists the apps, their files and
+  what they may do; ring3/builtin.c stands in for the kernel. Off by default.
+- Tests: harness/ring3apps_0922.py, on an installed system too (`--disk=`).
+- NOT tested: a real PC, their speed, a real radio station.
+
+## v0.9.21.2: Settings from the Terminal, the number pad (26 Dec 2026)
 
 - `open matrix` (stars, pipes, themes, updates), `settings <page>` and
   `sysinfo <tab>` ran Settings or System in the Terminal's own task, whose

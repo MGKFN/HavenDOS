@@ -36,7 +36,7 @@ static const ring3app_t BI[] = {
     { "memory", "Memory", "GAMES.TXT", 0 }, { "tictactoe", "Tic-Tac-Toe", "GAMES.TXT", 0 }, { "breakout", "Breakout", "GAMES.TXT", 0 },
     { "pong", "Pong", "GAMES.TXT", 0 }, { "mines", "Minefield", "GAMES.TXT", 0 },
     { "calc", "Calculator", "/.calc_history", 0 }, { "todo", "Reminders", "/.reminders", 0 }, { "notes", "Notes", "NOTES.TXT", 0 },
-    { "calendar", "Calendar", "", 0 }, { "clock", "Clock", "", MAY_ALARMS }, { "stopwatch", "Stopwatch", "", MAY_ALARMS },
+    { "calendar", "Calendar", "/.reminders", 0 }, { "clock", "Clock", "", MAY_ALARMS }, { "stopwatch", "Stopwatch", "", MAY_ALARMS },
     { "guide", "User Guide", "", 0 }, { "manual", "Manual", "", 0 }, { "legal", "Terms and Privacy", "", 0 },
     { "images", "Images", "*.png *.bmp *.jpg *.jpeg *.gif", MAY_FOLDERS | MAY_WALL }, { "events", "Event Log", "/EVENTS.TXT //USB/EVENTS.TXT", MAY_LOG },
     { "music", "Music", "*.mp3 *.wav", MAY_FOLDERS | MAY_MUSIC },
@@ -65,7 +65,7 @@ int ring3apps_open(const ring3app_t *a, char *path, int32_t *hex)
     return r;
 }
 /* It wrote one of its files, and the kernel has what is in it too. */
-void ring3apps_wrote(const ring3app_t *a) { if (!strcmp(a->id, "todo")) reminders_reload(); }
+void ring3apps_wrote(const ring3app_t *a) { if (!strcmp(a->id, "todo") || !strcmp(a->id, "calendar")) reminders_reload(); }
 
 static int find(const char *id) { for (int i = 0; id && i < NBI; i++) if (!strcmp(BI[i].id, id)) return i; return -1; }
 static uint32_t chosen(void)                     /* a bit for each */

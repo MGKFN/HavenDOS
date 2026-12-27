@@ -562,7 +562,9 @@ extern const char *xm_why_name(int why);
 #define DISP_MON_FIT  (NDISP+2)
 /* v0.9.10: the desktop's speed and its picture */
 #define DISP_PERF     (NDISP+3)
-#define DISP_WALL     (NDISP+4)
+#define DISP_ANIM     (NDISP+4)
+#define DISP_WALL     (NDISP+5)
+extern int  cfg_animations(void); extern void cfg_set_animations(int);
 extern int  cfg_perf_mode(void);  extern void cfg_set_perf_mode(int);
 extern const char *cfg_wall_img(void); extern void cfg_set_wall_img(const char *);
 extern void vga_wm_set_lite(int on);
@@ -619,8 +621,14 @@ static int page_display(int k, int *sel){
             vga_wm_set_lite(cfg_perf_mode());
             if(!cfg_perf_mode()){ extern void images_desktop_start(void); images_desktop_start(); }
         }
-        say(VGA_LIGHT_GREEN, cfg_perf_mode() ? "Best performance: no shadows, square corners, no wallpaper picture."
-                                             : "Best looks: shadows, round corners and the wallpaper again.");
+        say(VGA_LIGHT_GREEN, cfg_perf_mode() ? "Best performance: no shadows, animations, round corners or wallpaper."
+                                             : "Best looks: shadows, animations, round corners and the wallpaper again.");
+    }
+    else if(*sel==DISP_ANIM && (k=='\n'||k=='\r'||k==' '||k==KEY_LEFT||k==KEY_RIGHT)){
+        cfg_set_animations(!cfg_animations()); cfg_save();
+        say(VGA_LIGHT_GREEN, !cfg_animations() ? "Animations are off"
+                           : cfg_perf_mode()   ? "On, but Best performance skips them"
+                                               : "Animations are on");
     }
     else if(*sel==DISP_WALL && (k=='\n'||k=='\r'||k==' ')){
         if(cfg_wall_img()[0]){
@@ -686,6 +694,7 @@ static int page_display(int k, int *sel){
         y++;
         put(PX+1,y++,"The desktop",VGA_DARK_GREY,VGA_BLACK);
         row(y++,*sel==DISP_PERF,"Best performance (old PCs)", cfg_perf_mode()?"on":"off",VGA_WHITE);
+        row(y++,*sel==DISP_ANIM,"Animations", cfg_animations()?"on":"off",VGA_WHITE);
         {
             const char *w=cfg_wall_img(), *bb=w;
             for(const char *c=w;*c;c++) if(*c=='/') bb=c+1;

@@ -488,9 +488,12 @@ static void gh_mix(uint32_t *row, int y, int x0, int x1)      /* row[0] is x0 */
     }
 }
 
+#include "wm_anim.inc"
+
 /* What was painted in this rectangle, onto the screen (v0.9.20.2). */
 static void wm_show(int x0, int y0, int x1, int y1)
 {
+    if (an_hush && TO_MIR) return;                   /* an_go() shows it */
     if (!TO_MIR) { ptr_over_px(x0, y0, x1, y1); return; }
     if (x0 < 0) x0 = 0;
     if (y0 < 0) y0 = 0;
@@ -501,12 +504,16 @@ static void wm_show(int x0, int y0, int x1, int y1)
     if (b > x1) b = x1;
     int over = fbc_ptr_on && a < b && b - a <= (int)FBC_ROW_MAX;
     uint32_t edge = 0x13161cu, fill = fbc_ptr_down ? 0xe2673fu : 0xe8e4dau;
-    int gh = wm_gh.on && x1 - x0 <= (int)(sizeof wm_ghrow / 4) && x0 < wm_gh.x1 && x1 > wm_gh.x0;
+    int fits = x1 - x0 <= (int)(sizeof wm_ghrow / 4);
+    int gh = wm_gh.on && fits && x0 < wm_gh.x1 && x1 > wm_gh.x0;
+    int an = fits && an_over(x0, y0, x1, y1);
     for (int y = y0; y < y1; y++) {
         const uint32_t *src = wm_mir + (uint32_t)y * wm_mir_w;
-        if (gh && y >= wm_gh.y0 && y < wm_gh.y1) {
+        int g = gh && y >= wm_gh.y0 && y < wm_gh.y1;
+        if (g || an) {
             memcpy32(wm_ghrow, src + x0, (size_t)(x1 - x0));
-            gh_mix(wm_ghrow, y, x0, x1);
+            if (an) an_compose(wm_ghrow, y, x0, x1);
+            if (g) gh_mix(wm_ghrow, y, x0, x1);
             src = wm_ghrow - x0;
         }
         uint32_t *dst = fbc_addr + (uint32_t)y * fbc_pitch;
@@ -572,7 +579,7 @@ static int wm_many(int i, const uint32_t *surf, int sx, int sy, int stride, int 
     if (y0 < 0) y0 = 0;
     if (x1 > (int)fbc_w) x1 = (int)fbc_w;
     if (y1 > (int)fbc_h) y1 = (int)fbc_h;
-    if (!smp_run || wm_gh.on || x1 - x0 < 64 || y1 - y0 < 64 || !clear_above(i, x0, y0, x1, y1)) return 0;
+    if (!smp_run || wm_gh.on || an_hush || an_over(x0, y0, x1, y1) || x1 - x0 < 64 || y1 - y0 < 64 || !clear_above(i, x0, y0, x1, y1)) return 0;
     wm_many_t m = { surf + (uint32_t)(y0 - sy) * (uint32_t)stride + (uint32_t)(x0 - sx), (uint32_t)stride, x0, y0, x1, y1, 0, 0 };
     if (TO_MIR && fbc_ptr_on && fbc_ptr_x < x1 && fbc_ptr_x + PTR_W * fbc_ptr_s > x0) {
         m.p0 = fbc_ptr_y > y0 ? fbc_ptr_y : y0;
@@ -1354,7 +1361,9 @@ void vga_wm_tab_hide(int slot, int on)
 {
     if (!vga_wm_is_open(slot)) return;
     wm_w[slot].hid = on;
+    vga_wm_anim_hold(1);                    /* the same window to whoever looks at it */
     vga_wm_minimize(slot, on);
+    vga_wm_anim_hold(0);
 }
 int vga_wm_tab_hidden(int slot) { return vga_wm_is_open(slot) && wm_w[slot].hid; }
 
@@ -1720,9 +1729,11 @@ void vga_wm_repaint_rect(int x0, int y0, int x1, int y1)
     for (int i = 0; i < wm_nL; i++) paint_layer(i);
     wm_show(x0, y0, x1, y1);
     stat_out();
+    vga_wm_anim_step();
 }
 void vga_wm_repaint_all(void)
 {
+    an_kill();
     if (!wm_is_on || !fbc_active || !fbc_addr) return;
     /* every pixel is painted now, so the copy can be trusted from here on */
     wm_mir_ok = mir_ensure() && !wm_mir_off;
@@ -1822,7 +1833,7 @@ static void wm_put_cur_(int idx, uint16_t entry)
 }
 
 static void wm_flush_cur_(void);
-static void wm_flush_cur(void){ stat_in(); wm_flush_cur_(); stat_out(); }
+static void wm_flush_cur(void){ stat_in(); wm_flush_cur_(); stat_out(); vga_wm_anim_step(); }
 static void wm_flush_cur_(void)
 {
     uint16_t *painted; int i, slot;
@@ -2063,6 +2074,7 @@ void vga_wm_close(int slot)
     int x0, y0, x1, y1, e = wm_shade_ext();
     win_frame(&wm_w[slot], &x0, &y0, &x1, &y1);
     int was = !wm_w[slot].min, full = wm_w[slot].full && slot == wm_front;
+    an_t *an = was && !full ? an_win(AN_CLOSE, slot, 0, an_layer(slot) > 0) : 0;
     wm_w[slot].on = 0;
     surf_drop(&wm_w[slot]);
     if (wm_caret_cells == wm_w[slot].cells) { wm_caret_cells = 0; wm_caret_idx = -1; }
@@ -2072,6 +2084,7 @@ void vga_wm_close(int slot)
     wm_rebuild();
     if (full) { wm_invalidate_all(); vga_wm_repaint_all(); }
     else if (was) vga_wm_repaint_rect(x0 - e, y0 - e, x1 + e, y1 + e);
+    if (an) an_go(an, 150);
 }
 
 /* The viewport the window shows (in its console's cells) and where, at
@@ -2098,7 +2111,9 @@ void vga_wm_place(int slot, int vx, int vy, int vw, int vh, int skip,
     if (ph < vh * ch) ph = vh * ch;
     int e = wm_shade_ext(), ox0, oy0, ox1, oy1, vis = !w->min && wm_is_on;
     win_frame(w, &ox0, &oy0, &ox1, &oy1);
-    int opw = w->pw, oph = w->ph;
+    int opw = w->pw, oph = w->ph, omode = w->mode;
+    an_t *an = 0; an_rect_t was = an_clip((an_rect_t){ ox0, oy0, ox1, oy1 });
+    int morph = an_morph && vis && opw > 0 && an_layer(slot) > 0;
     int same = w->vx == vx && w->vy == vy && w->vw == vw && w->vh == vh && w->x == x && w->y == y
             && w->mode == mode && w->pw == pw && w->ph == ph && w->cw == cw && w->ch == ch && w->skip == skip;
     int resized = w->pw != pw || w->ph != ph || w->cw != cw || w->ch != ch
@@ -2122,9 +2137,16 @@ void vga_wm_place(int slot, int vx, int vy, int vw, int vh, int skip,
     if (!vis) return;
     int nx0, ny0, nx1, ny1;
     win_frame(w, &nx0, &ny0, &nx1, &ny1);
+    if (opw < 1) { if (w->ntab < 2) an = an_win(AN_OPEN, slot, 0, an_layer(slot) > 0); }
+    else if (morph && omode != WM_FULL && an_win_ok(slot)) {
+        an_rect_t f = an_frame(w), all = an_join(an_grow(was, omode == WM_FLOAT ? e : 0), an_grow(f, mode == WM_FLOAT ? e : 0));
+        an = an_begin(AN_MORPH, slot, f, all, all);
+        if (an) { an->old = an->from = was; an->osh = an_clip(an_grow(was, omode == WM_FLOAT ? e : 0)); an->r = mode == WM_FLOAT ? wm_radius() : 0; }
+    } else an_moved(slot);
     if (ox1 > ox0 && (ox0 != nx0 || oy0 != ny0 || ox1 != nx1 || oy1 != ny1))
         vga_wm_repaint_rect(ox0 - e, oy0 - e, ox1 + e, oy1 + e);
     vga_wm_repaint_rect(nx0 - e, ny0 - e, nx1 + e, ny1 + e);
+    if (an) an_go(an, an->kind == AN_MORPH ? 220 : 180);
 }
 void vga_wm_get(int slot, int *x, int *y, int *w, int *h)
 {
@@ -2150,27 +2172,53 @@ void vga_wm_move(int slot, int x, int y)
                  w->cw, w->ch, w->mode);
 }
 
+static void z_top(int slot)
+{
+    int k = 0;
+    for (int j = 0; j < wm_nz; j++) if (wm_z[j] != slot) wm_z[k++] = wm_z[j];
+    wm_z[k++] = slot; wm_nz = k;
+}
 void vga_wm_minimize(int slot, int on)
 {
     if (!vga_wm_is_open(slot) || wm_w[slot].min == (on ? 1 : 0)) return;
     int x0, y0, x1, y1, e = wm_shade_ext();
     wm_win_t *w = &wm_w[slot];
+    an_t *an = 0;
+    if (on) an = an_win(AN_CLOSE, slot, 1, an_layer(slot) > 0);
     w->min = on ? 1 : 0;
     if (!on) for (int k = 0; k < VGA_CELLS_MAX; k++) wm_painted[slot][k] = 0xFFFF;
     win_frame(w, &x0, &y0, &x1, &y1);
     wm_rebuild();
+    if (!on && an_win_ok(slot)) {
+        /* it comes to the front next: already now, or its last part would jump */
+        z_top(slot); wm_rebuild();
+        an = an_win(AN_OPEN, slot, 1, an_layer(slot) > 0);
+    }
     vga_wm_repaint_rect(x0 - e, y0 - e, x1 + e, y1 + e);
+    if (an) an_go(an, 220);
 }
 
 void vga_wm_raise(int slot)
 {
     if (!vga_wm_is_open(slot)) return;
     if (wm_nz && wm_z[wm_nz - 1] == slot) return;
-    int k = 0;
-    for (int j = 0; j < wm_nz; j++) if (wm_z[j] != slot) wm_z[k++] = wm_z[j];
-    wm_z[k++] = slot; wm_nz = k;
+    z_top(slot);
     wm_rebuild();
     repaint_slot(slot);
+}
+
+/* Its title bar, and the outline that has the same colour. The outline was
+   left out here: a window brought back from the taskbar kept a grey one. */
+static void repaint_focus(int slot)
+{
+    const wm_win_t *w = &wm_w[slot];
+    vga_wm_repaint_title(slot);
+    if (!wm_is_on || !w->on || w->min || wm_solo_depth || !win_border(w)) return;
+    int x0, y0, x1, y1, r = wm_radius() + 1;
+    win_frame(w, &x0, &y0, &x1, &y1);
+    vga_wm_repaint_rect(x0, w->y, x0 + 1, y1 - r);
+    vga_wm_repaint_rect(x1 - 1, w->y, x1, y1 - r);
+    vga_wm_repaint_rect(x0, y1 - r, x1, y1);
 }
 
 /* The task in front changed (kernel/task.c): its window comes up, and the
@@ -2190,8 +2238,8 @@ void vga_wm_front(int slot)
         return;
     }
     if (vga_wm_is_open(slot)) vga_wm_raise(slot);
-    if (vga_wm_is_open(old) && old != slot) vga_wm_repaint_title(old);
-    if (vga_wm_is_open(slot)) vga_wm_repaint_title(slot);
+    if (vga_wm_is_open(old) && old != slot) repaint_focus(old);
+    if (vga_wm_is_open(slot)) repaint_focus(slot);
 }
 int vga_wm_front_slot(void){ return wm_quiet ? wm_quiet : wm_front; }
 /* v0.9.20.2: a window behind comes forward for a moment only to draw itself
@@ -2384,12 +2432,16 @@ void vga_wm_set_popup(int x, int y, int w, int h, wm_paint_fn fn)
 {
     int e = wm_shade_ext();
     int ox = wm_pop_x, oy = wm_pop_y, ow = wm_pop_w, oh = wm_pop_h, had = wm_pop_fn != 0;
+    an_t *an = 0;
+    if (!had && fn) an = an_panel(AN_OPEN, x, y, w, h, wm_radius());
+    else if (had && !fn) an = an_panel(AN_CLOSE, ox, oy, ow, oh, wm_radius());
     wm_pop_fn = fn; wm_pop_x = x; wm_pop_y = y; wm_pop_w = w; wm_pop_h = h;
     wm_rebuild();
     if (!wm_is_on) return;
     if (had && (!fn || ox != x || oy != y || ow != w || oh != h))
         vga_wm_repaint_rect(ox - e, oy - e, ox + ow + e, oy + oh + e);
     if (fn) vga_wm_repaint_rect(x - e, y - e, x + w + e, y + h + e);
+    if (an) an_go(an, fn ? 200 : 120);
 }
 void vga_wm_repaint_popup(int x0, int y0, int x1, int y1)
 {
@@ -2399,12 +2451,16 @@ void vga_wm_set_menu(int x, int y, int w, int h, wm_paint_fn fn)
 {
     int e = wm_shade_ext();
     int ox = wm_menu_x, oy = wm_menu_y, ow = wm_menu_w, oh = wm_menu_h, had = wm_menu_fn != 0;
+    an_t *an = 0;
+    if (!had && fn) an = an_panel(AN_OPEN, x, y, w, h, wm_radius() / 2);
+    else if (had && !fn) an = an_panel(AN_CLOSE, ox, oy, ow, oh, wm_radius() / 2);
     wm_menu_fn = fn; wm_menu_x = x; wm_menu_y = y; wm_menu_w = w; wm_menu_h = h;
     wm_rebuild();
     if (!wm_is_on) return;
     if (had && (!fn || ox != x || oy != y || ow != w || oh != h))
         vga_wm_repaint_rect(ox - e, oy - e, ox + ow + e, oy + oh + e);
     if (fn) vga_wm_repaint_rect(x - e, y - e, x + w + e, y + h + e);
+    if (an) an_go(an, fn ? 130 : 90);
 }
 
 /* v0.9.9: the band around a floating window's outline that resizes it:
@@ -2710,6 +2766,7 @@ void vga_wm_present(int x, int y, int w, int h)
         if (a > cy0) { clip_set(cx0, cy0, cx1, a); blit_surf(i, v); wm_show(cx0, cy0, cx1, a); }
         if (b < cy1) { clip_set(cx0, b, cx1, cy1); blit_surf(i, v); wm_show(cx0, b, cx1, cy1); }
         stat_out();
+        vga_wm_anim_step();
         return;
     }
 }

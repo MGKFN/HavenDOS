@@ -273,7 +273,7 @@ static void snap_to(ch_task_t *t, zone_t z, const zone_t *rest, int nrest)
     zone_t auto_r[3];
     if(t->solo) wm_full_leave(t);
     t->z = z; t->snap = 1; t->maxed = 0;
-    wm_sync(t); vga_wm_repaint_bar();
+    wm_sync_to(t); vga_wm_repaint_bar();
     if(!rest){
         int side = z.x0 == 0 ? 1 : 2, sx = side == 1 ? z.x1 : z.x0, sy = z.y0 ? z.y0 : z.y1;
         nrest = 0;
@@ -314,7 +314,7 @@ static void snap_key(ch_task_t *t, int key)
     case SNK_MIN:   g_last_min = s; vga_wm_minimize(s, 1); wm_bring(0); return;
     default: return;
     }
-    wm_sync(t); vga_wm_repaint_bar();
+    wm_sync_to(t); vga_wm_repaint_bar();
 }
 
 /* ── the layouts panel ──────────────────────────────────────────────── */
@@ -469,7 +469,7 @@ static void wm_drag(ch_task_t *t, int s, int px0, int py0)
         if(keyboard_getchar_raw() == 0x1B){              /* Esc: as it was */
             vga_wm_ghost(0, 0, 0, 0, 0);
             t->maxed = was_max; t->snap = was_snap; t->rx = ox; t->ry = oy;
-            wm_sync(t); vga_wm_repaint_bar();
+            wm_sync_to(t); vga_wm_repaint_bar();
             while(mouse_buttons_raw() & 1){ wm_pointer_update(); kpoll_sleep_ms(10); }
             return;
         }
@@ -507,7 +507,7 @@ static void wm_drag(ch_task_t *t, int s, int px0, int py0)
     if(!to){ t->rx = lx; t->ry = ly; return; }
     /* snapped: pulled off again, it is the window it was before */
     t->rx = ox; t->ry = oy;
-    if(to == 2){ t->maxed = 1; wm_sync(t); vga_wm_repaint_bar(); return; }
+    if(to == 2){ t->maxed = 1; wm_sync_to(t); vga_wm_repaint_bar(); return; }
     snap_to(t, zp, 0, 0);
 }
 
@@ -531,7 +531,7 @@ static void visit_go(void)
 static int snap_step(ch_task_t *t)
 {
     if(!t || !t->on){ g_after = 0; vga_wm_quiet(0); return 0; }
-    if(t->resync){ t->resync = 0; wm_sync(t); vga_wm_repaint_bar(); return 1; }
+    if(t->resync){ t->resync = 0; wm_sync_to(t); vga_wm_repaint_bar(); return 1; }
     if(!g_after) return 0;
     int what = g_after; g_after = 0;
     if(what == 1) visit_go();

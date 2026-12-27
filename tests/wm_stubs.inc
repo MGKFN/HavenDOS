@@ -24,6 +24,7 @@ WM_W void vga_wm_geometry(int s, int a, int b, int c, int d, int x, int y, int m
 WM_W int  vga_wm_is_open(int s){ (void)s; return 0; }
 WM_W int  vga_wm_is_min(int s){ (void)s; return 0; }
 WM_W int  vga_wm_title_rows(void){ return 1; }
+WM_W void vga_wm_morph(int on){ (void)on; }
 #ifndef WM_HAVE_CHROME
 WM_W void wm_pointer_update(void){ }
 #endif

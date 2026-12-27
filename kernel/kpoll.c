@@ -27,6 +27,8 @@ static int            g_ncli;
 #ifndef KPOLL_TEST_CLOCK                /* tests/test_kpoll.c has its own */
 __attribute__((weak)) uint32_t kpoll_clock_us(void){ return 0; }
 #endif
+extern void vga_wm_anim_step(void) __attribute__((weak));
+extern int  vga_wm_anim_busy(void) __attribute__((weak));
 static int            g_ready;
 static int            g_on = 1;
 static int            g_in_poll;
@@ -130,6 +132,9 @@ static void refuse(int reason)
    and picked up next time, which `late` counts. */
 int kernel_poll(void)
 {
+    /* the next picture of an animation (drivers/wm_anim.inc): it only copies
+       pixels, so it may run where a client may not */
+    if(vga_wm_anim_step) vga_wm_anim_step();
     if(!g_ready){ refuse(KPOLL_ENOINIT); return KPOLL_ENOINIT; }
     if(!g_on)   { refuse(KPOLL_EOFF);    return KPOLL_EOFF;    }
 
@@ -215,7 +220,8 @@ void kpoll_sleep_ms(uint32_t ms)
         uint32_t left = (want - gone + 999u) / 1000u;
         /* v0.9.20.2: with a background job going, a short rest: the job's
            next step (a packet to take in) is due in a millisecond or two */
-        sleep_ms(bg_any && bg_any() ? 1 : left < 10u ? left : 10u);
+        uint32_t most = bg_any && bg_any() ? 1u : vga_wm_anim_busy && vga_wm_anim_busy() ? 4u : 10u;
+        sleep_ms(left < most ? left : most);
     }
 }
 

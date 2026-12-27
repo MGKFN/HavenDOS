@@ -7,7 +7,9 @@ Opens, closes, minimises, maximises and snaps, with the machine stopped
 every few milliseconds to look at it. For each: were there pictures between
 the first and the last, does it end, and is the end what a repaint of the
 whole screen draws. Then the same with animations switched off in Settings.
-SHOTS=<dir> keeps the pictures as strips. 64-bit:
+With --smp=1 and the 32-bit ISO, QEMU without KVM is so slow that the large
+ones are left out (AN_MAX_US): "it moves" fails there, and that is the rule
+at work. SHOTS=<dir> keeps the pictures as strips. 64-bit:
 HAVENDOS_QEMU=qemu-system-x86_64.
 """
 import os

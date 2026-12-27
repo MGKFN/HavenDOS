@@ -105,7 +105,16 @@ extern int snd_system(int which) __attribute__((weak));
 static int on_card(int which){ return snd_system && snd_system(which); }
 
 void music_boot_jingle(void) { if(!on_card(0)) play_melody(boot_jingle); }
-void music_startup(void)     { if(!on_card(0)) play_melody(startup_chime); }
+/* The PC speaker has no volume, so all it can do is keep quiet when the
+   sound is muted or the system sounds are off. */
+extern int cfg_snd_muted(void)  __attribute__((weak));
+extern int cfg_snd_system(void) __attribute__((weak));
+void music_startup(void)
+{
+    if(on_card(0)) return;
+    if((cfg_snd_muted && cfg_snd_muted()) || (cfg_snd_system && !cfg_snd_system())) return;
+    play_melody(startup_chime);
+}
 void music_error(void)       { if(!on_card(2)) play_melody(error_beep); }
 void music_gameover(void)    { if(!on_card(6)) play_melody(gameover); }
 void music_levelup(void)     { if(!on_card(5)) play_melody(levelup); }

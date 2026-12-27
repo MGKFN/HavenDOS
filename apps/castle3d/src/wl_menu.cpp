@@ -3633,6 +3633,7 @@ HandleMenu (CP_iteminfo * item_i, CP_itemtype * items, void (*routine) (int w))
     exit = 0;
     lastBlinkTime = GetTimeCount ();
     IN_ClearKeysDown ();
+    HavenPointer (&i, &i, &i);          // HAVENDOS: resting on an item does not choose it
 
 
     do
@@ -3705,6 +3706,26 @@ HandleMenu (CP_iteminfo * item_i, CP_itemtype * items, void (*routine) (int w))
         // GET INPUT
         //
         ReadAnyControl (&ci);
+
+        //
+        // HAVENDOS: the pointer chooses, and a click counts on an item only
+        //
+        {
+            int px, py, moved, over = -1;
+
+            if (HavenPointer (&px, &py, &moved) && px >= x && py >= item_i->y - 1)
+                over = (py - item_i->y + 1) / 13;
+            if (over >= item_i->amount || (over >= 0 && !(items + over)->active))
+                over = -1;
+            if (over >= 0 && over != which && (moved || (IN_MouseButtons () & 1)))
+            {
+                EraseGun (item_i, items, x, y, which);
+                which = over;
+                DrawGun (item_i, items, x, &y, which, basey, routine);
+            }
+            if ((IN_MouseButtons () & 1) && over < 0)
+                ci.button0 = false;
+        }
         switch (ci.dir)
         {
                 ////////////////////////////////////////////////
@@ -4109,9 +4130,9 @@ Confirm (const char *string)
         else SDL_Delay(5);
 
     }
-    while (!Keyboard[sc_Y] && !Keyboard[sc_N] && !Keyboard[sc_Escape] && !ci.button0 && !ci.button1);
+    while (!Keyboard[sc_Y] && !Keyboard[sc_N] && !Keyboard[sc_Escape] && !ci.button1);
 
-    if (Keyboard[sc_Y] || ci.button0)
+    if (Keyboard[sc_Y])         // HAVENDOS: a click anywhere is no "yes"
     {
         xit = 1;
         ShootSnd ();

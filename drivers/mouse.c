@@ -190,8 +190,9 @@ void mouse_note_typing(void){ g_ptr_wanted = 0; }
    around with (shell/appptr.c). Weak: the host suites link this file alone. */
 extern int  appptr_hidden(void) __attribute__((weak));
 extern int  appptr_frozen(void) __attribute__((weak));
+extern int  appptr_back(void)   __attribute__((weak));      /* v0.9.21.3 */
 extern void appptr_press(void)  __attribute__((weak));
-int  mouse_pointer_wanted(void){ return g_ptr_wanted && !(appptr_hidden && appptr_hidden()); }
+int  mouse_pointer_wanted(void){ return (g_ptr_wanted || (appptr_back && appptr_back())) && !(appptr_hidden && appptr_hidden()); }
 
 /* v0.9.20: how far the mouse itself moved since the last call, wherever
    the pointer is -- games turn with it (shell/nativeapp.c) */

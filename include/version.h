@@ -237,14 +237,15 @@
 /* v0.9.21: Haven Office and apps. Beta first: Kyan, 24 Dec 2026: "make that beta channel ... and make 0.9.21 stable when I say so". */
 /* v0.9.21.1: Settings in categories with a reset and Security, games that keep their scores, App Library apps in ring 3. */
 /* v0.9.21.2: graphics quality in the 3D games; new functions in Calculator, Notes, Reminders, Calendar and Stopwatch; the number pad; built-in and Python apps in ring 3 for who turns it on. */
-#define HAVENDOS_VER_BUILD  2
+/* v0.9.21.3: the Terminal keeps its output on large screens; animations; a quieter start; the pointer in game menus; Music, User Guide and Event Log; Alt+F4; one switch for ring 3. */
+#define HAVENDOS_VER_BUILD  3
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.21.2"
+#define HAVENDOS_VER_NUM    "0.9.21.3"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

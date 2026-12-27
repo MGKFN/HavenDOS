@@ -161,6 +161,7 @@ static int       fbc_sx = 2, fbc_sy = 4;
    than 8x16. */
 static uint32_t  fbc_cwp = 16, fbc_chp = 64;
 static int       fbc_fill;
+static int       fbc_grown;    /* by vga_set_mode_fill(): the next vga_set_mode() undoes it */
 static uint32_t  fbc_ox = 0, fbc_oy = 0;   /* top-left of the centred grid */
 static int       fbc_active;
 
@@ -466,6 +467,7 @@ static void fbc_fit(int want_cols, int want_rows)
 
     fbc_cwp = cw;
     fbc_chp = chh;
+    fbc_grown = 0;
     fbc_fill = cw != (uint32_t)(FBC_CW * fbc_sx);      /* v0.9.19: a sized cell */
     fbc_ox = (fbc_w - (uint32_t)g_cols * fbc_cwp) / 2u;
     fbc_oy = (fbc_h - (uint32_t)g_rows * fbc_chp) / 2u;
@@ -1391,7 +1393,7 @@ int vga_set_mode_fill(int cols, int rows){
     cw = fbc_w / (uint32_t)cols;
     if(fbc_h / (uint32_t)rows / 2u < cw) cw = fbc_h / (uint32_t)rows / 2u;
     if(cw <= fbc_cwp) return 1;            /* no bigger than the whole scale: nothing to do */
-    fbc_cwp = cw; fbc_chp = 2u * cw; fbc_fill = 1;
+    fbc_cwp = cw; fbc_chp = 2u * cw; fbc_fill = 1; fbc_grown = 1;
     fbc_ox = (fbc_w - (uint32_t)g_cols * fbc_cwp) / 2u;
     fbc_oy = (fbc_h - (uint32_t)g_rows * fbc_chp) / 2u;
     fbc_ptr_on = 0;
@@ -1426,7 +1428,10 @@ int vga_set_mode(int cols, int rows){
            (uint32_t)(rows * FBC_CH) > fbc_h){
             g_mode_why = VGA_MODE_EPANEL; return 0;
         }
-        if(cols==g_cols && rows==g_rows && !fbc_fill && !fbc_refit) return 1;
+        /* fbc_grown, not fbc_fill: a size setting above 100% (a 1080p panel
+           starts at 125%) is a "filled" cell too, and asking for the grid
+           that is already there then blanked the console every time. */
+        if(cols==g_cols && rows==g_rows && !fbc_grown && !fbc_refit) return 1;
 
         /* No font plane here: the glyphs come from font8x8[] in this file,
            so there is nothing to upload and nothing to restore.  A mode
@@ -2208,8 +2213,11 @@ static void ctx_reflow(vga_ctx_t *c)
     }
     if(oc * orw > VGA_CELLS_MAX) oc = orw = 0;     /* never read past the end */
 
-    /* a viewport stays the size it was, centred in the new grid */
-    if(c->vp_w > 0 && c->vp_h > 0){
+    /* a viewport stays the size it was, centred in the new grid -- but a
+       window shows its console from a fixed corner (shell/chrome.c, vx0):
+       there it stays where it is, or its text is drawn indented */
+    if(c->vp_w > 0 && c->vp_h > 0 &&
+       !(wm_is_on && c->vp_x + c->vp_w <= nc && c->vp_y + c->vp_h <= nr)){
         if(c->vp_w <= nc && c->vp_h <= nr){
             int nx = (nc - c->vp_w) / 2, ny = (nr - c->vp_h) / 2;
             dx = nx - c->vp_x; dy = ny - c->vp_y;

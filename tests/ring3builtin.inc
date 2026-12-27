@@ -31,7 +31,7 @@ static void r3test(const char *id)
         R3((int)sys(SYW_KEEP, P(b), 0, 1, 0) == -1);  R3((int)sys(SYW_KEEP, P(b), RING3_KEEP + 1, 1, 0) == -1);
         R3(call(-1, 0, 0) == -1);  R3(call(9999, 0, 0) == -1);
         for (int i = SYC_POLICY; i <= SYC_ALARM_SILENCE; i++) R3(call(i, 0, b) == -1);          /* it has no MAY_ALARMS */
-        for (int i = SYC_USB; i <= SYC_RADIO_PLAY; i++) R3(call(i, 0, b) == -1);
+        for (int i = SYC_USB; i <= SYC_RADIO_FAV; i++) R3(call(i, 0, b) == -1);
         R3((int)sys(SYW_LIST, P("/"), P(b), 1000, 0) == -1);  R3(!vfs_exists("/HOME/SECRET.TXT"));  R3(vfs_mkdir("/HOME/NEW") < 0);  R3(vfs_delete("/HOME/SECRET.TXT") < 0);
         R3((int)sys(SYW_HTTP, P("http://10.0.2.2/"), P(b), 1000, P(b)) == -1);  R3((int)sys(SYW_WALL, P(b), P(b), 0, 0) == -1);  R3((int)sys(SYW_LOG, 0, P(b), 2, 0) == -1);
         R3((int)sys(SYW_SIGNINS, P(b), 4096, 0, 0) == -1);  R3(desktop_pin_file("/HOME/SECRET.TXT") < 0);  R3((int)sys(SYW_FONT, P(b), 100, 0, 0) == -1);

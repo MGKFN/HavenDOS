@@ -14,6 +14,12 @@
      Windows key gives the mouse back; Esc again, any other key or a click
      in the window takes it again.
 
+   v0.9.21.3: Kyan, 27 Dec: "when entering pause menus in games the cursor
+   doesn't come back automatically". Esc is a key, and a key hides the arrow
+   until the mouse moves (mouse_note_typing). So an app that had no arrow and
+   gets it back shows it at once, and keys leave it alone (appptr_back) until
+   the app takes it again.
+
    Everything is by task and only counts while that task runs, so an app that
    crashes or hangs never keeps the arrow.
    ============================================================================ */
@@ -30,7 +36,7 @@ extern void mouse_get_px(int *x, int *y);
 extern void mouse_now_px(int *x, int *y);      /* the same without pumping USB */
 extern void mouse_warp_px(int x, int y);
 
-typedef struct { uint32_t id; uint8_t shape, show, held, want; uint32_t seen; } ap_t;
+typedef struct { uint32_t id; uint8_t shape, show, held, want, back; uint32_t seen; } ap_t;
 static ap_t g_ap[TASK_MAX];
 
 static ap_t *of(int slot)
@@ -38,7 +44,7 @@ static ap_t *of(int slot)
     if (slot < 0 || slot >= TASK_MAX) return 0;
     uint32_t id = task_id(slot);
     if (g_ap[slot].id != id) {
-        ap_t z = { id, APPPTR_ARROW, 0, 0, 0, 0 };
+        ap_t z = { id, APPPTR_ARROW, 0, 0, 0, 0, 0 };
         g_ap[slot] = z;
     }
     return &g_ap[slot];
@@ -59,7 +65,10 @@ void appptr_shape(int shape)
 {
     ap_t *a = of(task_current());
     if (!a) return;
+    int had = a->held || a->shape == APPPTR_HIDDEN;
     a->shape = (uint8_t)(shape >= APPPTR_ARROW && shape <= APPPTR_NESW ? shape : APPPTR_ARROW);
+    if (a->shape != APPPTR_ARROW) a->back = 0;
+    else if (had) a->back = 1;
     /* v0.9.20.4: an app that wants an arrow is done looking around: a menu
        of its own. The next time it asks how far the mouse moved takes the
        mouse again, as the first time did. */
@@ -80,7 +89,7 @@ int appptr_capture(void)
     if (!task_is_front()) { a->held = 0; a->want = 0; return 0; }
     if (a->want && !a->held) {
         int x, y, w, h;
-        a->want = 0; a->held = 1;
+        a->want = 0; a->held = 1; a->back = 0;
         if (!over_content()) {
             vga_wm_rect(task_current(), &x, &y, &w, &h);
             mouse_warp_px(x + w / 2, y + h / 2);
@@ -94,6 +103,13 @@ int appptr_hidden(void)
     ap_t *a = front();
     if (!a || a->show || (a->shape != APPPTR_HIDDEN && !captured(a))) return 0;
     return over_content();
+}
+/* the arrow is wanted, whatever was typed: it has just come back, or a
+   dialog is open over an app that has none */
+int appptr_back(void)
+{
+    ap_t *a = front();
+    return a && (a->back || (a->show && (a->held || a->shape == APPPTR_HIDDEN)));
 }
 int appptr_frozen(void)
 {
@@ -111,7 +127,7 @@ void appptr_key(int sc, int e0)
     ap_t *a = front();
     if (!a || !a->seen || get_ticks() - a->seen > AP_QUIET || wm_busy_now()) return;
     if (sc == 0x38 || (e0 && (sc == 0x5B || sc == 0x5C))) return;       /* Alt and Windows: the desktop's */
-    if (sc == 0x01 && a->held) { a->held = 0; return; }
+    if (sc == 0x01 && a->held) { a->held = 0; a->back = 1; return; }
     if (!a->held) a->want = 1;
 }
 void appptr_press(void)
@@ -122,5 +138,7 @@ void appptr_press(void)
 void appptr_letgo(void)
 {
     ap_t *a = front();
-    if (a) a->held = a->want = 0;
+    if (!a) return;
+    if (a->held) a->back = 1;
+    a->held = a->want = 0;
 }

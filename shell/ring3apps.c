@@ -68,20 +68,23 @@ int ring3apps_open(const ring3app_t *a, char *path, int32_t *hex)
 void ring3apps_wrote(const ring3app_t *a) { if (!strcmp(a->id, "todo") || !strcmp(a->id, "calendar")) reminders_reload(); }
 
 static int find(const char *id) { for (int i = 0; id && i < NBI; i++) if (!strcmp(BI[i].id, id)) return i; return -1; }
-static uint32_t chosen(void)                     /* a bit for each */
+/* APPS/RING3: "snake" is in ring 3, "-snake" is not, and what is not there
+   follows the switch in Settings > Security. A bit for each app. */
+extern int cfg_ring3_apps(void);
+static void chosen(uint32_t *on, uint32_t *off)
 {
     char b[512], w[16];
-    uint32_t on = 0;
     int n = vfs_exists(FILE_ON) ? vfs_read(FILE_ON, b, sizeof b - 1) : 0;
+    *on = *off = 0;
     b[n > 0 && n < (int)sizeof b ? n : 0] = 0;
     for (const char *s = b; *s; ) {
         int k = 0;
         while (*s > ' ') { if (k < (int)sizeof w - 1) w[k++] = *s; s++; }
         w[k] = 0;
-        if ((k = find(w)) >= 0) on |= 1u << k;
+        int no = w[0] == '-';
+        if ((k = find(w + no)) >= 0) *(no ? off : on) |= 1u << k;
         while (*s && *s <= ' ') s++;
     }
-    return on;
 }
 
 int ring3apps_count(void) { return NBI; }
@@ -91,16 +94,26 @@ int ring3apps_find(const char *id) { return find(id); }
 /* 1: Text Editor and Haven Code are two programs, so both can be open. In
    ring 0 they are one, with one set of files. */
 int ring3apps_editors(void) { return ring3apps_on(find("edit")) || ring3apps_on(find("code")); }
-int ring3apps_on(int i) { return chosen() >> i & 1u; }
+int ring3apps_on(int i)
+{
+    uint32_t on, off;
+    chosen(&on, &off);
+    return off >> i & 1u ? 0 : on >> i & 1u ? 1 : cfg_ring3_apps();
+}
+/* on: 1, 0, or -1 to follow the switch */
 int ring3apps_set(int i, int on)
 {
-    uint32_t c = chosen(), want = on > 0 ? c | 1u << i : c & ~(1u << i);
+    uint32_t y, n, y0, n0;
     char b[512] = "";
-    if (want == c) return 0;
-    for (int k = 0; k < NBI; k++) if (want >> k & 1u) { strcat(b, BI[k].id); strcat(b, " "); }
+    chosen(&y0, &n0);
+    y = y0 & ~(1u << i); n = n0 & ~(1u << i);
+    if (on > 0) y |= 1u << i;
+    else if (!on) n |= 1u << i;
+    if (y == y0 && n == n0) return 0;
+    for (int k = 0; k < NBI; k++) if ((y | n) >> k & 1u) { strcat(b, n >> k & 1u ? "-" : ""); strcat(b, BI[k].id); strcat(b, " "); }
     if (!vfs_is_dir("APPS")) vfs_mkdir("APPS");
-    int n = (int)strlen(b);
-    return vfs_write(FILE_ON, b, (uint32_t)n) == n ? 0 : -1;
+    int len = (int)strlen(b);
+    return vfs_write(FILE_ON, b, (uint32_t)len) == len ? 0 : -1;
 }
 
 /* 1: it ran, or was stopped, and that was said. 0: run it the old way. */

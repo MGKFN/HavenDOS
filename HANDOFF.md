@@ -1,13 +1,119 @@
 # HavenDOS — handoff, 27 December 2026
 
-Current release: **v0.9.21.2** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.3** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.2 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.3 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
-after 0.9.21 is 0.9.21.1 and 0.9.21.2.
+after 0.9.21 is 0.9.21.1, 0.9.21.2 and 0.9.21.3.
+
+## v0.9.21.3: Music, User Guide, Event Log and Alt+F4 (27 Dec 2026)
+
+The app round of this version (docs/APP-ROUNDS.md).
+
+- **Music**: a Find box (Ctrl+F) that looks at folders too, songs in order of
+  name with numbers as numbers, favourite stations. The kernel keeps those
+  (shell/radio.c, `HOME/<name>/RADIO.TXT`): in ring 3 Music may only name a
+  station of the list it was given, never an address.
+- **User Guide**: every page written again; the 0.9.5 text said Wi-Fi did not
+  work. When something changes for people who use HavenDOS, change it here too.
+- **Event Log**: Copy, Ctrl+C for the chosen line.
+- **Alt+F4** (KEY_CLOSE) is the window's X: g_close_req and an Esc. It never
+  existed before.
+- **chrome_no_header()**: an app with its own title row in the Terminal, such
+  as `edit`, left that row hidden afterwards, with the prompt on it.
+- Tests: tests/test_music.c, tests/test_radio.c, harness/round_09213.py
+  (--ring=3 too).
+
+## v0.9.21.3: animations on the desktop (27 Dec 2026)
+
+Kyan: "now I'm missing animations in the OS". There never were any before.
+
+- drivers/wm_anim.inc (its header explains it): the window manager changes
+  its RAM copy of the screen at once, as before; an animation is only a way of
+  SHOWING the copy (an_compose() in wm_show()), timed by the clock. Nothing
+  waits for one, and clicks go to where things are, not where they seem to be.
+- Animated: windows (open, close, minimise, restore, maximise, snap), Start,
+  the taskbar's panels, menus. Not: full screen, sign-in and lock, tabs,
+  toasts, a window being dragged, anything inside an app.
+- vga_wm_anim_step() draws the next picture: from kernel_poll(), after drawing
+  and with the pointer. At most half of the processor's time; none at all on a
+  PC that needs more than 25 ms for a picture (AN_MAX_US).
+- To move a window with an animation: vga_wm_morph(1), place it, vga_wm_morph(0)
+  (chrome.c wm_sync_to()). Without that a window jumps, as a drag needs.
+- Settings > Display > Animations (config "animations", on by default). Best
+  performance leaves them out too.
+- vga_wm_front() paints the whole outline in the new colour: a window brought
+  back from the taskbar kept the grey one (in 0.9.21.2 as well).
+- Tests: tests/test_wm.c, harness/animations.py (films each one). `perf bench`
+  in QEMU: no difference that stands out from its own spread.
+- NOT on a real PC.
+
+## v0.9.21.3: long Settings pages scroll (27 Dec 2026)
+
+shell/settings.c scroll_px(): a page that ends below the window scrolls with
+the chosen row, the wheel or its bar; the title stays. Before, Best performance
+and Animations were under the edge of a normal window at 1280x800. The pages
+with a list of their own (Appearance, Desktop, Accounts, Wi-Fi, Bluetooth,
+Screensaver) keep scrolling that with the wheel once the page is at its end.
+Test: harness/round_09213.py --only=long.
+
+## v0.9.21.3: one switch for ring 3 (27 Dec 2026)
+
+Kyan chose "Off, with a Settings switch" for ring 3 in the normal release.
+
+- Settings > Security > "Run apps in ring 3", for administrators.
+  cfg_ring3_apps(), `ring3_apps=` in .havendos_config. The first that says
+  something decides: the choice for one app (APPS/<id>/RING, or APPS/RING3:
+  "snake" on, "-snake" off), the switch, then ring3_apps[] in
+  shell/nativeapp.c (Chess). docs/RING3.md is up to date.
+- Tests: harness/ring3apps_0922.py --by-switch, on an installed disk.
+- NOT on a real PC, nor its speed there with everything in ring 3.
+
+## v0.9.21.3: the pointer in the menus of games (27 Dec 2026)
+
+Kyan: "when entering pause menus in games the cursor doesn't come back
+automatically".
+
+- A key hides the arrow until the mouse moves (mouse_note_typing), and Esc is
+  a key. shell/appptr.c appptr_back(): an app that had no arrow and gets it
+  back shows it at once, and keys leave it alone until the app takes it again.
+  For every app that uses hv_pointer() or hv_mouse_motion(), and dialogs.
+- usb/hid.c tells appptr_key() about keys too: Esc on a USB keyboard did not
+  give the mouse back.
+- drivers/keyboard.c kbd_raw_put(): what is typed into Start or a menu no
+  longer goes to the game behind it. The Esc that closed Start opened DOOM's menu.
+- **DOOM and Castle 3D 1.2.1**: the mouse is the game's only while one plays,
+  not on the title. In their menus the pointer chooses and a click selects
+  (M_PointAt() in m_menu.c, HandleMenu() in wl_menu.cpp); G and B on the title
+  can be clicked. In Castle 3D a click no longer answers "Leave the castle?".
+- harness/pointer_09202.py --part=doom|castle|cube|games [--kbd=usb].
+- NOT on a real PC.
+
+## v0.9.21.3: the Terminal keeps its output on a 1080p panel (27 Dec 2026)
+
+Kyan: "terminal seems to just don't show output and just clear instantly".
+On every panel of 1600x900 and up (the size starts at 125 % there), and on any
+other with Settings > Display > Size above 100 %. Since 0.9.19.
+
+- **shell_run()** compared the WINDOW's size with the shell's grid before each
+  prompt, so in a Terminal it called vga_set_mode() every time. It now leaves
+  the grid alone while there is a desktop, and compares the panel's.
+- **vga_set_mode()** took a sized cell for vga_set_mode_fill()'s and never
+  answered "already so": it blanked the console. New flag: fbc_grown.
+- The same call laid the whole desktop out again on 80x25 when a Terminal
+  opened (the taskbar no longer reached the edges). A panel nobody chose a grid
+  for now keeps the one the boot fitted, in Shell Mode too (shell_pref_follow()).
+- Settings and `resolution` saved the window's size as the panel's grid.
+- toast_dismiss(): Enter in the Terminal takes "Full screen -- F11 ..." away
+  first; it was scrolled into the text. ctx_reflow(): a window's text is not
+  indented after the size changed.
+- Test: harness/fixes_09212.py --only=hd. QEMU's 1280x800 is exactly 80x25 and
+  hides all of this; full_hd() makes an ISO that starts in 1920x1080.
+- Open: while Settings is in front after a size change, a Terminal behind it
+  looks garbled until it comes forward.
 
 ## v0.9.21.2: graphics settings in the games (27 Dec 2026)
 

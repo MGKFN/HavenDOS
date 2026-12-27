@@ -117,8 +117,12 @@ static int raw_users;
 int  kbd_raw_start(void){ if(!raw_users++) raw_r = raw_w; return raw_users; }
 void kbd_raw_stop(void){ if(raw_users > 0) raw_users--; }
 void kbd_raw_put(int code, int down){
+    extern int wm_busy_now(void) __attribute__((weak));
     g_key_seen++;
     if(!raw_users) return;
+    /* v0.9.21.3: what is typed into Start or a menu is not for the game
+       behind it: the Esc that closed Start opened DOOM's menu too */
+    if(down && wm_busy_now && wm_busy_now()) return;
     if(raw_w - raw_r >= RAW_N) raw_r++;            /* the oldest goes */
     raw_q[raw_w % RAW_N] = (uint16_t)((code & 0xFF) | (down ? 0x100 : 0));
     raw_w++;
@@ -213,7 +217,7 @@ static void process_sc(uint8_t sc){
             case 0x3B: push_key(0x13B); return;
             case 0x3C: push_key(0x13C); return;
             case 0x3D: push_key(0x13D); return;
-            case 0x3E: push_key(0x13E); return;
+            case 0x3E: push_key(alt_l||alt_r ? KEY_CLOSE : 0x13E); return;     /* v0.9.21.3: Alt+F4 */
             /* v0.9.13: F5-F10 (Haven Code runs on F5); the same codes, scan | 0x100 */
             case 0x3F: case 0x40: case 0x41: case 0x42: case 0x43: case 0x44:
                 push_key(0x100|sc); return;

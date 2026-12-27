@@ -407,12 +407,17 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  the mixer: decoded ahead, fed from the timer, no gap while the main path is busy"
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tsnd tests/test_sound.c && \
-	  python3 tools/run_suite.py --name test_sound --min 39 -- /tmp/hd_tsnd
+	  python3 tools/run_suite.py --name test_sound --min 55 -- /tmp/hd_tsnd
 	@echo "── test_radio ─────────────────────────────"
 	@echo "  internet radio: radio-browser.info's station list, read"
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_trad tests/test_radio.c && \
-	  python3 tools/run_suite.py --name test_radio --min 13 -- /tmp/hd_trad
+	  python3 tools/run_suite.py --name test_radio --min 26 -- /tmp/hd_trad
+	@echo "── test_music ─────────────────────────────"
+	@echo "  the Music app's library: in order, and found"
+	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
+	           -Wl,--unresolved-symbols=ignore-all -no-pie -o /tmp/hd_tmus tests/test_music.c && \
+	  python3 tools/run_suite.py --name test_music --min 15 -- /tmp/hd_tmus
 	@echo "── test_player ────────────────────────────"
 	@echo "  the music player: MP3 (with its tag) and WAV, decoded and refused"
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
@@ -795,7 +800,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -Wno-int-to-pointer-cast \
 	           -o /tmp/hd_tcon tests/test_console.c && \
-	  python3 tools/run_suite.py --name test_console --min 359 -- /tmp/hd_tcon
+	  python3 tools/run_suite.py --name test_console --min 362 -- /tmp/hd_tcon
 	@echo "── test_wm ────────────────────────────────"
 	@echo "  v0.9.8: the window manager's pixels -- who owns each one"
 	@$(TESTCC) -no-pie -fno-builtin -Iinclude -Itests \

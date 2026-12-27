@@ -983,6 +983,18 @@ int main(void)
     ck("  ... and so does the same grid asked for again",
        vga_set_mode_fill(80, 25) == 1 && vga_set_mode(80, 25) == 1 && !vga_fill_active(),
        vga_fill_active());
+    /* a 1080p panel starts at 125%: a sized cell, not a whole scale */
+    fb_setup(1920, 1080, 1920);
+    vga_fb_init((uint32_t)(uintptr_t)fb, 1920, 1080, 1920*4, 32);
+    vga_set_ui_scale(125);
+    ck("1080p at 125%: 96x27 in cells of 20x40",
+       vga_set_mode(96, 27) == 1 && fbc_cwp == 20 && g_cols == 96 && g_rows == 27, (long)fbc_cwp);
+    vga_putchar_at('H', 5, 5, VGA_WHITE, VGA_BLACK);
+    ck("  ... the same grid asked for again keeps what is on it",
+       vga_set_mode(96, 27) == 1 && (vga_shadow_read(5, 5) & 0xFF) == 'H', vga_shadow_read(5, 5));
+    vga_set_ui_scale(100);
+    ck("  ... another size is still laid out again",
+       vga_set_mode(96, 27) == 1 && fbc_cwp == 16 && (vga_shadow_read(5, 5) & 0xFF) == ' ', (long)fbc_cwp);
     fb_setup(1280, 800, 1280);
     vga_fb_init((uint32_t)(uintptr_t)fb, 1280, 800, 1280*4, 32);
     ck("where a whole scale already fills (QEMU's 1280x800), nothing changes",

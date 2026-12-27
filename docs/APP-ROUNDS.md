@@ -49,10 +49,14 @@ The games' scores and choices are in `HOME/<name>/GAMES.TXT`, one "name
 value" a line (`include/gamekit.h`). Test: `tests/test_pxgames.c`, where bots
 play for hours of game time, and `harness/games_rounds.py`. The five small
 apps: `tests/test_smallapps.c` (with a bot that clicks at random) and
-`harness/smallapps_09212.py`.
+`harness/smallapps_09212.py`. Music, Event Log and User Guide:
+`tests/test_music.c`, `tests/test_radio.c` and `harness/round_09213.py`.
 
 | App | Last round | What it got | Next time, maybe |
 |---|---|---|---|
+| Music | 27 Dec 2026, 0.9.21.3 | a Find box, songs in order, favourite stations | playlists you keep |
+| User Guide | 27 Dec 2026, 0.9.21.3 | written again for today's HavenDOS | a search box |
+| Event Log | 27 Dec 2026, 0.9.21.3 | Copy | a line's own page |
 | Calculator | 27 Dec 2026, 0.9.21.2 | brackets, root, powers, pi, "Too big" | sin, cos and log |
 | Notes | 27 Dec 2026, 0.9.21.2 | 100 long notes, Find, Copy, To the top | colours you choose |
 | Reminders | 27 Dec 2026, 0.9.21.2 | "tomorrow 9:30", repeats, changing one | "again in 10 minutes" |
@@ -68,6 +72,4 @@ apps: `tests/test_smallapps.c` (with a bot that clicks at random) and
 | Minefield | 25 Dec 2026, 0.9.21.1 | best times, a number opens its neighbours | your own size |
 | Camera, Clock's alarms, Images, Terminal tabs, zip | 24 Dec 2026, 0.9.21 | new, or a large addition | |
 | Settings, Trash | 25 Dec 2026, 0.9.21.1 | by their own threads | |
-| Music, Text Editor, File Manager, User Guide, Event Log | 24 Dec 2026 or before | | start the next round here |
-
-For every window: Alt+F4 does nothing yet, people who know Windows will try it.
+| Text Editor, File Manager | 24 Dec 2026 or before | | start the next round here |

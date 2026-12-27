@@ -194,11 +194,13 @@ void radio_cmd(const char *a1, const char *a2)
         return;
     }
     int kind = 0; const char *what = a1;
-    if (!strcmp(a1, "find")) { kind = 1; what = a2; }
+    if (!strcmp(a1, "favourites") || !strcmp(a1, "favorites") || !strcmp(a1, "fav")) kind = RADIO_FAVS;
+    else if (!strcmp(a1, "find")) { kind = 1; what = a2; }
     else if (!strcmp(a1, "country")) { kind = 2; what = a2; }
     if (!what[0]) { vga_puts("  What to search for? e.g. `radio find bbc`, `radio country NL`\n"); return; }
-    vga_puts("  Asking radio-browser.info ...\n");
+    if (kind != RADIO_FAVS) vga_puts("  Asking radio-browser.info ...\n");
     int n = radio_search(kind, what);
+    if (!n && kind == RADIO_FAVS) { vga_puts("  No favourites yet. Music > Radio has a button to keep a station.\n"); return; }
     if (n <= 0) { vga_printf("  %s.\n", radio_error()); return; }
     for (int i = 0; i < n && i < 30; i++)
         vga_printf("  %2d  %s   (%s)\n", i + 1, radio_get(i)->name, radio_get(i)->info);

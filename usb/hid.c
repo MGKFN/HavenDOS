@@ -232,11 +232,16 @@ static void keyboard_report(hid_t *h, const uint8_t *r)
         for (j = 2; j < 8; j++) if (h->last[j] == u) { was = 1; break; }
         if (was) continue;
         { extern void mouse_note_typing(void); mouse_note_typing(); }   /* v0.9.7.10: hide the arrow */
+        /* v0.9.21.3: Esc gives the mouse back here too, as on a PS/2 keyboard;
+           which other key it is does not matter (0x39, the space bar) */
+        { extern void appptr_key(int sc, int e0) __attribute__((weak));
+          if (appptr_key && !(r[0] & (MOD_GUI | 0x44))) appptr_key(u == 0x29 ? 0x01 : 0x39, 0); }
         /* v0.9.6.5: F11, and Alt+Enter, switch a window to full screen */
         if (u == 0x44 || ((u == 0x28 || u == 0x58) && (r[0] & 0x44))) {
             keyboard_inject(KEY_FULLSCREEN);
             continue;
         }
+        if (u == 0x3D && (r[0] & 0x44)) { keyboard_inject(KEY_CLOSE); continue; }      /* v0.9.21.3: Alt+F4 */
         if (u == 0x39) { kbd_caps_press(); continue; }     /* v0.9.21.1: Caps Lock */
         if (u == 0x53) { kbd_num_press(); continue; }      /* v0.9.21.2: Num Lock */
         if (r[0] & MOD_GUI) {                  /* Windows + a key */

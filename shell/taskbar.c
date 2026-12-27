@@ -375,6 +375,18 @@ int taskbar_hit(int x, int y, int *idx)
     return 0;
 }
 
+/* where window `slot` has its button; 0 if it has none (drivers/wm_anim.inc) */
+int taskbar_slot_x(int slot, int *x0, int *x1)
+{
+    layout();
+    for (int k = 0; k < g_nit; k++)
+        if ((g_it[k].kind == TI_WIN && g_it[k].idx == slot) || (g_it[k].kind == TI_PIN && desktop_tbpin_slot(g_it[k].idx) == slot)) {
+            *x0 = g_it[k].x0; *x1 = g_it[k].x1;
+            return 1;
+        }
+    return 0;
+}
+
 /* The item under (x,y) lights; 1 if that changed. (-1,-1): none. */
 int taskbar_hover(int x, int y)
 {

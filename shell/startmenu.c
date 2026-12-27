@@ -188,12 +188,12 @@ extern int  desktop_find_files(const char *q, char (*out)[224], int max);   /* F
 extern int  desktop_open_path(const char *path);
 static const struct { const char *words, *sect, *label; } g_setq[] = {
     { "wifi wi-fi wireless internet hotspot ssid",                 "wifi",       "Wi-Fi" },
-    { "display screen resolution scale size dpi bigger smaller",   "display",    "Display and size" },
+    { "display screen resolution scale size dpi bigger smaller animations", "display",    "Display and size" },
     { "appearance theme dark light mode colour color accent wallpaper background picture night light", "appearance", "Wallpaper, theme and dark mode" },
     { "desktop icons info strip",                                  "desktop",    "Desktop icons" },
     { "sound volume audio speaker headphones mute",                "sound",      "Sound" },
     { "accounts user password login sign people administrator",    "accounts",   "Accounts" },
-    { "security safety lock password auto-lock away privacy sign-ins protect", "security", "Security" },
+    { "security safety lock password auto-lock away privacy sign-ins protect ring 3 ring3 sandbox isolate apps crash", "security", "Security" },
     { "reset factory restore wipe erase remove everything start again reinstall format", "reset", "Reset HavenDOS" },
     { "power battery lid sleep charger energy",                    "power",      "Power and battery" },
     { "bluetooth headphones mouse keyboard pair",                  "bluetooth",  "Bluetooth" },

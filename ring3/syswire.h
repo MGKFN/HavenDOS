@@ -53,7 +53,7 @@ enum {
     SYC_WALL_NOW, SYC_WALL_NONE,                                                           /* MAY_WALL */
     SYC_LOG_COUNT, SYC_LOG_DROPPED, SYC_ADMIN,                                             /* MAY_LOG */
     SYC_PLAY, SYC_TOGGLE, SYC_STOP, SYC_NEXT, SYC_PREV, SYC_SEEK, SYC_SHUFFLE, SYC_REPEAT, SYC_CLEAR, SYC_VOLUME, SYC_MUTE, SYC_KEEP_VOLUME,
-    SYC_RADIO_COUNT, SYC_RADIO_GET, SYC_RADIO_FIND, SYC_RADIO_PLAY                         /* MAY_MUSIC */
+    SYC_RADIO_COUNT, SYC_RADIO_GET, SYC_RADIO_FIND, SYC_RADIO_PLAY, SYC_RADIO_FAV          /* MAY_MUSIC */
 };
 
 /* clip: where the app draws now, as px_canvas_clip() has it */
@@ -68,6 +68,6 @@ typedef struct {
     uint32_t changes, pos, len;
     char title[128], artist[96], album[96], format[64], error[128], radio_error[128], station[64], path[FM_PATH];
 } syw_player_t;
-typedef struct { int32_t kbps; char name[64], info[64]; } syw_station_t;
+typedef struct { int32_t kbps, fav; char name[64], info[64]; } syw_station_t;
 typedef struct { int32_t hex; char path[FM_PATH]; } syw_open_t;
 #endif

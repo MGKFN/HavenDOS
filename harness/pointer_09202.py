@@ -2,7 +2,7 @@
 """pointer_09202.py -- v0.9.20.2: the pointer in games, and the App
 Library's list.
 
-  python3 harness/pointer_09202.py [havendos.iso] --part=doom|games|list [--port=N]
+  python3 harness/pointer_09202.py [havendos.iso] --part=doom|castle|cube|games|list [--port=N] [--kbd=usb]
 
 Needs an ISO that trusts the test key (applib_0919.py says how). Whether
 the pointer is on the screen, and where, is read from the driver's own
@@ -83,28 +83,67 @@ def library(q):
     q.line("echo http://10.0.2.2:%d/ > /APPS/SOURCE" % A.PORT); time.sleep(0.6)
 
 
+def pause(g, name, key="esc"):
+    """The menu of a game that has the mouse: the pointer is there without a
+    move (0.9.21.3), stays while the keys choose, and goes with the menu."""
+    check("%s: no pointer in the game" % name, not g.arrow())
+    g.q.key(key); time.sleep(1.2)
+    check("%s: the pointer is there as soon as the menu is" % name, g.arrow())
+    g.shot(name + "-menu")
+    a = g.at(); g.mv(600, 300); g.mv(700 if a[0] < 38 else 500, 260)
+    check("%s: and it moves" % name, g.arrow() and g.at() != a, (g.arrow(), a, g.at()))
+
+
 def doom(q, g):
     library(q)
     q.line("app install doom"); time.sleep(9)
     q.line("app open doom"); time.sleep(7)
     g.mv(600, 400); g.mv(640, 420)
-    check("DOOM: no pointer over the game", not g.arrow())
+    check("DOOM: the pointer is free on the title", g.arrow())
+    for k in ("esc", "ret", "ret", "ret"):
+        q.key(k); time.sleep(0.8)
+    time.sleep(3)
     a = g.at(); g.mv(500, 300); g.mv(300, 200)
     check("the pointer stays where it is while it is DOOM's", g.at() == a, (a, g.at()))
     g.shot("doom")
-    q.key("esc"); time.sleep(0.6)
-    g.mv(620, 380); g.mv(640, 400)
-    check("Esc gives the pointer back", g.arrow() and g.at() != a)
-    g.shot("doom-esc")
-    q.key("down"); time.sleep(0.5); g.mv(660, 400)
-    check("a key takes it again", not g.arrow())
-    q.key("meta_l"); time.sleep(1.5); g.mv(600, 300); g.mv(640, 320)
+    pause(g, "DOOM")
+    q.key("down"); time.sleep(0.5)
+    check("DOOM: the keys of the menu leave it alone", g.arrow())
+    q.key("esc"); time.sleep(0.8)
+    check("back in the game it is gone", not g.arrow())
+    q.key("meta_l"); time.sleep(1.5)
     check("the Windows key gives it back, with Start open", g.arrow())
     g.shot("doom-start")
     q.key("esc"); time.sleep(1); g.mv(700, 420); g.mv(690, 410)
     check("and it is free after Start closes", g.arrow())
     g.click(640, 420); time.sleep(0.5); g.mv(600, 400)
     check("a click in the window takes it again", not g.arrow())
+
+
+def castle(q, g):
+    library(q)
+    q.line("app install castle3d"); time.sleep(9)
+    q.line("app open castle3d"); time.sleep(6)
+    g.mv(600, 400); g.mv(640, 420)
+    check("Castle 3D: the pointer is free on the title", g.arrow())
+    for k in ("ret", "ret", "ret", "ret"):
+        q.key(k); time.sleep(2.0)
+    time.sleep(4)
+    g.shot("castle")
+    pause(g, "Castle 3D")
+    g.click(563, 500); time.sleep(4)
+    g.shot("castle-back")
+    check("a click on Back to Game, and it is gone", not g.arrow())
+
+
+def cube(q, g):
+    library(q)
+    q.line("app install cube"); time.sleep(10)
+    q.line("app open cube"); time.sleep(20)
+    pause(g, "ClassiCube")
+    q.key("esc"); time.sleep(1.5)
+    check("back in the game it is gone", not g.arrow())
+    pause(g, "ClassiCube, the blocks", "b")
 
 
 def games(q, g):
@@ -114,8 +153,8 @@ def games(q, g):
     g.shot("tetris")
     g.mv(640, 780); g.mv(600, 785)
     check("it is there over the taskbar", g.arrow())
-    g.mv(640, 420); q.key("p"); time.sleep(0.6); g.mv(600, 400)
-    check("and while Tetris is paused", g.arrow())
+    g.mv(640, 420); q.key("p"); time.sleep(0.6)
+    check("and while Tetris is paused, without a move", g.arrow())
     q.key("q"); time.sleep(1.5); g.mv(500, 400)
     check("and after the game", g.arrow())
     W9.open_app(q, "breakout", settle=3)
@@ -158,7 +197,7 @@ def lists(q, g):
 
 def main():
     part = P.opt("part", "doom")
-    A.ONLY = ("doom",) if part == "doom" else ()
+    A.ONLY = {"doom": ("doom",), "castle": ("castle3d",), "cube": ("cube",)}.get(part, ())
     A.WORK = "/tmp/hd_ptrw_%d" % A.PORT
     www = os.path.join(A.WORK, "www")
     os.makedirs(A.WORK, exist_ok=True)
@@ -166,10 +205,12 @@ def main():
     if part != "games":
         A.build(www, A.TEST_SEED, extra_app=False)
         srv = A.serve(www)
+    # QEMU gives the keys to a USB keyboard as soon as there is one
+    kbd = ["-device", "qemu-xhci,id=xhci", "-device", "usb-kbd,bus=xhci.0"] if P.opt("kbd") == "usb" else []
     iso = next((a for a in sys.argv[1:] if not a.startswith("--")), os.path.join(ROOT, "havendos.iso"))
-    with Q.Qemu(iso=iso, mem=512, sock="/tmp/hd_qmp_%d.sock" % A.PORT, extra=["-nic", "user,model=e1000"]) as q:
+    with Q.Qemu(iso=iso, mem=512, sock="/tmp/hd_qmp_%d.sock" % A.PORT, extra=["-nic", "user,model=e1000"] + kbd) as q:
         P.demo_desktop(q)
-        {"doom": doom, "games": games, "list": lists}[part](q, Guest(q))
+        {"doom": doom, "castle": castle, "cube": cube, "games": games, "list": lists}[part](q, Guest(q))
     if srv:
         srv.shutdown()
     print("%s: %s" % (part, "passed" if not bad else "%d FAILED" % len(bad)))

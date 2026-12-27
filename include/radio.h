@@ -9,14 +9,19 @@ typedef struct {
     char url[256];
     char info[64];          /* "NL  128 kb/s  metal, rock" */
     int  kbps;
+    int  fav;               /* one of the favourites of who is signed in */
 } radio_station_t;
 
 /* kind: 0 a genre (radio-browser's tag), 1 a name, 2 a country code.
-   Blocks while it asks (a second or two). The number found, or -1. */
+   Blocks while it asks (a second or two). The number found, or -1.
+   v0.9.21.3: RADIO_FAVS puts the favourites in the list; no network. */
+#define RADIO_FAVS 3
 int  radio_search(int kind, const char *what);
 int  radio_count(void);
 const radio_station_t *radio_get(int i);
 const char *radio_error(void);
+/* station i becomes a favourite, or stops being one: 1, 0, or -1 (radio_error) */
+int  radio_fav(int i);
 
 /* connect (blocks: DNS, TCP, TLS, headers) and start playing. 0 or -1 */
 int  radio_play(int i);

@@ -675,9 +675,9 @@ const cmddoc_t cmddb[] = {
       "five groups. System: display, sound, power, startup, shell, about. "
       "Personalization: appearance, desktop, saver. Network and devices: "
       "wifi, bluetooth, network. Accounts and security: accounts, security "
-      "(the lock when you are away, and who signed in). Updates and reset: "
-      "updates, reset (the settings, or everything but your files, or "
-      "everything).\n\n"
+      "(the lock when you are away, ring 3 for all apps, and who signed in). "
+      "Updates and reset: updates, reset (the settings, or everything but "
+      "your files, or everything).\n\n"
       "Naming a section opens straight on it.",
       "settings\tthe whole app\n"
       "settings accounts\tstraight to Accounts\n"
@@ -1053,7 +1053,8 @@ const cmddoc_t cmddb[] = {
       "download is checked against a signed catalogue. add installs a "
       "package you made with the SDK from a disk, and asks first. ring3 "
       "shows which apps run with memory of their own, where they "
-      "cannot reach the rest of HavenDOS, and changes it for one app.",
+      "cannot reach the rest of HavenDOS, and changes it for one app; auto "
+      "follows the switch for all apps in Settings, Security.",
       "app list\twhat there is\n"
       "app install doom\tget DOOM",
       "open" },
@@ -1186,11 +1187,12 @@ const cmddoc_t cmddb[] = {
       "sound music beep" },
 
     { "radio", NULL, CDB_HW,
-      "radio <genre>\nradio find <name>\nradio country <code>\nradio <n>\nradio url <address>\nradio\nradio stop",
+      "radio <genre>\nradio find <name>\nradio country <code>\nradio favourites\nradio <n>\nradio url <address>\nradio\nradio stop",
       "Internet radio: find a station and play it",
       "Searches radio-browser.info, a free list of radio stations, for MP3 "
       "stations by genre (`radio metal`), by name (`radio find bbc`) or by "
       "country (`radio country NL`), most listened-to first, and lists them. "
+      "`radio favourites` lists the ones you kept in Music > Radio. "
       "`radio 3` plays the third. It plays in the background like `play`; "
       "`radio` on its own says what is on, `radio stop` stops. Music > Radio "
       "does the same with buttons. Needs the internet (Wi-Fi, a cable or a phone).",

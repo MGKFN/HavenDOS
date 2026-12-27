@@ -147,6 +147,14 @@ int toast_tick_expired(void){
     return e;
 }
 
+/* Now, with the row it covered put back: before a command scrolls the
+   Terminal, which left the toast behind in its text for good. */
+void toast_dismiss(void){
+    if(!toast_active) return;
+    toast_active=0;
+    toast_restore();
+}
+
 void toast_clear(void){
     if(toast_active){ toast_active=0; }
     /* Don't blank — let the screen redraw handle it */

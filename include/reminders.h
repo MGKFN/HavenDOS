@@ -25,6 +25,7 @@ void reminders_save(void);
 void reminders_load(void);
 void reminders_reload(void);              /* somebody else wrote the file */
 void reminders_check(void);               /* once a second: warns about what is due */
+void reminders_service(void);             /* from idle waits: the same, whatever is in front */
 /* "tomorrow 9:30", "fri 14:00", "in 20 min", "15 jan", "every week",
    "2027-01-15 09:30" into its due date and rep. 0: not understood, and the
    reminder is as it was. "" is no date. */

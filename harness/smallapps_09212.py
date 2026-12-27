@@ -48,7 +48,9 @@ def todo(q, g):
     add("Dentist", "fri 14:00"); add("Water the plants", "every day 8:00"); add("Milk", ""); add("Tea is ready", "in 1 min"); add("Rent", "31 jan every month")
     q.type("Wrong", settle=0.1); g.keys("ret", wait=0.8); q.type("whenever", settle=0.1); g.keys("ret", wait=0.8); g.shot("todo-wrong"); g.keys("esc", wait=0.8)
     g.shot("todo"); again(q, g, "reminders"); g.shot("todo-again")
-    time.sleep(62); g.shot("todo-due")                      # the desktop says so, and the row is red
+    n = g.peek("notif_count")
+    time.sleep(62); g.shot("todo-due")                      # the row is red
+    check("the warning comes with an app in front", g.peek("notif_count") + n >= 3 and g.peek("notif_count") > 1, (n, g.peek("notif_count")))
 
 
 def notes(q, g):
@@ -75,6 +77,7 @@ def stopwatch(q, g):
 def click(q, g):
     """Start with the mouse: up to 0.9.21.1 that click came again in every frame"""
     from PIL import Image, ImageChops
+    # --at: where Start is (619,317 when it is the first window)
     d = os.environ.setdefault("SHOTS", "/tmp")
     x, y = (int(v) for v in P.opt("at", "0,0").split(","))
     if not x:
@@ -83,8 +86,8 @@ def click(q, g):
     g.shot("click-a"); time.sleep(0.6); g.shot("click-b")
     a, b = (Image.open("%s/ptr-click-%s.png" % (d, n)) for n in "ab")
     same = lambda box: ImageChops.difference(a.crop(box), b.crop(box)).getbbox() is None
-    check("the Stopwatch runs after a click on Start", not same((400, 200, 780, 280)))
-    check("and its buttons stay as they are", same((400, 295, 780, 340)))
+    check("the Stopwatch runs after a click on Start", not same((x - 200, y - 110, x + 150, y - 30)))
+    check("and its buttons stay as they are", same((x - 100, y - 20, x + 60, y + 25)))
 
 
 APPS = {"calc": ("calculator", calc), "todo": ("reminders", todo), "notes": ("notes", notes), "calendar": ("calendar", calendar), "stopwatch": ("stopwatch", stopwatch)}
@@ -99,7 +102,7 @@ def main():
         if RING == "3":
             W9.open_app(q, "terminal", settle=2)
             for n in only:
-                q.line("app ring3 %s on" % n); time.sleep(0.6)
+                q.line("app ring3 %s on" % {"click": "stopwatch"}.get(n, n)); time.sleep(0.6)
             g.shot("ring3-on"); q.line("exit"); time.sleep(1)
         for n in only:
             if n == "click":

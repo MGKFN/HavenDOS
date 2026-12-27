@@ -212,6 +212,7 @@ static void screen_on(void)
 
 /* ── sleep ──────────────────────────────────────────────────────────── */
 #include "../include/alarms.h"
+#include "../include/reminders.h"
 static int g_in_sleep, g_said_wait;
 #include "../include/bgjob.h"
 extern void notif_push(const char *msg);
@@ -280,6 +281,7 @@ void powermgr_request_sleep(const char *why) { g_want_sleep = 1; g_want_why = wh
 void powermgr_service(void)
 {
     alarms_service();                        /* v0.9.21 */
+    reminders_service();                     /* v0.9.21.2 */
     if (g_want_sleep && !g_in_sleep) powermgr_sleep(g_want_why);
     if (!g_in_sleep) autolock_service();
 }

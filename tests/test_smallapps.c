@@ -41,6 +41,7 @@ int  clip_get(char *o, int max) { int k = (int)strlen(clip); if (k > max - 1) k 
 void toast_info(const char *s) { (void)s; toasts++; } void toast_success(const char *s) { (void)s; toasts++; }
 void toast_warning(const char *s) { (void)s; toasts++; } void toast_error(const char *s) { (void)s; toasts++; }
 void notif_push(const char *s) { (void)s; }
+int  vga_wm_on(void) { return 1; } int wm_idle_ok(void) { return 1; }
 int  keyboard_mods(void) { return 0; }
 int  keyboard_getchar(void) { return 27; } int keyboard_waitchar(void) { return 27; }
 void speaker_beep(uint32_t a, uint32_t b) { (void)a; (void)b; } void speaker_tone(uint32_t a) { (void)a; } void speaker_off(void) { }
@@ -224,7 +225,7 @@ static void dates(void)
     OK(rem_count == 4 && !reminders[0].rep && reminders[1].done && !strcmp(reminders[1].text, "Buy a|b") && !strcmp(reminders[2].text, "Odd|daily") && !strcmp(reminders[3].text, "Pills") && reminders[3].rep == REP_DAY);
     char b[48]; reminders_when(&reminders[0], b); OK(!strcmp(b, "Tomorrow 09:30")); reminders_when(&reminders[3], b); OK(!strcmp(b, "27 Dec 08:00, every day") || !strcmp(b, "Today 08:00, every day"));
     reminders_save(); OK(!strcmp(fs[slot(".reminders")].b, old));
-    int t = toasts; reminders_check(); OK(toasts == t + 1); reminders_check(); OK(toasts == t + 1);
+    int t = toasts; ticks += 200; reminders_service(); OK(toasts == t + 1); reminders_check(); OK(toasts == t + 1);
     reminders_tick(3); OK(reminders[3].due_d == 28); now_d = 28; reminders_check(); OK(toasts == t + 3); now_d = 27;      /* it warns again the next day */
     /* the longest there is, forty times */
     for (rem_count = 0; rem_count < REM_MAX; rem_count++) { reminder_t *r = &reminders[rem_count]; memset(r, 0, sizeof *r); memset(r->text, 'x', REM_TEXT - 1); reminders_parse("31-12-2030 23:59 every month", r); }

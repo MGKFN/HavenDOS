@@ -191,7 +191,7 @@ static int rem_past(const reminder_t *r){
     return 1;
 }
 
-/* Check for past-due reminders -- called every real second from desktop loop */
+/* Check for past-due reminders, about every second */
 void reminders_check(void){
     for(int i=0;i<rem_count;i++){
         reminder_t *r=&reminders[i];
@@ -202,6 +202,19 @@ void reminders_check(void){
         notif_push(alert);
     }
 }
+
+#ifndef RING3_APP
+/* From the idle waits (shell/powermgr.c), so with any app in front. Up to
+   v0.9.21.1 only the desktop looked, and only while no window was open. */
+extern int      vga_wm_on(void), wm_idle_ok(void);
+extern uint32_t get_ticks(void);
+void reminders_service(void){
+    static uint32_t last;
+    if(!vga_wm_on()||!wm_idle_ok()||get_ticks()-last<100u) return;
+    last=get_ticks();
+    reminders_check();
+}
+#endif
 
 /* ── when: what a person types, and what they read ── */
 static const char *const DAY[7]={"sunday","monday","tuesday","wednesday","thursday","friday","saturday"};

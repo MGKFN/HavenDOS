@@ -206,7 +206,7 @@ typedef struct {
 } hv_bench;
 void hv_bench_begin(hv_bench *b);
 void hv_bench_part(hv_bench *b, const char *name); /* what comes now; the time before its first picture does not count */
-void hv_bench_frame(hv_bench *b);
+void hv_bench_frame(hv_bench *b);                  /* notes the window's size; a game that draws smaller sets b.w and b.h after it */
 void hv_bench_stop(hv_bench *b);                   /* the person had enough: no result */
 int  hv_bench_result(hv_bench *b, const char *game);                                     /* 1: run it again, 0: done, -1: the window was closed */
 int  hv_bench_fps10(const hv_bench *b);            /* the numbers themselves: 598 is 59.8 fps */

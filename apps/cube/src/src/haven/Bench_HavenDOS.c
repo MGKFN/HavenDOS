@@ -102,6 +102,7 @@ void Haven_BenchTick(void) {
 	}
 
 	hv_bench_frame(&bench);
+	bench.w = hv_gl_width(); bench.h = hv_gl_height();	/* what is drawn, not the window */
 	if (now - since < FLY_MS) { Fly((now - since) / 1000.0f); return; }
 	Haven_LeaveFrame();
 	again = hv_bench_result(&bench, "ClassiCube");

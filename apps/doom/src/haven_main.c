@@ -82,6 +82,7 @@ static void bench_step(void)
         /* the first pictures load the level and melt the title away */
         if (++n == 3) hv_bench_part(&g_b, "Demo 1");
         hv_bench_frame(&g_b);
+        g_b.w = vid_w; g_b.h = vid_h;           /* what is drawn, not the window */
         if (n < BENCH_PICTURES + 3) return;
     }
     n = 0;

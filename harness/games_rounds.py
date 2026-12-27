@@ -32,9 +32,9 @@ class Guest(T.Guest):
 
     def kept(self):
         """{name: value}, as the games see it"""
-        b, out = self.mem("g_kv", 64 * 16), {}
+        b, out = self.mem("g_kv", 64 * 20), {}          # char name[12]; uint32_t v; uint8_t mine
         for i in range(self.peek("g_kept")):
-            out[b[i * 16:i * 16 + 12].split(b"\0")[0].decode()] = struct.unpack_from("<I", b, i * 16 + 12)[0]
+            out[b[i * 20:i * 20 + 12].split(b"\0")[0].decode()] = struct.unpack_from("<I", b, i * 20 + 12)[0]
         return out
 
     def board(self):

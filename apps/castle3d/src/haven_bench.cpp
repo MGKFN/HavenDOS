@@ -52,6 +52,7 @@ static int run(hv_bench *b, const short *spot)
         player->angle = (short)((t % TURN_MS) * ANGLES / TURN_MS);
         ThreeDRefresh ();
         hv_bench_frame(b);
+        b->w = (int)screenWidth; b->h = (int)screenHeight;      /* what is drawn, not the window */
         hv_sleep(0);
         IN_ProcessEvents ();
         if (LastScan == SDLK_ESCAPE) return 0;

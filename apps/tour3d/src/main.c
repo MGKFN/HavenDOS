@@ -139,6 +139,7 @@ static int benchmark(void)
                 hv_round(14, 14, 250, 30, 9, 0x16181d);
                 hv_textf(26, 20, 15, 1, 0xffffff, 0x16181d, "Benchmark %d of 3, Esc stops it", i + 1);
                 hv_bench_frame(&b);
+                b.w = hv_gl_width(); b.h = hv_gl_height();     /* what is drawn, not the window */
                 hv_sleep(0);
             }
         }

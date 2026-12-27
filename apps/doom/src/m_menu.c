@@ -2027,6 +2027,38 @@ void M_Drawer (void)
 
 
 //
+// M_PointAt
+// HAVENDOS: the pointer is at x, y (of 320 x 200) in an open menu. Puts the
+// skull on the item there, and says which key a click is: 0 for none.
+//
+int M_PointAt (int x, int y)
+{
+    int row, half, last = itemOn;
+
+    if (!menuactive || messageToPrint || saveStringEnter)
+	return 0;
+    if (currentMenu == &ReadDef1 || currentMenu == &ReadDef2)
+	return key_menu_forward;	// the help pages: anywhere
+    if (x < currentMenu->x + SKULLXOFF || y < currentMenu->y - 1)
+	return 0;
+    row = (y - currentMenu->y + 1) / LINEHEIGHT;
+    if (row >= currentMenu->numitems)
+	return 0;
+    // the bar of a setting is in the empty line under its name
+    half = currentMenu->menuitems[row].status == -1;
+    if (half && (!row || currentMenu->menuitems[row - 1].status != 2))
+	return 0;
+    if (half) row--;
+    itemOn = row;
+    if (itemOn != last)
+	S_StartSound(NULL,sfx_pstop);
+    if (currentMenu->menuitems[row].status == 2)
+	return half && x < currentMenu->x + (currentMenu == &SoundDef ? 72 : 48) ? key_menu_left : key_menu_right;
+    return key_menu_forward;
+}
+
+
+//
 // M_ClearMenus
 //
 void M_ClearMenus (void)

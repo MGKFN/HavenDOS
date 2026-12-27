@@ -13,11 +13,13 @@ void hv_bench_begin(hv_bench *b)
     memset(b, 0, sizeof *b);
     if (!again) was_full = hv_has(4) ? hv_sys->is_fullscreen() : 0;
     again = 0;
+    hv_pointer(HV_PTR_HIDDEN);
     hv_fullscreen(1);
 }
 void hv_bench_stop(hv_bench *b)
 {
     b->running = 0;
+    hv_pointer(HV_PTR_ARROW);
     if (!was_full) hv_fullscreen(0);
 }
 void hv_bench_part(hv_bench *b, const char *name)

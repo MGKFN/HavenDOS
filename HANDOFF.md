@@ -9,6 +9,26 @@ chat, with the bundle zip, to pick up where this left off.
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
 after 0.9.21 is 0.9.21.1 and 0.9.21.2.
 
+## After v0.9.21.2: the pointer in the menus of games (27 Dec 2026)
+
+Kyan: "when entering pause menus in games the cursor doesn't come back
+automatically".
+
+- A key hides the arrow until the mouse moves (mouse_note_typing), and Esc is
+  a key. shell/appptr.c appptr_back(): an app that had no arrow and gets it
+  back shows it at once, and keys leave it alone until the app takes it again.
+  For every app that uses hv_pointer() or hv_mouse_motion(), and dialogs.
+- usb/hid.c tells appptr_key() about keys too: Esc on a USB keyboard did not
+  give the mouse back.
+- drivers/keyboard.c kbd_raw_put(): what is typed into Start or a menu no
+  longer goes to the game behind it. The Esc that closed Start opened DOOM's menu.
+- **DOOM and Castle 3D 1.2.1**: the mouse is the game's only while one plays,
+  not on the title. In their menus the pointer chooses and a click selects
+  (M_PointAt() in m_menu.c, HandleMenu() in wl_menu.cpp); G and B on the title
+  can be clicked. In Castle 3D a click no longer answers "Leave the castle?".
+- harness/pointer_09202.py --part=doom|castle|cube|games [--kbd=usb].
+- NOT on a real PC.
+
 ## v0.9.21.2: graphics settings in the games (27 Dec 2026)
 
 Kyan asked for "settings for graphics quality" in 3D Tour and the ported games.

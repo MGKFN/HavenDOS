@@ -370,12 +370,13 @@ int  radio_search(int kind, const char *what)
     return call(SYC_RADIO_FIND, kind, w);
 }
 int  radio_play(int i)          { return call(SYC_RADIO_PLAY, i, 0); }
+int  radio_fav(int i)           { return call(SYC_RADIO_FAV, i, 0); }
 const radio_station_t *radio_get(int i)
 {
     static radio_station_t r;
     syw_station_t s;
     memset(&r, 0, sizeof r);
-    if (call(SYC_RADIO_GET, i, &s) == 1) { memcpy(r.name, s.name, sizeof r.name); memcpy(r.info, s.info, sizeof r.info); r.kbps = s.kbps; }
+    if (call(SYC_RADIO_GET, i, &s) == 1) { memcpy(r.name, s.name, sizeof r.name); memcpy(r.info, s.info, sizeof r.info); r.kbps = s.kbps; r.fav = s.fav; }
     return &r;
 }
 int  music_take_open(char *path)

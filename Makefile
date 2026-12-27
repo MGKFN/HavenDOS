@@ -412,7 +412,12 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@echo "  internet radio: radio-browser.info's station list, read"
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_trad tests/test_radio.c && \
-	  python3 tools/run_suite.py --name test_radio --min 13 -- /tmp/hd_trad
+	  python3 tools/run_suite.py --name test_radio --min 26 -- /tmp/hd_trad
+	@echo "── test_music ─────────────────────────────"
+	@echo "  the Music app's library: in order, and found"
+	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
+	           -Wl,--unresolved-symbols=ignore-all -no-pie -o /tmp/hd_tmus tests/test_music.c && \
+	  python3 tools/run_suite.py --name test_music --min 15 -- /tmp/hd_tmus
 	@echo "── test_player ────────────────────────────"
 	@echo "  the music player: MP3 (with its tag) and WAV, decoded and refused"
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \

@@ -4013,6 +4013,7 @@ void shell_run(void){
             if(own) appguard_leave();
         }
         { extern void vga_wm_text(void); vga_wm_text(); }     /* v0.9.21.2: whatever it drew, this is text again */
+        { extern void chrome_no_header(void) __attribute__((weak)); if(chrome_no_header) chrome_no_header(); }
         vga_set_color((vga_color_t)sh_fg,(vga_color_t)sh_bg);
     }
 }

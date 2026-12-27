@@ -2707,6 +2707,20 @@ uint32_t *vga_wm_canvas(int *w, int *h)
     }
     return 0;
 }
+/* v0.9.21.2: and back. The current task's window shows its cells again: the
+   Terminal says so after every command, since one that draws in pixels can
+   have run in it. Nothing if it is a window of text already. */
+void vga_wm_text(void)
+{
+    if (wm_stage_depth && wm_stage_cells == shadow) return;
+    for (int k = 1; k < WM_SLOTS; k++) {
+        wm_win_t *v = &wm_w[k];
+        if (!v->on || v->cells != shadow || !v->own) continue;
+        v->own = 0; v->stale = 0;
+        surf_all(v, wm_painted[k]);
+        if (!v->min) vga_wm_repaint_rect(v->x, v->y, v->x + v->pw, v->y + v->ph);
+    }
+}
 /* What the app drew in (x,y,w,h) of its canvas, onto the screen. */
 void vga_wm_present(int x, int y, int w, int h)
 {

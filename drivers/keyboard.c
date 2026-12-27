@@ -31,6 +31,15 @@ static int  caps_held=0;
 static void led_kick(void);
 int  kbd_caps(void){ return caps; }
 void kbd_caps_press(void){ caps=!caps; }     /* the lights follow by themselves */
+/* v0.9.21.2: Num Lock. The number pad of a PS/2 keyboard was arrows only, its
+   Num Lock key did nothing, and on USB and Bluetooth (usb/hid.c) the whole pad
+   was dead. Two states, not one: a USB or Bluetooth keyboard starts with
+   digits, as people expect. A PS/2 one starts with arrows, as before: on
+   small laptops Num Lock turns part of the letters into a number pad, and
+   then nobody can type a password. Shift gives the other meaning. */
+static int  num_ps2=0, num_usb=1, num_held=0;
+int  kbd_num(void){ return num_usb; }
+void kbd_num_press(void){ num_usb=!num_usb; }
 static int  gui_down=0, gui_used=0;   /* v0.9.19.2: the Windows key held, and whether a key went with it */
 
 static const char sc_lo[128]={
@@ -197,6 +206,8 @@ static void process_sc(uint8_t sc){
         return;
     }
     if(sc==0x3A){ if(!rel&&!caps_held) kbd_caps_press(); caps_held=!rel; return; }
+    if(sc==0x45){ if(!rel&&!num_held&&!ctrl) num_ps2=!num_ps2; num_held=!rel; return; }    /* with Ctrl it is Pause */
+    if(!rel && num_ps2 && !shift && sc>=0x47 && sc<=0x53){ push_key(sc_lo[sc]); return; }
     if(!rel){
         switch(sc){
             case 0x3B: push_key(0x13B); return;
@@ -312,7 +323,7 @@ static uint8_t kbc_recv(void){
     return inb(0x60);
 }
 
-/* ── v0.9.21.1: THE CAPS LOCK LIGHT ─────────────────────────────────────
+/* ── v0.9.21.1: THE CAPS LOCK LIGHT (and Num Lock) ─────────────────────────────────────
    The keyboard does not switch it: the system does, with the command 0xED
    and a second byte (bit 0 Scroll, 1 Num, 2 Caps). The keyboard answers
    each of the two with 0xFA, or 0xFE for "again". The answers arrive
@@ -320,7 +331,7 @@ static uint8_t kbc_recv(void){
    led_answer(), and led_kick() sends whatever is next when the controller
    has room. Three tries, then it is left alone until the state changes:
    a machine without a PS/2 keyboard never answers.
-   Num and Scroll stay off: the number pad always types digits here.
+   Scroll stays off: the key does nothing here.
    Called with interrupts off, or from the interrupt itself. */
 enum { LED_IDLE, LED_CMD, LED_DATA };            /* waiting for the answer to... */
 static uint8_t  led_st = LED_IDLE, led_tries, led_byte;
@@ -341,7 +352,7 @@ static void led_failed(void){
     if(++led_tries >= 3){ led_shown = led_byte; led_tries = 0; }     /* given up on this one */
 }
 static void led_kick(void){
-    uint8_t want = caps ? 4 : 0;
+    uint8_t want = (uint8_t)((caps ? 4 : 0) | (num_ps2 ? 2 : 0));
     if(led_st != LED_IDLE){
         if(get_ticks() - led_t < 20u) return;    /* 200 ms without an answer */
         led_failed();
@@ -364,7 +375,7 @@ void keyboard_init(void){
     /* Reset all modifier state */
     /* v0.9.21.1: not Caps Lock -- closing the old editor comes through here,
        and it is not a key that is held */
-    shift=0; shift_l=0; shift_r=0; ctrl=0; caps_held=0; e0=0; alt_l=0; alt_r=0;
+    shift=0; shift_l=0; shift_r=0; ctrl=0; caps_held=0; num_held=0; e0=0; alt_l=0; alt_r=0;
     led_forget();
     kbd_head=0; kbd_tail=0;
 

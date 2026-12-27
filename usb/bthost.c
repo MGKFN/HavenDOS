@@ -948,8 +948,8 @@ static void le_pj_failed(void)
    Boot Keyboard Output Report (2A32), written without an answer. */
 static void leds_tick(void)
 {
-    extern int kbd_caps(void);
-    uint8_t want = kbd_caps() ? 0x02 : 0x00;
+    extern int kbd_caps(void), kbd_num(void);
+    uint8_t want = (uint8_t)((kbd_caps() ? 0x02 : 0x00) | (kbd_num() ? 0x01 : 0x00));
     for (int i = 0; i < MAXCONN; i++) {
         conn_t *c = &g_conn[i];
         if (!c->used || !c->hid_up || c->leds == want) continue;

@@ -569,6 +569,10 @@ int main(void)
             ck("moved, the picture moves with the window", px(X + 220, Y + 70) == 0x00C0FFEEu, (long)px(X + 220, Y + 70));
             { long d = stale_px("canvas moved");
               ck("  ... and nothing is left where it was", d == 0, d); }
+            ck("v0.9.21.2: it is a window of pixels now", vga_wm_in_pixels(1) == 1, 0);
+            vga_wm_text();
+            ck("  ... given back, it is one of text, with its cells in it", vga_wm_in_pixels(1) == 0 && near(px(X + 220, Y + 70), RED, 0), (long)px(X + 220, Y + 70));
+            { long d = stale_px("text again"); ck("  ... all of it", d == 0, d); }
         }
 
         head("v0.9.10: Best performance (no shadows, square corners)");

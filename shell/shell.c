@@ -2573,7 +2573,8 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     if(!strcmp(cmd,"system")||!strcmp(cmd,"dashboard")||!strcmp(cmd,"htop")||
        !strcmp(cmd,"sysmon")||!strcmp(cmd,"sysinfo")||!strcmp(cmd,"sysinfo-plus")){
         extern void app_system_open(const char*);
-        app_system_open(arg1);
+        extern int desktop_open_page(const char*, const char*);
+        if(!desktop_open_page("system",arg1)) app_system_open(arg1);
         toast_clear();
     }
 
@@ -3783,7 +3784,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         vga_clear(); toast_clear();
     }
     else if(!strcmp(cmd,"open")){
-        extern int desktop_open_by_name(const char*);
+        extern int desktop_open_by_name(const char*), vga_wm_on(void);
         extern int desktop_app_count(void);
         extern const char *desktop_app_id(int);
         extern const char *desktop_app_name(int);
@@ -3803,20 +3804,17 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
             /* the whole rest of the line: "open text editor" */
             char want[64]; strncpy(want,arg1,63); want[63]=0;
             if(arg2[0]){ int l=(int)strlen(want); if(l<62){ want[l]=' '; strncpy(want+l+1,arg2,62-l); want[63]=0; } }
-            extern const char *desktop_moved_page(const char*);
-            extern void settings_open(const char*);
-            const char *page=desktop_moved_page(want);
-            if(page){ settings_open(page); toast_clear(); }
-            else if(desktop_open_by_name(want)<0){
+            if(desktop_open_by_name(want)<0){
                 vga_set_color(VGA_LIGHT_RED,VGA_BLACK);
                 vga_printf("open: no app called '%s' -- 'open' lists them\n",want);
                 vga_set_color(VGA_WHITE,VGA_BLACK);
-            } else { vga_clear(); toast_clear(); }
+            } else { if(!vga_wm_on()) vga_clear(); toast_clear(); }     /* v0.9.21.2: it had its own window */
         }
     }
     else if(!strcmp(cmd,"settings")){
         extern void settings_open(const char*);
-        settings_open(arg1);
+        extern int desktop_open_page(const char*, const char*);
+        if(!desktop_open_page("settings",arg1)) settings_open(arg1);
         toast_clear();
     }
     else if(!strcmp(cmd,"tree"))  cmd_tree();
@@ -4007,6 +4005,7 @@ void shell_run(void){
             run_pipeline(line);
             if(own) appguard_leave();
         }
+        { extern void vga_wm_text(void); vga_wm_text(); }     /* v0.9.21.2: whatever it drew, this is text again */
         vga_set_color((vga_color_t)sh_fg,(vga_color_t)sh_bg);
     }
 }

@@ -837,4 +837,4 @@ void app_system_open(const char *which){
     vga_clear();
 }
 
-void app_system(void){ char s[16]; memcpy(s,g_next,16); g_next[0]=0; app_system_open(s); }
+void app_system(void){ char s[16]; memcpy(s,g_next,16); g_next[0]=0; app_system_open(tab_from_word(s) < 0 ? "overview" : s); }

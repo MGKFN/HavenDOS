@@ -698,6 +698,28 @@ int main(void)
         sim_ticks += 1;
     }
 
+    head("v0.9.21.2: Num Lock");
+    {
+        int c, c2;
+        #define KEY1(sc) (qpush(sc), qpush((sc) | 0x80), io_wait(), keyboard_getchar())
+        c = KEY1(0x48); ck("the pad starts with arrows, as before", c == 0x148 && sim_leds == 0, c);
+        qpush(0x45); qpush(0x45); qpush(0xC5); DRAIN(); DRAIN(); DRAIN();
+        ck("Num Lock, held a moment: on once, and its light (bit 1)", sim_leds == 2, sim_leds);
+        c = KEY1(0x48); c2 = KEY1(0x53); ck("now 8 and the point", c == '8' && c2 == '.', c);
+        qpush(0xE0); qpush(0x48); qpush(0xE0); qpush(0xC8); io_wait(); c = keyboard_getchar();
+        ck("the arrow keys are still arrows", c == 0x148, c);
+        qpush(0x2A); qpush(0x48); qpush(0xC8); qpush(0xAA); io_wait(); c = keyboard_getchar();
+        ck("Shift+8 is Up", c == 0x148, c);
+        DRAIN(); qpush(0xE1); qpush(0x1D); qpush(0x45); qpush(0xE1); qpush(0x9D); qpush(0xC5); DRAIN(); DRAIN(); DRAIN();
+        ck("Pause, which sends Ctrl and Num Lock, changes nothing", sim_leds == 2, sim_leds);
+        ck("a USB keyboard's Num Lock is its own", kbd_num() == 1, kbd_num());
+        kbd_num_press(); DRAIN(); DRAIN();
+        ck("  ... and doesn't touch this light", kbd_num() == 0 && sim_leds == 2, sim_leds);
+        kbd_num_press(); qpush(0x45); qpush(0xC5); DRAIN(); DRAIN(); DRAIN();
+        ck("off again", sim_leds == 0, sim_leds);
+        sim_ticks += 1;
+    }
+
     head("...but the predicate does not, on purpose");
     {
         long before = kpollguard_poll_count();

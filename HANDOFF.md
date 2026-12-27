@@ -9,6 +9,19 @@ chat, with the bundle zip, to pick up where this left off.
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
 after 0.9.21 is 0.9.21.1.
 
+## After v0.9.21.1: Settings from the Terminal, the number pad (26 Dec 2026)
+
+- `open matrix` (stars, pipes, themes, updates), `settings <page>` and
+  `sysinfo <tab>` ran Settings or System in the Terminal's own task, whose
+  window then stayed a picture. desktop_open_page() and desktop_open_by_name()
+  open them in their own window; in the Classic look and Shell Mode they run
+  where they are, as before. After every command the Terminal calls
+  vga_wm_text(), so nothing that draws in pixels can keep its window.
+- **Num Lock** (drivers/keyboard.c): num_usb for USB and Bluetooth, starts on;
+  num_ps2, starts OFF, because small laptops turn letters into a number pad
+  with it. Shift gives the other meaning. The lights go the way of Caps Lock's.
+- harness/fixes_09212.py (open, pad), 32 and 64-bit. NOT on a real keyboard.
+
 ## v0.9.21.1: no lag during updates and downloads (25 Dec 2026)
 
 Kyan: "still some lag while updating and downloading apps". `perf lag`

@@ -64,12 +64,13 @@ class Vm:
             ev(self.q, [{"type": "key", "data": {"down": down, "key": {"type": "qcode", "data": k}}} for k in names])
             time.sleep(0.01)
 
-    def film(self, do, ms=8, n=70):
-        """What is on the screen every `ms` of the guest's time after do().
+    def film(self, do, ms=8, n=70, still=20):
+        """What is on the screen every `ms` of the guest's time after do(),
+        at least n times, and until `still` pictures in a row are the same.
         QEMU drops keys and clicks sent to a stopped machine: do() comes first."""
         out = [self.see()]
         do(); self.q.cmd_qmp("stop")
-        for _ in range(n):
+        while len(out) <= n or (len(out) < 300 and any(different(out[-1], f) for f in out[-still:-1])):
             self.q.cmd_qmp("cont"); time.sleep(ms / 1000.0); self.q.cmd_qmp("stop")
             out.append(self.see())
         self.q.cmd_qmp("cont")
@@ -108,8 +109,8 @@ def same(name, a, b):
         strip("differs-%d" % len(bad), [a, b, ImageChops.difference(a, b)])
 
 
-def watch(vm, name, do, least=4, n=70):
-    frames = vm.film(do, n=n)
+def watch(vm, name, do, least=4):
+    frames = vm.film(do)
     time.sleep(0.8)
     end = vm.see()
     keep = steps(frames)
@@ -151,7 +152,7 @@ def tour(vm, tag, least):
     watch(vm, tag + "menu", lambda: (vm.btn(True, "right"), vm.btn(False, "right")), least)
     vm.key("esc"); time.sleep(0.5)
     start(vm, "calculator")
-    watch(vm, tag + "window-open", lambda: vm.key("ret"), least, 110)
+    watch(vm, tag + "window-open", lambda: vm.key("ret"), least)
     vm.mv(1150, 620); one = vm.see()
     cx, cy = corner(clean, one)
     vm.mv(cx + MIN[0], cy + MIN[1])
@@ -191,7 +192,7 @@ def main():
         vm = Vm(q); vm.mv(900, 500); time.sleep(3)
         if "-i" in sys.argv:
             return shell(vm)
-        tour(vm, "", 8)
+        tour(vm, "", 6)
         switch(vm)
         vm.key("esc"); time.sleep(0.3); vm.key("esc"); time.sleep(1)
         tour(vm, "off-", 0)

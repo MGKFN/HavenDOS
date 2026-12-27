@@ -126,6 +126,20 @@ static uint32_t first_sound(uint32_t from)
     return nplayed;
 }
 
+/* the loudest sample the card plays of one system sound, asked for `times`
+   times in the same instant */
+static int peak_n(int which, int times)
+{
+    int pk = 0;
+    nplayed = 0;                             /* the capture from the start again */
+    g_ticks += 100;
+    while (times--) snd_system(which);
+    for (int t = 0; t < 200; t++) tick(1);
+    for (uint32_t i = 0; i < nplayed; i++) { int v = played[i] < 0 ? -played[i] : played[i]; if (v > pk) pk = v; }
+    return pk;
+}
+static int peak_of(int which) { return peak_n(which, 1); }
+
 int main(void)
 {
     g_cfg_vol = 100;                         /* gain 1.0: samples come through exact */
@@ -288,6 +302,33 @@ int main(void)
     net_have = src_len;
     for (int t = 0; t < 50; t++) tick(1);
     CHECK(snd_underruns() == u0, "a late first sound: no underrun counted (%u)", snd_underruns() - u0);
+    snd_stream_stop();
+    for (int t = 0; t < 30; t++) tick(1);
+
+    /* ── 13. the startup sound is gentle, whatever volume was left ──
+       Kyan: "why is sound so loud when start up". */
+    int lvl[SND_SYS_COUNT];
+    g_cfg_vol = 60;
+    for (int w = 0; w < SND_SYS_COUNT; w++) lvl[w] = peak_of(w);
+    for (int w = 1; w < SND_SYS_COUNT; w++)
+        CHECK(lvl[SND_SYS_STARTUP] < lvl[w], "startup (%d) is quieter than sound %d (%d)", lvl[SND_SYS_STARTUP], w, lvl[w]);
+    CHECK(lvl[SND_SYS_STARTUP] > 1000, "and still heard at 60%% (%d)", lvl[SND_SYS_STARTUP]);
+    int t0 = 0, t1 = 0;
+    peak_of(SND_SYS_STARTUP);                /* 1.73 s: longer than 65536 frames */
+    for (uint32_t i = 0; i < 48000; i++) if (played[i] > t0) t0 = played[i];
+    for (uint32_t i = 48000 * 14 / 10; i < nplayed; i++) if (played[i] > t1) t1 = played[i];
+    CHECK(t1 < t0 / 10, "the startup sound fades out, it does not begin again (%d, %d)", t0, t1);
+    CHECK(peak_n(SND_SYS_NOTIFY, 4) == lvl[SND_SYS_NOTIFY], "four notifications at once are as loud as one");
+    CHECK(peak_n(SND_SYS_NOTIFY, 1) == lvl[SND_SYS_NOTIFY], "... and the next one is heard again");
+    g_cfg_vol = 100;
+    int full = peak_of(SND_SYS_STARTUP);
+    CHECK(full <= lvl[SND_SYS_STARTUP] + 8 && full >= lvl[SND_SYS_STARTUP] * 9 / 10, "volume 100%%: startup as at 60%% (%d, %d)", full, lvl[SND_SYS_STARTUP]);
+    CHECK(peak_of(SND_SYS_ALARM) > lvl[SND_SYS_ALARM] * 2, "volume 100%%: the alarm is not held back");
+    g_cfg_vol = 30;
+    CHECK(peak_of(SND_SYS_STARTUP) < lvl[SND_SYS_STARTUP] / 3, "volume 30%%: startup follows the volume down");
+    g_cfg_mute = 1;
+    CHECK(peak_of(SND_SYS_STARTUP) == 0, "muted: no startup sound");
+    g_cfg_mute = 0;
     CHECK(g_irq_off == 0, "every lock was let go (%d)", g_irq_off);
 
     printf("%d/%d passed\n", pass, pass + fail);

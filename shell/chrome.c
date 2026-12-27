@@ -487,6 +487,11 @@ static void wm_sync(ch_task_t *t)
         vga_wm_tile_edges(s, (t->z.y0 > 0 ? WMT_N : 0) | (t->z.y1 < 1000 ? WMT_S : 0)
                            | (t->z.x0 > 0 ? WMT_W : 0) | (t->z.x1 < 1000 ? WMT_E : 0));
     } else { x = t->rx; y = t->ry; pw = t->rw; ph = t->rh; mode = WM_FLOAT; }
+    /* a smaller grid since (Settings > Display): where vga.c's ctx_reflow() put it */
+    if(t->zoom && (t->vx0 + t->gw > vga_phys_cols() || t->vy0 + t->gh > vga_phys_rows())
+       && vga_phys_cols() >= t->gw && vga_phys_rows() >= t->gh){
+        t->vx0 = (vga_phys_cols() - t->gw) / 2; t->vy0 = (vga_phys_rows() - t->gh) / 2;
+    }
     wm_cells_for(t, pw, ph, &vw, &vh, &cw, &ch);
     /* the app's console: its viewport is the grid the window shows */
     if(t->zoom) vga_viewport_set(t->vx0, t->vy0, vw, vh);

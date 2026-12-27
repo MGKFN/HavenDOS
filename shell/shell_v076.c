@@ -479,6 +479,8 @@ static int g_shell_rows = 25;
 static int g_shell_cols = 80;
 int shell_pref_rows(void){ return g_shell_rows; }
 int shell_pref_cols(void){ return g_shell_cols; }
+/* the grid was changed somewhere else (Settings > Display) */
+void shell_pref_follow(void){ g_shell_cols = vga_phys_cols(); g_shell_rows = vga_phys_rows(); }
 
 /* ── v0.8.8.1: the choice SURVIVES A REBOOT ──────────────────────────
  *
@@ -498,7 +500,8 @@ int shell_pref_cols(void){ return g_shell_cols; }
  *
  * A zero in the config means "never chosen", not 80x25, so a machine
  * that has never been told anything keeps whatever the console came up
- * with. */
+ * with -- the grid the boot fitted to the panel, which is 96x27 on a
+ * 1080p one. */
 extern int  cfg_console_cols(void);
 extern int  cfg_console_rows(void);
 extern void cfg_set_console_grid(int c, int r);
@@ -508,6 +511,7 @@ void shell_grid_load(void)
 {
     int c = cfg_console_cols(), r = cfg_console_rows();
     if(c > 0 && r > 0){ g_shell_cols = c; g_shell_rows = r; }
+    else shell_pref_follow();
 }
 
 /* Remember it, or forget it.  Called only after a mode has been
@@ -528,9 +532,9 @@ void cmd_resolution_v6(const char *arg1){
         vga_puts("Display mode\n");
         vga_set_color(VGA_WHITE,VGA_BLACK);
         vga_puts("  Current : ");
-        { char b[8]; itoa(vga_cols(),b,10); vga_puts(b); }
+        { char b[8]; itoa(vga_phys_cols(),b,10); vga_puts(b); }
         vga_putchar('x');
-        { char b[8]; itoa(vga_rows(),b,10); vga_puts(b); }
+        { char b[8]; itoa(vga_phys_rows(),b,10); vga_puts(b); }
         if(vga_grid_capped()) vga_puts("  (capped by the cell budget)");
         vga_putchar('\n');
         /* ── v0.8.8: the two consoles have different limits, so they get
@@ -661,7 +665,7 @@ void cmd_resolution_v6(const char *arg1){
         }
     }
 
-    int old_cols=vga_cols(), old_rows=vga_rows();
+    int old_cols=vga_phys_cols(), old_rows=vga_phys_rows();   /* the panel's, not this window's */
 
     /* v0.9.6 refused this with any other app open -- on the desktop,
        always, since the desktop and its Shell are two tasks. 0.9.6.1
@@ -761,7 +765,8 @@ void cmd_resolution_v6(const char *arg1){
         }
     }
 
-    g_shell_cols=cols; g_shell_rows=rows;
+    shell_pref_follow();                       /* a size above 100% can give fewer than asked */
+    cols=g_shell_cols; rows=g_shell_rows;
     shell_grid_remember(cols, rows);
     vga_set_color(VGA_LIGHT_GREEN,VGA_BLACK);
     vga_puts("\nMode set to ");

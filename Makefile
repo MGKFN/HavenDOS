@@ -795,7 +795,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -Wno-int-to-pointer-cast \
 	           -o /tmp/hd_tcon tests/test_console.c && \
-	  python3 tools/run_suite.py --name test_console --min 359 -- /tmp/hd_tcon
+	  python3 tools/run_suite.py --name test_console --min 362 -- /tmp/hd_tcon
 	@echo "── test_wm ────────────────────────────────"
 	@echo "  v0.9.8: the window manager's pixels -- who owns each one"
 	@$(TESTCC) -no-pie -fno-builtin -Iinclude -Itests \

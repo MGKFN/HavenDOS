@@ -5,6 +5,7 @@
 
    Copyright (C) 2026 Tech Haven Studios. GPL 2, like the engine around it. */
 #include "wl_def.h"
+#include "wl_shade.h"
 #include <haven.h>
 
 #define SPOTS   6
@@ -80,10 +81,12 @@ void HavenBenchmark (void)
             if (!tilemap[order[k] / MAPSIZE][order[k] % MAPSIZE]) { last = k; break; }
         spot[i] = order[last];
     }
+    InitLevelShadeTable ();
     ThreeDRefresh ();
     VW_FadeIn ();
     do {
         hv_bench_begin(&b);
+        b.quality = HavenGraphicsName ();
         if (!run(&b, spot)) { hv_bench_stop(&b); break; }
         again = hv_bench_result(&b, "Castle 3D");
     } while (again == 1);

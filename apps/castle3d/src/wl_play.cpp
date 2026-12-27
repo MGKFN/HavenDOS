@@ -676,6 +676,15 @@ void CheckKeys (void)
     }
 
 //
+// HAVENDOS: G for the graphics settings
+//
+    if (scan == SDLK_G && !Keyboard[sc_Tab])
+    {
+        HavenGraphics (true);
+        return;
+    }
+
+//
 // F1-F7/ESC to enter control panel
 //
     if (

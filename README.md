@@ -8,9 +8,11 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page is always the newest Stable release. From 0.9.21 on there can be Betas beside it; only systems set to Beta get those.
 
-## Current version: 0.9.21.2 "Dionysus"
+## Current version: 0.9.21.3 "Dionysus"
 
-DOOM, Castle 3D, 3D Tour and ClassiCube have graphics settings from Low to Ultra, and DOOM draws at up to 1280 x 800. Reminders understands "tomorrow 9:30" and "every day 8:00", and Calendar shows them. Notes, Calculator, Stopwatch and Timer do more too. The number pad works on every keyboard, and 23 built-in apps and all Python apps can run in ring 3 if you turn it on. See [the changelog](changelogs/CHANGELOG-v0.9.21.2.md).
+@@NEW@@ See [the changelog](changelogs/CHANGELOG-v0.9.21.3.md).
+
+In 0.9.21.2 DOOM, Castle 3D, 3D Tour and ClassiCube have graphics settings from Low to Ultra, and DOOM draws at up to 1280 x 800. Reminders understands "tomorrow 9:30" and "every day 8:00", and Calendar shows them. Notes, Calculator, Stopwatch and Timer do more too. The number pad works on every keyboard, and 23 built-in apps and all Python apps can run in ring 3 if you turn it on. See [its changelog](changelogs/CHANGELOG-v0.9.21.2.md).
 
 In 0.9.21.1 games and 3D draw with all processor cores, and four of them have a benchmark. The desktop stays smooth while HavenDOS updates or an app downloads. Settings has five clear categories, a **Reset** with three choices, and a Security page. Eight built-in games got new things to play with and remember your best scores. Trash is a folder in File Manager, Caps Lock's light works, and Chess runs in ring 3, walled off from the system by the processor. See [its changelog](changelogs/CHANGELOG-v0.9.21.1.md).
 
@@ -31,6 +33,7 @@ The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitair
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
 
+- **0.9.21.3.** @@LINE@@ [Changelog](changelogs/CHANGELOG-v0.9.21.3.md).
 - **0.9.21.2.** Graphics quality in the 3D games, Reminders that repeat and understand "tomorrow 9:30", a Calendar that shows them, more in Notes, Calculator, Stopwatch and Timer, the number pad, 23 built-in apps in ring 3 for who turns it on. [Changelog](changelogs/CHANGELOG-v0.9.21.2.md).
 - **0.9.21.1.** A small feature update: faster games and 3D on all processor cores, benchmarks, no lag during updates and downloads, Settings with Reset and Security, games that remember, Caps Lock's light, Trash as a folder, Chess in ring 3. [Changelog](changelogs/CHANGELOG-v0.9.21.1.md).
 - **0.9.21.** Slides, Video Player, Weather, Camera, alarms, zip files, picture editing, Terminal tabs. [Changelog](changelogs/CHANGELOG-v0.9.21.md).
@@ -238,7 +241,7 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 | 0.9.18 | released 15 Dec, now 0.9.18.11 | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
 | 0.9.19 | released 21 Dec | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
 | 0.9.20 | released 23 Dec | **SDK, Store, games and a cleaner desktop.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball; a shorter Start menu, a new taskbar and icons; 64-bit on Stable |
-| 0.9.21 | released 25 Dec, now 0.9.21.2 | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
+| 0.9.21 | released 25 Dec, now 0.9.21.3 | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
 | 0.9.22 | 15–27 Feb | **Online and everywhere.** Five languages and keyboards, C on HavenDOS, Mail, a lite browser, Files and Settings finished. Feature freeze |
 | RC1–RC3 | 28 Feb – 10 Mar | Bug fixing only, with a week of daily use on the HP |
 | **1.0** | **13 Mar 2027** | **HavenDOS 1, 27H1 "Brandaris"**, Stable |

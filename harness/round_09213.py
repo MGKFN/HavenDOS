@@ -56,7 +56,8 @@ def music(q, g):
     g.keys("down", "ret", wait=0.8); g.shot("music-found")             # Ten, the second of two
     g.keys("esc", wait=0.6); g.shot("music-esc")                       # the box empties, the window stays
     g.keys("spc", "tab", wait=0.8); g.shot("radio")                    # paused; the favourites
-    g.click(944, 217); time.sleep(1); g.shot("radio-less")             # the first is let go; the button takes it back
+    d = 33 if RING == "3" else 0                                       # one window later: a step down and right
+    g.click(944 + d, 217 + d); time.sleep(1); g.shot("radio-less")             # the first is let go; the button takes it back
     g.keys("esc", wait=1.2)
     W9.open_app(q, "music", settle=2.5); g.shot("music-again"); g.keys("esc", wait=1.2)
     term(q, g, "radio favourites", "cat ~/RADIO.TXT", shot="radio-cmd")

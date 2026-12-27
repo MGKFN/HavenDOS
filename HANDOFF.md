@@ -1,15 +1,33 @@
 # HavenDOS — handoff, 27 December 2026
 
-Current release: **v0.9.21.2** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.3** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.2 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.3 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
-after 0.9.21 is 0.9.21.1 and 0.9.21.2.
+after 0.9.21 is 0.9.21.1, 0.9.21.2 and 0.9.21.3.
 
-## After v0.9.21.2: the pointer in the menus of games (27 Dec 2026)
+## v0.9.21.3: Music, User Guide, Event Log and Alt+F4 (27 Dec 2026)
+
+The app round of this version (docs/APP-ROUNDS.md).
+
+- **Music**: a Find box (Ctrl+F) that looks at folders too, songs in order of
+  name with numbers as numbers, favourite stations. The kernel keeps those
+  (shell/radio.c, `HOME/<name>/RADIO.TXT`): in ring 3 Music may only name a
+  station of the list it was given, never an address.
+- **User Guide**: every page written again; the 0.9.5 text said Wi-Fi did not
+  work. When something changes for people who use HavenDOS, change it here too.
+- **Event Log**: Copy, Ctrl+C for the chosen line.
+- **Alt+F4** (KEY_CLOSE) is the window's X: g_close_req and an Esc. It never
+  existed before.
+- **chrome_no_header()**: an app with its own title row in the Terminal, such
+  as `edit`, left that row hidden afterwards, with the prompt on it.
+- Tests: tests/test_music.c, tests/test_radio.c, harness/round_09213.py
+  (--ring=3 too).
+
+## v0.9.21.3: the pointer in the menus of games (27 Dec 2026)
 
 Kyan: "when entering pause menus in games the cursor doesn't come back
 automatically".

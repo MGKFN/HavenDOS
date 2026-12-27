@@ -9,7 +9,8 @@
 static const haven_gl_t *G;
 static hv_glctx *C;
 static uint32_t *g_px;                      /* its own picture, when it has its own size */
-static int g_w, g_h, g_capw, g_caph;
+static int g_w, g_h, g_cap;                 /* its size, and the pixels there is room for */
+static uint32_t a_from, a_ms, a_n;          /* hv_gl_auto(): how long the pictures took */
 
 /* Before the first gl call: a context, made once. 0: no memory. */
 static int start(void)
@@ -27,11 +28,12 @@ int hv_gl_begin(void)
     int w, h;
     uint32_t *p = hv_canvas(&w, &h);
     if (!p || !start()) return 0;
+    a_from = hv_ms();
     if (g_w) {
-        if (g_w != g_capw || g_h != g_caph) {
+        if (g_w * g_h > g_cap) {
             free(g_px);
             g_px = malloc((size_t)g_w * (size_t)g_h * 4);
-            g_capw = g_px ? g_w : 0; g_caph = g_px ? g_h : 0;
+            g_cap = g_px ? g_w * g_h : 0;
         }
         if (g_px) return G->target(C, g_px, g_w, g_h, g_w);
     }
@@ -42,9 +44,28 @@ void hv_gl_resolution(int w, int h)
     if (w <= 0 || h <= 0 || w > 4096 || h > 4096) w = h = 0;
     g_w = w; g_h = h;
 }
+/* The time a picture takes grows with its pixels. Two looks a second; a step
+   up only if the larger picture should fit too, so it does not swing. */
+void hv_gl_auto(int fps)
+{
+    static const uint8_t step[] = { 50, 67, 80, 100 };
+    static int at = 3, ww, wh;
+    static uint32_t since;
+    uint32_t now = hv_ms(), room = fps > 0 ? 8000u / (uint32_t)fps : 0;      /* in tenths of a millisecond; a fifth is left for the rest */
+    int w = hv_width(), h = hv_height();
+    if (w != ww || h != wh) { ww = w; wh = h; a_n = a_ms = 0; since = now; }
+    if (now - since >= 500 && a_n >= 4) {
+        uint32_t took = a_ms * 10 / a_n;
+        if (took > room && at > 0) at--;
+        else if (at < 3 && took * step[at + 1] * step[at + 1] / (step[at] * step[at]) < room * 9 / 10) at++;
+        a_n = a_ms = 0; since = now;
+    }
+    if (at == 3) hv_gl_resolution(0, 0);
+    else hv_gl_resolution(w * step[at] / 100, h * step[at] / 100);
+}
 int hv_gl_width(void)  { return g_w ? g_w : hv_width(); }
 int hv_gl_height(void) { return g_h ? g_h : hv_height(); }
-void hv_gl_end(void)
+static void end(void)
 {
     int w, h;
     uint32_t *p = hv_canvas(&w, &h);
@@ -52,17 +73,18 @@ void hv_gl_end(void)
     if (!g_w || !g_px || !p) { if (all) G->finish(C); return; }
     if (all) { G->show(C, p, w, h, w); return; }
     int last = -1;
-    uint32_t step = ((uint32_t)g_capw << 16) / (uint32_t)w;
+    uint32_t step = ((uint32_t)g_w << 16) / (uint32_t)w;
     for (int y = 0; y < h; y++, p += w) {
-        int sy = y * g_caph / h;
+        int sy = y * g_h / h;
         if (sy == last) { memcpy(p, p - w, (size_t)w * 4); continue; }     /* the same row again */
-        const uint32_t *s = g_px + (size_t)sy * (size_t)g_capw;
+        const uint32_t *s = g_px + (size_t)sy * (size_t)g_w;
         uint32_t u = step / 2;
-        if (w == g_capw) memcpy(p, s, (size_t)w * 4);
+        if (w == g_w) memcpy(p, s, (size_t)w * 4);
         else for (int x = 0; x < w; x++, u += step) p[x] = s[u >> 16];
         last = sy;
     }
 }
+void hv_gl_end(void) { end(); a_ms += hv_ms() - a_from; a_n++; }
 
 /* ── one to one ── */
 #define ARGS(...) __VA_ARGS__

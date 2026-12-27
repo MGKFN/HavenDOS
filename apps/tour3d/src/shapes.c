@@ -77,9 +77,14 @@ static void make(void)
     for (int y = 0; y < 64; y++) for (int x = 0; x < 64; x++) p[y * 64 + x] = ((x ^ y) & 32) ? 0xff39435c : 0xff1c2233;
     tx_floor = texture(64, 64, p, 1);
     li_knot = glGenLists(3); li_ring = li_knot + 1; li_cube = li_knot + 2;
-    glNewList(li_knot, GL_COMPILE); knot(180, 18); glEndList();
-    glNewList(li_ring, GL_COMPILE); ring(0.62f, 0.24f, 40, 18); glEndList();
     glNewList(li_cube, GL_COMPILE); cube(0.55f); glEndList();
+}
+static void tune(void)
+{
+    static const int fine[3][4] = { { 90, 9, 20, 9 }, { 180, 18, 40, 18 }, { 300, 30, 72, 32 } }, *f;
+    f = fine[look.detail];
+    glNewList(li_knot, GL_COMPILE); knot(f[0], f[1]); glEndList();
+    glNewList(li_ring, GL_COMPILE); ring(0.62f, 0.24f, f[2], f[3]); glEndList();
 }
 static void things(float t)
 {
@@ -128,16 +133,18 @@ static void draw(const tick_t *k)
 
     /* the mirror: note where the floor is, draw everything upside down there,
        then the floor over it, half see-through */
-    glClear(GL_STENCIL_BUFFER_BIT);
-    glEnable(GL_STENCIL_TEST); glStencilFunc(GL_ALWAYS, 1, 1); glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
-    glColorMask(0, 0, 0, 0); glDepthMask(0); floor_(1); glColorMask(1, 1, 1, 1); glDepthMask(1);
-    glStencilFunc(GL_EQUAL, 1, 1); glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
-    glPushMatrix(); glScalef(1, -1, 1); glLightfv(GL_LIGHT0, GL_POSITION, sun); things(k->t); glPopMatrix();
-    glLightfv(GL_LIGHT0, GL_POSITION, sun);
-    glDisable(GL_STENCIL_TEST);
-    glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    if (look.full) {
+        glClear(GL_STENCIL_BUFFER_BIT);
+        glEnable(GL_STENCIL_TEST); glStencilFunc(GL_ALWAYS, 1, 1); glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
+        glColorMask(0, 0, 0, 0); glDepthMask(0); floor_(1); glColorMask(1, 1, 1, 1); glDepthMask(1);
+        glStencilFunc(GL_EQUAL, 1, 1); glStencilOp(GL_KEEP, GL_KEEP, GL_KEEP);
+        glPushMatrix(); glScalef(1, -1, 1); glLightfv(GL_LIGHT0, GL_POSITION, sun); things(k->t); glPopMatrix();
+        glLightfv(GL_LIGHT0, GL_POSITION, sun);
+        glDisable(GL_STENCIL_TEST);
+        glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    }
     glEnable(GL_TEXTURE_2D); glBindTexture(GL_TEXTURE_2D, tx_floor); floor_(0.72f);
     glDisable(GL_TEXTURE_2D); glDisable(GL_BLEND);
     things(k->t);
 }
-const place_t shapes = { "Shapes", "Drag to turn, wheel to come closer", make, draw };
+const place_t shapes = { "Shapes", "Drag to turn, wheel to come closer", make, tune, draw };

@@ -122,6 +122,10 @@ void hv_gl_end(void);
 void hv_gl_resolution(int w, int h);
 int  hv_gl_width(void);                                 /* of the 3D picture */
 int  hv_gl_height(void);
+/* Instead of hv_gl_resolution(), before every hv_gl_begin(): the most detail
+   that still leaves time for fps pictures a second, but never less than half
+   the window's width and height. */
+void hv_gl_auto(int fps);
 
 /* ── controls: 1 when used this frame ── */
 static inline int  hv_button(int x, int y, int w, int h, const char *label, int primary) { return hv_sys->button(x, y, w, h, label, primary, 1); }
@@ -198,6 +202,7 @@ typedef struct {
     uint32_t last;
     struct { const char *name; uint32_t frames, ms; } part[HV_BENCH_PARTS];
     uint32_t took[HV_BENCH_SLOWEST];               /* how many pictures took 0 ms, 1 ms ... */
+    const char *quality;                           /* set it after hv_bench_begin(): "High", shown with the result */
 } hv_bench;
 void hv_bench_begin(hv_bench *b);
 void hv_bench_part(hv_bench *b, const char *name); /* what comes now; the time before its first picture does not count */
@@ -206,6 +211,31 @@ void hv_bench_stop(hv_bench *b);                   /* the person had enough: no 
 int  hv_bench_result(hv_bench *b, const char *game);                                     /* 1: run it again, 0: done, -1: the window was closed */
 int  hv_bench_fps10(const hv_bench *b);            /* the numbers themselves: 598 is 59.8 fps */
 int  hv_bench_low10(const hv_bench *b);
+
+/* ── graphics settings: a panel with Low, Medium, High and Ultra, and a row
+      for each setting under it.
+          static const char *const off_on[] = { "Off", "On" }, *const far[] = { "Near", "Normal", "Far" };
+          static hv_setting gfx[] = {
+              { "View distance", far, 3, 0, { 0, 1, 2, 2 } },          what each level makes of it
+              { "Shadows", off_on, 2, 0, { 0, 0, 1, 1 } },
+              { "Show fps", off_on, 2, 0, { -1, -1, -1, -1 } },        not part of the levels
+          };
+          hv_graphics_load(gfx, 3, HV_MEDIUM);         at the start: what was chosen last time
+          if (hv_graphics("My Game", gfx, 3) == 1) ... gfx[0].now, gfx[1].now ...
+      Add new settings at the end, so that what people chose stays right.
+      Works on every HavenDOS that runs the app. ── */
+enum { HV_LOW, HV_MEDIUM, HV_HIGH, HV_ULTRA, HV_LEVELS };
+typedef struct {
+    const char *name;
+    const char *const *choice;
+    int n, now;                                    /* how many choices, and which one */
+    signed char level[HV_LEVELS];
+} hv_setting;
+void hv_graphics_load(hv_setting *s, int n, int level);       /* level: when nothing was chosen yet */
+int  hv_graphics(const char *game, hv_setting *s, int n);     /* waits. 1: something changed, 0: nothing did, -1: the window was closed */
+int  hv_graphics_level(const hv_setting *s, int n);           /* HV_LOW ... or -1: a mixture */
+const char *hv_graphics_name(const hv_setting *s, int n);     /* "Low" ... or "Custom" */
+void hv_fps(int x, int y);                         /* the pictures a second, drawn there: call it with every picture */
 
 /* ── the rest ── */
 static inline int  hv_copy(const char *s, int n)  { return hv_sys->copy(s, n); }

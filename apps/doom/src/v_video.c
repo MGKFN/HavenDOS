@@ -105,17 +105,67 @@ void V_CopyRect(int srcx, int srcy, byte *source,
 
     V_MarkRect(destx, desty, width, height); 
  
-    src = source + SCREENWIDTH * srcy + srcx; 
-    dest = dest_screen + SCREENWIDTH * desty + destx; 
+    // HAVENDOS: both are made of blocks of hires x hires
+    src = source + (vid_w * srcy + srcx) * hires; 
+    dest = dest_screen + (vid_w * desty + destx) * hires; 
 
-    for ( ; height>0 ; height--) 
+    for (height *= hires, width *= hires ; height>0 ; height--) 
     { 
         memcpy(dest, src, width); 
-        src += SCREENWIDTH; 
-        dest += SCREENWIDTH; 
+        src += vid_w; 
+        dest += vid_w; 
     } 
 } 
  
+// HAVENDOS: one post of a patch, every pixel a block of hires x hires
+
+static void DrawPost(byte *dest, byte *source, int count)
+{
+    int i, j;
+
+    if (hires == 1)
+    {
+        for ( ; count > 0 ; count--, dest += SCREENWIDTH)
+            *dest = *source++;
+        return;
+    }
+
+    for ( ; count > 0 ; count--, source++)
+        for (j = 0 ; j < hires ; j++, dest += vid_w)
+            for (i = 0 ; i < hires ; i++)
+                dest[i] = *source;
+}
+
+// One column of a patch at x (F_BunnyScroll)
+
+void V_DrawPatchColumn(int x, patch_t *patch, int col)
+{
+    column_t *column = (column_t *)((byte *)patch + LONG(patch->columnofs[col]));
+
+    for ( ; column->topdelta != 0xff ;
+         column = (column_t *)((byte *)column + column->length + 4))
+        DrawPost(dest_screen + (column->topdelta * vid_w + x) * hires,
+                 (byte *)column + 3, column->length);
+}
+
+// The first lines of a screen, tiled with a flat
+
+void V_TileFlat(byte *dest, byte *flat, int height)
+{
+    int x, y;
+
+    for (y = 0 ; y < height * hires ; y++, dest += vid_w)
+    {
+        byte *src = flat + (((y / hires) & 63) << 6);
+
+        if (y % hires)
+            memcpy(dest, dest - vid_w, vid_w);
+        else
+            for (x = 0 ; x < vid_w ; x++)
+                dest[x] = src[(x / hires) & 63];
+    }
+}
+
 //
 // V_SetPatchClipCallback
 //
@@ -138,12 +188,9 @@ void V_SetPatchClipCallback(vpatchclipfunc_t func)
 
 void V_DrawPatch(int x, int y, patch_t *patch)
 { 
-    int count;
     int col;
     column_t *column;
     byte *desttop;
-    byte *dest;
-    byte *source;
     int w;
 
     y -= SHORT(patch->topoffset);
@@ -169,26 +216,19 @@ void V_DrawPatch(int x, int y, patch_t *patch)
     V_MarkRect(x, y, SHORT(patch->width), SHORT(patch->height));
 
     col = 0;
-    desttop = dest_screen + y * SCREENWIDTH + x;
+    desttop = dest_screen + (y * vid_w + x) * hires;
 
     w = SHORT(patch->width);
 
-    for ( ; col<w ; x++, col++, desttop++)
+    for ( ; col<w ; x++, col++, desttop += hires)
     {
         column = (column_t *)((byte *)patch + LONG(patch->columnofs[col]));
 
         // step through the posts in a column
         while (column->topdelta != 0xff)
         {
-            source = (byte *)column + 3;
-            dest = desttop + column->topdelta*SCREENWIDTH;
-            count = column->length;
-
-            while (count--)
-            {
-                *dest = *source++;
-                dest += SCREENWIDTH;
-            }
+            DrawPost(desttop + column->topdelta*vid_w*hires,
+                     (byte *)column + 3, column->length);
             column = (column_t *)((byte *)column + column->length + 4);
         }
     }
@@ -202,12 +242,9 @@ void V_DrawPatch(int x, int y, patch_t *patch)
 
 void V_DrawPatchFlipped(int x, int y, patch_t *patch)
 {
-    int count;
-    int col; 
+    int col;
     column_t *column; 
     byte *desttop;
-    byte *dest;
-    byte *source; 
     int w; 
  
     y -= SHORT(patch->topoffset); 
@@ -233,26 +270,19 @@ void V_DrawPatchFlipped(int x, int y, patch_t *patch)
     V_MarkRect (x, y, SHORT(patch->width), SHORT(patch->height));
 
     col = 0;
-    desttop = dest_screen + y * SCREENWIDTH + x;
+    desttop = dest_screen + (y * vid_w + x) * hires;
 
     w = SHORT(patch->width);
 
-    for ( ; col<w ; x++, col++, desttop++)
+    for ( ; col<w ; x++, col++, desttop += hires)
     {
         column = (column_t *)((byte *)patch + LONG(patch->columnofs[w-1-col]));
 
         // step through the posts in a column
         while (column->topdelta != 0xff )
         {
-            source = (byte *)column + 3;
-            dest = desttop + column->topdelta*SCREENWIDTH;
-            count = column->length;
-
-            while (count--)
-            {
-                *dest = *source++;
-                dest += SCREENWIDTH;
-            }
+            DrawPost(desttop + column->topdelta*vid_w*hires,
+                     (byte *)column + 3, column->length);
             column = (column_t *)((byte *)column + column->length + 4);
         }
     }
@@ -269,6 +299,9 @@ void V_DrawPatchDirect(int x, int y, patch_t *patch)
 {
     V_DrawPatch(x, y, patch); 
 } 
+
+// HAVENDOS: from here on some only know a screen of 320x200. They belong to
+// Heretic, Hexen and Strife; DOOM does not call them.
 
 //
 // V_DrawTLPatch
@@ -516,13 +549,17 @@ void V_DrawBlock(int x, int y, int width, int height, byte *src)
  
     V_MarkRect (x, y, width, height); 
  
-    dest = dest_screen + y * SCREENWIDTH + x; 
+    // HAVENDOS: src is in blocks already, like the screen
+
+    dest = dest_screen + (y * vid_w + x) * hires; 
+    width *= hires;
+    height *= hires;
 
     while (height--) 
     { 
 	memcpy (dest, src, width); 
 	src += width; 
-	dest += SCREENWIDTH; 
+	dest += vid_w; 
     } 
 } 
 

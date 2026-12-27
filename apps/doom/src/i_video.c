@@ -121,6 +121,11 @@ int mouse_threshold = 10;
 
 int usegamma = 0;
 
+// HAVENDOS: see i_video.h
+
+int hires = 1, vid_w = SCREENWIDTH, vid_h = SCREENHEIGHT;
+int hires_wanted = 1;
+
 typedef struct
 {
 	byte r;
@@ -287,7 +292,10 @@ void I_InitGraphics (void)
 
 
     /* Allocate screen to draw to */
-	I_VideoBuffer = (byte*)Z_Malloc (SCREENWIDTH * SCREENHEIGHT, PU_STATIC, NULL);  // For DOOM to draw on
+	// HAVENDOS: room for the largest
+	I_VideoBuffer = (byte*)calloc (MAXVIDW, MAXVIDH);  // For DOOM to draw on
+	if (!I_VideoBuffer) I_Error ("Not enough memory for the picture");
+	I_SetHires ();
 
 	screenvisible = true;
 
@@ -297,7 +305,7 @@ void I_InitGraphics (void)
 
 void I_ShutdownGraphics (void)
 {
-	Z_Free (I_VideoBuffer);
+	free (I_VideoBuffer);
 }
 
 void I_StartFrame (void)
@@ -320,53 +328,19 @@ void I_UpdateNoBlit (void)
 
 void I_FinishUpdate (void)
 {
-    int y;
-    int x_offset, y_offset, x_offset_end;
-    unsigned char *line_in, *line_out;
-
-    /* Offsets in case FB is bigger than DOOM */
-    /* 600 = s_Fb heigt, 200 screenheight */
-    /* 600 = s_Fb heigt, 200 screenheight */
-    /* 2048 =s_Fb width, 320 screenwidth */
-    y_offset     = (((s_Fb.yres - (SCREENHEIGHT * fb_scaling)) * s_Fb.bits_per_pixel/8)) / 2;
-    x_offset     = (((s_Fb.xres - (SCREENWIDTH  * fb_scaling)) * s_Fb.bits_per_pixel/8)) / 2; // XXX: siglent FB hack: /4 instead of /2, since it seems to handle the resolution in a funny way
-    //x_offset     = 0;
-    x_offset_end = ((s_Fb.xres - (SCREENWIDTH  * fb_scaling)) * s_Fb.bits_per_pixel/8) - x_offset;
-
-    /* DRAW SCREEN */
-    line_in  = (unsigned char *) I_VideoBuffer;
-    line_out = (unsigned char *) DG_ScreenBuffer;
-
-    y = SCREENHEIGHT;
-
-    while (y--)
-    {
-        int i;
-        for (i = 0; i < fb_scaling; i++) {
-            line_out += x_offset;
-#ifdef CMAP256
-            if (fb_scaling == 1) {
-                memcpy(line_out, line_in, SCREENWIDTH); /* fb_width is bigger than Doom SCREENWIDTH... */
-            } else {
-                int j;
-
-                for (j = 0; j < SCREENWIDTH; j++) {
-                    int k;
-                    for (k = 0; k < fb_scaling; k++) {
-                        line_out[j * fb_scaling + k] = line_in[j];
-                    }
-                }
-            }
-#else
-            //cmap_to_rgb565((void*)line_out, (void*)line_in, SCREENWIDTH);
-            cmap_to_fb((void*)line_out, (void*)line_in, SCREENWIDTH);
-#endif
-            line_out += (SCREENWIDTH * fb_scaling * (s_Fb.bits_per_pixel/8)) + x_offset_end;
-        }
-        line_in += SCREENWIDTH;
-    }
-
+	// HAVENDOS: haven_main.c takes the picture from I_VideoBuffer itself
 	DG_DrawFrame();
+}
+
+boolean I_SetHires (void)
+{
+	if (hires_wanted < 1 || hires_wanted > MAXHIRES || hires_wanted == hires)
+		return false;
+	hires = hires_wanted;
+	vid_w = SCREENWIDTH * hires;
+	vid_h = SCREENHEIGHT * hires;
+	memset (I_VideoBuffer, 0, vid_w * vid_h);
+	return true;
 }
 
 //
@@ -374,7 +348,7 @@ void I_FinishUpdate (void)
 //
 void I_ReadScreen (byte* scr)
 {
-    memcpy (scr, I_VideoBuffer, SCREENWIDTH * SCREENHEIGHT);
+    memcpy (scr, I_VideoBuffer, vid_w * vid_h);
 }
 
 //

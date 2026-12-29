@@ -307,10 +307,10 @@ static void round_rect(prect_t q, int r, uint32_t c)
     for (int yy = q.y < 0 ? 0 : q.y; yy < q.y + q.h && yy < ch; yy++) {
         for (int xx = q.x < 0 ? 0 : q.x; xx < q.x + q.w && xx < cw; xx++) {
             int cx, cy;
-            if (xx < q.x + r) cx = q.x + r; else if (xx >= q.x + q.w - r) cx = q.x + q.w - r - 1; else cx = -1;
-            if (yy < q.y + r) cy = q.y + r; else if (yy >= q.y + q.h - r) cy = q.y + q.h - r - 1; else cy = -1;
+            /* the middle of the corner, which can be below 0: a card scrolled off the top */
+            cx = xx < q.x + r ? q.x + r : q.x + q.w - r - 1; cy = yy < q.y + r ? q.y + r : q.y + q.h - r - 1;
             uint32_t *d = &cv[yy * cw + xx];
-            if (cx < 0 || cy < 0 || r == 0) { *d = c; continue; }
+            if ((xx >= q.x + r && xx < q.x + q.w - r) || (yy >= q.y + r && yy < q.y + q.h - r)) { *d = c; continue; }
             int in = 0;
             for (int sy = 0; sy < 4; sy++)
                 for (int sx = 0; sx < 4; sx++) {

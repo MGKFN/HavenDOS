@@ -351,7 +351,7 @@ static void an_moved(int slot)
         an_t *e = &an_e[i];
         if (!e->on || e->slot != slot) continue;
         an_rect_t f = an_frame(w);
-        if (e->kind == AN_OPEN && w->mode == WM_FLOAT && an_inside(an_clip(an_grow(f, wm_shade_ext())), e->ext)) {
+        if (e->kind == AN_OPEN && w->mode == WM_FLOAT && !an_empty(f) && an_inside(an_clip(an_grow(f, wm_shade_ext())), e->ext)) {
             e->from.x0 += f.x0 - e->fr.x0; e->from.y0 += f.y0 - e->fr.y0; e->from.x1 += f.x1 - e->fr.x1; e->from.y1 += f.y1 - e->fr.y1;
             e->fr = e->to = f;
             an_at(e, an_last);

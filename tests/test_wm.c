@@ -723,6 +723,47 @@ int main(void)
         ck("no memory kept but the windows' own", g_pmm_live - OWN() == blocks - own, g_pmm_live - OWN() - (blocks - own));
     }
 
+    head("positions below 0 and off the screen");
+    {
+        /* a shape that sticks out on the left or the top is the same shape, cut off */
+        enum { SW = 120, SH = 60, S = 200 };
+        static uint32_t cut[SW * SH], whole[(SW + 2 * S) * (SH + 2 * S)];
+        static const int at[][2] = { {-10, -10}, {-70, 5}, {5, -40}, {-75, -45}, {80, -45}, {-79, 30}, {100, 40}, {-60, -30} };
+        for(int glass = 0; glass < 2; glass++){
+            long bad = 0;
+            for(int k = 0; k < (int)(sizeof at / sizeof at[0]); k++)
+                for(int r = 0; r < 30; r += 7){
+                    for(int j = 0; j < 2; j++){
+                        uint32_t *b = j ? whole : cut; int o = j ? S : 0, bw = SW + 2 * o, bh2 = SH + 2 * o, x = at[k][0] + o, y = at[k][1] + o;
+                        for(int q = 0; q < bw * bh2; q++) b[q] = 0x203040;
+                        px_canvas_begin(b, bw, bh2);
+                        if(glass) px_glass(x, y, 80, 50, r, 0xF0F0F0, 200); else px_round(x, y, 80, 50, r, 0xF0F0F0, 0x203040);
+                        px_canvas_end();
+                    }
+                    for(int y = 0; y < SH; y++) for(int x = 0; x < SW; x++)
+                        if((cut[y * SW + x] ^ whole[(y + S) * (SW + 2 * S) + x + S]) & 0xFFFFFF) bad++;
+                }
+            ck(glass ? "px_glass() too" : "px_round() above or left of the edge keeps its round corners", bad == 0, bad);
+        }
+        /* a window that was off the screen: its old width there is below 0, so there is
+           nothing to animate from (drivers/wm_anim.inc read far outside its picture) */
+        static const int off[][2] = { {2100, 300}, {-2100, 300}, {500, 1500}, {500, -1500} };
+        long blocks = g_pmm_live, begun = 0, worst = 0;
+        t_anim = 1;
+        for(int k = 0; k < 4; k++){
+            vga_wm_front(1);
+            vga_wm_geometry(1, 20, 5, 40, 12, off[k][0], off[k][1], WM_FLOAT); t_us += 900000u; vga_wm_anim_step();
+            vga_wm_morph(1); vga_wm_geometry(1, 20, 5, 40, 12, 700, 300, WM_FLOAT); vga_wm_morph(0);
+            begun += vga_wm_anim_busy();
+            t_us += 900000u; vga_wm_anim_step();
+            long d = stale_px("from off the screen"); if(d > worst) worst = d;
+        }
+        t_anim = 0;
+        ck("a window that was off the screen is not animated from there", begun == 0, begun);
+        ck("  ... and is drawn whole where it is now", worst == 0, worst);
+        ck("  ... and no memory is kept", g_pmm_live == blocks, g_pmm_live - blocks);
+    }
+
     head("closing");
     vga_wm_close(1);
     ck("closed, the desktop shows where it was", near(px(750, 450), GREEN, 0), (long)px(750, 450));

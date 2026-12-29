@@ -10,10 +10,10 @@ void px_round(int x, int y, int w, int h, int r, uint32_t c, uint32_t bg)
     if (r * 2 > h) r = h / 2;
     for (int yy = y; yy < y + h; yy++)
         for (int xx = x; xx < x + w; xx++) {
-            int cx, cy;
-            if (xx < x + r) cx = x + r; else if (xx >= x + w - r) cx = x + w - r - 1; else cx = -1;
-            if (yy < y + r) cy = y + r; else if (yy >= y + h - r) cy = y + h - r - 1; else cy = -1;
-            if (cx < 0 || cy < 0 || r == 0) { wm_px(xx, yy, bg_at(c, xx, yy)); continue; }
+            /* the middle of the corner this pixel is in. It can be below 0 (a card
+               scrolled off the top), so no number of it can mean "in no corner" */
+            int cx = xx < x + r ? x + r : x + w - r - 1, cy = yy < y + r ? y + r : y + h - r - 1;
+            if ((xx >= x + r && xx < x + w - r) || (yy >= y + r && yy < y + h - r)) { wm_px(xx, yy, bg_at(c, xx, yy)); continue; }
             int in = 0;
             for (int sy = 0; sy < 4; sy++)
                 for (int sx = 0; sx < 4; sx++) {

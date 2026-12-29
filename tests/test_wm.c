@@ -520,10 +520,24 @@ int main(void)
         vga_viewport_resize(40, 5);
         vga_get_cursor(&ccx, &ccy);
         ck("5 rows: the prompt on the last of them", ccy == 4 && vga_rows() == 5, ccy * 100 + vga_rows());
+        ck("  ... and the caret with it (v0.9.21.4)", wm_caret_cells == shadow && wm_caret_idx == 4 * g_cols + ccx, wm_caret_idx);
         ck("  ... and line 8 just above it", (vga_shadow_read(5, 3) & 0xFF) == '8', vga_shadow_read(5, 3) & 0xFF);
         vga_viewport_resize(60, 12);
         ck("bigger again: the new columns and rows blank, the prompt where it was",
            vga_cols() == 60 && vga_rows() == 12 && (vga_shadow_read(50, 10) & 0xFF) == ' ', vga_cols() * 100 + vga_rows());
+        /* v0.9.21.4: the same Terminal while the grid gets smaller behind Settings */
+        {
+            static uint16_t cells[VGA_CELLS_MAX];
+            vga_ctx_t t;
+            vga_ctx_init(&t, cells);
+            t.cols = 60; t.rows = g_rows + 6;
+            t.vp_x = 0; t.vp_y = 0; t.vp_w = 60; t.vp_h = g_rows + 6;
+            t.cur_x = 2; t.cur_y = g_rows + 5;
+            for(int y = 0; y < g_rows + 6; y++) cells[y * 60] = (uint16_t)(0x0700 | (y + 32));
+            ctx_reflow(&t);
+            ck("a window with more lines than the new grid: it loses the oldest", (cells[0] & 0xFF) == 32 + 6 && (cells[(g_rows - 1) * g_cols] & 0xFF) == 32 + g_rows + 5, cells[0] & 0xFF);
+            ck("  ... and keeps its place and the prompt", t.vp_h == g_rows && t.cur_y == g_rows - 1 && t.vp_w == 60, t.vp_h * 100 + t.cur_y);
+        }
         vga_viewport_clear();
         fill_console(4);
         vga_ctx_save(&c1); vga_ctx_load(&c0);

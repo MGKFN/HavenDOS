@@ -50,10 +50,14 @@ value" a line (`include/gamekit.h`). Test: `tests/test_pxgames.c`, where bots
 play for hours of game time, and `harness/games_rounds.py`. The five small
 apps: `tests/test_smallapps.c` (with a bot that clicks at random) and
 `harness/smallapps_09212.py`. Music, Event Log and User Guide:
-`tests/test_music.c`, `tests/test_radio.c` and `harness/round_09213.py`.
+`tests/test_music.c`, `tests/test_radio.c` and `harness/round_09213.py`. File
+Manager and Text Editor: `tests/test_fxlist.c`, `tests/test_hcwrap.c` and
+`harness/round_09214.py`.
 
 | App | Last round | What it got | Next time, maybe |
 |---|---|---|---|
+| File Manager | 29 Dec 2026, 0.9.21.4 | several files at once, sorting, a name typed, the path clicked | whole folders copied |
+| Text Editor | 29 Dec 2026, 0.9.21.4 | word wrap, Save As, word count, a right-click menu | a bigger letter |
 | Music | 27 Dec 2026, 0.9.21.3 | a Find box, songs in order, favourite stations | playlists you keep |
 | User Guide | 27 Dec 2026, 0.9.21.3 | written again for today's HavenDOS | a search box |
 | Event Log | 27 Dec 2026, 0.9.21.3 | Copy | a line's own page |
@@ -70,6 +74,5 @@ apps: `tests/test_smallapps.c` (with a bot that clicks at random) and
 | Tic-Tac-Toe | 25 Dec 2026, 0.9.21.1 | two players, a level more, who begins changes | |
 | Memory | 25 Dec 2026, 0.9.21.1 | three sizes, more pictures | two players |
 | Minefield | 25 Dec 2026, 0.9.21.1 | best times, a number opens its neighbours | your own size |
-| Camera, Clock's alarms, Images, Terminal tabs, zip | 24 Dec 2026, 0.9.21 | new, or a large addition | |
+| Camera, Clock's alarms, Images, Terminal tabs, zip | 24 Dec 2026, 0.9.21 | new, or a large addition | start the next round here |
 | Settings, Trash | 25 Dec 2026, 0.9.21.1 | by their own threads | |
-| Text Editor, File Manager | 24 Dec 2026 or before | | start the next round here |

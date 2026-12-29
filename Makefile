@@ -418,6 +418,14 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \
 	           -Wl,--unresolved-symbols=ignore-all -no-pie -o /tmp/hd_tmus tests/test_music.c && \
 	  python3 tools/run_suite.py --name test_music --min 15 -- /tmp/hd_tmus
+	@echo "── test_fxlist ────────────────────────────"
+	@echo "  File Manager's list: its order, several files picked, found by typing"
+	@$(TESTCC) -Wall -Wno-unused-function -o /tmp/hd_tfxlist tests/test_fxlist.c && \
+	  python3 tools/run_suite.py --name test_fxlist --min 34 -- /tmp/hd_tfxlist
+	@echo "── test_hcwrap ────────────────────────────"
+	@echo "  the Text Editor's word wrap"
+	@$(TESTCC) -Wall -Wno-unused-function -o /tmp/hd_thcwrap tests/test_hcwrap.c && \
+	  python3 tools/run_suite.py --name test_hcwrap --min 19 -- /tmp/hd_thcwrap
 	@echo "── test_player ────────────────────────────"
 	@echo "  the music player: MP3 (with its tag) and WAV, decoded and refused"
 	@$(TESTCC) -Wall -Wno-unused-function -Iinclude -Wno-builtin-declaration-mismatch \

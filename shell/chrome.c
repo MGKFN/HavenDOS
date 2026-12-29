@@ -470,12 +470,12 @@ static void wm_first_rect(ch_task_t *t)
     t->has_rect = 1;
 }
 
-/* Tell the window manager -- and the app's console -- what the window is now. */
-static void wm_sync(ch_task_t *t)
+/* Tell the window manager -- and the app's console, the one that is loaded --
+   what window s is now. What it got: cells vw x vh, pixels pw x ph. */
+static void wm_lay(ch_task_t *t, int s, int *ovw, int *ovh, int *opw, int *oph)
 {
-    int s = task_current(), x, y, pw, ph, mode, vw, vh, cw, ch;
+    int x, y, pw, ph, mode, vw, vh, cw, ch;
     int x0, y0, x1, y1, th = vga_wm_title_h();
-    if(!vga_wm_on() || !vga_wm_is_open(s)) return;
     if(!t->has_rect) wm_first_rect(t);
     wm_work(&x0, &y0, &x1, &y1);
     if(t->solo){ x = 0; y = 0; pw = vga_screen_w(); ph = vga_screen_h(); mode = WM_FULL; }
@@ -502,12 +502,48 @@ static void wm_sync(ch_task_t *t)
     }
     vga_wm_place(s, t->vx0, t->vy0, vw, vh, t->skip, x, y, pw, ph, cw, ch, mode);
     vga_wm_full(s, t->solo);
+    *ovw = vw; *ovh = vh; *opw = pw; *oph = ph;
+}
+static void wm_sync(ch_task_t *t)
+{
+    int s = task_current(), vw, vh, pw, ph;
+    if(!vga_wm_on() || !vga_wm_is_open(s)) return;
+    wm_lay(t, s, &vw, &vh, &pw, &ph);
     mouse_clamp_to_grid();
     if(vw != t->lw || vh != t->lh || ((t->flags & CHF_PIXEL) && (pw != t->lpw || ph != t->lph))){
         int first = t->lw == 0;
         t->lw = vw; t->lh = vh; t->lpw = pw; t->lph = ph;
         if(!first && (t->flags & (CHF_RESIZE_KEY | CHF_PIXEL))) keyboard_inject(KEY_RESIZE);
     }
+}
+
+/* v0.9.21.4: THE GRID CHANGED (Settings > Display > Size, `resolution`):
+   every window gets the new cells now. Until now each did when it next came
+   to the front, and one behind Settings was drawn with its old lines cut to
+   the new width: a Terminal nobody could read. Called by vga_set_mode(),
+   which has blanked the console of the task that asked, before it paints. */
+extern void task_each_console(void (*fn)(int s)) __attribute__((weak));
+extern void vga_caret_follow(void);
+static void grid_one(int s)                      /* with the console of task s loaded */
+{
+    int a, b, c, d; ch_task_t *t = &g_t[s];
+    if(s <= 0 || s >= TASK_MAX || !t->on || t->id != task_id(s) || !vga_wm_is_open(s)) return;
+    if(!t->has_rect && !t->maxed && !t->snap) return;             /* it is still opening */
+    if(t->ry < vga_wm_title_h()) t->ry = vga_wm_title_h();
+    vga_caret_follow();
+    wm_lay(t, s, &a, &b, &c, &d);
+    t->resync = 1; t->lpw = -1;                  /* it hears about it in front (KEY_RESIZE) */
+}
+void chrome_grid_changed(void)
+{
+    ch_task_t *t = me();
+    if(!vga_wm_on() || !task_ready()) return;
+    if(t && t->on && task_current() > 0){
+        vga_viewport_clear();
+        if(!(t->flags & CHF_PIXEL)) vga_set_cursor(0, 0);
+        wm_sync(t);
+    }
+    if(task_each_console) task_each_console(grid_one);
 }
 
 /* ... and the window is seen going there (drivers/wm_anim.inc) */

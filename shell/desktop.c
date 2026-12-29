@@ -3230,6 +3230,8 @@ int desktop_find_files(const char *q, char (*out)[FM_PATH], int max){
 #include "../include/pxui.h"
 static char g_fx_clip[FM_PATH];       /* a file copied (or cut) in Files */
 static int  g_fx_cut;
+static char (*g_fx_list)[FM_PATH];    /* v0.9.21.4: several files at once; g_fx_clip is then the first */
+static int  g_fx_nlist;
 static char g_fx_msg[96];
 static uint32_t g_fx_msg_t;
 #include "../include/ziparc.h"
@@ -3254,27 +3256,7 @@ static const char *fx_icon(int i){
     return "_file";
 }
 static void fx_say(const char *m){ strncpy(g_fx_msg, m, sizeof g_fx_msg - 1); g_fx_msg[sizeof g_fx_msg - 1] = 0; g_fx_msg_t = get_ticks(); }
-/* folders first, then by name */
-static void fx_sort(void){
-    for(int i = 1; i < fm_count; i++){
-        char n[FM_NAME]; int d = fm_dirs[i]; uint32_t z = fm_sizes[i];
-        memcpy(n, fm_names[i], FM_NAME);
-        int j = i - 1;
-        while(j >= 0){
-            int c = fm_dirs[j] != d ? (d ? 1 : -1) : 0;
-            if(!c){ const char *a = fm_names[j], *b = n;
-                    while(*a && *b){ char x = *a >= 'a' && *a <= 'z' ? *a - 32 : *a, y = *b >= 'a' && *b <= 'z' ? *b - 32 : *b;
-                                     if(x != y){ c = x > y ? 1 : -1; break; } a++; b++; }
-                    if(!c) c = *a ? 1 : *b ? -1 : 0;
-                    c = c > 0 ? 1 : 0; }
-            else c = c > 0 ? 1 : 0;
-            if(!c) break;
-            memcpy(fm_names[j + 1], fm_names[j], FM_NAME); fm_dirs[j + 1] = fm_dirs[j]; fm_sizes[j + 1] = fm_sizes[j];
-            j--;
-        }
-        memcpy(fm_names[j + 1], n, FM_NAME); fm_dirs[j + 1] = d; fm_sizes[j + 1] = z;
-    }
-}
+#include "fxlist.inc"
 static void fx_up(void){
     int l = (int)strlen(fm_cwd);
     while(l > 0 && fm_cwd[l - 1] != '/') l--;
@@ -3374,6 +3356,7 @@ static int fx_action(int act, int idx){
         if(idx < 0) return 0;
         if(isdir){ fx_say("Folders are copied from the Terminal (cp)"); return 0; }
         strncpy(g_fx_clip, full, sizeof g_fx_clip - 1); g_fx_clip[sizeof g_fx_clip - 1] = 0;
+        g_fx_nlist = 0;
         g_fx_cut = act == 3;
         clip_set(full, (int)strlen(full));
         fx_say(act == 3 ? "Cut -- Ctrl+V in another folder moves it there" : "Copied -- Ctrl+V in a folder puts a copy there");
@@ -3455,8 +3438,59 @@ static int fx_action(int act, int idx){
     return 0;
 }
 
+/* v0.9.21.4: the same for every file that is picked: Copy (2), Cut (3), Paste
+   (4, what was copied that way) and Trash (5). Folders stay out of it: they are
+   copied in the Terminal, and only an empty one can be deleted. 1 if the
+   folder changed. */
+static void fx_count(char *m, int n, const char *one, const char *many){
+    char b[12]; utoa((uint32_t)n, b, 10); strcat(m, b); strcat(m, " "); strcat(m, n == 1 ? one : many);
+}
+static int fx_many(int act){
+    char m[96] = "", why1[64] = ""; int done = 0, left = 0, dirs = 0;
+    if(act == 4){
+        int cut = g_fx_cut;
+        for(int i = 0; i < g_fx_nlist; i++){
+            strcpy(g_fx_clip, g_fx_list[i]); g_fx_cut = cut;
+            if(fx_action(4, -1)) done++;
+            else { left++; if(!why1[0]){ strncpy(why1, g_fx_msg, sizeof why1 - 1); why1[sizeof why1 - 1] = 0; } }
+        }
+        fx_count(m, done, cut ? "file moved here" : "file pasted", cut ? "files moved here" : "files pasted");
+        if(left){ strcat(m, ", "); fx_count(m, left, "not: ", "not: "); strncat(m, why1, 44); }
+        if(cut) g_fx_nlist = 0, g_fx_clip[0] = 0;
+        else strcpy(g_fx_clip, g_fx_list[0]);
+        fx_say(m); return done > 0;
+    }
+    if(act == 5){
+        for(int i = 0; i < fm_count; i++){
+            if(!fm_mark[i]) continue;
+            if(fm_dirs[i]){ dirs++; continue; }
+            if(fx_action(5, i)) done++; else { left++; if(!why1[0]){ strncpy(why1, g_fx_msg, sizeof why1 - 1); why1[sizeof why1 - 1] = 0; } }
+        }
+        fx_count(m, done, "file moved to the Trash", "files moved to the Trash");
+        if(dirs){ strcat(m, ", "); fx_count(m, dirs, "folder left", "folders left"); }
+        else if(left){ strcat(m, ". "); strncat(m, why1, 50); }
+        fx_say(m); return done > 0;
+    }
+    if(!g_fx_list) g_fx_list = (char (*)[FM_PATH])kmalloc(FM_MAX * FM_PATH);
+    if(!g_fx_list){ fx_say("Not enough memory for that many files"); return 0; }
+    int n = 0;
+    for(int i = 0; i < fm_count; i++){
+        if(!fm_mark[i]) continue;
+        if(fm_dirs[i]){ dirs++; continue; }
+        fm_path(g_fx_list[n++], FM_PATH, fm_cwd, fm_names[i]);
+    }
+    if(!n){ fx_say("Folders are copied from the Terminal (cp)"); return 0; }
+    g_fx_nlist = n; g_fx_cut = act == 3; strcpy(g_fx_clip, g_fx_list[0]);
+    fx_count(m, n, act == 3 ? "file cut" : "file copied", act == 3 ? "files cut" : "files copied");
+    strcat(m, act == 3 ? " -- Ctrl+V in another folder moves them" : " -- Ctrl+V in a folder pastes them");
+    if(dirs) strcat(m, ". Folders stay");
+    fx_say(m); return 0;
+}
+static int fx_paste(void){ return g_fx_nlist ? fx_many(4) : fx_action(4, -1); }
+
 static int app_files_px(void){
     pxui_in_t in; memset(&in, 0, sizeof in);
+    int held = 0;                            /* Shift and Ctrl when `in` came */
     if(!pxui_begin()) return 0;
     pxui_end();
     pxui_take_wheel(1);
@@ -3487,6 +3521,7 @@ static int app_files_px(void){
         if(reload){
             reload_pl = 1;
             fm_count = 0;
+            fx_unmark(); g_fx_from = 0; g_fx_typed[0] = 0;
             tseq = trash_seq();
             if(trash_is(fm_cwd)) trash_rows();
             else { vfs_list_dir(fm_cwd, fm_collect_cb); fx_sort(); }
@@ -3543,7 +3578,7 @@ static int app_files_px(void){
         px_round(bb.x, bb.y, bb.w, bb.h, bb.h / 2, bbg, t->bg);
         { int cx = bb.x + bb.w / 2, cy = bb.y + bb.h / 2; uint32_t c = can_up ? t->text : t->border;
           px_line(cx + 3, cy - 7, cx - 4, cy, 2, c, bbg); px_line(cx - 4, cy, cx + 3, cy + 7, 2, c, bbg); }
-        int go_up = in.released && pxui_hit(bb, &in) && can_up;
+        int go_up = in.released && pxui_hit(bb, &in) && can_up, path_to = 0;
         {   /* the path, as places */
             char shown[FM_PATH + 16];
             if(!fm_cwd[0]) strcpy(shown, "This computer");
@@ -3553,10 +3588,19 @@ static int app_files_px(void){
             for(char *c = shown; *c; c++) if(*c == '/') *c = 0x10;   /* drawn as a separator below */
             int x = bb.x + bb.w + 14, y = 8 + (tbh - 16 - px_text_h(fp + 2, 1)) / 2;
             char seg[FM_NAME]; int k = 0;
+            const char *cw = fm_cwd[0] == '/' ? fm_cwd + 1 : fm_cwd;
             for(const char *c = shown;; c++){
                 if(*c == 0x10 || !*c){
                     seg[k] = 0;
-                    if(k){ x += px_text(x, y, seg, fp + 2, !*c, *c ? t->muted : t->text, t->bg, W - x - 200); }
+                    /* v0.9.21.4: a folder of the path is a way back to it */
+                    while(*cw && *cw != '/') cw++;
+                    if(k){
+                        prect_t pr = { x - 4, 8, px_text_w(seg, fp + 2, !*c) + 8, tbh - 16 };
+                        int h = *c && !tr && pxui_hit(pr, &in);
+                        if(h && in.released) path_to = (int)(cw - fm_cwd);
+                        x += px_text(x, y, seg, fp + 2, !*c, *c && !h ? t->muted : t->text, t->bg, W - x - 200);
+                    }
+                    if(*cw) cw++;
                     if(!*c) break;
                     x += px_text(x, y, "  >  ", fp, 0, t->muted, t->bg, 0);
                     k = 0; continue;
@@ -3580,9 +3624,21 @@ static int app_files_px(void){
         int ksz = px_text_w("Kind of file x", fp, 0), zsz = px_text_w("1023.9 MB", fp, 0) + 12;
         if(tr) ksz = (lw - zsz) * 45 / 100;                     /* where it was: longer than a kind */
         int cn = lx + 10, ck = lx + lw - zsz - ksz - 16, cz = lx + lw - zsz;
-        px_text(cn + rh, ly, "Name", fp - 1, 1, t->muted, t->bg, ck - cn - rh);
-        px_text(ck, ly, tr ? "Where it was" : "Kind", fp - 1, 1, t->muted, t->bg, ksz);
-        px_text(cz + zsz - px_text_w("Size", fp - 1, 1) - 12, ly, "Size", fp - 1, 1, t->muted, t->bg, zsz);
+        int by = -1;
+        {   /* v0.9.21.4: a click on a title sorts by it, another one the other way round */
+            const char *hd[3] = { "Name", tr ? "Where it was" : "Kind", "Size" };
+            int hx[3] = { cn + rh, ck, cz + zsz - px_text_w("Size", fp - 1, 1) - 12 }, hw[3] = { ck - cn - rh, ksz, zsz };
+            for(int i = 0; i < 3; i++){
+                prect_t hr = { i == 2 ? cz : hx[i], ly - 3, i == 1 ? cz - ck : hw[i], fp + 10 };
+                int on = !tr && g_fx_by == i, hot = !tr && pxui_hit(hr, &in);
+                px_text(hx[i], ly, hd[i], fp - 1, 1, on || hot ? t->text : t->muted, t->bg, hw[i]);
+                if(on){                                     /* an arrow head: up is A to Z, small to large */
+                    int ax = i == 2 ? hx[i] - 14 : hx[i] + px_text_w(hd[i], fp - 1, 1) + 6, ay = ly + px_text_h(fp - 1, 1) / 2 - 2;
+                    for(int q = 0; q < 5; q++) px_fill(ax + q, g_fx_rev ? ay + q : ay + 4 - q, 9 - 2 * q, 1, t->text);
+                }
+                if(hot && in.pressed) by = i;
+            }
+        }
         ly += fp + 10; lhh -= fp + 10;
         int rows = lhh / rh; if(rows < 1) rows = 1;
         if(in.wheel){ top -= in.wheel * 3; }
@@ -3599,19 +3655,24 @@ static int app_files_px(void){
         if((in.pressed || in.right) && in.mx >= lx && in.mx < lx + lw && in.my >= ly && in.my < ly + rows * rh){
             int k = top + (in.my - ly) / rh;
             if(k < fm_count){
-                if(in.pressed && in.dbl && k == sel) open_it = 1;
+                int cm = held;
+                if(in.pressed && in.dbl && k == sel && !(cm & (KMOD_CTRL | KMOD_SHIFT))) open_it = 1;
                 if(in.right) menu_at = k;
+                /* a right-click on one of the picked files is about all of them */
+                if(!tr && !(in.right && fm_mark[k])) fx_pick(sel, k, cm & KMOD_SHIFT, cm & KMOD_CTRL);
                 sel = k;
-            }
+            } else if(in.pressed) fx_unmark();
         }
         for(int i = 0; i < rows && top + i < fm_count; i++){
             int k = top + i, y = ly + i * rh;
             prect_t r = { lx, y, lw, rh - 2 };
             uint32_t b = t->bg, fg = t->text, mu = t->muted;
-            if(k == sel){ b = t->accent; fg = t->on_accent; mu = t->on_accent; }
+            int mk = fm_mark[k], many = mk || (k == sel && fx_marked());
+            if(many ? mk : k == sel){ b = t->accent; fg = t->on_accent; mu = t->on_accent; }
             else if(pxui_hit(r, &in)) b = dark ? t->bg + 0x0a0a0a : t->panel;
             else if(i & 1) b = dark ? t->bg + 0x050505 : t->panel;
             if(b != t->bg) px_round(r.x, r.y, r.w, r.h, fp / 2, b, t->bg);
+            if(many && k == sel) px_fill(r.x + 2, r.y + 5, 3, r.h - 10, mk ? t->on_accent : t->accent);     /* where the keys are */
             int is2 = px_icon_size(rh - 8);
             /* the Trash's folder at the top of the disk is the Trash */
             int trd = !fm_cwd[0] && fm_dirs[k] && trash_is(fm_names[k]);
@@ -3632,21 +3693,35 @@ static int app_files_px(void){
             if(bg_busy(BG_FILES)){ strncpy(st, bg_status(BG_FILES), 100); st[100] = 0; int pc = bg_pct(BG_FILES);
                                    if(pc >= 0){ char b[8]; utoa((uint32_t)pc, b, 10); strcat(st, "   "); strcat(st, b); strcat(st, " %"); } }
             else if(g_fx_msg[0] && get_ticks() - g_fx_msg_t < 600u) strcpy(st, g_fx_msg);
+            else if(fx_marked()){
+                uint32_t z = 0; char b[24]; int n = fx_marked();
+                for(int i = 0; i < fm_count; i++) if(fm_mark[i] && !fm_dirs[i]) z = z + fm_sizes[i] < z ? 0xFFFFFFFFu : z + fm_sizes[i];
+                utoa((uint32_t)n, st, 10); strcat(st, " of "); utoa((uint32_t)fm_count, b, 10); strcat(st, b); strcat(st, " selected     ");
+                fm_size_str(z, b); strcat(st, b);
+            }
             else { utoa((uint32_t)fm_count, st, 10); strcat(st, fm_count == 1 ? " item" : " items");
                    if(tr){ if(fm_count) strcat(st, "     They stay here until you empty the Trash"); }
                    else if(g_fx_clip[0]){ strcat(st, g_fx_cut ? "     Ctrl+V moves " : "     Ctrl+V pastes ");
-                                     const char *b = g_fx_clip; for(const char *p = g_fx_clip; *p; p++) if(*p == '/') b = p + 1; strncat(st, b, 40); } }
+                                     const char *b = g_fx_clip; for(const char *p = g_fx_clip; *p; p++) if(*p == '/') b = p + 1;
+                                     if(g_fx_nlist > 1) fx_count(st, g_fx_nlist, "file", "files"); else strncat(st, b, 40); } }
             px_text(sb + 14, H - sth + (sth - px_text_h(fp - 1, 0)) / 2, st, fp - 1, 0, t->muted, side, W - sb - 28);
         }
         pxui_present();
         pxui_end();
 
         /* what happened */
-        int key = in.key, mods = keyboard_mods();
+        int key = in.key, mods = key >= 0 ? keyboard_key_mods() : held;     /* as it was pressed: the drawing took a while */
         if(click_place >= 0){
             if(nback < 8){ strcpy(back[nback++], fm_cwd); }
             strncpy(fm_cwd, pl[click_place].path, 63); fm_cwd[63] = 0; sel = 0; top = 0; reload = 1;
             memset(&in, 0, sizeof in); continue;
+        }
+        if(path_to > 0 && path_to < (int)strlen(fm_cwd)){
+            fm_cwd[path_to] = 0; sel = 0; top = 0; reload = 1; memset(&in, 0, sizeof in); continue;
+        }
+        if(by >= 0){                               /* the same file stays under the bar */
+            if(sel < fm_count) strcpy(keep, fm_names[sel]);
+            fx_order(by); reload = 1; memset(&in, 0, sizeof in); continue;
         }
         if(go_up || ((key == '\b' || (key == KEY_LEFT && (mods & KMOD_ALT))) && fm_cwd[0])){
             fx_up(); sel = 0; top = 0; reload = 1; memset(&in, 0, sizeof in); continue;
@@ -3666,8 +3741,13 @@ static int app_files_px(void){
             else if(key == 0x16){                  /* Ctrl+V: a file that was cut goes in */
                 const char *why = "Cut a file first (Ctrl+X)";
                 memset(&in, 0, sizeof in);
-                if(g_fx_clip[0] && g_fx_cut && trash_move(g_fx_clip, &why)){ if(desktop_file_pinned(g_fx_clip)) desktop_unpin_file(g_fx_clip); g_fx_clip[0] = 0; fx_say("Moved to the Trash"); reload = 1; }
-                else fx_say(why);
+                int ok = 0, n = g_fx_nlist ? g_fx_nlist : 1;
+                for(int i = 0; i < n && g_fx_clip[0] && g_fx_cut; i++){
+                    const char *f = g_fx_nlist ? g_fx_list[i] : g_fx_clip;
+                    if(trash_move(f, &why)){ ok++; if(desktop_file_pinned(f)) desktop_unpin_file(f); }
+                }
+                if(ok){ g_fx_clip[0] = 0; g_fx_nlist = 0; reload = 1; }
+                fx_say(ok == n ? "Moved to the Trash" : why);
                 continue;
             }
             if(tract >= 0){ memset(&in, 0, sizeof in); if(trash_action(tract, sel)) reload = 1; continue; }
@@ -3678,7 +3758,14 @@ static int app_files_px(void){
         if(menu_at != -2){
             memset(&in, 0, sizeof in);
             int r;
-            if(menu_at >= 0){
+            if(menu_at >= 0 && fm_mark[menu_at] && fx_marked() > 1){       /* v0.9.21.4 */
+                static const char *const it[] = { "Copy", "Cut", "Move to Trash" };
+                static const uint8_t act[] = { 2, 3, 5 };
+                int mx, my; mouse_get_px(&mx, &my);
+                int wx, wy, ww, wh; vga_wm_rect(task_current(), &wx, &wy, &ww, &wh);
+                r = pxui_menu(mx - wx, my - wy, it, 3);
+                if(r >= 0 && fx_many(act[r])) reload = 1;
+            } else if(menu_at >= 0){
                 static const char *const nm[] = { "Open", "Rename", "Copy", "Cut", "Paste here", "Move to Trash",
                                                   "New folder", "Pin to desktop", "Open in Haven Code", "Move to...", "Make a .zip of it", "Extract here" };
                 static const uint8_t for_file[] = { 0, 1, 2, 3, 4, 5, 10, 6, 7, 8, 9 }, for_dir[] = { 0, 1, 4, 5, 10, 6, 7 },
@@ -3690,23 +3777,35 @@ static int app_files_px(void){
                 int mx, my; mouse_get_px(&mx, &my);
                 int wx, wy, ww, wh; vga_wm_rect(task_current(), &wx, &wy, &ww, &wh);
                 r = pxui_menu(mx - wx, my - wy, it, nit);
-                if(r >= 0 && fx_action(act[r], menu_at)) reload = 1;
+                if(r >= 0 && (act[r] == 4 ? fx_paste() : fx_action(act[r], menu_at))) reload = 1;
             } else {
                 static const char *const it[] = { "New folder", "Paste here" };
                 int mx, my; mouse_get_px(&mx, &my);
                 int wx, wy, ww, wh; vga_wm_rect(task_current(), &wx, &wy, &ww, &wh);
                 r = pxui_menu(mx - wx, my - wy, it, 2);
                 if(r == 0 && fx_action(6, -1)) reload = 1;
-                if(r == 1 && fx_action(4, -1)) reload = 1;
+                if(r == 1 && fx_paste()) reload = 1;
             }
             continue;
         }
+        int was_sel = sel, marks = tr ? 0 : fx_marked();
         if(key == KEY_UP && sel > 0) sel--;
         else if(key == KEY_DOWN && sel < fm_count - 1) sel++;
         else if(key == KEY_PGUP){ sel -= rows; if(sel < 0) sel = 0; }
         else if(key == KEY_PGDN){ sel += rows; if(sel >= fm_count) sel = fm_count ? fm_count - 1 : 0; }
         else if(key == KEY_HOME) sel = 0;
         else if(key == KEY_END) sel = fm_count ? fm_count - 1 : 0;
+        else if(key > ' ' - 1 && key < 127 && fm_count && !(mods & (KMOD_CTRL | KMOD_ALT))){     /* v0.9.21.4 */
+            int k = fx_type(sel, key, get_ticks());
+            if(k >= 0){ sel = k; fx_unmark(); }
+        }
+        if(!tr && (key == KEY_UP || key == KEY_DOWN || key == KEY_PGUP || key == KEY_PGDN || key == KEY_HOME || key == KEY_END))
+            fx_pick(was_sel, sel, mods & KMOD_SHIFT, 0);
+        if(!tr && key == 1 && fm_count){ memset(fm_mark, 1, (size_t)fm_count); g_fx_msg[0] = 0; }       /* Ctrl+A */
+        if(marks){                                  /* several: all of them */
+            int act = key == 3 ? 2 : key == 24 ? 3 : key == KEY_DEL || key == 127 ? 5 : 0;
+            if(act){ memset(&in, 0, sizeof in); if(fx_many(act)) reload = 1; continue; }
+        }
         if((key == '\n' || key == '\r' || open_it) && fm_count){
             memset(&in, 0, sizeof in);
             if(fm_dirs[sel]){ if(nback < 8) strcpy(back[nback++], fm_cwd); }
@@ -3717,14 +3816,15 @@ static int app_files_px(void){
         if(fm_count && key == 0x13C){ memset(&in, 0, sizeof in); if(fx_action(1, sel)) reload = 1; continue; }   /* F2 */
         if(key == 3 && fm_count){ fx_action(2, sel); }
         if(key == 24 && fm_count){ fx_action(3, sel); }
-        if(key == 0x16){ memset(&in, 0, sizeof in); if(fx_action(4, -1)) reload = 1; continue; }
-        if(key == 0x1B){ if(chrome_take_close()) break; if(fm_cwd[0] && 0) {} break; }
+        if(key == 0x16){ memset(&in, 0, sizeof in); if(fx_paste()) reload = 1; continue; }
+        if(key == 0x1B){ if(chrome_take_close()) break; if(marks){ fx_unmark(); memset(&in, 0, sizeof in); continue; } if(fm_cwd[0] && 0) {} break; }
         if(key == KEY_RESIZE){ memset(&in, 0, sizeof in); continue; }
         /* v0.9.20.2: a memory stick plugged in or taken out shows at once,
            in the places and in the folder that is open. The list was read
            only when a folder was opened, so This computer showed the stick
            after going to Home and back (Kyan, 23 Dec). */
         while(!pxui_wait_max(&in, 400) && usb_hotplug_settled() == usb_seen && (!tr || trash_seq() == tseq)){ }
+        held = keyboard_mods();
         if(tr && trash_seq() != tseq) reload = 1;  /* a file dropped on the desktop's Trash */
         if(usb_hotplug_settled() != usb_seen){
             usb_seen = usb_hotplug_settled();

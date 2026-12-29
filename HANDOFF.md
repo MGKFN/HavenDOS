@@ -1,13 +1,36 @@
-# HavenDOS — handoff, 27 December 2026
+# HavenDOS — handoff, 29 December 2026
 
-Current release: **v0.9.21.3** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.4** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.3 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.4 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
-after 0.9.21 is 0.9.21.1, 0.9.21.2 and 0.9.21.3.
+after 0.9.21 is 0.9.21.1, 0.9.21.2, 0.9.21.3 and 0.9.21.4.
+
+## v0.9.21.4: three display bugs, File Manager and Text Editor (29 Dec 2026)
+
+- **A size change reaches every window.** Settings > Display > Size makes a new
+  text grid. Only the window in front was laid out for it; the others kept a
+  viewport of the old grid until they came forward. vga_set_mode() now calls
+  chrome_grid_changed(), which lays out each window with its own console loaded
+  (task_each_console()). A window taller than the new grid loses its oldest
+  lines, not its place.
+- **The Terminal's cursor**: a window that moves or changes size takes the drawn
+  caret along (vga_caret_follow(), wm_caret_moved()).
+- **Retro PC**: g_px_new, everything is drawn again when a PC starts.
+- **File Manager**: shell/fxlist.inc has the order, the picked files and typing
+  to jump, without any drawing, so tests/test_fxlist.c can include it. Several
+  files at once is fx_many(). Folders can't be copied or moved that way.
+  Shift and Ctrl come from keyboard_key_mods(), as the key was pressed:
+  drawing the window takes longer than a quick Shift+Down.
+- **Text Editor and Haven Code** are one program (shell/hcode.c). Word wrap is
+  shell/hcwrap.inc; the page's top is a line and a row of it (top, tsub). On in
+  Text Editor, off in Haven Code, Alt+Z. A line of over 4096 characters was
+  never drawn at all before; it is now, without colours.
+- Tests: harness/display_09214.py, harness/round_09214.py (--ring=3 too).
+- NOT on a real PC.
 
 ## v0.9.21.3: Music, User Guide, Event Log and Alt+F4 (27 Dec 2026)
 

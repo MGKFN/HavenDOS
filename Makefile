@@ -829,7 +829,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -Wno-int-to-pointer-cast \
 	           -o /tmp/hd_twm tests/test_wm.c && \
-	  python3 tools/run_suite.py --name test_wm --min 100 -- /tmp/hd_twm
+	  python3 tools/run_suite.py --name test_wm --min 158 -- /tmp/hd_twm
 	@echo "── test_qr ────────────────────────────────"
 	@echo "  v0.9.15.2: QR codes for Discord's QR login -- pinned to codes OpenCV read"
 	@$(TESTCC) -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \

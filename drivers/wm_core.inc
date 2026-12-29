@@ -1257,10 +1257,8 @@ void px_glass(int x, int y, int w, int h, int r, uint32_t tint, int a)
     if (r * 2 > h) r = h / 2;
     for (int yy = y < 0 ? 0 : y; yy < y + h && yy < wm_cvh; yy++)
         for (int xx = x < 0 ? 0 : x; xx < x + w && xx < wm_cvw; xx++) {
-            int cx, cy, in = 16;
-            if (xx < x + r) cx = x + r; else if (xx >= x + w - r) cx = x + w - r - 1; else cx = -1;
-            if (yy < y + r) cy = y + r; else if (yy >= y + h - r) cy = y + h - r - 1; else cy = -1;
-            if (cx >= 0 && cy >= 0 && r) {
+            int cx = xx < x + r ? x + r : x + w - r - 1, cy = yy < y + r ? y + r : y + h - r - 1, in = 16;
+            if ((xx < x + r || xx >= x + w - r) && (yy < y + r || yy >= y + h - r)) {      /* in a corner */
                 in = 0;
                 for (int sy = 0; sy < 4; sy++)
                     for (int sx = 0; sx < 4; sx++) {
@@ -2125,7 +2123,9 @@ void vga_wm_place(int slot, int vx, int vy, int vw, int vh, int skip,
     win_frame(w, &ox0, &oy0, &ox1, &oy1);
     int opw = w->pw, oph = w->ph, omode = w->mode;
     an_t *an = 0; an_rect_t was = an_clip((an_rect_t){ ox0, oy0, ox1, oy1 });
-    int morph = an_morph && vis && opw > 0 && an_layer(slot) > 0;
+    /* it has to come from somewhere on the screen: off it, `was` has a width
+       below 0, and an_fx() counts in unsigned steps of it */
+    int morph = an_morph && vis && opw > 0 && !an_empty(was) && an_layer(slot) > 0;
     int same = w->vx == vx && w->vy == vy && w->vw == vw && w->vh == vh && w->x == x && w->y == y
             && w->mode == mode && w->pw == pw && w->ph == ph && w->cw == cw && w->ch == ch && w->skip == skip;
     int resized = w->pw != pw || w->ph != ph || w->cw != cw || w->ch != ch

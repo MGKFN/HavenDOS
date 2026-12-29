@@ -277,10 +277,10 @@ static void page_quar(gx_t *g, const pxui_in_t *in, int y)
 static void page_prot(gx_t *g, const pxui_in_t *in, int y)
 {
     static const struct { int w; const char *name, *what; } P[4] = {
-        { HDS_LIVE,   "Live protection",       "Checks every file when it is saved, opened or run. Malware is stopped, you are asked about suspicious files." },
-        { HDS_SHIELD, "Ransomware shield",     "Watches Python and H programs. One that scrambles or deletes file after file is stopped, and your files are put back." },
+        { HDS_LIVE,   "Live protection",       "Checks every file when it is saved, opened or run." },
+        { HDS_SHIELD, "Ransomware shield",     "Stops a Python or H program that scrambles your files, and puts them back." },
         { HDS_USB,    "Check USB sticks",      "Scans a stick as soon as it goes in, and its boot sector." },
-        { HDS_UPDATE, "Update by itself",      "Fetches newer definitions once a day. Off, HavenDOS goes online for them only when you press Update definitions." } };
+        { HDS_UPDATE, "Update by itself",      "Gets new definitions once a day. Off, only when you ask." } };
     int fp = g->fp, lh = px_text_h(fp, 0), W = g->W - 36, sh = lh + 4, sw = sh * 2, rh = lh * 3 + 14;
     int room = g->bot - y - lh * 5 - 30;
     if (rh * 4 > room) rh = room / 4 < lh * 2 + 12 ? lh * 2 + 12 : room / 4;

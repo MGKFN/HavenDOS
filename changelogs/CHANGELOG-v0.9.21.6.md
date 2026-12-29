@@ -42,8 +42,11 @@ System, and in Settings > Security.
   past. The big scanners know hundreds of millions of files, this one thousands.
 - It can't look inside zip files with a password, or other archives such as
   .rar and .7z.
-- The ransomware shield watches Python programs and apps from the App Library.
-  Its copies are in memory, so there is a limit to how much it can put back.
+- The ransomware shield watches Python and H programs. Its copies are in memory,
+  so there is a limit to how much it can put back.
+- Apps from the App Library that are written in C are checked before they run,
+  but the shield doesn't watch them. Outside ring 3 such an app could go around
+  HavenDefender. Settings > Security has the switch for ring 3.
 - It was tested with the EICAR test file and with harmless programs of our own
   that behave badly, never with live malware.
 

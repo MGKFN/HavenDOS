@@ -35,7 +35,8 @@ Asked for by Kyan: a defender against real malware. Three parts:
   signed file with a higher serial.
 - **The daily update is off** until somebody turns it on: the Privacy Policy
   promises that HavenDOS goes online only when asked (shell/legal.c).
-- **Ransomware shield**: while a Python or native program runs, the first
+- **Ransomware shield**: while a Python or H program runs (not a native
+  one, which without ring 3 could go around all of this), the first
   write or delete of a readable file keeps a copy in memory. Three files made
   unreadable, ten deleted or twenty written over stop it, and the copies go back. HavenDOS's own
   apps are not watched, and a program somebody chose to trust isn't either.

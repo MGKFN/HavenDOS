@@ -1618,6 +1618,9 @@ static void on_frame(const uint8_t *f, uint32_t len, int rssi)
 }
 
 /* ── scan ─────────────────────────────────────────────────────────────── */
+/* klog_snprintf() has no widths, so the columns are filled by hand */
+#define NAME_OF(i) (g_bss[i].ssid[0] ? g_bss[i].ssid : "(hidden)")
+static const char *blanks(int n) { static const char s[] = "                                "; return s + sizeof s - 1 - (n < 0 ? 0 : n > 32 ? 32 : n); }
 static void sort_bss(void)
 {
     for (int i = 1; i < g_nbss; i++)
@@ -1649,7 +1652,8 @@ int rtwu_scan(line_fn line)
     sort_bss();
     SAY("Found %d networks (%u frames heard):", g_nbss, g_rx_frames - f0);
     for (int i = 0; i < g_nbss; i++)
-        SAY("%2d. %-24s ch %3d %4d dBm  %s", i + 1, g_bss[i].ssid[0] ? g_bss[i].ssid : "(hidden)", g_bss[i].ch, g_bss[i].rssi, SEC_NAME[g_bss[i].sec]);
+        SAY("%d. %s%s ch %d%s %d dBm  %s", i + 1, NAME_OF(i), blanks(24 - (int)strlen(NAME_OF(i)) + (i < 9)), g_bss[i].ch,
+            blanks(g_bss[i].ch < 10 ? 2 : g_bss[i].ch < 100), g_bss[i].rssi, SEC_NAME[g_bss[i].sec]);
     return 0;
 }
 

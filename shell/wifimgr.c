@@ -382,6 +382,7 @@ static void wifi_work(void)
             strncpy(g_lost_ssid, wlan_ssid()[0] ? wlan_ssid() : g_net[0].ssid, 32);
             note(KLOG_WARN, why == 0xffff ? "the router's beacons stopped" :
                             why == 0xfffe ? "the router stopped acknowledging" :
+                            why == 0xfffc ? "the card stopped answering" :       /* v0.9.21.5 */
                             why == 0xfffd ? "nothing came back from the router" : "the router sent us away");
             notif_push("Wi-Fi connection lost: reconnecting");
             g_fails = 0; g_said_fail = 0;

@@ -339,6 +339,12 @@ def main():
         if not os.path.exists(p):
             fail("missing firmware/realtek/%s" % f)
         shutil.copy2(p, os.path.join(stage, "docs"))
+    # v0.9.21.5: the same for Qualcomm's QCA9377 firmware and ath10k's notice
+    for f in ("LICENSE.QualcommAtheros_ath10k", "notice_ath10k_firmware-6.txt", "NOTICE.ath10k.txt"):
+        p = os.path.join(ROOT, "firmware", "qualcomm", f)
+        if not os.path.exists(p):
+            fail("missing firmware/qualcomm/%s" % f)
+        shutil.copy2(p, os.path.join(stage, "docs"))
 
     upd_readme = os.path.join(ROOT, "rescue", "README-UPDATE.md")
     if os.path.exists(upd_readme):

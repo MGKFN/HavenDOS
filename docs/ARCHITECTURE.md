@@ -45,6 +45,7 @@ flowchart TB
         wired["Wired Ethernet<br/>drivers/nic.c · e1000.c · rtl8169.c · vmxnet3.c<br/>virtionet.c · pcnet.c · rtl8139.c · usb/cdcnet.c"]
         mt["MediaTek MT7902<br/>drivers/mt7902.c"]
         rtk["Realtek RTL8821CU<br/>drivers/rtw8821cu.c"]
+        qca["Qualcomm QCA9377<br/>drivers/qca9377.c"]
     end
 
     internet((Internet<br/>GitHub · Discord · radio))
@@ -131,5 +132,6 @@ flowchart TB
 | Wi-Fi layer | `drivers/wlan.c`, `shell/wifimgr.c` | One interface for every Wi-Fi card, WPA2, saved networks | Works on the HP |
 | MediaTek MT7902 | `drivers/mt7902.c`, `firmware/mediatek/` | The HP's Wi-Fi card | Online; drops now and then |
 | Realtek RTL8821CU | `drivers/rtw8821cu.c`, `firmware/realtek/` | USB Wi-Fi stick | Found on the stick; Wi-Fi not tested yet |
+| Qualcomm QCA9377 | `drivers/qca9377.c`, `firmware/qualcomm/` | The Wi-Fi card of JSplashh's laptop | New in 0.9.21.5; only against a simulated card so far |
 | iPhone tethering | `usb/usbmux.c`, `lockdown.c`, `pair.c`, `ethernet.c` | Internet through an iPhone over USB | Fix in 0.9.18.9 waiting for a test |
 | Wired Ethernet | `drivers/nic.c`, `e1000.c`, `rtl8169.c`, `rtl8139.c`, `vmxnet3.c`, `virtionet.c`, `pcnet.c`, `usb/cdcnet.c` | Nearly every wired card and USB adapter ([list](ETHERNET.md)); the network follows the cable | Works in QEMU; Realtek gigabit and newer Intel chips not tested on hardware |

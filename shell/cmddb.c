@@ -151,7 +151,7 @@ const cmddoc_t cmddb[] = {
 
     { "wifi", NULL, CDB_HW,
       "wifi\nwifi reset\nwifi firmware\nwifi start\nwifi scan\nwifi join <name or number>\nwifi status\nwifi disconnect\nwifi connect\nwifi saved\nwifi forget <name>\nwifi auto on|off\nwifi fast on|off\nwifi rate auto|fixed\nwifi sizes",
-      "Wi-Fi (MT7902, Realtek USB): scan and join",
+      "Wi-Fi (MT7902, QCA9377, Realtek USB): join",
       "The Wi-Fi driver, built a step at a time. `wifi` finds the HP's "
       "MediaTek MT7902, wakes it, takes it from its firmware and reads the "
       "chip id. `wifi reset` also resets the Wi-Fi part of the chip. "
@@ -181,7 +181,9 @@ const cmddoc_t cmddb[] = {
       "its firmware is built in, so `wifi firmware` is not needed; plug it "
       "in, then `wifi start`. If it shows up as a CD drive first, `wifi "
       "start` switches it over. It joins open and WPA2 networks at up to "
-      "54 Mb/s on 20 MHz channels.",
+      "54 Mb/s on 20 MHz channels. From 0.9.21.5 the Qualcomm Atheros "
+      "QCA9377 card works the same way, also with its firmware built in: "
+      "`wifi start`, `wifi scan`, `wifi join <name>`.",
       NULL,
       "lspci acpi" },
 

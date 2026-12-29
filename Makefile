@@ -173,6 +173,9 @@ include/kernel_elf.h: havendos_pass1.elf
 # which -MMD does not see, so name it here.
 RTW_FW = firmware/realtek/rtw8821c_fw.bin
 drivers/rtw8821cu.o drivers/rtw8821cu.pass1.o: $(RTW_FW) include/rtw8821c_table.h
+# v0.9.21.5: and Qualcomm's, for the QCA9377
+QCA_FW = $(addprefix firmware/qualcomm/qca9377_,firmware-6.bin board-2.bin board.bin)
+drivers/qca9377.o drivers/qca9377.pass1.o: $(QCA_FW)
 
 # 3D for apps in ring 3 (ring3/glwire.h): a small program of its own, linked
 # for its place in an app's memory and carried in the kernel as bytes. The
@@ -836,6 +839,11 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -m32 -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch -Wno-unused-variable \
 	           -no-pie -o /tmp/hd_trtw tests/test_rtw8821cu.c third_party/bearssl/build/libbearssl.a && \
 	  python3 tools/run_suite.py --name test_rtw8821cu --min 100 -- /tmp/hd_trtw
+	@echo "── test_qca9377 ───────────────────────────"
+	@echo "  v0.9.21.5: the Qualcomm Wi-Fi card -- its real firmware into a pretend QCA9377, and a WPA2 router"
+	@$(TESTCC) -m32 -Wall -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch -Wno-unused-variable -Wno-unused-function \
+	           -no-pie -o /tmp/hd_tqca tests/test_qca9377.c third_party/bearssl/build/libbearssl.a && \
+	  python3 tools/run_suite.py --name test_qca9377 --min 93 -- /tmp/hd_tqca
 	@echo "── test_bt ────────────────────────────────"
 	@echo "  v0.9.18: Bluetooth step 1 -- MediaTek's firmware over WMT, HCI up, a scan, against a pretend MT7902"
 	@$(TESTCC) -m32 -Wall -Wno-unused-function -Wno-address -fno-builtin -Iinclude -Wno-builtin-declaration-mismatch \

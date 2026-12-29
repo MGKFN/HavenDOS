@@ -51,9 +51,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from csource import blank                                     # noqa: E402
 
 # Exactly what kernel/klog.c's switch handles, with its one pad digit.
-OK = re.compile(r'%(?:[1-8])?[duxsc%]')
+OK = re.compile(r'%0?(?:[1-8])?[duxsc%]')
 
-CALL = re.compile(r'\bklog\s*\(\s*KLOG_\w+\s*,\s*((?:"(?:[^"\\]|\\.)*"\s*)+)')
+# v0.9.21.5: klog_snprintf() is the same formatter, and the Wi-Fi drivers'
+# SAY() goes through it. The Realtek driver's list of networks used
+# `%-24s` there: every name and channel on it would have come out wrong.
+CALL = re.compile(r'\b(?:klog\s*\(\s*KLOG_\w+\s*,|klog_snprintf\s*\([^,;"]*,[^,;"]*,|(?:SAY|LOG|WARN)\s*\()'
+                  r'\s*((?:"(?:[^"\\]|\\.)*"\s*)+)')
 LIT  = re.compile(r'"((?:[^"\\]|\\.)*)"')
 
 SKIP_DIRS = {".git", "__pycache__", "tests", "tools", "harness",
@@ -95,7 +99,7 @@ def main():
                     i += 1
 
     if bad:
-        print("check_klog_fmt: klog() cannot format these\n")
+        print("check_klog_fmt: klog()/klog_snprintf() cannot format these\n")
         for rel, line, spec, ctx in bad:
             print("  %s:%d  %s" % (rel, line, spec))
             print("      in \"%s...\"" % ctx)

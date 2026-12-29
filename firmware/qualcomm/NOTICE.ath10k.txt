@@ -1,0 +1,26 @@
+drivers/qca9377.c was written with Linux's ath10k driver as its reference
+(register numbers, message layouts and the order of the steps), and follows
+it closely. ath10k is under this licence:
+
+Copyright (c) 2005-2011 Atheros Communications Inc.
+Copyright (c) 2011-2017 Qualcomm Atheros, Inc.
+Copyright (c) 2018-2019, The Linux Foundation. All rights reserved.
+Copyright (c) 2021-2024 Qualcomm Innovation Center, Inc. All rights reserved.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+
+The firmware files in this folder (qca9377_firmware-6.bin, qca9377_board-2.bin,
+qca9377_board.bin) are Qualcomm Atheros' own, unmodified, from linux-firmware's
+ath10k/QCA9377/hw1.0 folder (there: firmware-6.bin, board-2.bin, board.bin).
+Their licence is LICENSE.QualcommAtheros_ath10k, and the notices for the open
+source inside the firmware are in notice_ath10k_firmware-6.txt.

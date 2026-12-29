@@ -39,14 +39,18 @@ uint32_t boot_ms(void) { return sim_ms; }
 static uint32_t ent = 12345;
 uint32_t entropy_u32(void) { ent = ent * 1103515245u + 12345u; return ent; }
 
-static char klogbuf[16384];
+/* the kernel's own formatter, not printf: it has no widths and writes hex in
+   capitals, and v0.9.21.5's first version got both wrong */
+#define RING3_APP
+#include "../kernel/klog.c"
+#undef RING3_APP
+static char klogbuf[16384]; static int klog_long;
 void klog(int lvl, const char *fmt, ...)
 {
-    char b[256]; va_list a; va_start(a, fmt); vsnprintf(b, sizeof b, fmt, a); va_end(a); (void)lvl;
+    char b[256]; va_list a; va_start(a, fmt); klog_format(b, sizeof b, fmt, a); va_end(a); (void)lvl;
+    if (strlen(b) > 71) klog_long++;             /* KLOG_LINE_LEN: the kernel cuts it there */
     if (strlen(klogbuf) + strlen(b) + 2 < sizeof klogbuf) { strcat(klogbuf, b); strcat(klogbuf, "\n"); }
 }
-int klog_snprintf(char *b, int cap, const char *fmt, ...)
-{ va_list a; va_start(a, fmt); int n = vsnprintf(b, (size_t)cap, fmt, a); va_end(a); return n; }
 
 /* ── WPA2 helpers the driver borrows from drivers/mt7902.c ── */
 void wpa_pmk(const char *pass, const uint8_t *ssid, uint32_t sl, uint8_t pmk[32])
@@ -747,7 +751,7 @@ int main(void)
     fresh(); make_efuse(0x22, 1);
     int r = rtwu_start(line);
     ok("wifi start succeeds", r == 0 && rtwu_running());
-    ok("it says Ready, with the efuse's MAC address", strstr(out, "Ready: firmware") && strstr(out, "MAC 00:e0:4c:88:21:01"));
+    ok("it says Ready, with the efuse's MAC address", strstr(out, "Ready: firmware") && strstr(out, "MAC 00:E0:4C:88:21:01"));
     ok("antenna layout 2 (rfe 0x22) and chip cut 1 were read", g_rfe == 2 && g_cut == 1 && g_rfe_btg);
     {
         uint32_t d = lp(fw, 0x24) + 8, i = lp(fw, 0x30) + 8, e = (fw[0x18] & 0x10) ? lp(fw, 0x34) + 8 : 0;
@@ -789,7 +793,7 @@ int main(void)
     rtwu_start(line);
     out[0] = 0;
     r = rtwu_scan(line);
-    ok("the scan finishes", r == 0);
+    ok("the scan finishes, and the list shows names", r == 0 && strstr(out, "1. HavenNet") && strstr(out, " -48 dBm  WPA2"));
     ok("it found all three networks", g_nbss == 3);
     {
         int h = pick("HavenNet"), c = pick("OpenCafe"), f5 = pick("Haven5G");

@@ -1,13 +1,48 @@
 # HavenDOS — handoff, 29 December 2026
 
-Current release: **v0.9.21.4** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.5** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.4 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.5 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
-after 0.9.21 is 0.9.21.1, 0.9.21.2, 0.9.21.3 and 0.9.21.4.
+after 0.9.21 is 0.9.21.1, 0.9.21.2, 0.9.21.3, 0.9.21.4
+and 0.9.21.5.
+
+## v0.9.21.5: Qualcomm QCA9377 Wi-Fi (29 Dec 2026)
+
+For JSplashh's laptop (i5-7200U, GeForce 930MX). drivers/qca9377.c follows
+Linux's ath10k (v6.12, ISC licence; notice in firmware/qualcomm/): reset,
+copy engines, the boot ROM (BMI), HTC, WMI commands, HTT data. Polled, no
+interrupts, like the other two. PCI 168c:0042 only.
+
+- **Firmware** is linux-firmware's, unchanged, built in with .incbin (1.06 MB,
+  the kernel grew by that). The calibration table is picked by the card's PCI
+  subsystem numbers from board-2.bin, else board.bin. dmesg says which.
+- **Two chip versions**: 1.1 (0x05020001) needs its fast clock set and takes
+  the firmware through the memory window; 1.0 through the boot ROM.
+- **Radio**: 802.11n on 20 MHz where the router has it, else a/b/g. No 40/80
+  MHz, no 802.11ac rates, no WPA3. Channels 1-11 active, the rest passive
+  ("world" rules).
+- **The chip encrypts.** Keys go in with INSTALL_KEY after message 4 has left.
+  Frames that came in unencrypted on an encrypted network are dropped.
+- **Losing the router**: the firmware need not hand over beacons, so after 5 s
+  of silence we ask the router (probe request), after 15 s it is gone. Reason
+  0xfffc = the card itself stopped; the next `wifi start` or auto-join resets it.
+- drivers/wlan.c chooses: what runs, Realtek on USB, MT7902, QCA9377.
+- Tests: tests/test_qca9377.c, 93 checks: the real firmware files into a
+  pretend card (every byte compared), a WPA2 router, rekeys, crashes, odd
+  messages. The pretend card was written from the same Linux source as the
+  driver, so a misreading of that source would be in both.
+- **klog_snprintf() is not printf**: no widths (`%-24s` even leaves its argument
+  behind) and hex in capitals. That had the wrong calibration table chosen, and
+  `wifi scan` of the Realtek driver print nonsense. Both Wi-Fi tests now include
+  the kernel's own formatter, and tools/check_klog_fmt.py also reads
+  klog_snprintf(), SAY(), LOG() and WARN().
+- NOT on a real card. docs/QUALCOMM-WIFI-HARDWARE-TEST.md is JSplashh's test.
+  It can't be done in VMware: a virtual machine doesn't see the Wi-Fi card.
+  Bluetooth of the same card (USB) has no driver.
 
 ## v0.9.21.4: three display bugs, File Manager and Text Editor (29 Dec 2026)
 

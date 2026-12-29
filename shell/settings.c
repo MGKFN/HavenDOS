@@ -973,7 +973,7 @@ static int page_wifi(int k, int *sel){
     int y=3;
     if(!have){
         put(PX+1,y++,"This machine has no Wi-Fi card HavenDOS knows.",VGA_YELLOW,VGA_BLACK);
-        put(PX+1,y++,"Supported: MT7902 (HP 15), Realtek 8821CU USB stick.",VGA_DARK_GREY,VGA_BLACK);
+        put(PX+1,y++,"Supported: MT7902, QCA9377, Realtek 8821CU USB stick.",VGA_DARK_GREY,VGA_BLACK);
         return 1;
     }
     char v[64];

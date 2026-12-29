@@ -8,9 +8,11 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page is always the newest Stable release. From 0.9.21 on there can be Betas beside it; only systems set to Beta get those.
 
-## Current version: 0.9.21.4 "Dionysus"
+## Current version: 0.9.21.5 "Dionysus"
 
-File Manager works with several files at once, sorts by name, kind or size, and jumps to a file when you type its name. Text Editor continues long lines in the next row, has Save As, and counts words. Three display bugs are gone: the garbled Terminal after a size change, its cursor in the wrong place, and Retro PC's list around the old PC. See [the changelog](changelogs/CHANGELOG-v0.9.21.4.md).
+A new Wi-Fi driver, for laptops with the **Qualcomm Atheros QCA9377** card. Its firmware is built in. It is new and has only run against a simulated card so far. See [the changelog](changelogs/CHANGELOG-v0.9.21.5.md).
+
+In 0.9.21.4 File Manager works with several files at once, sorts by name, kind or size, and jumps to a file when you type its name. Text Editor continues long lines in the next row, has Save As, and counts words. Three display bugs are gone: the garbled Terminal after a size change, its cursor in the wrong place, and Retro PC's list around the old PC. See [its changelog](changelogs/CHANGELOG-v0.9.21.4.md).
 
 In 0.9.21.3 the Terminal shows what commands print again on Full HD and larger screens. Windows, Start and menus move with short animations, which Settings > Display can turn off. Music finds songs and keeps your favourite radio stations, the User Guide is written again, and Alt+F4 closes a window. One switch in Settings > Security runs every app that supports it in ring 3; it is off until you turn it on. See [its changelog](changelogs/CHANGELOG-v0.9.21.3.md).
 
@@ -35,6 +37,7 @@ The App Library is now the one place to get apps: DOOM, Chess, Pinball, Solitair
 **Try it in your browser:** [techhavenstudios.com/products/havendos/demo](https://techhavenstudios.com/products/havendos/demo/).
 It's the real HavenDOS running in an x86 emulator on your own device, on a PC or a phone.
 
+- **0.9.21.5.** A driver for the Qualcomm Atheros QCA9377 Wi-Fi card, with its firmware built in. [Changelog](changelogs/CHANGELOG-v0.9.21.5.md).
 - **0.9.21.4.** Several files at once and sorting in File Manager, word wrap and Save As in Text Editor, three display bugs repaired. [Changelog](changelogs/CHANGELOG-v0.9.21.4.md).
 - **0.9.21.3.** The Terminal repaired on Full HD screens, animations on the desktop, one switch for ring 3, favourite radio stations, a new User Guide, Alt+F4, the pointer in game menus, a quieter start. [Changelog](changelogs/CHANGELOG-v0.9.21.3.md).
 - **0.9.21.2.** Graphics quality in the 3D games, Reminders that repeat and understand "tomorrow 9:30", a Calendar that shows them, more in Notes, Calculator, Stopwatch and Timer, the number pad, 23 built-in apps in ring 3 for who turns it on. [Changelog](changelogs/CHANGELOG-v0.9.21.2.md).
@@ -110,7 +113,7 @@ Every release has its full changelog in [`changelogs/`](changelogs/).
 - **Storage:** NVMe, AHCI, ATA/IDE and VirtIO disks; USB mass storage; CD drives. FAT12, FAT16 and FAT32 read-write, exFAT read-only, ISO 9660 with Joliet, GPT and MBR.
 - **USB:** xHCI and UHCI, hubs, keyboards and mice, mass storage, audio, Wi-Fi and Bluetooth sticks, network adapters, and tethering from iPhones and Android phones.
 - **Input:** PS/2 and USB keyboards and mice with the scroll wheel; an I2C-HID trackpad driver. The mouse works in every app.
-- **Network:** Wi-Fi with WPA2 on the MediaTek MT7902 and the Realtek RTL8821CU, wired cards from Intel and Realtek, the ones of VMware, VirtualBox and KVM, USB network adapters and tethering ([list](docs/ETHERNET.md)); DHCP, DNS, TCP with retransmission, HTTP, WebSocket, TLS 1.2.
+- **Network:** Wi-Fi with WPA2 on the MediaTek MT7902, the Qualcomm Atheros QCA9377 (new, not tested on a real card yet) and the Realtek RTL8821CU, wired cards from Intel and Realtek, the ones of VMware, VirtualBox and KVM, USB network adapters and tethering ([list](docs/ETHERNET.md)); DHCP, DNS, TCP with retransmission, HTTP, WebSocket, TLS 1.2.
 - **Sound:** Intel HD Audio and USB headsets, a mixer, MP3 and WAV, audio CDs, internet radio.
 - **Bluetooth:** the MT7902's Bluetooth: firmware, scan, and pairing with mice and keyboards (new in 0.9.20.2) and with headphones and speakers (new in 0.9.20.4); pairing is not tested on the HP yet.
 - **Cryptography, in-kernel:** big-number arithmetic with Montgomery reduction, RSA-2048 key generation, SHA-256, AES-128-CBC, X.509 v3 and DER, PKCS#1 v1.5.
@@ -126,7 +129,7 @@ HavenDOS is built from these systems, each with its own folder or files. [docs/A
 | Kernel core | Boot, 32-bit (`boot/boot.S`), **64-bit** (`boot/boot64.S`, `Makefile.x64`), Memory (`kernel/pmm.c`, `hmem.c`), Tasks & timers (`kernel/task.c`, `kpoll.c`, `msi.c`), Power & ACPI (`kernel/acpi.c`, uACPI), Kernel log (`kernel/klog.c`), Install & updates (`fs/install.c`, `fs/update.c`, `fs/safeboot.c`) |
 | Devices and files | Graphics (`drivers/xedisp.c`, `vga.c`), Input (`drivers/keyboard.c`, `i2c_hid.c`), Sound (`drivers/hda.c`, `usb/uaudio.c`), Storage (`drivers/nvme.c`, `ahci.c`), Filesystems (`fs/fat32.c`, `exfat.c`, `iso9660.c`), Bluetooth (`usb/btusb.c`) |
 | Buses | PCI Express (`drivers/pci.c`), USB (`usb/xhci_hc.c`) |
-| Networking | Network stack (`net/`), Wi-Fi layer (`drivers/wlan.c`), **MediaTek MT7902 Wi-Fi** (`drivers/mt7902.c`), **Realtek RTL8821CU Wi-Fi** (`drivers/rtw8821cu.c`), iPhone tethering (`usb/usbmux.c`, `lockdown.c`), Wired Ethernet (`drivers/e1000.c`, `rtl8169.c`, `vmxnet3.c`, `virtionet.c` and others, see `docs/ETHERNET.md`), USB adapters (`usb/cdcnet.c`) |
+| Networking | Network stack (`net/`), Wi-Fi layer (`drivers/wlan.c`), **MediaTek MT7902 Wi-Fi** (`drivers/mt7902.c`), **Realtek RTL8821CU Wi-Fi** (`drivers/rtw8821cu.c`), **Qualcomm QCA9377 Wi-Fi** (`drivers/qca9377.c`), iPhone tethering (`usb/usbmux.c`, `lockdown.c`), Wired Ethernet (`drivers/e1000.c`, `rtl8169.c`, `vmxnet3.c`, `virtionet.c` and others, see `docs/ETHERNET.md`), USB adapters (`usb/cdcnet.c`) |
 
 ## Hardware status
 
@@ -153,6 +156,10 @@ Tested on an HP laptop with an Intel Alder Lake CPU, NVMe SSD and xHCI USB, and 
 | On a friend's desktop | Status |
 | --- | --- |
 | Realtek RTL8821CU USB Wi-Fi stick | Found since 0.9.18.11; Wi-Fi to be tested |
+
+| On JSplashh's laptop | Status |
+| --- | --- |
+| Qualcomm Atheros QCA9377 Wi-Fi | Driver new in 0.9.21.5; to be tested |
 
 AHCI has found a real SATA disk on a friend's older HP.
 
@@ -244,7 +251,7 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 | 0.9.18 | released 15 Dec, now 0.9.18.11 | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
 | 0.9.19 | released 21 Dec | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
 | 0.9.20 | released 23 Dec | **SDK, Store, games and a cleaner desktop.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball; a shorter Start menu, a new taskbar and icons; 64-bit on Stable |
-| 0.9.21 | released 25 Dec, now 0.9.21.4 | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
+| 0.9.21 | released 25 Dec, now 0.9.21.5 | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
 | 0.9.22 | 15–27 Feb | **Online and everywhere.** Five languages and keyboards, C on HavenDOS, Mail, a lite browser, Files and Settings finished. Feature freeze |
 | RC1–RC3 | 28 Feb – 10 Mar | Bug fixing only, with a week of daily use on the HP |
 | **1.0** | **13 Mar 2027** | **HavenDOS 1, 27H1 "Brandaris"**, Stable |

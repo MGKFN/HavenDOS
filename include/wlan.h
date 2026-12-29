@@ -1,11 +1,12 @@
 /* wlan.h -- v0.9.18.7: one Wi-Fi interface for the shell, whichever card
  * is in the machine.
  *
- * Two drivers sit behind it: drivers/mt7902.c (MediaTek MT7902, PCIe, the
- * HP's own card) and drivers/rtw8821cu.c (Realtek RTL8821CU, USB). The
+ * Three drivers sit behind it: drivers/mt7902.c (MediaTek MT7902, PCIe, the
+ * HP's own card), drivers/rtw8821cu.c (Realtek RTL8821CU, USB) and
+ * drivers/qca9377.c (Qualcomm Atheros QCA9377, PCIe, v0.9.21.5). The
  * shell, Settings, the Wi-Fi manager and the Start menu call wlan_*, and
  * drivers/wlan.c picks the driver: the one already running, else a Realtek
- * adapter on USB, else the MediaTek card on PCI.
+ * adapter on USB, else the MediaTek or Qualcomm card on PCI.
  */
 #ifndef WLAN_H
 #define WLAN_H
@@ -14,7 +15,7 @@
 typedef void (*wlan_line_fn)(const char *s);
 
 int  wlan_present(void);            /* a card one of the drivers can run */
-int  wlan_firmware_ready(void);     /* MT7902: /FIRMWARE fetched; Realtek: built in */
+int  wlan_firmware_ready(void);     /* MT7902: /FIRMWARE fetched; the others: built in */
 const char *wlan_card_name(void);
 
 int  wlan_probe(int do_reset, wlan_line_fn line);

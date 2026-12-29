@@ -53,3 +53,6 @@ System, and in Settings > Security.
 ## Also changed
 
 - `write` in the Terminal says so when a file could not be written.
+- Circles and rounded boxes stay round when they go past the top or left edge of
+  a window. They turned square.
+- Windows that are completely off the screen no longer upset the animations.

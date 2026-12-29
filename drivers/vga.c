@@ -209,6 +209,7 @@ static int       wm_mir_ok;
 static void      wm_put_cur(int idx, uint16_t entry);
 static void      wm_flush_cur(void);
 static void      wm_caret(int idx);
+static void      wm_caret_moved(int idx);
 static void      wm_ptr_touch(void);
 static int       wm_ptr_to(int x, int y, int s, int kind, int down);
 static void      wm_invalidate_all(void);
@@ -1445,7 +1446,14 @@ int vga_set_mode(int cols, int rows){
                 fbc_addr[py*fbc_pitch+px]=((blank_fb>>12)&0x0F)
                                           ? fbc_rgb[(blank_fb>>12)&0x0F] : fbc_bg0(py);
         for(int i=0;i<g_rows*g_cols;i++) fbc_put(i%g_cols,i/g_cols,blank_fb);
-        if(wm_is_on){ wm_invalidate_all(); wm_rebuild(); vga_wm_repaint_all(); }   /* v0.9.8 */
+        if(wm_is_on){
+            /* v0.9.21.4: every window is laid out for the new cells before any
+               of them is painted, also the ones behind (shell/chrome.c) */
+            extern void chrome_grid_changed(void) __attribute__((weak));
+            wm_invalidate_all();
+            if(chrome_grid_changed) chrome_grid_changed();
+            wm_rebuild(); vga_wm_repaint_all();                                    /* v0.9.8 */
+        }
         if(cur_y>=g_rows) cur_y=g_rows-1;
         if(cur_x>=g_cols) cur_x=g_cols-1;
         return 1;
@@ -1609,6 +1617,7 @@ int vga_viewport_set(int x, int y, int w, int h)
    line stays the last one shown, as any terminal does. New space is
    blank in the console's colours. Cells only: the window manager draws
    the window again whole after a resize. */
+void vga_caret_follow(void);
 int vga_viewport_resize(int nw, int nh)
 {
     if(!vga_viewport_active()) return 0;
@@ -1631,6 +1640,7 @@ int vga_viewport_resize(int nw, int nh)
     cur_y -= up;
     if(cur_x >= nw) cur_x = nw - 1;
     if(cur_y < 0) cur_y = 0;
+    vga_caret_follow();                    /* v0.9.21.4: the caret moves with its line */
     return 1;
 }
 
@@ -2082,6 +2092,17 @@ void vga_putchar(char c){
 }
 void vga_puts(const char *s){ while(*s)vga_putchar(*s++); }
 void vga_set_color(vga_color_t fg, vga_color_t bg){ cur_fg=fg; cur_bg=bg; }
+/* v0.9.21.4: the lines of a window moved, not the text cursor in them (its
+   window got another size, or the grid did): a window's caret is a place in
+   the grid, and stayed behind there, rows below the prompt. The window is
+   drawn again after this, so it is only told where. */
+void vga_caret_follow(void)
+{
+    int x=cur_x, y=cur_y;
+    if(!wm_is_on) return;
+    if(!vp_xlate(&x,&y)) return;
+    wm_caret_moved(y*g_cols+x);
+}
 void vga_set_cursor(int x, int y){ cur_x=x;cur_y=y;update_hw_cursor(); }
 void vga_get_cursor(int *x, int *y){ *x=cur_x;*y=cur_y; }
 void vga_putchar_at(char c, int x, int y, vga_color_t fg, vga_color_t bg){
@@ -2212,6 +2233,11 @@ static void ctx_reflow(vga_ctx_t *c)
         return;
     }
     if(oc * orw > VGA_CELLS_MAX) oc = orw = 0;     /* never read past the end */
+    /* v0.9.21.4: the desktop's own console, behind a window. Its icons are
+       pixels; what it has in cells is the text taskbar, on the last row of
+       the old grid: in a larger one that row is in sight. It draws all of
+       it again when it is next in front. */
+    if(wm_is_on && cells == shadow_boot) oc = orw = 0;
 
     /* a viewport stays the size it was, centred in the new grid -- but a
        window shows its console from a fixed corner (shell/chrome.c, vx0):
@@ -2222,6 +2248,12 @@ static void ctx_reflow(vga_ctx_t *c)
             int nx = (nc - c->vp_w) / 2, ny = (nr - c->vp_h) / 2;
             dx = nx - c->vp_x; dy = ny - c->vp_y;
             c->vp_x = nx; c->vp_y = ny;
+        } else if(wm_is_on && c->vp_x < nc && c->vp_y < nr){
+            /* v0.9.21.4: a window with more lines than there are now. It
+               loses the oldest, not the ones with the prompt. */
+            if(c->vp_w > nc - c->vp_x) c->vp_w = nc - c->vp_x;
+            if(c->vp_h > nr - c->vp_y) c->vp_h = nr - c->vp_y;
+            if(c->cur_y >= c->vp_h) dy = c->vp_h - 1 - c->cur_y;
         } else {
             c->vp_x = c->vp_y = c->vp_w = c->vp_h = 0;  /* no longer fits */
         }

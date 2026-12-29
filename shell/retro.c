@@ -204,13 +204,14 @@ static void fill(int x, int y, int w, int h, vga_color_t bg){
 #include "../include/pxcon.h"
 #include "../include/wm.h"
 static int g_px;
+static int g_px_new;                 /* v0.9.21.4: the window has something else in it: draw all of it */
 static void px_machine(const uint8_t *cells, int cols, int rows, int cx, int cy, const char *note){
     static uint8_t old[80 * 25 * 2 + 4]; static int ow, oh, ox, oy;
     int W, H, n = cols * rows * 2;
     if(!pxui_begin()) return;
     W = pxui_w(); H = pxui_h();
     if(n > 80 * 25 * 2) n = 80 * 25 * 2;
-    if(W != ow || H != oh){ px_fill(0, 0, W, H, 0x101114); ow = W; oh = H; }
+    if(W != ow || H != oh || g_px_new){ px_fill(0, 0, W, H, 0x101114); ow = W; oh = H; g_px_new = 0; }
     else if(!note && ox == cx && oy == cy && !memcmp(old, cells, (size_t)n)){ pxui_end(); return; }
     memcpy(old, cells, (size_t)n); ox = cx; oy = cy;
     {
@@ -227,6 +228,7 @@ static int px_stopped(const char *title, const char *l1, const char *l2, const c
     static const char *const b[] = { "Start it again", "Back to the list" };
     char m[260];
     klog_snprintf(m, sizeof m, "%s%s%s%s%s", l1 ? l1 : "", l2 ? " " : "", l2 ? l2 : "", l3 ? " " : "", l3 ? l3 : "");
+    g_px_new = 1;
     return pxui_dialog(title, m, b, 2) == 0;
 }
 
@@ -624,6 +626,7 @@ static void hd_name(char *out, const char *dir, const char *path){
 
 /* an image off the HavenDOS disk */
 static void run_file(const char *path){
+    g_px_new = 1;
     char hdpath[72];
     uint8_t *buf;
     int got;
@@ -740,6 +743,7 @@ void app_retro(void){
     ui_theme_apply_palette();
 }
 static void run_entry(int sel){
+    g_px_new = 1;                    /* the list was there, and the old PC may look as it did last time */
     if(sel < RETRO_NIMAGES && retro_images[sel].multiboot){
         run_386(retro_images[sel].title, retro_images[sel].data, retro_images[sel].size,
                 retro_images[sel].cfg, retro_images[sel].cfg_size, 0, 0);

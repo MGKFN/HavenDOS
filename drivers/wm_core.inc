@@ -1915,6 +1915,18 @@ static void wm_caret(int idx)
     wm_refresh_cur(idx);
 }
 
+/* v0.9.21.4: the current console's caret is at idx now, and its window is
+   about to be drawn again. Nothing if the caret is another window's. */
+static void wm_caret_moved(int idx)
+{
+    uint16_t *painted; int i, slot, old = wm_caret_idx;
+    if (wm_caret_cells != shadow || idx < 0 || idx >= g_rows * g_cols || idx == old) return;
+    wm_caret_idx = idx;
+    if (!cur_target(&i, &painted, &slot)) return;
+    if (old >= 0) painted[old] = 0xFFFE;
+    painted[idx] = 0xFFFE;
+}
+
 /* v0.9.10: THE TERMINAL SCROLLS BY MOVING PIXELS. A new line at the
    bottom used to change every cell of the window, and every cell was
    drawn again -- a glyph each, thousands of them, for one line. Now the

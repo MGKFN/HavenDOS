@@ -42,6 +42,8 @@ int vga_viewport_active(void){ return 0; }
 void vga_viewport_get(int *x, int *y, int *w, int *h){ *x = *y = *w = *h = 0; }
 int vga_viewport_set(int x, int y, int w, int h){ (void)x; (void)y; (void)w; (void)h; return 1; }
 void vga_viewport_clear(void){}
+void vga_caret_follow(void){}
+void vga_set_cursor(int x, int y){ (void)x; (void)y; }
 void mouse_get_phys(int *x, int *y){ *x = *y = 0; }
 /* v0.9.7.10: no framebuffer here -- the cell pointer, no decoration */
 void mouse_get_frac(int *x, int *y){ *x = *y = 0; }

@@ -184,6 +184,7 @@ typedef struct {
     int     cr, cc, ar, ac;      /* caret, anchor (selection when they differ) */
     int     want;                /* the column up/down aim for */
     int     top, left;
+    int     tsub;                /* v0.9.21.4: with word wrap, the row of line `top` that is first */
     int     dirty;
     undo_t *U; int nu, capu, upos, group;
     uint8_t *st; int stn;        /* per-line highlighter state at line start */
@@ -504,9 +505,10 @@ static int doc_blank(doc_t *d)
 static void home_dir(char *out);
 static void toast_msg(const char *s);
 /* 1 it has a path now, 0 cancelled or refused */
-static int doc_name_it(doc_t *d)
+static int doc_name_it(doc_t *d, const char *was)
 {
     char nm[48] = "", p[FM_PATH];
+    if (was) strncpy(nm, was, sizeof nm - 1);
     for (;;) {
         if (!pxui_prompt("Save", "A name for this page, in your home folder", nm, sizeof nm, 0)) return 0;
         if (!nm[0]) return 0;
@@ -516,6 +518,9 @@ static int doc_name_it(doc_t *d)
         if (!base[0]) continue;
         if (!strchr(base, '.') && strlen(p) < sizeof p - 5) strcat(p, ".TXT");
         if (vfs_is_dir(p)) { toast_msg("Text Editor: that is a folder"); continue; }
+        int open = 0;
+        for (int i = 0; i < g_nd; i++) if (&g_doc[i] != d && !strcmp(g_doc[i].path, p)) open = 1;
+        if (open) { toast_msg("That file is open in another tab"); continue; }
         if (vfs_exists(p)) {
             static const char *const b[] = { "Replace", "Another name", "Cancel" };
             int r = pxui_dialog("Text Editor", "There is a file with that name. Replace it?", b, 3);
@@ -535,12 +540,27 @@ static int doc_save(doc_t *d)
 {
     if (d->hex) return 1;                    /* looked at, never changed */
     int n, fresh = !d->path[0];
-    if (fresh && !doc_name_it(d)) return -1;
+    if (fresh && !doc_name_it(d, 0)) return -1;
     char *t = raw_text(d, 0, 0, d->nl - 1, d->L[d->nl - 1].n, &n);
     if (!t) return 0;
     int r = vfs_write(d->path, t, (uint32_t)n);
     kfree(t);
     if (r < 0) { if (fresh) d->path[0] = 0; return 0; }
+    d->dirty = 0;
+    return 1;
+}
+
+/* v0.9.21.4: under another name; the file it came from stays as it is */
+static int doc_save_as(doc_t *d)
+{
+    char path[FM_PATH], name[48]; int lang = d->lang, r, n;
+    if (d->hex) return -1;
+    strcpy(path, d->path); strcpy(name, d->name);
+    if (!doc_name_it(d, path[0] ? name : 0)) return -1;
+    char *t = raw_text(d, 0, 0, d->nl - 1, d->L[d->nl - 1].n, &n);
+    r = t ? vfs_write(d->path, t, (uint32_t)n) : -1;
+    if (t) kfree(t);
+    if (r < 0) { strcpy(d->path, path); strcpy(d->name, name); d->lang = lang; d->st_ok = 0; return 0; }
     d->dirty = 0;
     return 1;
 }
@@ -860,7 +880,7 @@ static const char *const CMDS[] = {
     "Theme: Dark", "Theme: Light", "Theme: High Contrast", "View: Zoom In", "View: Zoom Out",
     "Edit: Find", "Edit: Replace", "Edit: Select All", "Edit: Undo", "Edit: Redo",
     "Edit: Toggle Line Comment", "Folder: Home", "Folder: USB stick", "Folder: Root",
-    "File: Pin to Desktop", "View: Hex or Text", 0 };
+    "File: Pin to Desktop", "View: Hex or Text", "View: Word Wrap", "File: Save As...", 0 };
 
 static int fuzzy_ok(const char *hay, const char *q)
 {
@@ -945,9 +965,29 @@ static void layout(void)
 static int rows_vis(void) { return L_ed_h / g_ch; }
 static int cols_vis(void) { return (L_ed_w - L_gut - L_mini - 8) / g_cw; }
 
+/* v0.9.21.4: word wrap, on in the Text Editor and off in Haven Code */
+#include "hcwrap.inc"
+KEEP static int g_wrap[2] = { 0, 1 };
+#define WRAP (g_wrap[g_notepad ? 1 : 0])
+static int g_vx = -1;            /* where in a row Up and Down aim for; -1: ask the caret */
+/* the page n rows on */
+static void view_scroll(doc_t *d, int n)
+{
+    if (WRAP) wr_step(d->L, d->nl, &d->top, &d->tsub, n, cols_vis());
+    else { d->top += n; if (d->top > d->nl - 1) d->top = d->nl - 1; if (d->top < 0) d->top = 0; }
+}
 static void scroll_to_caret(doc_t *d)
 {
     int rv = rows_vis(), cv = cols_vis();
+    if (WRAP) {
+        int r = d->top, k = d->tsub, ck = wr_row(&d->L[d->cr], d->cc, cv, 0), i = 0;
+        d->left = 0;
+        if (d->cr < r || (d->cr == r && ck < k)) { d->top = d->cr; d->tsub = ck; return; }
+        if (rv < 1) rv = 1;
+        while (i < rv && (r != d->cr || k != ck)) { if (!wr_step(d->L, d->nl, &r, &k, 1, cv)) break; i++; }
+        if (i >= rv) { d->top = d->cr; d->tsub = ck; wr_step(d->L, d->nl, &d->top, &d->tsub, 1 - rv, cv); }
+        return;
+    }
     if (d->cr < d->top) d->top = d->cr;
     if (d->cr >= d->top + rv) d->top = d->cr - rv + 1;
     if (d->top < 0) d->top = 0;
@@ -1024,7 +1064,7 @@ static void draw_editor(void)
         if (g_notepad) {                    /* v0.9.19.6: its own page, not Haven Code's */
             text(cx, cy + 40, "Ctrl+N   a new page", T->gutter_fg, T->bg, 400);
             text(cx, cy + 40 + lh + 4, "Ctrl+P   open a file by name", T->gutter_fg, T->bg, 400);
-            text(cx, cy + 40 + 2 * (lh + 4), "Files opens a text here too: double-click it", T->gutter_fg, T->bg, 400);
+            text(cx, cy + 40 + 2 * (lh + 4), "File Manager opens a text here too: double-click it", T->gutter_fg, T->bg, 400);
             return;
         }
         text(cx, cy + 40, "Ctrl+P         open a file by name", T->gutter_fg, T->bg, 400);
@@ -1041,16 +1081,21 @@ static void draw_editor(void)
     int r1, c1, r2, c2, sel = has_sel(d);
     sel_order(d, &r1, &c1, &r2, &c2);
     fill(L_ed_x, L_ed_y, L_gut - 8, L_ed_h, T->gutter);
+    int wrap = WRAP, cap = cols_vis(), vr = d->top, vk = wrap ? d->tsub : 0, hl = -1, carx = -1, cary = 0;
     for (int i = 0; i < rv; i++) {
-        int r = d->top + i;
+        /* this row shows columns c0 up to c9 of line r */
+        int r = wrap ? vr : d->top + i;
         if (r >= d->nl) break;
         int y = L_ed_y + i * g_ch;
         line_t *l = &d->L[r];
+        int c0 = wrap ? wr_from(l, vk, cap) : d->left, c9 = wrap ? c0 + wr_len(l, c0, cap) : l->n, last = c9 >= l->n;
+        if (r == d->cr && d->cc >= c0 && (last || d->cc < c9)) { carx = tx + (d->cc - c0) * g_cw; cary = y; }
         if (r == d->cr && !sel) fill(tx - 4, y, x1 - tx + 4, g_ch, T->cur_line);
         /* the selection */
         if (sel && r >= r1 && r <= r2) {
             int a = r == r1 ? c1 : 0, b = r == r2 ? c2 : l->n + 1;
-            a -= d->left; b -= d->left;
+            if (!last && b > c9) b = c9;
+            a -= c0; b -= c0;
             if (a < 0) a = 0;
             if (b > a) fill(tx + a * g_cw, y, (b - a) * g_cw, g_ch, T->sel);
         }
@@ -1058,29 +1103,30 @@ static void draw_editor(void)
         if (g_find[0] && g_mode == MODE_FIND) {
             int fl = (int)strlen(g_find);
             for (int k = 0; k + fl <= l->n; k++)
-                if (!memcmp(l->s + k, g_find, (size_t)fl) && k >= d->left)
-                    fill(tx + (k - d->left) * g_cw, y, fl * g_cw, g_ch, T->find_hit);
+                if (!memcmp(l->s + k, g_find, (size_t)fl) && (wrap ? k + fl > c0 && k < c9 : k >= c0)) {
+                    int a = k > c0 ? k : c0, b = k + fl;           /* a hit can go on in the next row */
+                    if (wrap && b > c9) b = c9;
+                    fill(tx + (a - c0) * g_cw, y, (b - a) * g_cw, g_ch, T->find_hit);
+                }
         }
         /* the line number */
-        {
+        if (!wrap || !vk) {
             char num[12]; int v = r + 1, k = 0; char t[12];
             do { t[k++] = (char)('0' + v % 10); v /= 10; } while (v);
             int j = 0; while (k) num[j++] = t[--k]; num[j] = 0;
             int nx = L_ed_x + L_gut - 14 - j * g_cw;
             for (int q = 0; q < j; q++) glyph(nx + q * g_cw, y, (unsigned char)num[q], r == d->cr ? T->t_text : T->gutter_fg, L_ed_x + L_gut);
         }
-        if (l->n < 4096) {
-            hl_line(d, r, d->st ? d->st[r] : 0, col);
+        {   /* a line too long for the colours has none; until now it was not there at all */
+            if (l->n < 4096 && hl != r) { hl_line(d, r, d->st ? d->st[r] : 0, col); hl = r; }
             int maxc = (x1 - tx) / g_cw + 1;
-            for (int k = d->left; k < l->n && k - d->left < maxc; k++)
-                glyph(tx + (k - d->left) * g_cw, y, (unsigned char)l->s[k], col[k], x1);
+            for (int k = c0; k < c9 && k - c0 < maxc; k++)
+                glyph(tx + (k - c0) * g_cw, y, (unsigned char)l->s[k], l->n < 4096 ? col[k] : T->t_text, x1);
         }
+        if (wrap && !wr_step(d->L, d->nl, &vr, &vk, 1, cap)) break;
     }
     /* the caret */
-    if (d->cr >= d->top && d->cr < d->top + rv && d->cc >= d->left) {
-        int cx = tx + (d->cc - d->left) * g_cw, cy = L_ed_y + (d->cr - d->top) * g_ch;
-        if (cx < x1) fill(cx, cy + 1, 2, g_ch - 2, T->caret);
-    }
+    if (carx >= 0 && carx < x1) fill(carx, cary + 1, 2, g_ch - 2, T->caret);
     /* the minimap: a pixel row per line, a block per word */
     if (L_mini) {
         int mx = L_ed_x + L_ed_w - L_mini;
@@ -1110,9 +1156,12 @@ static void draw_editor(void)
         }
     }
     /* the scrollbar position, along the right edge */
-    if (d->nl > rows_vis()) {
-        int bh = L_ed_h * rows_vis() / d->nl; if (bh < 20) bh = 20;
-        int by = L_ed_y + (L_ed_h - bh) * d->top / (d->nl - rows_vis() > 0 ? d->nl - rows_vis() : 1);
+    int all = d->nl, at = d->top;
+    if (wrap) { all = 0; for (int r = 0; r < d->nl; r++) { if (r == d->top) at = all + d->tsub; all += wr_rows(&d->L[r], cap); } }
+    if (all > rows_vis()) {
+        int bh = L_ed_h * rows_vis() / all; if (bh < 20) bh = 20;
+        int by = L_ed_y + (int)((long long)(L_ed_h - bh) * at / (all - rows_vis() > 0 ? all - rows_vis() : 1));
+        if (by > L_ed_y + L_ed_h - bh) by = L_ed_y + L_ed_h - bh;
         fill(L_ed_x + L_ed_w - 5, by, 4, bh, T->gutter_fg);
     }
 }
@@ -1179,6 +1228,21 @@ static void draw_panel(void)
     }
 }
 
+/* the words of the page, and in *insel those of the selection */
+static int words(doc_t *d, int *insel)
+{
+    int r1, c1, r2, c2, all = 0; sel_order(d, &r1, &c1, &r2, &c2);
+    for (int r = 0; r < d->nl; r++) {
+        const line_t *l = &d->L[r]; int in = 0, ins = 0;
+        for (int k = 0; k < l->n; k++) {
+            int w = l->s[k] != ' ' && l->s[k] != '\t', s = w && (r > r1 || (r == r1 && k >= c1)) && (r < r2 || (r == r2 && k < c2));
+            if (w && !in) all++;
+            if (s && !ins) ++*insel;
+            in = w; ins = s;
+        }
+    }
+    return all;
+}
 static void draw_status(void)
 {
     int lh = pxui_line_h(), y = g_H - L_stat;
@@ -1193,11 +1257,20 @@ static void draw_status(void)
         } else {
         strcat(s, "      Ln "); utoa((uint32_t)d->cr + 1, n, 10); strcat(s, n);
         strcat(s, ", Col "); utoa((uint32_t)d->cc + 1, n, 10); strcat(s, n);
-        strcat(s, "      Spaces: 4      UTF-8      "); strcat(s, LANG_NAME[d->lang]);
+        if (g_notepad) {                    /* v0.9.21.4 */
+            int a = 0, b = words(d, &a);
+            strcat(s, "      ");
+            if (has_sel(d)) { utoa((uint32_t)a, n, 10); strcat(s, n); strcat(s, " of "); }
+            utoa((uint32_t)b, n, 10); strcat(s, n); strcat(s, b == 1 ? " word" : " words");
+            if (!WRAP) strcat(s, "      No wrap");
+        } else {
+            strcat(s, "      Spaces: 4      UTF-8      "); strcat(s, LANG_NAME[d->lang]);
+            if (WRAP) strcat(s, "      Wrap");
+        }
         }
     }
     text(4, y + (L_stat - lh) / 2, s, T->status_fg, T->status, g_W - 200);
-    const char *hint = g_notepad ? "Ctrl+S save   Ctrl+N new   Ctrl+F find" : "Ctrl+Shift+P  commands";
+    const char *hint = g_notepad ? "Ctrl+S save   Ctrl+F find   Right-click: more" : "Ctrl+Shift+P  commands";
     text(g_W - pxui_text_w(hint) - 12, y + (L_stat - lh) / 2, hint, T->status_fg, T->status, pxui_text_w(hint) + 8);
 }
 
@@ -1262,6 +1335,8 @@ static void render(void)
         doc_t *d = &g_doc[g_cur];
         if (!d->hex && d->top > d->nl - 1) d->top = d->nl - 1;
         if (d->top < 0) d->top = 0;
+        if (!WRAP || d->hex) d->tsub = 0;
+        else { int n = wr_rows(&d->L[d->top], cols_vis()); if (d->tsub >= n) d->tsub = n - 1; d->left = 0; }
     }
     if (g_side) draw_tree();
     draw_tabs();
@@ -1507,6 +1582,11 @@ static void run_command(int i)
     if (d && d->hex && (i == 3 || (i >= 13 && i <= 18))) { say("this file is shown as bytes"); return; }
     switch (i) {
     case 23: if (d) hex_toggle(d); break;
+    case 24: WRAP = !WRAP; if (d) { d->tsub = 0; scroll_to_caret(d); } break;
+    case 25:
+        if (d && d->hex) say("this file is shown as bytes");
+        else if (d) { int r = doc_save_as(d); if (r == 1) { toast_msg("Saved"); if (g_side) { char h[96]; strcpy(h, g_root); tree_root(h); } } else if (!r) say("could not save"); }
+        break;
     case 0:
         if (g_notepad) { new_page(); break; }
         g_mode = MODE_NEWFILE; g_q[0] = 0; break;
@@ -1551,6 +1631,17 @@ static void move_caret(doc_t *d, int key, int mods)
         return;
     }
     line_t *l = &d->L[d->cr];
+    if (WRAP && !ctrl && (key == KEY_UP || key == KEY_DOWN || key == KEY_PGUP || key == KEY_PGDN)) {
+        /* by the rows on the screen, not by the lines of the file */
+        int cap = cols_vis(), from, k = wr_row(l, d->cc, cap, &from), page = rows_vis() - 1, by = key == KEY_UP ? -1 : key == KEY_DOWN ? 1 : key == KEY_PGUP ? -page : page;
+        if (g_vx < 0) g_vx = d->cc - from;
+        wr_step(d->L, d->nl, &d->cr, &k, by, cap);
+        d->cc = d->want = wr_col(&d->L[d->cr], k, g_vx, cap);
+        if (by != 1 && by != -1) view_scroll(d, by);
+        if (!shift) { d->ar = d->cr; d->ac = d->cc; }
+        d->group++;
+        return;
+    }
     switch (key) {
     case KEY_LEFT:
         if (ctrl) {
@@ -1569,10 +1660,10 @@ static void move_caret(doc_t *d, int key, int mods)
         } else if (d->cc < l->n) d->cc++;
         else if (d->cr < d->nl - 1) { d->cr++; d->cc = 0; }
         d->want = d->cc; break;
-    case KEY_UP:   if (ctrl) { if (d->top > 0) d->top--; return; }
+    case KEY_UP:   if (ctrl) { view_scroll(d, -1); return; }
                    if (d->cr > 0) d->cr--;
                    d->cc = d->want; break;
-    case KEY_DOWN: if (ctrl) { d->top++; return; }
+    case KEY_DOWN: if (ctrl) { view_scroll(d, 1); return; }
                    if (d->cr < d->nl - 1) d->cr++;
                    d->cc = d->want; break;
     case KEY_PGUP: d->cr -= rows_vis() - 1; if (d->cr < 0) d->cr = 0; d->top -= rows_vis() - 1; d->cc = d->want; break;
@@ -1743,7 +1834,7 @@ static int overlay_key(int key, int mods)
             g_mode = MODE_EDIT;
         } else if (g_mode == MODE_GOTO && d) {
             int n = 0; for (const char *p = g_q; *p >= '0' && *p <= '9'; p++) n = n * 10 + (*p - '0');
-            if (n >= 1) { d->cr = n - 1 < d->nl ? n - 1 : d->nl - 1; d->cc = 0; d->ar = d->cr; d->ac = 0; d->top = d->cr - rows_vis() / 2; }
+            if (n >= 1) { d->cr = n - 1 < d->nl ? n - 1 : d->nl - 1; d->cc = 0; d->ar = d->cr; d->ac = 0; d->top = d->cr - rows_vis() / 2; if (d->top < 0) d->top = 0; d->tsub = 0; if (WRAP) scroll_to_caret(d); }
             g_mode = MODE_EDIT;
         } else if (g_mode == MODE_NEWFILE) {
             if (g_q[0]) {
@@ -1765,6 +1856,8 @@ static void editor_key(int key, int mods)
 {
     int ctrl = mods & KMOD_CTRL, shift = mods & KMOD_SHIFT;
     doc_t *d = g_cur >= 0 ? &g_doc[g_cur] : 0;
+    if (key != KEY_UP && key != KEY_DOWN && key != KEY_PGUP && key != KEY_PGDN) g_vx = -1;
+    if ((mods & KMOD_ALT) && (key == 'z' || key == 'Z')) { run_command(24); return; }     /* Alt+Z */
     if (ctrl && ((key >= 'a' && key <= 'z') || (key >= 'A' && key <= 'Z'))) key &= 0x1F;
     /* Ctrl+letter arrives as 1..26; Ctrl+H and Ctrl+I and Ctrl+J share
        codes with Backspace, Tab and Enter, so Ctrl is asked */
@@ -1775,7 +1868,7 @@ static void editor_key(int key, int mods)
         return;
     }
     if (key == 14 && ctrl) { run_command(0); return; }                 /* Ctrl+N */
-    if (key == 19 && ctrl) { run_command(1); return; }                 /* Ctrl+S */
+    if (key == 19 && ctrl) { run_command(shift ? 25 : 1); return; }    /* Ctrl+S, Ctrl+Shift+S */
     if (key == 23 && ctrl) { run_command(2); return; }                 /* Ctrl+W */
     if (key == 7 && ctrl)  { run_command(3); return; }                 /* Ctrl+G */
     if (key == 2 && ctrl)  { g_side = !g_side; return; }               /* Ctrl+B */
@@ -1834,12 +1927,44 @@ static int g_drag, g_drag_mini;
 
 static void caret_at(doc_t *d, int mx, int my, int *r, int *c)
 {
+    if (WRAP) {
+        int k = d->tsub, x = mx - L_ed_x - L_gut + g_cw / 2;
+        *r = d->top;
+        wr_step(d->L, d->nl, r, &k, (my - L_ed_y) / g_ch, cols_vis());
+        *c = wr_col(&d->L[*r], k, x < 0 ? 0 : x / g_cw, cols_vis());
+        return;
+    }
     *r = d->top + (my - L_ed_y) / g_ch;
     if (*r < 0) *r = 0;
     if (*r > d->nl - 1) *r = d->nl - 1;
     *c = d->left + (mx - L_ed_x - L_gut + g_cw / 2) / g_cw;
     if (*c < 0) *c = 0;
     if (*c > d->L[*r].n) *c = d->L[*r].n;
+}
+
+/* v0.9.21.4: a right-click in the text. Outside the selection it moves the caret there first. */
+static void edit_menu(doc_t *d, int mx, int my)
+{
+    static const char *const it[] = { "Cut", "Copy", "Paste", "Select all", "Undo", "Find", "Save", "Save As...", "Word wrap: on", "Word wrap: off" };
+    const char *m[9]; int r, c, r1, c1, r2, c2;
+    caret_at(d, mx, my, &r, &c);
+    sel_order(d, &r1, &c1, &r2, &c2);
+    if (!has_sel(d) || r < r1 || r > r2 || (r == r1 && c < c1) || (r == r2 && c > c2)) { d->cr = d->ar = r; d->cc = d->ac = d->want = c; d->group++; }
+    for (int i = 0; i < 9; i++) m[i] = it[i];
+    m[8] = it[WRAP ? 9 : 8];                  /* what a click does */
+    g_drag = 0; g_vx = -1;
+    render();
+    switch (pxui_menu(mx, my, m, 9)) {
+    case 0: copy_sel(d, 1); scroll_to_caret(d); break;
+    case 1: copy_sel(d, 0); break;
+    case 2: paste(d); scroll_to_caret(d); break;
+    case 3: run_command(15); break;
+    case 4: run_command(16); scroll_to_caret(d); break;
+    case 5: run_command(13); break;
+    case 6: run_command(1); break;
+    case 7: run_command(25); break;
+    case 8: run_command(24); break;
+    }
 }
 
 static void mouse(const pxui_in_t *in, int mods)
@@ -1849,8 +1974,9 @@ static void mouse(const pxui_in_t *in, int mods)
     if (in->wheel) {
         if (g_side && mx < L_side) g_tree_top -= in->wheel * 3;
         else if (d && d->hex) { d->top -= in->wheel * 3; if (d->top < 0) d->top = 0; }
-        else if (d) { d->top -= in->wheel * 3; if (d->top < 0) d->top = 0; if (d->top > d->nl - 1) d->top = d->nl - 1; }
+        else if (d) view_scroll(d, -in->wheel * 3);
     }
+    if (in->right && d && !d->hex && g_mode == MODE_EDIT && mx >= L_ed_x && my >= L_ed_y && my < L_ed_y + L_ed_h) { edit_menu(d, mx, my); return; }
     if (!in->pressed && !(in->down && g_drag) && !in->released) return;
     if (in->released) { g_drag = 0; g_drag_mini = 0; return; }
     if (in->pressed && g_mode != MODE_EDIT && g_mode != MODE_FIND) g_mode = MODE_EDIT;
@@ -1882,6 +2008,7 @@ static void mouse(const pxui_in_t *in, int mods)
             d->top = first + (my - L_ed_y) / 2 - rows_vis() / 2;
             if (d->top < 0) d->top = 0;
             if (d->top > d->nl - 1) d->top = d->nl - 1;
+            d->tsub = 0;
         }
         return;
     }
@@ -1890,7 +2017,7 @@ static void mouse(const pxui_in_t *in, int mods)
         int r, c;
         caret_at(d, mx, my, &r, &c);
         if (in->pressed) {
-            d->cr = r; d->cc = c; d->want = c;
+            d->cr = r; d->cc = c; d->want = c; g_vx = -1;
             if (!(mods & KMOD_SHIFT)) { d->ar = r; d->ac = c; }
             if (in->dbl) {                 /* a word */
                 line_t *l = &d->L[r]; int a = c, b = c;
@@ -1902,8 +2029,8 @@ static void mouse(const pxui_in_t *in, int mods)
             d->group++;
         } else if (g_drag && in->down) {
             d->cr = r; d->cc = c; d->want = c;
-            if (my > L_ed_y + L_ed_h - g_ch && d->top < d->nl - 1) d->top++;
-            if (my < L_ed_y + g_ch && d->top > 0) d->top--;
+            if (my > L_ed_y + L_ed_h - g_ch) view_scroll(d, 1);
+            if (my < L_ed_y + g_ch) view_scroll(d, -1);
         }
     }
 }

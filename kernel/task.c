@@ -240,6 +240,26 @@ static void switch_to(int next)
        already loaded our console and guard. */
 }
 
+/* v0.9.21.4: fn(s) for every other task with a window's console, the desktop
+   included, with that console loaded and nothing of it painted meanwhile. */
+void task_each_console(void (*fn)(int s))
+{
+    vga_ctx_t mine;
+    if(!g_init) return;
+    vga_ctx_save(&mine);
+    for(int s = 0; s < TASK_MAX; s++){
+        vga_ctx_t *v = &g_t[s].vga;
+        int d = v->defer;
+        if(s == g_cur || !alive(s)) continue;
+        v->defer = 1;
+        vga_ctx_load(v);
+        fn(s);
+        vga_ctx_save(v);
+        v->defer = d;
+    }
+    vga_ctx_load(&mine);
+}
+
 static void task_trampoline(void)
 {
     task_t *t = &g_t[g_cur];

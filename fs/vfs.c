@@ -306,7 +306,14 @@ static int x_copy_delete(const char *from, const char *to){
     return vfs_delete(from) == 0 || !vfs_exists(from) ? 0 : -1;
 }
 
+/* v0.9.21.6: HavenDefender (shell/defender.c) sees what is written before it
+   is on the disk, and what a program deletes. Weak: the tests build this file
+   without it. */
+extern int hdef_pre_write(const char *path, const char *data, uint32_t n) __attribute__((weak));
+extern int hdef_pre_delete(const char *path) __attribute__((weak));
+
 int vfs_write(const char *name, const char *data, uint32_t size) {
+    if (hdef_pre_write && hdef_pre_write(name, data, size)) return -1;
     { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return -1; }
     { const char *r; if (usbv_path(name, &r)) return usbv_write(r, data, size); }
     /* v0.9.4.1: the byte count on success, -1 on failure -- fs/fat16.c's
@@ -380,6 +387,7 @@ int vfs_read_at(const char *name, uint32_t off, char *buf, uint32_t len) {
 }
 
 int vfs_delete(const char *name) {
+    if (hdef_pre_delete && hdef_pre_delete(name)) return -1;
     { const char *c_; if (cdv_path(name, &c_) && cdv_present()) return -1; }
     { const char *r; if (usbv_path(name, &r)) return usbv_delete(r); }
     /* v0.9.7.3: 0 or -1, as on FAT16 -- fat32_delete() says 1 or 0, and

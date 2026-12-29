@@ -211,6 +211,8 @@ jobs:
           files+=(firmware/realtek/LICENCE.rtlwifi_firmware.txt firmware/realtek/NOTICE.rtw88.txt)
           # v0.9.21.5: and those for the Qualcomm firmware
           files+=(firmware/qualcomm/LICENSE.QualcommAtheros_ath10k firmware/qualcomm/notice_ath10k_firmware-6.txt firmware/qualcomm/NOTICE.ath10k.txt)
+          # v0.9.21.6: and for ESET's list of malware fingerprints in HavenDefender
+          files+=(defender/LICENSE-ESET.txt)
           for f in "${files[@]}"; do [ -f "$f" ] || { echo "::error::missing $f"; exit 1; }; done
           preflag=(--prerelease=false --latest); [ "$pre" = "true" ] && preflag=(--prerelease)   # v0.9.16.1: Stable is Latest
           if gh release view "$tag" >/dev/null 2>&1; then

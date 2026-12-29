@@ -283,6 +283,11 @@ void MP_WEAK __assert_func(const char *file, int line, const char *func, const c
 /* ── the entry point ──────────────────────────────────────────── */
 
 /* path: a .py file to run, or 0 for the REPL. Returns 0 on success. */
+/* v0.9.21.6: HavenDefender (shell/defender.c) looks at the program first and
+   watches what it does to files. Not there in ring 3, where the app has a
+   folder of its own. */
+extern int  hdef_open_ok(const char *path) __attribute__((weak));
+extern void hdef_prog_begin(const char *path) __attribute__((weak)), hdef_prog_end(void) __attribute__((weak));
 int python_main(const char *path) {
     int stack_dummy;
     int rc = 0;
@@ -311,8 +316,13 @@ int python_main(const char *path) {
         if (!haven_resolve(full, path) || !vfs_exists(full)) {
             mp_printf(&mp_plat_print, "python: no such file: %s\n", path);
             rc = -1;
+        } else if (hdef_open_ok && !hdef_open_ok(full)) {
+            mp_printf(&mp_plat_print, "python: HavenDefender did not open %s\n", path);
+            rc = -1;
         } else {
+            if (hdef_prog_begin) hdef_prog_begin(full);
             int r = pyexec_file(path);
+            if (hdef_prog_end) hdef_prog_end();
             rc = (r & PYEXEC_FORCED_EXIT) ? 0 : (r ? 0 : -1);
         }
     } else {

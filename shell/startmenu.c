@@ -222,6 +222,7 @@ static const struct { const char *id, *words; } g_appq[] = {
     { "music",    "radio mp3 songs audio player stations" },
     { "images",   "photos pictures viewer png jpg crop edit" },
     { "camera",   "webcam photo selfie video picture" },
+    { "defender", "antivirus virus malware security scan ransomware quarantine protection shield" },
     { "trash",    "bin recycle deleted" },
     { "clock",    "time alarm timer" },
     { "todo",     "tasks todo list" },
@@ -845,6 +846,73 @@ static void alarm_paint(int x0, int y0, int x1, int y1)
     px_text(F_x + (F_w - w) / 2, y, A_name, fp, 0, dim, bg, F_w - 2 * pad);
     if (!A_timer) alarm_btn(A_b1x, "Snooze 5 min", 0, A_hov == 1, bg);
     alarm_btn(A_b2x, "Stop", 1, A_hov == 2, bg);
+}
+/* ── HavenDefender says something ──────────────────────────────────────
+   v0.9.21.6, for shell/defender.c: what it stopped, or a question about a
+   file, over whatever is on the screen. As with an alarm, no key counts in
+   the first second. 1: the first button, 0: the second, Esc or Enter. */
+static const char *D_t, *D_a, *D_b, *D_c, *D_yes, *D_no;
+static int D_bad, D_ch;
+static int panel_wrap(int x, int y, const char *s, int w, int lines, uint32_t c, uint32_t bg, int draw)
+{
+    int y0 = y, lh = px_text_h(fp, 0) + 2;
+    while (*s && lines-- > 0) {
+        char l[160]; int n = 0, cut = 0;
+        while (s[n] && n < 159) { l[n] = s[n]; l[n + 1] = 0; n++; if (px_text_w(l, fp, 0) > w) { n--; break; } if (!s[n] || s[n] == ' ') cut = n; }
+        if (!cut) cut = n ? n : 1;
+        memcpy(l, s, (size_t)cut); l[cut] = 0;
+        if (draw) px_text(x, y, l, fp, 0, c, bg, w);
+        y += lh; s += cut; while (*s == ' ') s++;
+    }
+    return y - y0;
+}
+static void shield_paint(int x0, int y0, int x1, int y1)
+{
+    uint32_t bg, fg = wm_rgb(WMC_TEXT), dim = wm_rgb(WMC_TEXT_OFF);
+    (void)x0; (void)y0; (void)x1; (void)y1;
+    fly_frame(&bg);
+    int isz = px_icon_size(fp * 3), x = F_x + pad + isz + pad, w = F_w - isz - 3 * pad, y = F_y + pad;
+    px_icon(F_x + pad, y, wm_icon_find("defender"), isz, bg);
+    px_text(x, y, D_t, fp + 4, 1, D_bad ? mixc(0xff453au, fg, 200) : fg, bg, w); y += px_text_h(fp + 4, 1) + fp / 2;
+    px_text(x, y, D_a, fp, 1, fg, bg, w); y += px_text_h(fp, 1) + 2;
+    y += panel_wrap(x, y, D_b, w, 2, fg, bg, 1) + 2;
+    panel_wrap(x, y, D_c, w, 4, dim, bg, 1);
+    alarm_btn(A_b1x, D_yes, 0, A_hov == 1, bg);
+    alarm_btn(A_b2x, D_no, 1, A_hov == 2, bg);
+}
+int shield_panel_run(const char *title, const char *a, const char *b, const char *c, const char *yes, const char *no, int bad)
+{
+    int r = -1; uint32_t t0 = get_ticks();
+    wm_busy(1);
+    D_t = title; D_a = a; D_b = b; D_c = c; D_yes = yes; D_no = no; D_bad = bad; A_hov = 0;
+    fp = vga_wm_font_px(); pad = fp;
+    int w = fp * 32, isz = px_icon_size(fp * 3), tw = w - isz - 3 * pad;
+    D_ch = px_text_h(fp + 4, 1) + fp / 2 + px_text_h(fp, 1) + 4 + panel_wrap(0, 0, b, tw, 2, 0, 0, 0) + panel_wrap(0, 0, c, tw, 4, 0, 0, 0);
+    if (D_ch < isz) D_ch = isz;
+    A_bh = fp * 5 / 2;
+    fly_place(w, pad + D_ch + pad + A_bh + pad);
+    { int l, q; vga_wm_reach(&l, &q); F_x = (l + q - F_w) / 2; F_y = pad * 2; }
+    A_by = F_y + F_h - pad - A_bh;
+    A_bw = (F_w - 3 * pad) / 2;
+    A_b1x = F_x + pad; A_b2x = A_b1x + A_bw + pad;
+    mouse_take_wm_clicks(0, 0);
+    vga_wm_set_popup(F_x, F_y, F_w, F_h, shield_paint);
+    while (r < 0) {
+        int k = keyboard_getchar(), cx, cy, mx, my, hov;
+        wm_pointer_update();
+        mouse_get_px(&mx, &my);
+        hov = my < A_by || my >= A_by + A_bh ? 0 : mx >= A_b2x && mx < A_b2x + A_bw ? 2 : mx >= A_b1x && mx < A_b1x + A_bw ? 1 : 0;
+        if (hov != A_hov) { A_hov = hov; vga_wm_repaint_popup(F_x, A_by, F_x + F_w, A_by + A_bh); }
+        if ((mouse_take_wm_clicks(&cx, &cy) & 1) && cy >= A_by && cy < A_by + A_bh) {
+            if (cx >= A_b2x && cx < A_b2x + A_bw) r = 0;
+            else if (cx >= A_b1x && cx < A_b1x + A_bw) r = 1;
+        }
+        if (get_ticks() - t0 > 100u && (k == '\n' || k == '\r' || k == 27)) r = 0;
+        if (k == -1) kpoll_sleep_ms(20);
+    }
+    vga_wm_set_popup(0, 0, 0, 0, 0);
+    wm_busy(0);
+    return r;
 }
 int alarm_panel_run(const char *when, const char *name, int timer)
 {

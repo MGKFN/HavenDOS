@@ -1,0 +1,72 @@
+# What HavenDefender looks for inside files, beside the fingerprints in
+# malware.txt. tools/defender/build_defs.py turns both into defender/defs.bin.
+#
+#   level  name  kinds : part ; part ...
+#
+# level  M malware (stopped and put in quarantine)
+#        S suspicious (the person is asked; files like it can be innocent)
+# kinds  what the file has to be: pe elf py h script office lnk autorun boot com
+#        text any. "at0": the one part is the file's whole beginning, and the file
+#        is no longer than 128 bytes.
+# part   every part has to be in the file, big or small letters alike. ~ is left
+#        out when the rules are built: with the words whole, a virus scanner on
+#        somebody's PC would stop this very file. w"..." is text as Windows
+#        keeps it, two bytes a letter. \x3b is a byte by its number.
+#
+# Only strings that have been published by people who took the malware apart, and
+# none of the malware's code.
+
+# the test file every virus scanner knows (eicar.org): harmless by design
+M  EICAR-Test-File  at0 : "X5O!P%@AP[4\x5cPZX54(P^)7CC)7}$EIC~AR-STAND~ARD-ANTIVIRUS-TE~ST-FILE!$H+H*"
+
+# the old ones: diskettes and DOS. Retro PC can run these
+M  Boot/Stoned            boot com : "your pc is now sto~ned!"
+M  Boot/Brain             boot com : "welcome to the dun~geon"
+M  Win95/CIH.1.2          pe : "CIH v~1.2 TTIT"
+M  Win95/CIH.1.3          pe : "CIH v~1.3 TTIT"
+M  Win95/CIH.1.4          pe : "CIH v~1.4 TATUNG"
+
+# worms that came by mail
+M  VBS/LoveLetter         script text : "barok -love~letter" ; "i hate go to sch~ool"
+M  VBS/AnnaKournikova     script text : "vbs.onthe~fly created by onthe~fly"
+M  W97M/Melissa           script text office : "word/mel~issa written by kwy~jibo"
+M  Win32/MyDoom           pe : "sync-1.01; an~dy;"
+M  Win32/Blaster          pe : "i just want to say love you s~an!!"
+
+# ransomware and wipers
+M  Win32/WannaCry         pe : "iuqerfsodp9ifjaposdfjhgosurij~faewrwergwea.com"
+M  Win32/WannaCry         pe : "wana~cry!" ; "tasks~che.exe"
+M  Win32/NotPetya         pe : "wowsmith12~3456@posteo.net"
+M  Win32/NotPetya         pe : w"wowsmith12~3456@posteo.net"
+
+# tools for breaking in
+M  HackTool/Mimikatz      pe : w"mimi~katz" ; w"gentil~kiwi"
+M  PHP/WebShell           script : "eval(base64_de~code($_po~st"
+M  PHP/WebShell           script : "eval(base64_de~code($_req~uest"
+
+# suspicious
+S  Script/DeletesBackups  script : "vssad~min" ; "delete sha~dows"
+S  Win32/DeletesBackups   pe : "vssad~min" ; "delete sha~dows"
+S  PowerShell/Downloader  script : "download~string" ; "iex"
+S  PowerShell/Hidden      script : "frombase64~string" ; "invoke-expres~sion"
+S  Script/Downloader      script : "xmlhttp" ; "adodb.str~eam" ; "wscript.sh~ell"
+S  Script/ReverseShell    script : "bash -i" ; "/dev/t~cp/"
+S  Office/Macro           office : "auto_open" ; "urldownloadto~file"
+S  Office/Macro           office : "autoopen" ; "powersh~ell"
+S  Office/Macro           office : "document_open" ; "powersh~ell"
+S  LNK/PowerShell         lnk : w"powersh~ell" ; w"http"
+S  LNK/Mshta              lnk : w"msh~ta" ; w"http"
+S  Autorun/Worm           autorun : "open=" ; "recyc~ler"
+S  Autorun/Worm           autorun : "open=" ; ".vbs"
+S  Autorun/Worm           autorun : "open=" ; ".scr"
+S  Win32/Injector         pe : "virtualalloc~ex" ; "writeprocess~memory" ; "createremote~thread"
+S  RansomNote             text : "files" ; "have been encryp~ted" ; "bitcoin" ; "decrypt"
+
+# written for HavenDOS
+S  HavenDOS/PasswordThief py : ".passwd" ; "haven.get"
+S  HavenDOS/PasswordThief py : ".accounts" ; "haven.get"
+S  HavenDOS/TokenThief    py : "discord.cfg" ; "haven.get"
+S  HavenDOS/AccountChange h : "writefile" ; ".accounts"
+S  HavenDOS/AccountChange h : "writefile" ; ".passwd"
+S  HavenDOS/AccountChange py : "haven.write" ; ".passwd"
+S  HavenDOS/AccountChange py : "haven.write" ; ".accounts"

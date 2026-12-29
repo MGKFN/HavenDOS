@@ -69,8 +69,10 @@ extern int      chrome_take_close(void);
 /* `retro <file>` hands the desktop a path before opening the app */
 #include "../include/fmpath.h"
 static char g_next[FM_PATH];
+extern int hdef_open_ok(const char *path);               /* v0.9.21.6: boot viruses live on diskettes */
 void retro_set_next(const char *path){
     int i = 0;
+    if(path && path[0] && !hdef_open_ok(path)) path = 0;
     while(path && path[i] && i < FM_PATH - 1){ g_next[i] = path[i]; i++; }
     g_next[i] = 0;
 }

@@ -41,7 +41,7 @@ static int starts(const char *want, const char *s, int n)
 }
 static int sys_secret(const char *path)
 {
-    static const char *const no[] = { ".passwd", ".passwd2", ".accounts", ".loginlog", ".havendos_config", ".power", "discord.cfg" };
+    static const char *const no[] = { ".passwd", ".passwd2", ".accounts", ".loginlog", ".havendos_config", ".power", "discord.cfg", "quarant" };
     int apps = 0;                                    /* the folder before was APPS */
     for (const char *s = path; *s; ) {
         while (*s == '/' || *s == '\\') s++;

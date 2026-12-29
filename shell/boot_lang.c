@@ -687,15 +687,21 @@ static int run_source(const char *src){
 }
 
 /* Run BOOT source from a FAT16 file, returns 1=ok, 0=error */
+extern int  hdef_open_ok(const char *path) __attribute__((weak));          /* v0.9.21.6, shell/defender.c */
+extern void hdef_prog_begin(const char *path) __attribute__((weak)), hdef_prog_end(void) __attribute__((weak));
 int boot_run_file(const char *path){
     static char fbuf[BOOT_SRC_MAX];
+    if(hdef_open_ok && !hdef_open_ok(path)){ h_puts("H: HavenDefender did not open "); h_puts(path); h_puts("\n"); return 0; }
     int n=vfs_read(path,fbuf,BOOT_SRC_MAX-1);
     if(n<=0){
         h_puts("H: cannot open file: "); h_puts(path); h_puts("\n");
         return 0;
     }
     fbuf[n]=0;
-    return boot_run_source(fbuf);
+    if(hdef_prog_begin) hdef_prog_begin(path);
+    n=boot_run_source(fbuf);
+    if(hdef_prog_end) hdef_prog_end();
+    return n;
 }
 
 /* Interactive REPL */

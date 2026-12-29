@@ -89,6 +89,7 @@ static int  g_night_warm           = 50;   /* v0.9.19: how warm, 10..100 */
 static int  g_wall_set             = 0;    /* v0.9.19: the default wallpaper was put once */
 static int  g_lock_after           = 0;    /* Settings > Security: seconds until it locks itself, 0 never */
 static int  g_lock_saver           = 0;    /* ... and after the screensaver */
+static int  g_defender             = 7;    /* HavenDefender's switches (include/defender.h): all but HDS_UPDATE */
 static int  g_ring3_apps           = 0;    /* Settings > Security: apps in ring 3 (shell/ring3apps.c, nativeapp.c) */
 /* v0.9.17: sound -- volume 0..100, mute, the system sounds */
 static int  g_snd_volume           = 60;
@@ -197,6 +198,8 @@ void cfg_load(void){
             g_lock_after=cfg_val_int(line,"lock_after");
         else if(cfg_startswith(line,"lock_saver="))
             g_lock_saver=cfg_val_int(line,"lock_saver")?1:0;
+        else if(cfg_startswith(line,"defender="))
+            g_defender=cfg_val_int(line,"defender")&15;
         else if(cfg_startswith(line,"ring3_apps="))
             g_ring3_apps=cfg_val_int(line,"ring3_apps")?1:0;
         else if(cfg_startswith(line,"wall_set="))
@@ -261,6 +264,7 @@ void cfg_save(void){
     EMIT_KV("wall_set",             g_wall_set);
     EMIT_KV("lock_after",           g_lock_after);
     EMIT_KV("lock_saver",           g_lock_saver);
+    EMIT_KV("defender",             g_defender);
     EMIT_KV("ring3_apps",           g_ring3_apps);
     EMIT_KV("snd_volume",           g_snd_volume);
     EMIT_KV("snd_muted",            g_snd_muted);
@@ -339,6 +343,8 @@ int         cfg_lock_after(void)              { return g_lock_after<0?0:g_lock_a
 void        cfg_set_lock_after(int v)         { g_lock_after=v; }
 int         cfg_lock_saver(void)              { return g_lock_saver; }
 void        cfg_set_lock_saver(int v)         { g_lock_saver=v?1:0; }
+int         cfg_defender(void)                { return g_defender; }
+void        cfg_set_defender(int v)           { g_defender=v&15; }
 int         cfg_ring3_apps(void)              { return g_ring3_apps; }
 void        cfg_set_ring3_apps(int v)         { g_ring3_apps=v?1:0; }
 int         cfg_wall_set(void)                { return g_wall_set; }

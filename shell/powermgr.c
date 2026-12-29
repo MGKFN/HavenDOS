@@ -212,6 +212,7 @@ static void screen_on(void)
 
 /* ── sleep ──────────────────────────────────────────────────────────── */
 #include "../include/alarms.h"
+#include "../include/defender.h"
 #include "../include/reminders.h"
 static int g_in_sleep, g_said_wait;
 #include "../include/bgjob.h"
@@ -282,6 +283,7 @@ void powermgr_service(void)
 {
     alarms_service();                        /* v0.9.21 */
     reminders_service();                     /* v0.9.21.2 */
+    hdef_service();                          /* v0.9.21.6 */
     if (g_want_sleep && !g_in_sleep) powermgr_sleep(g_want_why);
     if (!g_in_sleep) autolock_service();
 }
@@ -334,6 +336,7 @@ void powermgr_init(void)
 {
     { extern void kpoll_set_idle_hook(void (*fn)(void)); kpoll_set_idle_hook(powermgr_service); }
     alarms_init();
+    hdef_start();                            /* v0.9.21.6 */
     if (!power_ready()) return;
     load();
     g_last_lid = power_lid_closed();

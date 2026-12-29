@@ -12,8 +12,9 @@ into the file it was made from.
 Taken: samples.sha1 and samples.sha256 of every folder, and the hashes in the
 README tables, whose rows often name the detection ("Win32/Emotet.DG"). A hash
 without one gets its folder's name ("ESET/turla"). Left out: MD5 (most samples
-have the others too), the empty file, and what a table calls clean, such as a
-real program the malware came with. The lists don't say which SHA-256 belongs to
+have the others too), the empty file, and real programs that the malware came
+with or used: rows and headings that say legitimate or clean, and three known
+tools. The lists don't say which SHA-256 belongs to
 which SHA-1, so a folder with clean files gives no samples.sha256 at all.
 
 Only reads text files, and runs nothing out of that repository.
@@ -27,6 +28,10 @@ NAME = re.compile(r"\b((?:Win32|Win64|MSIL|Linux|OSX|MacOS|Android|iOS|FreeBSD|S
                   r"Java|BAT|HTML|LNK|PDF|DOC|RTF|NSIS|WinGo|EFI|UEFI|Shellcode|AIX|Perl|SWF|Generik|IIS|Lua|Ruby|MSOffice|BinWrap)"
                   r"(?:/[A-Za-z0-9_\-]+)+(?:\.[A-Za-z0-9_]+)*)")
 CLEAN = re.compile(r"\b(legitimate|clean|benign|not malicious|decoy)\b", re.I)
+# tools that an attacker used too, and that other people have a use for
+TOOL = re.compile(r"\b(ProcDump, a|PuTTY Link|Host2IP)\b")
+HEAD = re.compile(r"^=+ ")
+REAL = re.compile(r"\blegitimate\b", re.I)
 EMPTY = {hashlib.sha1(b"").hexdigest(), hashlib.sha256(b"").hexdigest()}
 
 
@@ -45,12 +50,23 @@ def main(src):
                 table = f.lower().endswith((".adoc", ".md"))
                 if not table and f not in ("samples.sha1", "samples.sha256"):
                     continue
+                real = last = False         # under a heading of legitimate programs; the last column is one
                 for line in open(os.path.join(base, f), encoding="utf-8", errors="replace"):
                     hs = [h.lower() for h in HEX.findall(line)]
+                    if table and HEAD.match(line):
+                        real, last = REAL.search(line) is not None, False
                     if not hs:
+                        last = last or (table and "|" in line and re.search(r"legitimate SHA", line, re.I) is not None)
                         continue
+                    if table and "magnet" in line:      # a torrent's number, not a file's
+                        continue
+                    if last or real:
+                        good = hs[1:] if last else hs   # a malware file, then the program it was made from
+                        clean.update(good)
+                        d_clean += 1
+                        hs = [h for h in hs if h not in good]
                     m = NAME.search(line) if table else None
-                    if table and not m and CLEAN.search(line):
+                    if table and not m and (CLEAN.search(line) or TOOL.search(line)):
                         clean.update(hs)
                         d_clean += 1
                         continue

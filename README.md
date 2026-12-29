@@ -10,7 +10,7 @@ HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page 
 
 ## Current version: 0.9.21.6 "Dionysus"
 
-**HavenDefender**, virus protection that is built in. It checks files as they are written and opened, scans USB sticks, puts what it finds in quarantine, and stops a program that starts to scramble your files, then puts them back. It knows 6,272 real malware files by their fingerprint, from ESET's published research, and it can't catch everything. See [the changelog](changelogs/CHANGELOG-v0.9.21.6.md).
+**HavenDefender**, virus protection that is built in. It checks files as they are written and opened, scans USB sticks, puts what it finds in quarantine, and stops a program that starts to scramble your files, then puts them back. It knows 6,234 real malware files by their fingerprint, from ESET's published research, and it can't catch everything. See [the changelog](changelogs/CHANGELOG-v0.9.21.6.md).
 
 In 0.9.21.5 there is a new Wi-Fi driver, for laptops with the **Qualcomm Atheros QCA9377** card. Its firmware is built in. It is new and has only run against a simulated card so far. See [its changelog](changelogs/CHANGELOG-v0.9.21.5.md).
 

@@ -288,6 +288,15 @@ void MP_WEAK __assert_func(const char *file, int line, const char *func, const c
    folder of its own. */
 extern int  hdef_open_ok(const char *path) __attribute__((weak));
 extern void hdef_prog_begin(const char *path) __attribute__((weak)), hdef_prog_end(void) __attribute__((weak));
+/* it may ask the person, and another window can run Python meanwhile */
+static int open_ok(const char *full)
+{
+    if (!hdef_open_ok) return 1;
+    void *me = py_park();
+    int ok = hdef_open_ok(full);
+    py_unpark(me);
+    return ok;
+}
 int python_main(const char *path) {
     int stack_dummy;
     int rc = 0;
@@ -316,7 +325,7 @@ int python_main(const char *path) {
         if (!haven_resolve(full, path) || !vfs_exists(full)) {
             mp_printf(&mp_plat_print, "python: no such file: %s\n", path);
             rc = -1;
-        } else if (hdef_open_ok && !hdef_open_ok(full)) {
+        } else if (!open_ok(full)) {
             mp_printf(&mp_plat_print, "python: HavenDefender did not open %s\n", path);
             rc = -1;
         } else {

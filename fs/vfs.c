@@ -301,7 +301,8 @@ static int x_copy_delete(const char *from, const char *to){
         kfree(b); cap *= 2;
     }
     if (n < 0 || (uint32_t)n >= cap) { kfree(b); return -1; }
-    if (vfs_write(to, b, (uint32_t)n) != n) { kfree(b); vfs_delete(to); return -1; }
+    int there = vfs_exists(to);                          /* v0.9.21.6: a write that is refused leaves it alone */
+    if (vfs_write(to, b, (uint32_t)n) != n) { kfree(b); if (!there) vfs_delete(to); return -1; }
     kfree(b);
     return vfs_delete(from) == 0 || !vfs_exists(from) ? 0 : -1;
 }

@@ -3332,7 +3332,7 @@ static int fx_action(int act, int idx){
     case 0:                                             /* Open */
         if(idx < 0) return 0;
         if(isdir){ strncpy(fm_cwd, full, FM_PATH - 1); fm_cwd[FM_PATH - 1] = 0; return 1; }
-        if(ext_is(full, "zip")){ zip_view(full); return 1; }
+        if(ext_is(full, "zip")){ if(hdef_open_ok(full)) zip_view(full); return 1; }
         fm_open_file(full); return 0;
     case 10: {                                          /* v0.9.21: make a .zip of it */
         if(idx < 0) return 0;

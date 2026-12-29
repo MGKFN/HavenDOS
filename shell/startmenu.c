@@ -852,7 +852,7 @@ static void alarm_paint(int x0, int y0, int x1, int y1)
    file, over whatever is on the screen. As with an alarm, no key counts in
    the first second. 1: the first button, 0: the second, Esc or Enter. */
 static const char *D_t, *D_a, *D_b, *D_c, *D_yes, *D_no;
-static int D_bad, D_ch;
+static int D_bad, D_ch, D_sel;                           /* D_sel: 1 or 2 has the keys, 0 before Tab */
 static int panel_wrap(int x, int y, const char *s, int w, int lines, uint32_t c, uint32_t bg, int draw)
 {
     int y0 = y, lh = px_text_h(fp, 0) + 2;
@@ -877,14 +877,14 @@ static void shield_paint(int x0, int y0, int x1, int y1)
     px_text(x, y, D_a, fp, 1, fg, bg, w); y += px_text_h(fp, 1) + 2;
     y += panel_wrap(x, y, D_b, w, 2, fg, bg, 1) + 2;
     panel_wrap(x, y, D_c, w, 4, dim, bg, 1);
-    alarm_btn(A_b1x, D_yes, 0, A_hov == 1, bg);
-    alarm_btn(A_b2x, D_no, 1, A_hov == 2, bg);
+    alarm_btn(A_b1x, D_yes, 0, A_hov == 1 || D_sel == 1, bg);
+    alarm_btn(A_b2x, D_no, 1, A_hov == 2 || D_sel == 2, bg);
 }
 int shield_panel_run(const char *title, const char *a, const char *b, const char *c, const char *yes, const char *no, int bad)
 {
     int r = -1; uint32_t t0 = get_ticks();
     wm_busy(1);
-    D_t = title; D_a = a; D_b = b; D_c = c; D_yes = yes; D_no = no; D_bad = bad; A_hov = 0;
+    D_t = title; D_a = a; D_b = b; D_c = c; D_yes = yes; D_no = no; D_bad = bad; A_hov = 0; D_sel = 0;
     fp = vga_wm_font_px(); pad = fp;
     int w = fp * 32, isz = px_icon_size(fp * 3), tw = w - isz - 3 * pad;
     D_ch = px_text_h(fp + 4, 1) + fp / 2 + px_text_h(fp, 1) + 4 + panel_wrap(0, 0, b, tw, 2, 0, 0, 0) + panel_wrap(0, 0, c, tw, 4, 0, 0, 0);
@@ -907,7 +907,9 @@ int shield_panel_run(const char *title, const char *a, const char *b, const char
             if (cx >= A_b2x && cx < A_b2x + A_bw) r = 0;
             else if (cx >= A_b1x && cx < A_b1x + A_bw) r = 1;
         }
-        if (get_ticks() - t0 > 100u && (k == '\n' || k == '\r' || k == 27)) r = 0;
+        /* Tab or an arrow goes to the other button; Enter alone and Esc are the careful answer */
+        if (k == '\t' || k == KEY_LEFT || k == KEY_RIGHT) { D_sel = D_sel == 1 ? 2 : 1; vga_wm_repaint_popup(F_x, A_by, F_x + F_w, A_by + A_bh); }
+        if (get_ticks() - t0 > 100u && (k == '\n' || k == '\r' || k == 27)) r = k != 27 && D_sel == 1;
         if (k == -1) kpoll_sleep_ms(20);
     }
     vga_wm_set_popup(0, 0, 0, 0, 0);

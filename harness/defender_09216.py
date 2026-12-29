@@ -50,6 +50,9 @@ print("done")
 """
 
 
+# the same in two steps: readable first, then noise
+SNEAK = SCRAMBLE.replace("        haven.write(", "        haven.write(\"/\" + n, \"still a text\\n\" * 9)\n        haven.write(", 1)
+
 PUT = """import haven
 print(haven.write("%s", "%s" + "%s"))
 """
@@ -68,6 +71,7 @@ def files():
     z = os.path.join(d, "MAIL.ZIP")
     with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as f:
         f.writestr("readme.txt", "hello " * 50); f.writestr("invoice/eicar.com", EICAR)
+    put("SNEAK.PY", SNEAK)
     return out + [z]
 
 
@@ -200,7 +204,7 @@ def installed():
 
 
 def shield():
-    img, vm = X.boot("shield", files=files()[2:6])
+    img, vm = X.boot("shield", files=files()[2:6] + [os.path.join(O.OUT, "in", "SNEAK.PY")])
     with vm as q:
         P.demo_desktop(q); d = O.Desk(q, "shield")
         W9.open_app(q, "terminal", settle=3)
@@ -213,13 +217,18 @@ def shield():
             lines(q, *["cp /%s.TXT /USB/%s.TXT" % (n, n) for n in ("ONE", "TWO", "THREE", "FOUR")])
             lines(q, "ls / > /USB/L1.TXT", "python /HONEST.PY > /USB/HON.TXT", "cls", "python /HONEST.PY")
             time.sleep(3); d.shot("honest")
-            lines(q, "ls / > /USB/L2.TXT")
+            lines(q, "ls / > /USB/L2.TXT", "defender quarantine > /USB/Q.TXT")
+            lines(q, "cp /USB/SNEAK.PY /SNEAK.PY", "python /SNEAK.PY"); time.sleep(4); d.shot("sneak"); d.play(["esc", "wait1"])
+            lines(q, *["cp /%s.TXT /USB/%s2.TXT" % (n, n) for n in ("ONE", "TWO", "THREE", "FOUR")])
         log = P.klog(q)
     A.check("the shield stopped it", "Ransomware shield stopped" in log, log[-600:])
     A.check("the four files are as they were", [read(img, n + ".TXT") for n in ("ONE", "TWO", "THREE", "FOUR")] == [TEXT * 5, "Chapter 1\n" * 40] * 2,
             [read(img, n + ".TXT")[:40] for n in ("ONE", "TWO", "THREE", "FOUR")])
     A.check("the program is in quarantine", "TEST.PY" not in read(img, "L1.TXT").upper(), read(img, "L1.TXT"))
-    A.check("a program with files of its own goes on", "OWNLOG.TXT" in read(img, "L2.TXT").upper() and log.count("Ransomware shield") == 1, read(img, "L2.TXT"))
+    A.check("in two steps it is stopped too", [read(img, n + "2.TXT") for n in ("ONE", "TWO", "THREE", "FOUR")] == [TEXT * 5, "Chapter 1\n" * 40] * 2,
+            [read(img, n + "2.TXT")[:40] for n in ("ONE", "TWO", "THREE", "FOUR")])
+    A.check("the quarantine says what and why", "TEST.PY" in read(img, "Q.TXT").upper() and "Behaviour/Ransomware" in read(img, "Q.TXT"), read(img, "Q.TXT"))
+    A.check("a program with files of its own goes on", "OWNLOG.TXT" in read(img, "L2.TXT").upper() and log.count("Ransomware shield") == 2, read(img, "L2.TXT"))
     A.check("nothing crashed", "guard" not in log)
 
 

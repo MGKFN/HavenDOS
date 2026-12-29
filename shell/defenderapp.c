@@ -183,7 +183,7 @@ static void page_scan(gx_t *g, pxui_in_t *in, int y)
             klog_snprintf(b, sizeof b, "%s %u file%s (%u MB) in %u s: %u threat%s, %u suspicious.", s->stopped ? "Stopped after" : "Checked", s->files, s->files == 1 ? "" : "s", s->kb / 1024u, s->secs, s->threats, s->threats == 1 ? "" : "s", s->suspects);
             px_text(22, y, b, fp, 1, s->threats ? RED : s->suspects ? AMBER : GREEN, g->bg, W); y += lh + 6;
             if (s->skipped || s->locked) {
-                klog_snprintf(b, sizeof b, "Not looked at: %u file%s that would not read, %u in zips with a password.", s->skipped, s->skipped == 1 ? "" : "s", s->locked);
+                klog_snprintf(b, sizeof b, "Not looked at: %u file%s too big or not readable, %u in zips with a password.", s->skipped, s->skipped == 1 ? "" : "s", s->locked);
                 px_text(22, y, b, fp, 0, g->mu, g->bg, W); y += lh + 6;
             }
         }
@@ -224,6 +224,12 @@ static void page_scan(gx_t *g, pxui_in_t *in, int y)
 }
 
 static int g_qsel, g_qtop;
+/* where that file is now: a scan can change the list while a question waits */
+static int still(const hdef_q_t *was)
+{
+    for (int i = 0; i < hdef_qn(); i++) if (!memcmp(hdef_q(i), was, sizeof *was)) return i;
+    return -1;
+}
 static void page_quar(gx_t *g, const pxui_in_t *in, int y)
 {
     int fp = g->fp, lh = px_text_h(fp, 0), W = g->W - 36, n = hdef_qn();
@@ -260,24 +266,24 @@ static void page_quar(gx_t *g, const pxui_in_t *in, int y)
     }
     if (n > rows) { prect_t sb = { g->W - 12, y, 4, rows * rh }; pxui_scrollbar(sb, n, rows, &g_qtop, in); }
     y = g->bot - bh;
-    const hdef_q_t *q = hdef_q(g_qsel);
+    const hdef_q_t was = *hdef_q(g_qsel), *q = &was;
     if (gx_button(g, 18, y, "Delete for good", 1, in)) {
         static const char *const no[] = { "Delete", "Cancel" };
         klog_snprintf(b, sizeof b, "%s is removed for good. This can't be undone.", leaf(q->path));
-        if (pxui_dialog("Delete this file?", b, no, 2) == 0 && !hdef_erase(g_qsel)) pxui_dialog("Not deleted", "The file system refused it.", ok, 1);
+        if (pxui_dialog("Delete this file?", b, no, 2) == 0 && !hdef_erase(still(q))) pxui_dialog("Not deleted", "The file system refused it.", ok, 1);
     } else if (gx_button(g, 18 + gx_button_w(g, "Delete for good") + 10, y, "Put back", 0, in)) {
         static const char *const no[] = { "Cancel", "Put back and allow" };
-        const char *why;
+        const char *why = "";
         if (!current_user_admin()) { refused(); return; }
         klog_snprintf(b, sizeof b, "HavenDefender found %s in %s. If you put it back, it is allowed from now on. Do this only when you know the file.", q->name, leaf(q->path));
-        if (pxui_dialog("Are you sure?", b, no, 2) == 1 && !hdef_restore(g_qsel, &why)) { klog_snprintf(b, sizeof b, "It was not put back: %s.", why); pxui_dialog("Not put back", b, ok, 1); }
+        if (pxui_dialog("Are you sure?", b, no, 2) == 1 && !hdef_restore(still(q), &why)) { klog_snprintf(b, sizeof b, "It was not put back: %s.", why); pxui_dialog("Not put back", b, ok, 1); }
     }
 }
 
 static void page_prot(gx_t *g, const pxui_in_t *in, int y)
 {
     static const struct { int w; const char *name, *what; } P[4] = {
-        { HDS_LIVE,   "Live protection",       "Checks every file when it is saved, opened or run." },
+        { HDS_LIVE,   "Live protection",       "Checks files when they are saved, opened or run." },
         { HDS_SHIELD, "Ransomware shield",     "Stops a Python or H program that scrambles your files, and puts them back." },
         { HDS_USB,    "Check USB sticks",      "Scans a stick as soon as it goes in, and its boot sector." },
         { HDS_UPDATE, "Update by itself",      "Gets new definitions once a day. Off, only when you ask." } };
@@ -400,7 +406,7 @@ static void said(void)
     }
     klog_snprintf(b, sizeof b, "%s %u file%s: %u threat%s, %u suspicious.\n", s->stopped ? "Stopped after" : "Checked", s->files, s->files == 1 ? "" : "s", s->threats, s->threats == 1 ? "" : "s", s->suspects);
     out(s->threats ? VGA_LIGHT_RED : s->suspects ? VGA_YELLOW : VGA_LIGHT_GREEN, b);
-    if (s->skipped || s->locked) { klog_snprintf(b, sizeof b, "Not looked at: %u that would not read, %u in zips with a password.\n", s->skipped, s->locked); vga_puts(b); }
+    if (s->skipped || s->locked) { klog_snprintf(b, sizeof b, "Not looked at: %u too big or not readable, %u in zips with a password.\n", s->skipped, s->locked); vga_puts(b); }
 }
 static int number(const char *s) { int n = 0; while (*s >= '0' && *s <= '9' && n < 1000) n = n * 10 + *s++ - '0'; return *s ? 0 : n; }
 void cmd_defender(const char *args)

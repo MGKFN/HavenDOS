@@ -117,12 +117,13 @@ jobs:
             echo "|---|---|"
             echo "| \`update.inf\`, \`havendos.elf\` | What HavenDOS's updater downloads on a 64-bit system, or after \`update arch 64\` / Updates' Switch to 64-bit. Signed. |"
             echo "| \`$iso\` | The 64-bit kernel alone on an ISO, for testing |"
+            echo "| \`LICENSE-ESET.txt\` | The licence of the malware fingerprints in HavenDefender |"
             echo ""
             echo "---"
             echo ""
             cat changelogs/X64.md
           } > "$notes"
-          files=("$iso" dist64/update.inf dist64/havendos.elf)
+          files=("$iso" dist64/update.inf dist64/havendos.elf defender/LICENSE-ESET.txt)
           if gh release view "$tag" >/dev/null 2>&1; then
             gh release upload "$tag" "${files[@]}" --clobber
             gh release edit "$tag" --notes-file "$notes" --prerelease="$pre" --latest=false

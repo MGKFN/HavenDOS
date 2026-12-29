@@ -27,7 +27,8 @@ Asked for by Kyan: a defender against real malware. Three parts:
 - **The definitions** are defender/ (malware.txt and rules.txt), packed into
   defender/defs.bin by tools/defender/build_defs.py. malware.txt comes from
   github.com/eset/malware-ioc by tools/defender/collect.py: hashes only, never
-  a sample. Our own words in rules.txt are split with ~ and stored xor 0x5C, or
+  a sample, and not those of the real programs that ESET lists beside the
+  malware. Our own words in rules.txt are split with ~ and stored xor 0x5C, or
   HavenDOS would find itself (and so would other scanners).
 - **New definitions without a release**: change defender/, raise SERIAL, run
   build_defs.py, push to main. apps-catalog.yml signs them ("havendos-defs-v1")
@@ -40,6 +41,8 @@ Asked for by Kyan: a defender against real malware. Three parts:
   write or delete of a readable file keeps a copy in memory. Three files made
   unreadable, ten deleted or twenty written over stop it, and the copies go back. HavenDOS's own
   apps are not watched, and a program somebody chose to trust isn't either.
+- Opening checks files up to 32 MB (music and video up to 4 MB); writing and
+  scans check all.
 - Quarantine is QUARANT/ on the system disk: Q0001.HDQ (xor 0xA5, so nothing
   can run it), INDEX.TXT, ALLOW.TXT, HISTORY.TXT, DEFS.DAT. Programs can't
   touch it (shell/sysgate.inc). In a live session it is in memory.

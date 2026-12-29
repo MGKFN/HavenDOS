@@ -24,6 +24,7 @@ int  hdef_defs_downloaded(void);                     /* 1: newer ones than Haven
 int  hdef_pre_write(const char *path, const char *data, uint32_t n);   /* fs/vfs.c: 0 go on, -1 refused */
 int  hdef_pre_delete(const char *path);
 int  hdef_open_ok(const char *path);                 /* before a file is opened or run: 0 no. It may ask the person */
+int  hdef_bytes_ok(const char *name, const uint8_t *d, uint32_t n);      /* the same for bytes in memory */
 void hdef_prog_begin(const char *path);              /* a Python or H program starts in this task */
 void hdef_prog_end(void);
 int  hdef_prog_stopped(void);                        /* it was stopped by the ransomware shield */

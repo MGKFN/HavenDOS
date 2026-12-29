@@ -151,7 +151,7 @@ const char *hd_how_text(const hd_found_t *f) { return hdef_how_text(f->how, f->l
 static hdef_q_t g_q[QN];      static int g_qn;
 static uint8_t  g_al[ALLOWS][32]; static int g_aln;
 static char     g_h[HLINES][HLEN]; static int g_hn;
-static int      g_read;
+static int      g_read, g_lost;                         /* lost: INDEX.TXT is there and would not read */
 
 int             hdef_qn(void)   { hdef_ready(); return g_qn; }
 const hdef_q_t *hdef_q(int i)   { return i >= 0 && i < g_qn ? &g_q[i] : 0; }
@@ -190,7 +190,9 @@ static void read_lists(void)
     int n; char *b, *p, *l;
     if (g_read) return;
     g_read = 1;
-    if ((b = slurp(QDIR "/INDEX.TXT", &n)) != 0) {
+    b = slurp(QDIR "/INDEX.TXT", &n);
+    g_lost = !b && vfs_exists(QDIR "/INDEX.TXT");
+    if (b) {
         for (p = b; (l = line_of(&p)) != 0 && g_qn < QN; ) {
             char *f[7]; int k = 0;                       /* file raw size sha name when path */
             for (f[k++] = l; *l && k < 7; l++) if (*l == '\t') { *l = 0; f[k++] = l + 1; }
@@ -227,6 +229,7 @@ static int put_file(const char *name, const char *d, uint32_t n)
 }
 static int save_index(void)
 {
+    if (g_lost) return 0;                               /* not over the list that is there */
     int cap = g_qn * 400 + 1, o = 0;
     char *b = (char *)kmalloc((size_t)cap);
     if (!b) return 0;
@@ -339,6 +342,8 @@ static int quarantine(const char *path, const uint8_t *d, uint32_t n, const char
 {
     path = bare(path);
     read_lists();
+    if (g_lost) { g_read = g_aln = g_hn = 0; read_lists(); }
+    if (g_lost) { *why = "the list of the quarantine would not read"; return 0; }
     if (is_system(path)) { *why = "it belongs to HavenDOS itself"; return 0; }
     if (under(path, "CD")) { *why = "a CD can't be changed"; return 0; }
     if (g_qn >= QN) { *why = "the quarantine is full: delete something in it first"; return 0; }
@@ -348,21 +353,28 @@ static int quarantine(const char *path, const uint8_t *d, uint32_t n, const char
         for (int i = 0, v = k; i < 4; i++, v /= 10) to[sizeof QDIR + 4 - i] = (char)('0' + v % 10);
         if (!vfs_exists(to)) break;
     }
-    int raw = 0, ok = 0;
+    int ok = 0;
     if (!d) {
         int s = vfs_file_size(path);
         if (s < 0) { *why = "it is not there any more"; return 0; }
         n = (uint32_t)s;
     }
+    /* on the list first, and saved: a file that is gone from its place and on
+       no list could never be put back. read_lists() passes over a line whose
+       file never came. */
+    hdef_q_t *q = &g_q[g_qn++];
+    memset(q, 0, sizeof *q);
+    strcpy(q->file, leaf(to)); cpy(q->name, name, sizeof q->name); cpy(q->path, path, sizeof q->path);
+    now(q->when); q->size = n; memcpy(q->sha, sha, 32);
     big_t b = { 0, 0 };
     if (n <= WHOLE && big_get(&b, n)) {
         if (d) memcpy(b.p, d, n);
-        if (!d && n && vfs_read(path, (char *)b.p, n) != (int)n) { big_free(&b); *why = "it would not read"; return 0; }
+        if (!d && n && vfs_read(path, (char *)b.p, n) != (int)n) { big_free(&b); g_qn--; *why = "it would not read"; return 0; }
         change(b.p, n);
         ok = put_file(to, (char *)b.p, n);
         big_free(&b);
         SELF_ON();
-        if (!ok) { vfs_delete(to); *why = "the quarantine would not write. Is the disk full?"; }
+        if (!ok || !save_index()) { ok = 0; vfs_delete(to); *why = "the quarantine would not write. Is the disk full?"; }
         else if (!d) {
             vfs_delete(path);
             if (vfs_exists(path)) { vfs_delete(to); ok = 0; *why = under(path, STICK) ? "the stick can't be written to" : "it would not go"; }
@@ -371,24 +383,24 @@ static int quarantine(const char *path, const uint8_t *d, uint32_t n, const char
     } else if (!d && !under(path, STICK)) {              /* too big to copy: it moves, as it is */
         SELF_ON();
         if (!vfs_is_dir(QDIR)) vfs_mkdir(QDIR);
-        vfs_rename(path, to);
+        q->raw = 1;
+        if (!save_index()) *why = "the quarantine would not write. Is the disk full?";
+        else {
+            vfs_rename(path, to);
+            ok = vfs_exists(to) && !vfs_exists(path);
+            if (!ok) *why = "it is too big to move";
+        }
         SELF_OFF();
-        raw = 1; ok = vfs_exists(to) && !vfs_exists(path);
-        if (!ok) *why = "it is too big to move";
     } else *why = "it is too big to move";
-    if (!ok) return 0;
-    hdef_q_t *q = &g_q[g_qn++];
-    memset(q, 0, sizeof *q);
-    strcpy(q->file, leaf(to)); cpy(q->name, name, sizeof q->name); cpy(q->path, path, sizeof q->path);
-    now(q->when); q->size = n; q->raw = (uint8_t)raw; memcpy(q->sha, sha, 32);
-    save_index(); g_seq++;
+    if (!ok) { g_qn--; save_index(); return 0; }
+    g_seq++;
     return 1;
 }
 static void drop_q(int i) { memmove(&g_q[i], &g_q[i + 1], (size_t)(g_qn - i - 1) * sizeof g_q[0]); g_qn--; save_index(); g_seq++; }
 int hdef_restore(int i, const char **why)
 {
     *why = "";
-    if (i < 0 || i >= g_qn) return 0;
+    if (i < 0 || i >= g_qn) { *why = "it is not in the quarantine any more"; return 0; }
     if (!current_user_admin()) { *why = "only an administrator can put a file back"; return 0; }
     hdef_q_t q = g_q[i]; char from[32]; big_t b; int ok = 0;
     strcpy(from, QDIR "/"); strcat(from, q.file);
@@ -434,7 +446,7 @@ static int look_at(const char *path, uint32_t size, hd_found_t *f)
     if (!size) return 1;
     if (size <= WHOLE && big_get(&b, size)) {
         int n = vfs_read(path, (char *)b.p, size), ok = n == (int)size;
-        if (ok) hd_scan(path, b.p, size, f);
+        if (ok) ok = hd_scan(path, b.p, size, f);
         big_free(&b);
         return ok;
     }
@@ -460,15 +472,31 @@ static int look_at(const char *path, uint32_t size, hd_found_t *f)
 #define KEPT 24
 #define KEEP_ALL (16u << 20)
 typedef struct {
+    uint32_t tid;                                        /* whose it is: a program that was ended never says so */
     int      depth, stopped, trusted;                    /* trusted: the person allowed this program */
     char     path[FM_PATH];
     int      n, noise, made_noise, gone;                 /* files kept; turned into noise; new and noise; deleted */
     uint32_t bytes;
-    struct { char path[FM_PATH]; big_t b; uint32_t n; } was[KEPT];
+    struct { char path[FM_PATH]; big_t b; uint32_t n; int noisy; } was[KEPT];
     char     made[KEPT][FM_PATH]; int nmade;             /* its own files: it may do with them what it likes */
 } prog_t;
 static prog_t *g_p[TASK_MAX + TASK_JOBS + 1];
-static prog_t *prog(void) { prog_t *p = g_p[slot()]; return p && !p->trusted ? p : 0; }
+static uint32_t me_id(void) { return task_ready() ? task_id(task_current()) : 0; }
+static void prog_free(int s)
+{
+    prog_t *p = g_p[s];
+    if (!p) return;
+    for (int i = 0; i < p->n; i++) big_free(&p->was[i].b);
+    g_p[s] = 0;
+    kfree(p);
+}
+static prog_t *mine(void)                                /* the program of this task, watched or not */
+{
+    int s = slot();
+    if (g_p[s] && g_p[s]->tid != me_id()) prog_free(s);
+    return g_p[s];
+}
+static prog_t *prog(void) { prog_t *p = mine(); return p && !p->trusted ? p : 0; }
 static int same_path(const char *a, const char *b)
 {
     a = bare(a); b = bare(b);
@@ -479,10 +507,11 @@ void hdef_prog_begin(const char *path)
 {
     int s = slot();
     if (!g_started) return;
-    if (g_p[s]) { g_p[s]->depth++; return; }             /* one program in another: they are one */
+    if (mine()) { g_p[s]->depth++; return; }             /* one program in another: they are one */
     prog_t *p = (prog_t *)kmalloc(sizeof(prog_t));
     if (!p) return;
     memset(p, 0, sizeof *p);
+    p->tid = me_id();
     if (path) {
         hd_found_t f; int n = vfs_file_size(path);
         cpy(p->path, bare(path), FM_PATH);
@@ -492,11 +521,9 @@ void hdef_prog_begin(const char *path)
 }
 void hdef_prog_end(void)
 {
-    prog_t *p = g_p[slot()];
+    prog_t *p = mine();
     if (!p || p->depth-- > 0) return;
-    for (int i = 0; i < p->n; i++) big_free(&p->was[i].b);
-    g_p[slot()] = 0;
-    kfree(p);
+    prog_free(slot());
 }
 int hdef_prog_stopped(void) { prog_t *p = prog(); return p && p->stopped; }
 
@@ -517,7 +544,7 @@ static void prog_stop(prog_t *p, const char *what)
     if (q) add(c, " The program is in quarantine.", sizeof c);
     cpy(m, "It ", sizeof m); add(m, what, sizeof m);
     note("Ransomware shield stopped ", p->path[0] ? p->path : "a program", back ? ", files put back" : "");
-    alert("A program was stopped", p->path[0] ? p->path : "A Python program", m, c, 1);
+    alert("A program was stopped", p->path[0] ? p->path : "A program", m, c, 1);
 }
 /* the old contents of a file, before its first change. 0: there is no room */
 static int keep(prog_t *p, const char *path, uint32_t n)
@@ -525,7 +552,7 @@ static int keep(prog_t *p, const char *path, uint32_t n)
     if (p->n == KEPT || p->bytes + n > KEEP_ALL || !big_get(&p->was[p->n].b, n)) return 0;
     if (n && vfs_read(path, (char *)p->was[p->n].b.p, n) != (int)n) { big_free(&p->was[p->n].b); return 0; }
     cpy(p->was[p->n].path, path, FM_PATH);
-    p->was[p->n++].n = n; p->bytes += n;
+    p->was[p->n].noisy = 0; p->was[p->n++].n = n; p->bytes += n;
     return 1;
 }
 /* d 0: it deletes the file. 1: it may */
@@ -545,10 +572,8 @@ static int shield(prog_t *p, const char *path, const uint8_t *d, uint32_t n)
         int fresh = at < 0, could = 1;
         if (fresh) { could = keep(p, path, (uint32_t)old); at = could ? p->n - 1 : -1; }
         if (!d) p->gone += fresh || old >= 0;
-        else if (fresh && noise && (!could || hd_readable(p->was[at].b.p, p->was[at].n))) {
-            p->noise++;
-            if (!could) { prog_stop(p, "tried to scramble a file that is too big to keep a copy of."); return 0; }
-        }
+        else if (noise && !could) { prog_stop(p, "tried to scramble a file that is too big to keep a copy of."); return 0; }
+        else if (noise && !p->was[at].noisy && hd_readable(p->was[at].b.p, p->was[at].n)) { p->was[at].noisy = 1; p->noise++; }
     }
     int pairs = p->made_noise < p->gone ? p->made_noise : p->gone;
     if (p->noise + pairs >= 3) { prog_stop(p, "turned your files into unreadable ones, as ransomware does."); return 0; }
@@ -603,6 +628,28 @@ static int media(const char *p)                          /* films and music: lon
     for (; *p; p++) if (*p == '.') d = p + 1;
     for (int i = 0; d && e[i]; i++) { int k = 0; while (e[i][k] && (d[k] | 32) == e[i][k]) k++; if (!e[i][k] && !d[k]) return 1; }
     return 0;
+}
+/* the same for bytes that came past the file system: Retro PC reads a
+   diskette off a stick by itself */
+int hdef_bytes_ok(const char *name, const uint8_t *d, uint32_t n)
+{
+    if (!g_started || !hdef_on(HDS_LIVE) || !n || n > WHOLE) return 1;
+    hd_found_t *f = (hd_found_t *)kmalloc(sizeof *f);
+    int ok = 1;
+    if (!f) return 1;
+    hdef_ready();
+    if (hd_scan(name, d, n, f) && f->level && !allowed(f->sha)) {
+        if (f->level == HD_MALWARE) {
+            ok = 0; g_blocked++;
+            note(f->name, " was not opened: ", name);
+            alert("Malware was stopped", name, f->name, "It was not opened, but it is still on the stick.", 1);
+        } else {
+            ok = ask("Open this file?", name, f->name, hd_how_text(f), "Open anyway", "Don't open");
+            note(f->name, ok ? " opened anyway: " : " not opened: ", name);
+        }
+    }
+    kfree(f);
+    return ok;
 }
 int hdef_open_ok(const char *path)
 {
@@ -685,7 +732,7 @@ static void one(const char *path, uint32_t size)
     cpy(g_s.what, path, sizeof g_s.what);
     if (!look_at(path, size, f)) g_s.skipped++;
     else {
-        g_s.locked += (uint32_t)f->locked;
+        g_s.locked += (uint32_t)f->locked; g_s.skipped += (uint32_t)f->missed;
         if (f->level && !allowed(f->sha)) hit(path, f);
     }
     g_s.files++; g_s.kb += size / 1024u;
@@ -782,10 +829,13 @@ static int update_now(void)
         const uint8_t *d = signed_defs(b, n);
         if (!d) cpy(g_upd, "The definitions that came were not signed by HavenDOS, so they were not used.", sizeof g_upd);
         else if (hd_serial_of(d) <= hd_serial()) cpy(g_upd, "You have the newest definitions.", sizeof g_upd);
-        else if (put_file(QDIR "/DEFS.DAT", (char *)k, (uint32_t)n), take(k, n)) {
-            klog_snprintf(g_upd, sizeof g_upd, "New definitions: %u malware files, %u rules.", hd_known(), hd_rules());
-            note(g_upd, "", ""); k = 0; got = 1;
-        } else cpy(g_upd, "The new definitions are used from the next start.", sizeof g_upd);
+        else {
+            int kept = put_file(QDIR "/DEFS.DAT", (char *)k, (uint32_t)n);
+            if (take(k, n)) {
+                klog_snprintf(g_upd, sizeof g_upd, "New definitions: %u malware files, %u rules.%s", hd_known(), hd_rules(), kept ? "" : " They could not be saved.");
+                note(g_upd, "", ""); k = 0; got = 1;
+            } else cpy(g_upd, kept ? "The new definitions are used from the next start." : "The new definitions could not be saved. Is the disk full?", sizeof g_upd);
+        }
     }
     if (k) kfree(k);
     kfree(b);
@@ -850,7 +900,7 @@ void hdef_start(void) { g_started = 1; }
 void hdef_service(void)
 {
     static int in, had, done;                            /* done: this stick has been looked at */
-    static uint32_t seen, since, looked, upd;
+    static uint32_t seen, since, looked, upd, stick;
     if (in || !g_started) return;
     if (login_is_up()) {                                 /* a panel under the sign-in screen would take its keys */
         if (!usbv_present()) done = 0;
@@ -869,11 +919,14 @@ void hdef_service(void)
     looked = t;
     uint32_t s = usb_hotplug_settled();
     int have = usbv_present();
-    if (s != seen || have != had) { seen = s; had = have; since = t; }
+    if (s != seen || have != had) {
+        seen = s; had = have; since = t;
+        if (done && have && usbv_id() != stick) done = 0;    /* another one, without a moment of none */
+    }
     if (!have) done = 0;
     /* a second and a half after it settled; and never the last free place for a job */
     if (have && !done && t - since > 150u && !bg_busy(BG_DEFENDER) && bg_any() < TASK_JOBS - 1) {
-        done = 1;
+        done = 1; stick = usbv_id();
         if (hdef_on(HDS_USB)) hdef_scan(HDK_USB, 0);
     }
     if (hdef_on(HDS_UPDATE) && t > 18000u && (!upd || t - upd > 8640000u) && is_net() && !bg_busy(BG_DEFENDER) && bg_any() < TASK_JOBS - 1) {

@@ -62,6 +62,7 @@ jobs:
           python3 tools/defender/build_defs.py --check
           python3 tools/defender/build_defs.py --publish /tmp/catalog/defender.signed
           test -s /tmp/catalog/defender.signed
+          cp defender/LICENSE-ESET.txt /tmp/catalog/          # the fingerprints are ESET's
 
       - name: Publish on apps-catalog
         if: github.event_name != 'pull_request'

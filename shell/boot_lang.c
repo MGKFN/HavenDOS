@@ -655,11 +655,16 @@ int boot_busy(void){
 }
 
 static int run_source(const char *src);
+extern int  hdef_open_ok(const char *path) __attribute__((weak));          /* v0.9.21.6, shell/defender.c */
+extern void hdef_prog_begin(const char *path) __attribute__((weak)), hdef_prog_end(void) __attribute__((weak));
 /* Run BOOT source from string, returns 1=ok, 0=error */
 int boot_run_source(const char *src){
     if(boot_busy()){ vga_puts("H: another H program is running, end that one first\n"); return 0; }
     g_run_id=task_id(task_current()); g_run_on=1;
+    /* v0.9.21.6: the ransomware shield, for Haven Code and the prompt too */
+    if(hdef_prog_begin) hdef_prog_begin(0);
     int r=run_source(src);
+    if(hdef_prog_end) hdef_prog_end();
     g_run_on=0;
     return r;
 }
@@ -687,8 +692,6 @@ static int run_source(const char *src){
 }
 
 /* Run BOOT source from a FAT16 file, returns 1=ok, 0=error */
-extern int  hdef_open_ok(const char *path) __attribute__((weak));          /* v0.9.21.6, shell/defender.c */
-extern void hdef_prog_begin(const char *path) __attribute__((weak)), hdef_prog_end(void) __attribute__((weak));
 int boot_run_file(const char *path){
     static char fbuf[BOOT_SRC_MAX];
     if(hdef_open_ok && !hdef_open_ok(path)){ h_puts("H: HavenDefender did not open "); h_puts(path); h_puts("\n"); return 0; }

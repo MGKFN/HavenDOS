@@ -8,7 +8,7 @@ not yet on a real PC.
 Virus protection, built in and on from the first start. It is in Start, under
 System, and in Settings > Security.
 
-- **Live protection.** Every file is checked when it is saved, copied,
+- **Live protection.** Files are checked when they are saved, copied,
   downloaded, unpacked or opened. A dangerous one is not written, or goes to
   quarantine, and a message says what it was.
 - **USB sticks** are scanned when you plug them in. HavenDefender looks for
@@ -27,7 +27,7 @@ System, and in Settings > Security.
 
 ## What it knows
 
-- **6,272 real malware files** by their fingerprint, from the research that the
+- **6,234 real malware files** by their fingerprint, from the research that the
   security company ESET publishes.
 - **41 rules** for well-known families, such as WannaCry, NotPetya and ILOVEYOU,
   and for tricks like a program that calls itself `photo.jpg.exe`.
@@ -40,6 +40,8 @@ System, and in Settings > Security.
 
 - **No scanner finds everything.** New or changed malware that no rule fits gets
   past. The big scanners know hundreds of millions of files, this one thousands.
+- Opening a file over 32 MB, or music and video over 4 MB, does not check it.
+  A scan does.
 - It can't look inside zip files with a password, or other archives such as
   .rar and .7z.
 - The ransomware shield watches Python and H programs. Its copies are in memory,

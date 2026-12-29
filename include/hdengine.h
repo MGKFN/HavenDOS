@@ -17,6 +17,7 @@ typedef struct {
     char name[48];           /* "Win32/Emotet.DG" */
     char inner[96];          /* the file in the zip, or "" */
     int  locked;             /* files in a zip with a password: nobody looked */
+    int  missed;             /* and those that are too big, damaged, or for which there was no memory */
     uint8_t sha[32];         /* SHA-256 of the whole file */
 } hd_found_t;
 
@@ -37,8 +38,9 @@ void     hd_feed(hd_ctx_t *c, const uint8_t *d, uint32_t n);
 void     hd_end(hd_ctx_t *c, hd_found_t *f);
 void     hd_drop(hd_ctx_t *c);                        /* instead of hd_end: it would not read */
 
-/* a file in memory, and what is in it when it is a zip */
-void     hd_scan(const char *name, const uint8_t *d, uint32_t n, hd_found_t *f);
+/* a file in memory, and what is in it when it is a zip. 0: there was no
+   memory to look at it */
+int      hd_scan(const char *name, const uint8_t *d, uint32_t n, hd_found_t *f);
 int      hd_is_zip(const uint8_t *d, uint32_t n);
 
 /* for the ransomware shield: does this look like something a person made (a

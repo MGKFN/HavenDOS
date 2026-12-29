@@ -231,7 +231,7 @@ static int is_named(const char *path, const char *want)
     return !b[i] && !want[i];
 }
 #define DOCS  "txt,pdf,doc,docx,xls,xlsx,ppt,pptx,odt,rtf,csv,jpg,jpeg,png,gif,bmp,webp,mp3,wav,mp4,avi,mov"
-#define RUNS  "exe,scr,com,pif,bat,cmd,vbs,vbe,js,jse,wsf,hta,ps1,lnk,msi,py,hx"
+#define RUNS  "exe,scr,com,pif,bat,cmd,vbs,vbe,js,jse,wsf,hta,ps1,lnk,msi,py,hx,h,boot"
 
 static int is_pe(const uint8_t *f, uint32_t n)
 {
@@ -302,18 +302,18 @@ void hd_end(hd_ctx_t *c, hd_found_t *f)
 
 int hd_is_zip(const uint8_t *d, uint32_t n) { return n > 30 && d[0] == 'P' && d[1] == 'K' && d[2] == 3 && d[3] == 4; }
 
-static void scan(const char *name, const uint8_t *d, uint32_t n, hd_found_t *f, int deep, uint32_t *room)
+static int scan(const char *name, const uint8_t *d, uint32_t n, hd_found_t *f, int deep, uint32_t *room)
 {
     hd_ctx_t *c = (hd_ctx_t *)kmalloc(sizeof *c);
     memset(f, 0, sizeof *f);
-    if (!c) return;
+    if (!c) return 0;
     hd_begin(c, name);
     for (uint32_t i = 0; i < n; i += 65536u) { hd_feed(c, d + i, n - i < 65536u ? n - i : 65536u); bg_breathe(); }
     hd_end(c, f);
     kfree(c);
-    if (f->level == HD_MALWARE || deep >= ZIP_DEEP || !hd_is_zip(d, n)) return;
+    if (f->level == HD_MALWARE || deep >= ZIP_DEEP || !hd_is_zip(d, n)) return 1;
     zipent_t *e; int k; const char *why;
-    if (!zip_scan(d, n, &e, &k, &why)) return;
+    if (!zip_scan(d, n, &e, &k, &why)) return 1;
     uint32_t all = 0;
     for (int i = 0; i < k; i++) all = all + e[i].size < all ? 0xFFFFFFFFu : all + e[i].size;
     if (all > (1u << 30) && all / 500u > n) found(f, HD_SUSPECT, HDW_BOMB, "Zip/Bomb");
@@ -321,15 +321,18 @@ static void scan(const char *name, const uint8_t *d, uint32_t n, hd_found_t *f, 
         char p[224]; hd_found_t g;
         if (e[i].dir || !e[i].size) continue;
         if (e[i].locked) { f->locked++; continue; }
-        if (e[i].size > ZIP_FILE || e[i].size > *room) continue;
+        /* unpacking costs the bytes that go in too: a thousand entries can
+           point at the same ones */
+        uint32_t cost = e[i].size > e[i].csize ? e[i].size : e[i].csize;
+        if (e[i].size > ZIP_FILE || cost > *room) { f->missed++; continue; }
         if (!zip_path(d, &e[i], p, sizeof p)) strcpy(p, "file");
         uint32_t pages = e[i].size / 4096u + 1;
         uint8_t *b = (uint8_t *)pmm_alloc_contig(pages);
-        if (!b) continue;
-        *room -= e[i].size;
-        if (zip_data(d, &e[i], b, &why)) {
-            scan(p, b, e[i].size, &g, deep + 1, room);
-            f->locked += g.locked;
+        if (!b) { f->missed++; continue; }
+        *room -= cost;
+        if (!zip_data(d, &e[i], b, &why) || !scan(p, b, e[i].size, &g, deep + 1, room)) f->missed++;
+        else {
+            f->locked += g.locked; f->missed += g.missed;
             if (g.level > f->level) {
                 found(f, g.level, g.how, g.name);
                 strncpy(f->inner, leaf(p), sizeof f->inner - 1); f->inner[sizeof f->inner - 1] = 0;
@@ -339,11 +342,12 @@ static void scan(const char *name, const uint8_t *d, uint32_t n, hd_found_t *f, 
         bg_breathe();
     }
     kfree(e);
+    return 1;
 }
-void hd_scan(const char *name, const uint8_t *d, uint32_t n, hd_found_t *f)
+int hd_scan(const char *name, const uint8_t *d, uint32_t n, hd_found_t *f)
 {
     uint32_t room = ZIP_ALL;
-    scan(name, d, n, f, 0, &room);
+    return scan(name, d, n, f, 0, &room);
 }
 
 /* ── readable? ───────────────────────────────────────────────────────── */

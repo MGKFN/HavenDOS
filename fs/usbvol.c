@@ -103,6 +103,16 @@ static void end(void){
 /* Looked for every time: a stick can be pulled or swapped between two
    calls, and reading the partition tables again is a handful of sectors. */
 int usbv_present(void){ return find(); }
+/* v0.9.21.6: a number for the volume that /USB is now, 0 for none: another
+   stick has another one. Its first sector has a serial number in it, and
+   nothing in HavenDOS writes there. */
+uint32_t usbv_id(void){
+    uint8_t s[512];
+    uint32_t h = 2166136261u;
+    if(!find() || !inst_disk_read(g_vol.disk, g_vol.lba, s)) return 0;
+    for(int i = 0; i < 512; i++) h = (h ^ s[i]) * 16777619u;
+    return h ? h : 1;
+}
 int usbv_writable(void){ return usbv_present() && g_have == 1; }
 
 /* "/USB", "/USB/a/b", "usb/a" -> 1 with *rest "" / "/a/b" / "/a" */

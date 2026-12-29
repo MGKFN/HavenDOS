@@ -8,9 +8,11 @@
 #include <string.h>
 #include <stdint.h>
 #define ZIP_TEST
-void *kmalloc(size_t n) { return malloc(n); }
+static int noctx;
+void *kmalloc(size_t n) { return noctx ? 0 : malloc(n); }
 void kfree(void *p) { free(p); }
-void *pmm_alloc_contig(uint32_t n) { return malloc(n * 4096u); }
+static int nomem;
+void *pmm_alloc_contig(uint32_t n) { return nomem ? 0 : malloc(n * 4096u); }
 void pmm_free_contig(void *p, uint32_t n) { (void)n; free(p); }
 void bg_breathe(void) { }
 #include "../shell/ziparc.c"
@@ -96,7 +98,11 @@ int main(int argc, char **argv)
     z.cap = 8192; z.b = malloc(z.cap); z.dcap = 2048; z.dir = malloc(z.dcap);
     zip_add(&z, "readme.txt", (const uint8_t *)"hello", 5, 0); zip_add(&z, "in/eicar.com", (const uint8_t *)eic, 68, 0);
     uint32_t zn = zip_finish(&z); T(zn > 0);
-    hd_scan("mail.zip", z.b, zn, &F); T(F.level == HD_MALWARE); T(!strcmp(F.inner, "eicar.com"));
+    hd_scan("mail.zip", z.b, zn, &F); T(F.level == HD_MALWARE); T(!strcmp(F.inner, "eicar.com")); T(!F.missed);
+    /* what could not be looked at is said, not called clean */
+    nomem = 1; T(hd_scan("mail.zip", z.b, zn, &F)); T(F.level == HD_CLEAN && F.missed == 2); nomem = 0;
+    noctx = 1; T(!hd_scan("mail.zip", z.b, zn, &F)); noctx = 0;
+    T(scan_s("invoice.pdf.h", "print 1") == HD_SUSPECT); T(scan_s("invoice.pdf.boot", "print 1") == HD_SUSPECT); T(scan_s("invoice.h", "print 1") == HD_CLEAN);
     zipw_t y; memset(&y, 0, sizeof y); y.cap = 16384; y.b = malloc(y.cap); y.dcap = 2048; y.dir = malloc(y.dcap);
     zip_add(&y, "mail.zip", z.b, zn, 0); uint32_t yn = zip_finish(&y);
     hd_scan("outer.zip", y.b, yn, &F); T(F.level == HD_MALWARE);

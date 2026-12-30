@@ -206,25 +206,28 @@ static uint8_t *b8000(pc_t *p){ return p->mem + 0xB8000u; }
 static uint8_t glyph(const pc_t *p, int ch, int h, int row){
     return p->mem[0xF0000 + (h == 8 ? FONT8_OFF + ch * 8 : FONT16_OFF + ch * 16 + (h == 14 ? 1 : 0)) + row];
 }
-static void gfx_char(pc_t *p, int x, int y, uint8_t ch, uint8_t at){
+/* where a page of a graphics mode begins. Mode 13h and the CGA's have one */
+static uint32_t gpage(pc_t *p, int page){ return p->mode >= 0x0D && p->mode <= 0x10 ? (uint32_t)page * b16(p, BDA_PAGESZ) : 0; }
+
+static void gfx_char(pc_t *p, int page, int x, int y, uint8_t ch, uint8_t at){
     int h = charh(p), x0 = x * 8, y0 = y * h;
     for(int r = 0; r < h; r++){
         uint8_t bits = glyph(p, ch, h, r);
         for(int i = 0; i < 8; i++){
             int on = bits & (0x80 >> i);
             /* bit 7 of the colour draws the letter over what is there */
-            if((at & 0x80) && p->mode != 0x13){ if(on) vga_pset(&p->vga, b8000(p), x0 + i, y0 + r, at); }
-            else vga_pset(&p->vga, b8000(p), x0 + i, y0 + r, on ? at : 0);
+            if((at & 0x80) && p->mode != 0x13){ if(on) vga_pset(&p->vga, b8000(p), gpage(p, page), x0 + i, y0 + r, at); }
+            else vga_pset(&p->vga, b8000(p), gpage(p, page), x0 + i, y0 + r, on ? at : 0);
         }
     }
 }
-static uint8_t gfx_read(pc_t *p, int x, int y){
+static uint8_t gfx_read(pc_t *p, int page, int x, int y){
     int h = charh(p);
     uint8_t rows_[16];
     for(int r = 0; r < h; r++){
         rows_[r] = 0;
         for(int i = 0; i < 8; i++)
-            if(vga_pget(&p->vga, b8000(p), x * 8 + i, y * h + r)) rows_[r] |= (uint8_t)(0x80 >> i);
+            if(vga_pget(&p->vga, b8000(p), gpage(p, page), x * 8 + i, y * h + r)) rows_[r] |= (uint8_t)(0x80 >> i);
     }
     for(int c = 32; c < 288; c++){                     /* a space first, not the empty NUL */
         int r = 0;
@@ -258,7 +261,7 @@ static void scroll(pc_t *p, int up, int n, uint8_t attr, int r0, int c0, int r1,
             int dst = up ? top + i : top + H - 1 - i, src = up ? dst + N : dst - N;
             int have = up ? src < top + H : src >= top;
             for(int x = c0 * 8; x < (c1 + 1) * 8; x++)
-                vga_pset(&p->vga, b8000(p), x, dst, have ? vga_pget(&p->vga, b8000(p), x, src)
+                vga_pset(&p->vga, b8000(p), gpage(p, page), x, dst, have ? vga_pget(&p->vga, b8000(p), gpage(p, page), x, src)
                                                          : p->mode == 0x13 ? attr : attr & 0x7F);
         }
         return;
@@ -286,7 +289,7 @@ static void teletype(pc_t *p, int page, uint8_t ch, int attr){
     case 13: x = 0; break;
     default: {
         uint32_t a = cell(p, page, x, y);
-        if(gfx(p)) gfx_char(p, x, y, ch, (uint8_t)attr);
+        if(gfx(p)) gfx_char(p, page, x, y, ch, (uint8_t)attr);
         else {
             emu86_wr8(&p->cpu, a, ch);
             if(attr >= 0) emu86_wr8(&p->cpu, a + 1, (uint8_t)attr);
@@ -440,7 +443,7 @@ static void int10(pc_t *p){
         break;
     case 0x08: {
         cursor_get(p, bh & 7, &x, &y);
-        e->r[R_AX] = gfx(p) ? gfx_read(p, x, y) : emu86_rd16(e, cell(p, bh & 7, x, y));
+        e->r[R_AX] = gfx(p) ? gfx_read(p, bh & 7, x, y) : emu86_rd16(e, cell(p, bh & 7, x, y));
         break; }
     case 0x09: case 0x0A: {
         int n = e->r[R_CX], C = cols(p), R = rows(p);
@@ -448,7 +451,7 @@ static void int10(pc_t *p){
         for(int i = 0; i < n; i++){
             int cx = x + i, cy = y + cx / C; cx %= C;
             if(cy >= R) break;
-            if(gfx(p)){ gfx_char(p, cx, cy, al, bl); continue; }
+            if(gfx(p)){ gfx_char(p, bh & 7, cx, cy, al, bl); continue; }
             uint32_t a = cell(p, bh & 7, cx, cy);
             emu86_wr8(e, a, al);
             if(ah == 0x09) emu86_wr8(e, a + 1, bl);
@@ -463,10 +466,10 @@ static void int10(pc_t *p){
         }
         break;
     case 0x0C:
-        if(gfx(p)) vga_pset(&p->vga, b8000(p), e->r[R_CX], e->r[R_DX], al);
+        if(gfx(p)) vga_pset(&p->vga, b8000(p), gpage(p, bh & 7), e->r[R_CX], e->r[R_DX], al);
         break;
     case 0x0D:
-        e->r[R_AX] = (uint16_t)((e->r[R_AX] & 0xFF00) | (gfx(p) ? vga_pget(&p->vga, b8000(p), e->r[R_CX], e->r[R_DX]) : 0));
+        e->r[R_AX] = (uint16_t)((e->r[R_AX] & 0xFF00) | (gfx(p) ? vga_pget(&p->vga, b8000(p), gpage(p, bh & 7), e->r[R_CX], e->r[R_DX]) : 0));
         break;
     case 0x10: int10_palette(p); break;
     case 0x11:
@@ -604,13 +607,22 @@ void pc_key(pc_t *p, int key){
         if(!scan_of(key, &sc)) return;
         if(k_low[sc] != key) shift = 0x2A;
     }
-    if((p->kq_head - p->kq_tail - 1 + PC_KEYQ) % PC_KEYQ < 6) return;    /* all of it or none */
+    if((p->kq_head - p->kq_tail - 1 + PC_KEYQ) % PC_KEYQ < 8) return;    /* all of it or none */
+    /* the person holds one down (pc_scan): it stays down. A character that
+       needs no Shift on this keyboard gets it let go, and down again. */
+    int held = key < 0x100 && !ctrl && !shift ? p->kmods & 9 : 0;
+    if(shift && (p->kmods & 9)) shift = 0;
+    if(ctrl && (p->kmods & 2)) ctrl = 0;
+    if(held & 1) kq(p, 0xAA, 0);
+    if(held & 8) kq(p, 0xB6, 0);
     if(ctrl) kq(p, ctrl, 0);
     if(shift) kq(p, shift, 0);
     kq(p, sc, ascii);
     kq(p, sc | 0x80, 0);
     if(shift) kq(p, shift | 0x80, 0);
     if(ctrl) kq(p, ctrl | 0x80, 0);
+    if(held & 1) kq(p, 0x2A, 0);
+    if(held & 8) kq(p, 0x36, 0);
 }
 
 /* The key itself, down and up: set 1 codes, 0x80 added for the ones with
@@ -618,13 +630,13 @@ void pc_key(pc_t *p, int key){
    character is the US keyboard's, as this PC's BIOS would have it. */
 void pc_scan(pc_t *p, int code, int down){
     uint8_t sc = (uint8_t)(code & 0x7F), a = 0;
-    int mod = sc == 0x2A || sc == 0x36 ? 1 : sc == 0x1D ? 2 : sc == 0x38 ? 4 : 0;
+    int mod = sc == 0x2A ? 1 : sc == 0x36 ? 8 : sc == 0x1D ? 2 : sc == 0x38 ? 4 : 0;
     int room = (p->kq_head - p->kq_tail - 1 + PC_KEYQ) % PC_KEYQ;
     if(!sc || room < (down ? 32 : 1)) return;          /* always room to let a key go */
     if(mod){ if(down) p->kmods |= mod; else p->kmods &= ~mod; }
     else if(down && code == 0x9C) a = '\r';
     else if(down && code < 0x80 && sc < (int)sizeof(k_low) - 1){
-        a = (uint8_t)((p->kmods & 1) ? k_up[sc] : k_low[sc]);
+        a = (uint8_t)((p->kmods & 9) ? k_up[sc] : k_low[sc]);
         if(p->kmods & 4) a = 0;
         else if(p->kmods & 2) a = a == '\r' ? 10 : a == 8 ? 127 : (a | 32) >= 'a' && (a | 32) <= 'z' ? a & 31 : 0;
     }

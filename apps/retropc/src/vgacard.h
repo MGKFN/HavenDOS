@@ -77,5 +77,5 @@ void     vga_draw(const vga_t *v, const uint8_t *b8000, uint8_t *px, uint32_t pa
 
 /* one pixel, for the BIOS: past the latches, straight into memory.
    Bit 7 of c XORs, except in the 256-colour modes. */
-void     vga_pset(vga_t *v, uint8_t *b8000, int x, int y, uint8_t c);
-uint8_t  vga_pget(const vga_t *v, const uint8_t *b8000, int x, int y);
+void     vga_pset(vga_t *v, uint8_t *b8000, uint32_t start, int x, int y, uint8_t c);
+uint8_t  vga_pget(const vga_t *v, const uint8_t *b8000, uint32_t start, int x, int y);

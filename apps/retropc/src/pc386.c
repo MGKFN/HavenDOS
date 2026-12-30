@@ -217,6 +217,7 @@ static void kbd_write(pc386_t *p, uint8_t v){
     default:   kbc_push(p, 0xFA, 0);
     }
 }
+static void aux_packet(pc386_t *p, int force);
 static void aux_write(pc386_t *p, uint8_t v){
     if(p->aux_next){ p->aux_next = 0; kbc_push(p, 0xFA, 1); return; }
     switch(v){
@@ -349,7 +350,7 @@ static void port_out(void *ctx, uint16_t port, uint32_t v, int size){
         case 0x20: kbc_push(p, p->kbc_ccb, 0); kbc_feed(p); return;
         case 0x60: case 0xD4: case 0xD1: p->kbc_next = b; return;
         case 0xA7: p->aux_enabled = 0; return;
-        case 0xA8: p->aux_enabled = 1; return;
+        case 0xA8: p->aux_enabled = 1; aux_packet(p, p->aux_buttons & 0x80); return;
         case 0xA9: case 0xAB: kbc_push(p, 0x00, 0); kbc_feed(p); return;
         case 0xAA: kbc_push(p, 0x55, 0); kbc_feed(p); return;
         case 0xAD: p->kbd_disabled = 1; return;
@@ -404,18 +405,28 @@ void pc386_key(pc386_t *p, int key){
         if(k_up[i] == key){ sc = i; shift = 1; break; }
     }
     if(sc < 0) return;
+    /* what the person holds down stays down, as in pc_key */
+    int held = !ctrl && !shift ? p->kmods & 9 : 0;
+    if(shift && (p->kmods & 9)) shift = 0;
+    if(ctrl && (p->kmods & 2)) ctrl = 0;
+    if(held & 1) kq(p, 0xAA);
+    if(held & 8) kq(p, 0xB6);
     if(ctrl) kq(p, 0x1D);
     if(shift) kq(p, 0x2A);
     kq(p, (uint8_t)sc); kq(p, (uint8_t)(sc | 0x80));
     if(shift) kq(p, 0xAA);
     if(ctrl) kq(p, 0x9D);
+    if(held & 1) kq(p, 0x2A);
+    if(held & 8) kq(p, 0x36);
     kbc_feed(p);
 }
 
 /* the key itself, down and up: set 1, 0x80 added for the E0 keys */
 void pc386_scan(pc386_t *p, int code, int down){
     int room = (p->kq_head - p->kq_tail - 1 + 64) % 64;
-    if(!(code & 0x7F) || room < (down ? 16 : 2)) return;
+    int sc = code & 0x7F, mod = sc == 0x2A ? 1 : sc == 0x36 ? 8 : sc == 0x1D ? 2 : 0;
+    if(!sc || room < (down ? 16 : 2)) return;
+    if(down) p->kmods |= mod; else p->kmods &= ~mod;
     if(code & 0x80) kq(p, 0xE0);
     kq(p, (uint8_t)(down ? code & 0x7F : code | 0x80));
     kbc_feed(p);
@@ -426,7 +437,7 @@ void pc386_scan(pc386_t *p, int code, int down){
    being read, so a slow guest gets longer steps and not a queue. */
 static void aux_packet(pc386_t *p, int force){
     int dx = p->aux_dx, dy = -p->aux_dy;                 /* PS/2 counts up as up */
-    if(!p->aux_report || p->oq_head != p->oq_tail || (p->obf && p->obf_aux)) return;
+    if(!p->aux_report || !p->aux_enabled || p->oq_head != p->oq_tail || (p->obf && p->obf_aux)) return;
     if(!dx && !dy && !force) return;
     if(dx > 127) dx = 127;
     if(dx < -127) dx = -127;
@@ -450,6 +461,7 @@ int pc386_mouse_on(const pc386_t *p){ return p->aux_report; }
 /* ── the machine ──────────────────────────────────────────────────── */
 int pc386_init(pc386_t *p, uint8_t *mem, uint32_t mem_size, const pc386_host_t *host, void *hctx){
     memset(p, 0, sizeof *p);
+    p->aux_enabled = 1;                                  /* as a BIOS leaves it */
     p->mem = mem; p->mem_size = mem_size;
     p->host = host; p->hctx = hctx;
     memset(mem, 0, mem_size);

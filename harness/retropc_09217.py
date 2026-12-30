@@ -83,7 +83,7 @@ class Desk:
     def __init__(self, files=()):
         self.vm = Q.Qemu(iso=iso(), mem=768, usb=False, sock=WORK + "/qmp", extra=[
             "-device", "qemu-xhci,id=xhci", "-device", "usb-tablet,bus=xhci.0",
-            "-drive", "if=none,id=st,format=raw,file=" + stick([(os.path.join(ROOT, "apps/retropc/build/retropc.hap"), "RETROPC.HAP"), *files]),
+            "-drive", "if=none,id=st,format=raw,file=" + stick([(opt("hap", os.path.join(ROOT, "apps/retropc/build/retropc.hap")), "RETROPC.HAP"), *files]),
             "-device", "usb-storage,bus=xhci.0,drive=st"])
 
     def __enter__(self):
@@ -224,7 +224,9 @@ def elks():
         for i in range(8):                      # slow in an emulator in an emulator
             time.sleep(2); b = d.shot("elks-mouse"); n = differ(a, b)
             print("  ", i, n, ImageChops.difference(a, b).getbbox(), flush=True)
-        check("ELKS's desktop runs, and its arrow follows the mouse", len(colours(a)) > 3 and 40 < n < 6000, n)
+        # HavenDOS's own arrow is white and must be gone there; ELKS's is grey, and stood in one place before
+        white = [sum(c for c, k in im.crop((260, 290, 950, 620)).getcolors(1 << 20) if min(k) > 235) for im in (a, b)]
+        check("ELKS's desktop runs, and its arrow follows the mouse", len(colours(a)) > 3 and 40 < n < 6000 and white == [0, 0], (n, white))
 
 
 def opening():
@@ -241,22 +243,49 @@ def opening():
 
 
 def bridge():
-    hdd = WORK + "/kdos.hdd"
-    open(hdd, "wb").write(b"\0" * (9 * 512) + b"HELLO FROM THE OLD RETRO PC".ljust(512, b"\0") + b"\0" * (506 * 1016))
-    data = open(hdd, "rb").read()[:16 * 63 * 512]
-    open(hdd, "wb").write(data)
-    with Desk([(hdd, "KDOS11B.HDD")]) as d:
-        d.line("mkdir /RETRO"); d.line("cp /USB/KDOS11B.HDD /RETRO/KDOS11B.HDD", 2)
+    """The disks of the old Retro PC. What is in the app afterwards is copied to
+    the stick by HavenDOS and compared here, byte for byte."""
+    def disk(mark):
+        return (b"\0" * (9 * 512) + mark).ljust(16 * 63 * 512, b"\0")
+    kd, sd = disk(b"HELLO FROM THE OLD RETRO PC"), disk(b"THE DISK OF AN IMAGE ON A STICK")
+    fl = open(os.path.join(ROOT, "apps/retropc/mikeos.img"), "rb").read()
+    fl2 = fl[:-512] + b"ANOTHER FLOPPY".ljust(512, b"\0")
+    old = {"KDOS11B.HDD": kd, "STICK.HDD": sd, "FREEDOS.IMG": fl, "MY-ONE.IMG": fl2}
+    put = []
+    for n, data in {**old, "A.IMG": fl, "B.IMG": fl2}.items():
+        open(WORK + "/" + n, "wb").write(data); put.append((WORK + "/" + n, n))
+    with Desk(put) as d:
+        d.line("mkdir /RETRO")
+        for n in old:
+            d.line("cp /USB/%s /RETRO/%s" % (n, n), 2)
+        d.line("mkdir /HOME/guest/A"); d.line("mkdir /HOME/guest/B")
+        d.line("cp /USB/A.IMG /HOME/guest/A/STICK.IMG", 2); d.line("cp /USB/B.IMG /HOME/guest/B/STICK.IMG", 2)
         d.line("retro", 3); d.shot("bridge-none")
         d.q.key("esc"); time.sleep(1.5)
         W9.open_app(d.q, "terminal", settle=2.5)
         d.install()
-        d.line("retro", 6); d.shot("bridge-open")
+        d.line("retro", 8); d.shot("bridge-open")
         d.q.key("esc"); time.sleep(2)
-        # the disk went along: two files are listed, where `ls` on a missing folder has one red line
-        d.line("cls"); d.line("ls /APPS/retropc/DATA", 1.5); im = d.shot("bridge-moved")
-        n = sum(c for c, k in im.crop((0, 130, 180, 185)).getcolors(1 << 20) if k[1] > 150 and k[0] < 160)
-        check("K-DOS's disk from the old Retro PC is in the app", n > 200, n)
+        d.line("cls"); d.line("ls /APPS/retropc/DATA", 1.5); d.shot("bridge-moved")
+        # an image of the stick's name gets the disk that waited for it; another file of that name is another one
+        for which in ("A", "B", "A"):
+            d.line("retro /HOME/guest/%s/STICK.IMG" % which, 9); d.shot("bridge-stick-" + which)
+            d.q.key("f4"); time.sleep(2.5); im = d.shot("bridge-shelf")
+            d.q.key("esc"); time.sleep(2)
+        d.line("cls"); d.line("ls /APPS/retropc/DATA", 1.5); d.shot("bridge-after")
+        for a, b in (("kdos11b.hdd", "1"), ("stick.hdd", "2"), ("freedo2.img", "3"), ("myone.img", "4"), ("stick.img", "5"), ("stick2.img", "6"), ("stick.old", "7"), ("stick3.img", "8"), ("carried", "9")):
+            d.line("cp /APPS/retropc/DATA/%s /USB/BACK%s" % (a, b), 2)
+        d.shot("bridge-back")
+        time.sleep(3)
+    def back(n):
+        r = subprocess.run(["mcopy", "-n", "-i", WORK + "/stick.img@@1M", "::BACK%d" % n, "-"], capture_output=True)
+        return r.stdout if r.returncode == 0 else None
+    check("K-DOS's disk from the old Retro PC is in the app, the same bytes", back(1) == kd)
+    check("a floppy named as one of ours comes as another", back(3) == fl)
+    check("a name with a sign the app can't use comes without it", back(4) == fl2)
+    check("the disk of an image on a stick waits for it, and is its own then", back(2) == sd and back(7) is None)
+    check("two files of one name are two floppies, and each is found again", back(5) == fl and back(6) == fl2 and back(8) is None)
+    check("what came along is written down", sorted((back(9) or b"").decode("latin1").split()) == sorted(old), back(9))
 
 
 CASES = {"shelf": shelf, "mode13": mode13, "elks": elks, "open": opening, "bridge": bridge}

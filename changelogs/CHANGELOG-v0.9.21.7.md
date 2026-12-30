@@ -25,8 +25,9 @@ HavenDOS 0.9.20.2 and later.
 - **Install Retro PC again**: App Library > Apps, or `app install retropc`. The
   `retro` command and a double-click on a `.img` file tell you too.
 - **Your saved disks come along.** K-DOS's hard disk and your own floppies from
-  the RETRO folder are on the new shelf the first time you open it. The old
-  files stay where they are.
+  the RETRO folder are on the new shelf the first time you open it. The hard
+  disk of an image on a stick comes back when you open that image again. The
+  old files stay where they are.
 - An image in a RETRO folder on a stick is not in a list any more. Open it in
   File Manager.
 

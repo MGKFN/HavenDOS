@@ -49,7 +49,7 @@ typedef struct {
        one per break code, as a real 8042 delivers them. */
     uint16_t    keyq[PC_KEYQ];          /* scancode << 8 | ascii            */
     int         kq_head, kq_tail;
-    int         kmods;               /* pc_scan: Shift 1, Ctrl 2, Alt 4  */
+    int         kmods;               /* pc_scan: Shift 1 and 8, Ctrl 2, Alt 4 */
     uint8_t     port60, obf;
     uint8_t     key_ascii;           /* the ASCII of the make in port60  */
 

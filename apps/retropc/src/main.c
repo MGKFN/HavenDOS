@@ -58,6 +58,31 @@ static char *file_of(const char *base, const char *ext)
 }
 static int by_title(const void *a, const void *b) { return strcasecmp(((const os_t *)a)->title, ((const os_t *)b)->title); }
 static int find(const char *base) { for (int i = 0; i < g_n; i++) if (!strcmp(g_os[i].base, base)) return i; return -1; }
+/* A .nam file: the title on the shelf, and on two more lines which file it
+   came from: its name and a sum of what was in it. The sum is 0 for one
+   that came along from the old Retro PC. */
+static uint32_t sum_of(const uint8_t *p, uint32_t n)
+{
+    uint32_t h = 2166136261u ^ n;
+    for (uint32_t i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
+    return h ? h : 1;
+}
+static void nam_read(const char *base, char *title, char *from, uint32_t *sum)      /* 40 characters each */
+{
+    char b[120], *l[3] = { b, "", "" };
+    int n = hv_read(file_of(base, "nam"), b, sizeof b - 1), k = 1;
+    b[n > 0 ? n : 0] = 0;
+    for (char *p = b; *p && k < 3; p++) if (*p == '\n') { *p = 0; l[k++] = p + 1; }
+    snprintf(title, 40, "%s", l[0]);
+    if (from) snprintf(from, 40, "%s", k > 1 ? l[1] : l[0]);
+    if (sum) *sum = k > 2 ? (uint32_t)strtoul(l[2], 0, 16) : 0;
+}
+static int nam_write(const char *base, const char *title, const char *from, uint32_t sum)
+{
+    char b[120];
+    int n = snprintf(b, sizeof b, "%s\n%s\n%08x", title, from, (unsigned)sum);
+    return hv_write(file_of(base, "nam"), b, (uint32_t)n) == n;
+}
 static void shelf(void)
 {
     if (!g_n) for (int i = 0; i < NBUILTIN; i++) {
@@ -75,8 +100,7 @@ static void shelf(void)
         memset(o, 0, sizeof *o);
         for (int j = 0; j < k - 4; j++) o->base[j] = f[j] >= 'A' && f[j] <= 'Z' ? (char)(f[j] + 32) : f[j];
         if (find(o->base) >= 0) continue;
-        int n = hv_read(file_of(o->base, "nam"), o->title, sizeof o->title - 1);
-        o->title[n > 0 ? n : 0] = 0;
+        nam_read(o->base, o->title, 0, 0);
         if (!o->title[0]) strcpy(o->title, o->base);
         o->what = "Added by you"; o->about = "A floppy you added. What it writes stays on this copy of it.";
         o->own = 1; g_n++;
@@ -236,6 +260,7 @@ static void scan(int code, int down) { if (g_is386) pc386_scan(&g_386, code, dow
    Alt the key itself again. 1: F4, leave. */
 static int g_held;                         /* Ctrl 2, Alt 4 */
 static int same_everywhere(int c) { return c >= 0x80 || c <= 1 || c == HV_SC_BACK || c == HV_SC_TAB || c == HV_SC_ENTER || c == HV_SC_SPACE || c == HV_SC_LCTRL || c == HV_SC_LSHIFT || c == HV_SC_RSHIFT || c == HV_SC_LALT || (c >= HV_SC_F1 && c <= HV_SC_F1 + 9) || (c >= 0x47 && c <= 0x53); }
+static uint8_t g_sent[256];                /* went in going down: it comes up too, whatever is held by then */
 static int keys(const hv_input *in)
 {
     for (int c, d; hv_key_event(&c, &d);) {
@@ -243,7 +268,8 @@ static int keys(const hv_input *in)
         if (c == HV_SC_F1 + 3) { if (d) return 1; continue; }
         if (c == HV_SC_LCTRL || c == HV_SC_RCTRL) g_held = d ? g_held | 2 : g_held & ~2;
         if (c == HV_SC_LALT) g_held = d ? g_held | 4 : g_held & ~4;
-        if (same_everywhere(c) || g_held || !d) { if (same_everywhere(c) || g_held) scan(c, d); }
+        c &= 255;
+        if (d ? same_everywhere(c) || g_held : g_sent[c]) { scan(c, d); g_sent[c] = (uint8_t)d; }
     }
     if (in->key > 32 && in->key < 127 && !g_held) { if (g_is386) pc386_key(&g_386, in->key); else pc_key(&g_pc, in->key); }
     return in->key == HV_KEY_F1 + 3;
@@ -298,7 +324,7 @@ static int run_pc(void)
     int stopped = 0, fresh = 1;
     char why[100] = "", what[100] = "";
     for (int c, d; hv_key_event(&c, &d);) ;             /* the Enter that started it */
-    g_held = 0; g_sw = 0;
+    g_held = 0; g_sw = 0; memset(g_sent, 0, sizeof g_sent);
     while (hv_tick(&in)) {
         if (!stopped) {
             if (keys(&in)) { hv_pointer(HV_PTR_ARROW); return 0; }
@@ -354,10 +380,14 @@ static int run_floppy(const char *title, const char *keep, uint8_t *img, uint32_
             r = run_pc();
         } while (r == 1);
         if (keep) {
-            int bad = 0;
-            if (memcmp(g_fd, img, n)) bad |= hv_write(file_of(keep, "img"), g_fd, n) != (int)n;
-            if (g_pc.hd_dirty) bad |= hv_write(file_of(keep, "hdd"), g_hd, PC_HD_BYTES) != (int)PC_HD_BYTES;
-            if (bad) hv_toast("The old PC's disk could not be saved");
+            static const char *const again[2] = { "Try again", "Don't save" };
+            int fd = memcmp(g_fd, img, n) != 0, hd = g_pc.hd_dirty;
+            for (;;) {
+                if (fd && hv_write(file_of(keep, "img"), g_fd, n) == (int)n) fd = 0;
+                if (hd && hv_write(file_of(keep, "hdd"), g_hd, PC_HD_BYTES) == (int)PC_HD_BYTES) hd = 0;
+                if (!fd && !hd) break;
+                if (hv_dialog("Its disk could not be saved", "Is this PC's disk full? Make some room, then try again. What was written this time is lost otherwise.", again, 2) != 0) break;
+            }
         }
         hv_title("Retro PC");
     }
@@ -439,6 +469,21 @@ static int start(const os_t *o)
 
 /* ── the person's own ────────────────────────────────────────────── */
 
+static int titled(const char *t) { for (int i = 0; i < g_n; i++) if (!strcasecmp(g_os[i].title, t)) return 1; return 0; }
+
+/* The old Retro PC kept a hard disk for an image on a stick too, without the
+   image. HavenDOS 0.9.21.7 brings it along as x.old: the disk, and behind it
+   the image's name (shell/applib.c). It belongs to the first one opened. */
+static void old_disk(const char *old, const char *base, const char *from)
+{
+    int n = 0, k = (int)strlen(from);
+    if (hv_file_size(old) != (int)PC_HD_BYTES + k) return;
+    uint8_t *d = hv_load(old, &n);
+    if (d && n == (int)PC_HD_BYTES + k && !strncasecmp((char *)d + PC_HD_BYTES, from, (size_t)k) &&
+        hv_write(file_of(base, "hdd"), d, PC_HD_BYTES) == (int)PC_HD_BYTES) hv_delete(old);
+    free(d);
+}
+
 /* A file they opened. A floppy goes on the shelf and starts; a CD starts
    from where it is. Like start(). */
 static int open_path(const char *path)
@@ -464,16 +509,35 @@ static int open_path(const char *path)
     snprintf(title, sizeof title, "%s", name);
     char *dot = strrchr(title, '.');
     if (dot && dot != title) *dot = 0;
-    /* the one with that title is this one, opened again: it keeps what it wrote */
-    for (int i = NBUILTIN; i < g_n; i++) if (!strcmp(g_os[i].title, title)) { free(f); return start(&g_os[i]); }
+    /* the same file opened again: it goes on with what it wrote. Another file
+       may have the same name. */
+    char from[40], t2[40], name2[40];
+    uint32_t sum = sum_of(f, (uint32_t)n), s2;
+    snprintf(from, sizeof from, "%s", title);
+    for (int i = NBUILTIN; i < g_n; i++) {
+        nam_read(g_os[i].base, t2, name2, &s2);
+        if (strcasecmp(name2, from)) continue;
+        int same = s2 == sum;
+        if (!s2) {
+            static const char *const which[3] = { "Start that one", "Add this one", "Cancel" };
+            int a = hv_dialog(title, "One of that name is on the shelf, from the old Retro PC. Start that one, or add this file as another?", which, 3);
+            if (a != 0 && a != 1) { free(f); return 0; }
+            same = a == 0;
+        }
+        if (same) { if (!s2) nam_write(g_os[i].base, t2, name2, sum); free(f); return start(&g_os[i]); }      /* asked once */
+    }
+    for (int t = 2; titled(title) && t < 100; t++) snprintf(title, sizeof title, "%.32s (%d)", from, t);
+    char old[16];
+    snprintf(old, sizeof old, "%s", file_of(base, "old"));
     for (int t = 2; find(base) >= 0 && t < 100; t++) {
         k = (int)strlen(base);
         if (t > 2) k -= t > 10 ? 2 : 1;
         if (k > 6) k = 6;
         snprintf(base + k, sizeof base - (size_t)k, "%d", t);
     }
-    int kept = g_n < MAXOS && hv_write(file_of(base, "img"), f, (uint32_t)n) == n && hv_write(file_of(base, "nam"), title, (uint32_t)strlen(title)) >= 0;
+    int kept = g_n < MAXOS && hv_write(file_of(base, "img"), f, (uint32_t)n) == n && nam_write(base, title, from, sum);
     if (!kept) { hv_delete(file_of(base, "img")); hv_toast("No room to keep it: it runs this once"); return run_floppy(title, 0, f, (uint32_t)n); }
+    old_disk(old, base, from);
     shelf();
     return run_floppy(title, base, f, (uint32_t)n);
 }

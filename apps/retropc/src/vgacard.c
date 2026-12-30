@@ -319,13 +319,15 @@ void vga_draw(const vga_t *v, const uint8_t *b8000, uint8_t *px, uint32_t pal[25
 }
 
 /* ── a pixel, for INT 10h ─────────────────────────────────────────── */
+/* start: where the page begins, in bytes of a plane. Not the one that is
+   shown: a program draws on a page before it shows it. */
 static uint8_t put_bits(uint8_t old, uint8_t c, int sh, uint8_t m){
     if(c & 0x80) return (uint8_t)(old ^ ((c & m) << sh));
     return (uint8_t)((old & ~(m << sh)) | ((c & m) << sh));
 }
-void vga_pset(vga_t *v, uint8_t *b8000, int x, int y, uint8_t c){
+void vga_pset(vga_t *v, uint8_t *b8000, uint32_t start, int x, int y, uint8_t c){
     int w, h, k = kind(v);
-    uint32_t start = ((uint32_t)v->crtc[0x0C] << 8) | v->crtc[0x0D], at;
+    uint32_t at;
     vga_size(v, &w, &h);
     if(x < 0 || y < 0 || x >= w || y >= h) return;
     at = start * 4 + (uint32_t)y * v->crtc[0x13] * 8u;
@@ -342,9 +344,9 @@ void vga_pset(vga_t *v, uint8_t *b8000, int x, int y, uint8_t c){
     if(k == K_4) b8000[x >> 2] = put_bits(b8000[x >> 2], c, 6 - 2 * (x & 3), 3);
     else         b8000[x >> 3] = put_bits(b8000[x >> 3], c, 7 - (x & 7), 1);
 }
-uint8_t vga_pget(const vga_t *v, const uint8_t *b8000, int x, int y){
+uint8_t vga_pget(const vga_t *v, const uint8_t *b8000, uint32_t start, int x, int y){
     int w, h, k = kind(v);
-    uint32_t start = ((uint32_t)v->crtc[0x0C] << 8) | v->crtc[0x0D], at;
+    uint32_t at;
     vga_size(v, &w, &h);
     if(x < 0 || y < 0 || x >= w || y >= h) return 0;
     at = start * 4 + (uint32_t)y * v->crtc[0x13] * 8u;

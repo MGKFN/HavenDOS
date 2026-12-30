@@ -368,43 +368,54 @@ static void port_put(emu86_t *e, uint16_t p, uint32_t v, int w){
     for(int i = 0; i < w; i += 8) e->host->out8(e->ctx, (uint16_t)(p + i / 8), (uint8_t)(v >> i));
 }
 
+/* CX, SI and DI are ECX, ESI and EDI behind a 67h. The segments still end
+   at 64 KB. */
+static uint32_t idx(const emu86_t *e, int i){ return e->a32 ? r32(e, i) : e->r[i]; }
+static void idx_add(emu86_t *e, int i, int32_t by){
+    if(e->a32) setr32(e, i, r32(e, i) + (uint32_t)by); else e->r[i] = (uint16_t)(e->r[i] + by);
+}
+#define SI_ (uint16_t)idx(e, R_SI)
+#define DI_ (uint16_t)idx(e, R_DI)
 static void string_op(emu86_t *e, uint8_t op){
     int w = (op & 1) ? e->wide : 8, d = w / 8;
-    int16_t step = getf(e, F_DF) ? (int16_t)-d : (int16_t)d;
+    int32_t step = getf(e, F_DF) ? -d : d;
     int rep = e->rep;
     int compare = (op >= 0xA6 && op <= 0xA7) || (op >= 0xAE);
-    if(rep && CX == 0) return;
-    for(;;){
+    if(rep && idx(e, R_CX) == 0) return;
+    for(uint32_t n = 1; ; n++){
         switch(op){
         case 0xA4: case 0xA5:                          /* MOVS */
-            wrw(e, ES, DI, rdw(e, src_seg(e), SI, w), w);
-            SI += (uint16_t)step; DI += (uint16_t)step; break;
+            wrw(e, ES, DI_, rdw(e, src_seg(e), SI_, w), w);
+            idx_add(e, R_SI, step); idx_add(e, R_DI, step); break;
         case 0xA6: case 0xA7:                          /* CMPS */
-            alu(e, 7, rdw(e, src_seg(e), SI, w), rdw(e, ES, DI, w), w);
-            SI += (uint16_t)step; DI += (uint16_t)step; break;
+            alu(e, 7, rdw(e, src_seg(e), SI_, w), rdw(e, ES, DI_, w), w);
+            idx_add(e, R_SI, step); idx_add(e, R_DI, step); break;
         case 0xAA: case 0xAB:                          /* STOS */
-            wrw(e, ES, DI, reg_get(e, R_AX, w), w);
-            DI += (uint16_t)step; break;
+            wrw(e, ES, DI_, reg_get(e, R_AX, w), w);
+            idx_add(e, R_DI, step); break;
         case 0xAC: case 0xAD:                          /* LODS */
-            reg_set(e, R_AX, w, rdw(e, src_seg(e), SI, w));
-            SI += (uint16_t)step; break;
+            reg_set(e, R_AX, w, rdw(e, src_seg(e), SI_, w));
+            idx_add(e, R_SI, step); break;
         case 0xAE: case 0xAF:                          /* SCAS */
-            alu(e, 7, reg_get(e, R_AX, w), rdw(e, ES, DI, w), w);
-            DI += (uint16_t)step; break;
+            alu(e, 7, reg_get(e, R_AX, w), rdw(e, ES, DI_, w), w);
+            idx_add(e, R_DI, step); break;
         case 0x6C: case 0x6D: {                        /* INS (186) */
-            wrw(e, ES, DI, port_get(e, DX, w), w);
-            DI += (uint16_t)step; break; }
+            wrw(e, ES, DI_, port_get(e, DX, w), w);
+            idx_add(e, R_DI, step); break; }
         case 0x6E: case 0x6F: {                        /* OUTS (186) */
-            port_put(e, DX, rdw(e, src_seg(e), SI, w), w);
-            SI += (uint16_t)step; break; }
+            port_put(e, DX, rdw(e, src_seg(e), SI_, w), w);
+            idx_add(e, R_SI, step); break; }
         }
         if(!rep) return;
-        CX--;
-        if(CX == 0) return;
+        idx_add(e, R_CX, -1);
+        if(idx(e, R_CX) == 0) return;
         if(compare){
             if(rep == 0xF3 && !getf(e, F_ZF)) return;  /* REPE  */
             if(rep == 0xF2 &&  getf(e, F_ZF)) return;  /* REPNE */
         }
+        /* four thousand million rounds would hold up the host: it goes on
+           with the same instruction, as after an interrupt */
+        if(n == 0x10000){ e->ip = e->op_ip; return; }
     }
 }
 
@@ -804,9 +815,9 @@ static int step(emu86_t *e){
     case 0x62: {                                       /* BOUND */
         decode_modrm(e, &m);
         if(m.mod == 3) return fault(e, "BOUND with a register operand");
-        int16_t v = (int16_t)e->r[m.reg];
-        int16_t lo = (int16_t)rd16(e, m.seg, m.off);
-        int16_t hi = (int16_t)rd16(e, m.seg, (uint16_t)(m.off + 2));
+        int32_t v  = W == 32 ? (int32_t)r32(e, m.reg) : (int16_t)e->r[m.reg];
+        int32_t lo = (int32_t)rdw(e, m.seg, m.off, W), hi = (int32_t)rdw(e, m.seg, (uint16_t)(m.off + W / 8), W);
+        if(W == 16){ lo = (int16_t)lo; hi = (int16_t)hi; }
         if(v < lo || v > hi){ e->ip = e->op_ip; do_int(e, 5); }
         break; }
     case 0x63: return fault(e, "ARPL, a 286 protected-mode instruction");
@@ -973,10 +984,10 @@ static int step(emu86_t *e){
     case 0xE0: case 0xE1: case 0xE2: case 0xE3: {
         int8_t d = (int8_t)fetch8(e);
         int go;
-        if(op == 0xE3) go = CX == 0;
+        if(op == 0xE3) go = idx(e, R_CX) == 0;
         else {
-            CX--;
-            go = CX != 0;
+            idx_add(e, R_CX, -1);
+            go = idx(e, R_CX) != 0;
             if(op == 0xE0) go = go && !getf(e, F_ZF);
             if(op == 0xE1) go = go &&  getf(e, F_ZF);
         }

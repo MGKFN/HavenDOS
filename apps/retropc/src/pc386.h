@@ -68,6 +68,7 @@ typedef struct {
     uint8_t  kbd_next;                /* a keyboard command waiting for its data byte */
     uint8_t  aux_next;
     uint8_t  aux_enabled, kbd_disabled;
+    int      kmods;                     /* held: Shift 1 and 8, Ctrl 2     */
     uint8_t  outq[64]; uint8_t outq_aux[64]; int oq_head, oq_tail;   /* replies and scancodes */
     uint8_t  obf, obf_aux, ob;
     uint8_t  keyq[64]; int kq_head, kq_tail;                          /* host keys, as bytes */

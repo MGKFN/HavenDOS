@@ -97,6 +97,16 @@ int main(void) {
     static char large[HB_TEXT+100];
     memset(large,'x',sizeof large-1);large[sizeof large-1]=0;
     CHECK(!hb_html_parse(&dom,large,(int)strlen(large)) && dom.truncated);
+    static char raw_large[600*1024];
+    const char prefix[]="<html><head><script>";
+    const char suffix[]="</script></head><body><p id='after'>Still here</p></body></html>";
+    memcpy(raw_large,prefix,sizeof prefix-1);
+    memset(raw_large+sizeof prefix-1,'x',sizeof raw_large-sizeof prefix-sizeof suffix+1);
+    memcpy(raw_large+sizeof raw_large-sizeof suffix,suffix,sizeof suffix);
+    CHECK(hb_html_parse(&dom,raw_large,sizeof raw_large-1) && !dom.truncated);
+    int after=-1,script=-1;
+    for(int i=0;i<dom.count;++i){if(!strcmp(dom.nodes[i].id,"after"))after=i;if(!strcmp(dom.nodes[i].tag,"script"))script=i;}
+    CHECK(after>=0 && script>=0 && !dom.nodes[script].text);
     CHECK(hb_bookmark_add(&marks,"https://example.com/","Example"));
     CHECK(!hb_bookmark_add(&marks,"https://example.com/","Duplicate"));
     CHECK(hb_bookmark_remove(&marks,0) && marks.count==0);

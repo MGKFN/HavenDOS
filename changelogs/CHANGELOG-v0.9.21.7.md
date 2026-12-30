@@ -1,6 +1,25 @@
+# HavenDOS 0.9.21.7 — Browser Beta (x86 + x64)
+
+**This is a BETA prerelease, not a Stable release.** It includes the complete normal HavenDOS 0.9.21.7 feature set and release files, plus Haven Browser 0.1.0 from merged PRs #82 and #83 and targeted browser/DNS fixes. The normal Stable releases remain available and unchanged.
+
+## Browser Beta changes
+
+- One hybrid BIOS/UEFI ISO includes both the x86 (32-bit) and x86-64 (64-bit) kernels. Haven Browser is preinstalled offline on both and runs in Ring 3.
+- Native HTML/CSS renderer, tabs, bookmarks, downloads, forms, images, Haven Shield and optional bounded ECMAScript 5.1 JavaScript (off by default).
+- Browser response limit raised from 512 KiB to 2 MiB. Oversized inline scripts are skipped safely, exact-size responses are handled correctly, and HTTP/TLS diagnostics are clearer.
+- Confirmed nonexistent DNS names fail promptly, no-adapter requests fail immediately, and loading messages no longer appear as page errors.
+
+## Known limitations
+
+- This is an experimental browser; modern JavaScript-heavy sites such as YouTube and Chess.com may not work. TLS certificate verification remains enabled; some HTTPS sites may fail because of trust or protocol compatibility.
+- A tester reported a QEMU crash/freeze that has not been reproduced. The local offline test build reached the welcome screen with 4 GB assigned on both architectures and launched the browser with 256 MB assigned. Real hardware and live browsing still need testing.
+- Please use a VM or spare machine and keep a backup. Report the architecture, exact QEMU command or hardware, and the last Shell Mode boot messages for crashes.
+
+## Included from the normal 0.9.21.7 release
+
 # HavenDOS v0.9.21.7 "Dionysus" — Retro PC is an app now, with graphics
 
-Released 30 December 2026. **Stable.** Tested in QEMU, not yet on a real PC.
+The original stable release was published 30 December 2026. The changes below are included in this Browser Beta.
 
 ## Retro PC 1.1.0, in the App Library
 

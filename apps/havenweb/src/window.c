@@ -139,7 +139,7 @@ void hb_window_draw(hb_browser *b,int w,int h) {
         hb_response *r=&b->pages[b->nav.active];
         if(!*hb_nav_url(&b->nav.tabs[b->nav.active]))dashboard(b,g.page,t);
         else if(r->error[0]) {
-            hv_text(24,g.page.y+22,"Page unavailable",22,1,t.text,t.field);
+            hv_text(24,g.page.y+22,!strcmp(r->error,"Connecting...")?"Loading page":"Page unavailable",22,1,t.text,t.field);
             hv_text_max(24,g.page.y+57,r->error,15,0,t.muted,t.field,w-48);
         } else hb_render(&b->layout,12,g.page.y+8,w-24,g.page.h-16,b->nav.tabs[b->nav.active].scroll,t,
                          &b->dom,&b->forms[b->nav.active]);

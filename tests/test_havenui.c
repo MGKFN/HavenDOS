@@ -39,6 +39,16 @@ static int32_t request(const char *url,void *buf,uint32_t cap,haven_http_info_t 
     if(!strcmp(url,"https://example.com/redirect")) {
         strcpy(info->location,"http://example.com/insecure");return 302;
     }
+    if(!strcmp(url,"https://example.com/large")) {
+        if(cap<700*1024)return -8;
+        const char head[]="<html><head><script>";
+        const char tail[]="</script></head><body><p>Large page works</p></body></html>";
+        memcpy(buf,head,sizeof head-1);
+        memset((char*)buf+sizeof head-1,'x',700*1024-sizeof head-sizeof tail+2);
+        memcpy((char*)buf+700*1024-sizeof tail+1,tail,sizeof tail-1);
+        info->length=700*1024;strcpy(info->content_type,"text/html");return 200;
+    }
+    if(!strcmp(url,"https://example.com/forbidden"))return 403;
     const char html[]="<html><head><title>Test title</title></head><body><p id='section'>Test page</p></body></html>";
     if(cap<sizeof html)return -1;
     memcpy(buf,html,sizeof html);info->length=sizeof html-1;
@@ -134,6 +144,12 @@ int main(void) {
     CHECK(requests==before_fragment && !strcmp(browser.pages[0].url,"https://example.com/anchors#section"));
     click(g.back);hb_browser_draw(&browser);
     CHECK(requests==before_fragment && !strcmp(browser.pages[0].url,"https://example.com/anchors"));
+    type_address("https://example.com/large");hb_browser_key(&browser,HV_KEY_ENTER,0);
+    CHECK(browser.pages[browser.nav.active].length==700*1024);
+    hb_browser_draw(&browser);
+    CHECK(!browser.pages[browser.nav.active].error[0] && browser.layout.count>0);
+    type_address("https://example.com/forbidden");hb_browser_key(&browser,HV_KEY_ENTER,0);
+    CHECK(strstr(browser.pages[browser.nav.active].error,"403")!=0);
     for(int i=0;i<8;i++)free(files[i].data);
     printf("%d/%d passed\n",passed,total);
     return passed==total?0:1;

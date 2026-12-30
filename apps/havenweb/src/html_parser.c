@@ -195,7 +195,13 @@ int hb_html_parse(hb_dom *d,const char *s,int len) {
         if(i<len)++i;
         if(eq(tag,"script") || eq(tag,"style")) {
             int end=raw_end(s,len,i,tag);
-            n->text=hb_dom_string(d,s+i,end-i);
+            /* Oversized inline scripts are not executable (32 KiB limit).
+               Skip them instead of exhausting the DOM arena and losing the page.
+               Keep bounded styles for the same reason. Never execute a prefix. */
+            int raw_len=end-i;
+            int raw_max=eq(tag,"script") ? 32*1024 : 64*1024;
+            if(raw_len<=raw_max && raw_len<HB_TEXT-d->used)
+                n->text=hb_dom_string(d,s+i,raw_len);
             i=end;while(i<len && s[i]!='>')++i;if(i<len)++i;
         } else if(!self && !void_tag(tag)) {
             if(depth>=DEPTH){d->truncated=1;break;}

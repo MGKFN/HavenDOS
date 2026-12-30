@@ -64,6 +64,8 @@ of 32 KiB each run in document order after parsing. External scripts and
 every redirect must be same-origin. Modules, events, timers, promises,
 browser APIs and full DOM behavior are unsupported.
 
+Oversized inline scripts and styles are skipped instead of exhausting the DOM arena.
+
 The bridge exposes `document.getElementById(id).textContent` for elements
 with text-only children and `console.log(value)`. The last console message
 and script failure counts appear in JavaScript diagnostics in Settings.
@@ -84,7 +86,7 @@ queries, fragments, ports and literal dot segments are supported. IPv6
 literals, credentials in URLs and other schemes are rejected. Fragment
 navigation within a loaded page scrolls to an element ID.
 
-The SDK provides synchronous GET responses up to 512 KiB. The browser checks
+The SDK provides synchronous GET responses up to 2 MiB. The browser checks
 up to five redirects, rejects HTTPS downgrades and checks Shield at each hop.
 Stylesheets are limited to four 32 KiB responses per document. Unknown content
 types are offered as downloads. No cookies, HTTP authentication, service

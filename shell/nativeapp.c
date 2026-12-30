@@ -531,6 +531,9 @@ static int32_t a_http(const char *url, void *buf, uint32_t cap)
     int st = http_get(url, &r);
     return st == 200 ? r.body_len : st < 0 ? st : -st;
 }
+#if HV_HTTP_MAX_BODY != HTTP_BROWSER_MAX_BODY
+#error "Browser HTTP cap mismatch"
+#endif
 static int32_t a_http_once(const char *url, void *buf, uint32_t cap, haven_http_info_t *info)
 {
     if (!me()->net || !info || !buf || !cap || cap > HV_HTTP_MAX_BODY) return -1;

@@ -37,7 +37,9 @@ static int fetch(hb_response *r,const char *url,hb_shield *shield,const hb_url *
             else if (rc == -3) strcpy(r->error, "The connection to the website failed.");
             else if (rc == -4) strcpy(r->error, "Secure connection failed. Check the site certificate and system clock.");
             else if (rc == -9) strcpy(r->error, "The request timed out.");
-            else if (rc == -8) strcpy(r->error, "The response exceeded the available memory or size limit.");
+            else if (rc == -8) strcpy(r->error, "Response too large (2 MiB limit) or not enough memory.");
+            else if (rc == -6) strcpy(r->error, "The server response was incomplete or unsupported.");
+            else if (rc == 403) strcpy(r->error, "HTTP 403: the website refused access.");
             else if (rc < 0) snprintf(r->error, sizeof r->error, "Request failed or exceeded the size limit (%d).", rc);
             else snprintf(r->error, sizeof r->error, "Website returned HTTP %d.", rc);
             return 0;

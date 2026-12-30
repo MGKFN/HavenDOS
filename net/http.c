@@ -23,6 +23,7 @@
 #include "../include/net.h"
 #include "../include/string.h"
 #include "../include/types.h"
+#include "klog.h"
 #include "pit.h"   /* v0.8.8.8: was a hand-copied extern */
 
 extern int  vfs_write(const char*, const char*, uint32_t);
@@ -783,7 +784,14 @@ static int browser_body(int fd, uint8_t *buf, uint32_t cap, int length, int chun
     }
     if (length >= 0 && (uint32_t)length > cap) return HTTP_ERR_NOMEM;
     while (length < 0 || n < (uint32_t)length) {
-        if (n == cap) return HTTP_ERR_NOMEM;
+        if (n == cap) {
+            /* An unframed response may end at exactly the buffer limit. */
+            uint8_t extra;
+            if (!left_ms()) return HTTP_ERR_TIMEOUT;
+            int got = http_recv(fd, &extra, 1, left_ms());
+            if (got <= 0) return http_eof(fd) ? (int)n : HTTP_ERR_RECV;
+            return HTTP_ERR_NOMEM;
+        }
         uint32_t want = cap - n;
         if (want > 1024) want = 1024;
         if (length >= 0 && want > (uint32_t)length - n) want = (uint32_t)length - n;
@@ -796,7 +804,7 @@ static int browser_body(int fd, uint8_t *buf, uint32_t cap, int length, int chun
 int http_browser_get(const char *url, void *buf, uint32_t cap,
                      char *type, int type_cap, char *location, int location_cap, int *length)
 {
-    if (!browser_url_ok(url) || !buf || !cap || cap > HTTP_BODY_MAX ||
+    if (!browser_url_ok(url) || !buf || !cap || cap > HTTP_BROWSER_MAX_BODY ||
         !type || type_cap < 2 || !location || location_cap < 2 || !length)
         return HTTP_ERR_URL;
     *length = 0; type[0] = location[0] = 0;
@@ -804,8 +812,13 @@ int http_browser_get(const char *url, void *buf, uint32_t cap,
     parsed_url_t *pu = &cx()->pu;
     if (parse_url(url, pu) < 0) return HTTP_ERR_URL;
     g_deadline = get_ticks() + 3000u;
-    int fd = -1, result = open_request(pu, 0, &fd);
-    if (result < 0) { g_deadline = 0; return result; }
+    int fd = -1, result = open_request(pu, "Accept-Encoding: identity\r\n", &fd);
+    if (result < 0) {
+        /* Keep certificate validation intact. Record the real failure, not the URL. */
+        if (result == HTTP_ERR_TLS)
+            klog(KLOG_WARN, "browser TLS: %s", tlsb_strerror(tlsb_last_error()));
+        g_deadline = 0; return result;
+    }
     char *h = cx()->hbuf;
     int n = read_headers(fd, pu->is_https, h, HTTP_MAX_HEADER);
     int status = 0;
@@ -834,9 +847,9 @@ int http_browser_get(const char *url, void *buf, uint32_t cap,
     if (cl[0]) {
         unsigned v = 0;
         for (int i=0; cl[i]; i++) {
-            if (cl[i]<'0' || cl[i]>'9' || v > HTTP_BODY_MAX / 10u) { result=HTTP_ERR_NOMEM; goto done; }
+            if (cl[i]<'0' || cl[i]>'9' || v > cap / 10u) { result=HTTP_ERR_NOMEM; goto done; }
             v=v*10u+(unsigned)(cl[i]-'0');
-            if (v > HTTP_BODY_MAX) { result=HTTP_ERR_NOMEM; goto done; }
+            if (v > cap) { result=HTTP_ERR_NOMEM; goto done; }
         }
         length_value = (int)v;
     }

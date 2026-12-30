@@ -177,6 +177,12 @@ defender/defs.bin: defender/malware.txt defender/rules.txt defender/SERIAL tools
 	python3 tools/defender/build_defs.py
 shell/defender.o shell/defender.pass1.o: defender/defs.bin
 
+# Test ISO: compile the merged Haven Browser package for both SDK targets.
+HAVENWEB_INPUTS := $(shell find apps/havenweb/src sdk/include sdk/lib third_party/duktape -type f) apps/havenweb/app.json apps/havenweb/icon.png apps/havenweb/readme.md sdk/hvbuild.py
+apps/havenweb/build/havenweb.hap: $(HAVENWEB_INPUTS)
+	python3 sdk/hvbuild.py apps/havenweb
+shell/applib.o shell/applib.pass1.o: apps/havenweb/build/havenweb.hap
+
 # 3D for apps in ring 3 (ring3/glwire.h): a small program of its own, linked
 # for its place in an app's memory and carried in the kernel as bytes. The
 # address is GLAPP_AT there; the kernel refuses to use one that is not.
@@ -1055,6 +1061,10 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@$(TESTCC) -Isdk/include -o /tmp/hd_hbi tests/test_havenimages.c \
 	  apps/havenweb/src/images.c apps/havenweb/src/network.c $(HB_TEST_CORE) -lm && \
 	  python3 tools/run_suite.py --name test_havenimages --min 8 -- /tmp/hd_hbi
+	@$(TESTCC) -Wno-builtin-declaration-mismatch -ffunction-sections -fdata-sections -iquote include -o /tmp/hd_hbdns tests/test_browser_dns.c net/dns.c -Wl,--gc-sections && \
+	  python3 tools/run_suite.py --name test_browser_dns --min 11 -- /tmp/hd_hbdns
+	@$(TESTCC) -Wno-builtin-declaration-mismatch -ffunction-sections -fdata-sections -iquote include -o /tmp/hd_hbhttp tests/test_browser_http.c net/http.c -Wl,--gc-sections && \
+	  python3 tools/run_suite.py --name test_browser_http --min 7 -- /tmp/hd_hbhttp
 	@echo "── test_apploader ─────────────────────────"
 	@echo "  native apps: the loader, and an app built with the SDK, 32 and 64-bit"
 	@python3 sdk/hvbuild.py tests/sdkapp > /tmp/hd_sdkapp.log || { cat /tmp/hd_sdkapp.log; exit 1; }

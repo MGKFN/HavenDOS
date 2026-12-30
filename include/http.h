@@ -2,6 +2,8 @@
 #include "types.h"
 
 #define HTTP_MAX_BODY (512*1024)
+/* Browser-only bounded GET; the legacy downloader keeps its old limit. */
+#define HTTP_BROWSER_MAX_BODY (2u*1024u*1024u)
 
 #define HTTP_ERR_URL      -1
 #define HTTP_ERR_DNS      -2

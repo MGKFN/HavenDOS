@@ -1502,8 +1502,46 @@ void app_applib(void)
     pxui_take_wheel(0);
 }
 
+/* Test image only: the native browser package is built from the merged SDK
+   sources and carried in BOTH kernels. Use the normal App Library loader,
+   including its Ring 3 policy; never replace an existing user's app/data. */
+__asm__(".section .rodata\n.balign 16\nhavenweb_hap:\n.incbin \"apps/havenweb/build/havenweb.hap\"\nhavenweb_hap_end:\n.previous\n");
+extern const uint8_t havenweb_hap[], havenweb_hap_end[];
+static const uint8_t *hap_find(const uint8_t *b, int n, const char *want, uint32_t *len);
+static void browser_test_preinstall(void)
+{
+    if (vfs_exists("APPS/havenweb") || vfs_is_dir("APPS/havenweb")) return;
+    int n = (int)(havenweb_hap_end - havenweb_hap);
+    uint32_t len = 0;
+    const uint8_t *info = hap_find(havenweb_hap, n, "app.inf", &len);
+    char inf[768], value[16];
+    if (!info || len >= sizeof inf) return;
+    memcpy(inf, info, len); inf[len] = 0;
+    ce_t *c = (ce_t *)kmalloc(sizeof *c);
+    if (!c) return;
+    memset(c, 0, sizeof *c);
+    inf_value(inf, "id", c->id, sizeof c->id);
+    inf_value(inf, "name", c->name, sizeof c->name);
+    inf_value(inf, "version", c->version, sizeof c->version);
+    inf_value(inf, "author", c->author, sizeof c->author);
+    inf_value(inf, "category", c->category, sizeof c->category);
+    inf_value(inf, "main", c->main, sizeof c->main);
+    inf_value(inf, "min", c->min, sizeof c->min);
+    inf_value(inf, "net", value, sizeof value); c->net = value[0] == '1';
+    inf_value(inf, "kind", value, sizeof value); c->kind = K_NATIVE;
+    g_err[0] = 0;
+    if (strcmp(c->id, "havenweb") || !c->name[0] || strcmp(value, "native") ||
+        !applib_file_ok(c->main) || too_new(c)) {
+        klog(KLOG_WARN, "applib: invalid bundled browser metadata");
+    } else if (unpack(c, havenweb_hap, n)) {
+        klog(KLOG_WARN, "applib: bundled browser not installed: %s", g_err);
+    }
+    g_err[0] = 0;
+    kfree(c);
+}
+
 /* at boot, from the desktop: the installed apps into Start */
-void applib_boot(void) { applib_scan(); }
+void applib_boot(void) { browser_test_preinstall(); applib_scan(); }
 
 /* ── the `app` command ──────────────────────────────────────────── */
 

@@ -21,6 +21,8 @@ extern void     udp_want_port(uint16_t);
 extern void     udp_recv_clear(void);
 extern uint16_t udp_recv_len(void);
 extern uint16_t udp_recv_port(void);
+extern uint32_t udp_recv_src_ip(void);
+extern uint16_t udp_recv_src_port(void);
 extern const uint8_t *udp_recv_data(void);
 extern void     net_poll(void);
 
@@ -122,7 +124,7 @@ static dns_cache_ent_t *cache_find(const char *host){
 }
 
 static void cache_put(const char *host, const uint32_t *a, int n, uint32_t ttl_s){
-    if(n<=0) return;
+    if(n<0) return; /* n == 0: a validated NXDOMAIN, cached briefly */
     if(ttl_s < 30)    ttl_s = 30;         /* clamp: avoid thrashing  */
     if(ttl_s > 3600)  ttl_s = 3600;       /* clamp: avoid staleness  */
     dns_cache_ent_t *e = cache_find(host);
@@ -401,8 +403,11 @@ uint32_t dns_resolve(const char *hostname)
     /* v0.7.11: serve from cache when we have a live entry */
     {
         dns_cache_ent_t *e = cache_find(hostname);
-        if(e && e->naddr) return e->addr[0];
+        if(e) return e->naddr ? e->addr[0] : 0;
     }
+
+    /* There cannot be a network answer without an adapter. Hosts/cache still work. */
+    if(!net_ready()) return 0;
 
     /* BUG FIX: reject hostnames exceeding RFC max */
     if(strlen(hostname) > DNS_MAX_HOST) {
@@ -415,6 +420,18 @@ uint32_t dns_resolve(const char *hostname)
     uint32_t got = ask_server(hostname);
     if(bg_unlock) bg_unlock(BGL_UDP);
     return got;
+}
+
+/* Only stop on a conclusive NXDOMAIN from the queried resolver, with
+   the same transaction, question, opcode and a non-truncated reply. A
+   timeout, SERVFAIL or unrelated/malformed packet still follows retry logic. */
+static int nxdomain_reply(const uint8_t *buf, uint16_t len,
+                          const uint8_t *query, uint16_t qlen)
+{
+    return len >= qlen && qlen > 12 && buf[0] == query[0] && buf[1] == query[1] &&
+           (buf[2] & 0xFA) == 0x80 && (buf[3] & 0x0F) == 3 &&
+           buf[4] == 0 && buf[5] == 1 &&
+           !memcmp(buf + 12, query + 12, qlen - 12);
 }
 
 static uint32_t ask_server(const char *hostname)
@@ -439,8 +456,16 @@ static uint32_t ask_server(const char *hostname)
         for(int ms = 0; ms < 3000; ms += 5) {
             net_poll();
             if(udp_recv_len() > 0 && udp_recv_port() == DNS_LOCAL) {
-                uint32_t ip = parse_response(udp_recv_data(),
-                                             udp_recv_len(), txid);
+                const uint8_t *reply = udp_recv_data();
+                uint16_t reply_len = udp_recv_len();
+                int from_resolver = udp_recv_src_ip() == dns_ip && udp_recv_src_port() == DNS_PORT;
+                if(from_resolver && nxdomain_reply(reply, reply_len, qbuf, qlen)) {
+                    udp_recv_clear();
+                    cache_put(hostname, g_last_addrs, 0, 30);
+                    udp_want_port(0);
+                    return 0;
+                }
+                uint32_t ip = from_resolver ? parse_response(reply, reply_len, txid) : 0;
                 udp_recv_clear();
                 if(ip){
                     cache_put(hostname,g_last_addrs,g_last_naddr,g_last_ttl);

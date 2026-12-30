@@ -48,6 +48,13 @@ PORTS = {
     "0x4004": "VirtualBox ACPI PM1a_CNT (power off)",
 }
 
+# v0.9.7.2: Retro PC's 386 PC. It names these ports because it IS the
+# hardware behind them -- a guest that writes 0xCF9 or 0x604 is asking
+# the emulated PC to reset or power off, and pc386.c answers by stopping
+# the guest. It never writes a real port: there is no io.h in it, and the
+# emulator files cannot reach one. An app since v0.9.21.7.
+EMULATED = {"apps/retropc/src/pc386.c"}
+
 # Hex literals as tokens: 0x604, 0x0604, 0x604u all mean the port;
 # 0x60400 does not. Not preceded by an identifier character, so
 # R_0x604 style names are not literals either.
@@ -159,7 +166,7 @@ def main():
             if not fn.endswith((".c", ".h", ".S")):
                 continue
             rel = os.path.relpath(os.path.join(root, fn), ".").replace("\\", "/")
-            if rel in (OWNER, OWNER_SIDECAR) or rel in GENERATED:
+            if rel in (OWNER, OWNER_SIDECAR) or rel in GENERATED or rel in EMULATED:
                 continue
             checked += 1
             code = blank_comments(open(os.path.join(root, fn),

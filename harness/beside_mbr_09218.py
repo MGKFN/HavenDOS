@@ -13,12 +13,18 @@ the serial port that it runs, and with which drive number.
   2. the disk starts HavenDOS (picture), "Windows" from the menu, and
      "Windows" by itself when nothing is chosen
   3. the HavenDOS partition is deleted: "Windows" still starts
+  4. the same disk as the PC's second one, behind a disk with a FAT32 volume of
+     somebody's: HavenDOS still finds its own
+
+That HavenDOS runs is read from its log in the machine's memory: lines that are
+put together while it runs, so a kernel that is only loaded doesn't have them.
 
 Run:  python3 harness/beside_mbr_09218.py [iso] [--uefi] [--keep] [--x64]
 Pictures: /tmp/hd_mbr/*.png. LOOK at them.
 """
 import hashlib
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -177,9 +183,12 @@ def windows_hash():
     return h.hexdigest()
 
 
-def machine(name, img, iso=None):
+def machine(name, img, iso=None, first=None):
     extra = ["-nic", "none", "-serial", "file:%s/%s.txt" % (W, name), "-device", "ahci,id=ahci",
-             "-drive", "if=none,id=d0,format=raw,file=" + img, "-device", "ide-hd,drive=d0,bus=ahci.0"]
+             "-drive", "if=none,id=d0,format=raw,file=" + img,
+             "-device", "ide-hd,drive=d0,bus=ahci.%d%s" % (1 if first else 0, ",bootindex=1" if first else "")]
+    if first:
+        extra += ["-drive", "if=none,id=d1,format=raw,file=" + first, "-device", "ide-hd,drive=d1,bus=ahci.0"]
     if UEFI and iso:
         shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.fd", W + "/vars.fd")
         extra += ["-drive", "if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.fd",
@@ -226,14 +235,32 @@ def serial(name):
         return ""
 
 
-def start(name, keys, secs, img, before=5):
-    with machine(name, img) as q:
+logs = {}
+
+
+def start(name, keys, secs, img, before=5, first=None):
+    with machine(name, img, first=first) as q:
         time.sleep(before)
         shot(q, name + "-menu")
         for k in keys:
             q.key(k); time.sleep(0.4)
         time.sleep(secs)
         shot(q, name)
+        if name.startswith("7"):
+            p = "%s/%s.mem" % (W, name)
+            q.cmd_qmp("pmemsave", val=0, size=1 << 30, filename=p)
+            with open(p, "rb") as f:
+                logs[name] = sorted(set(re.findall(rb"(?:boot menu: the boot disk has|vfs: the system is on disk [0-9])[ -~]*", f.read())))
+            os.unlink(p)
+
+
+def data_disk(path):
+    """A disk with one FAT32 volume that has nothing to do with HavenDOS."""
+    with open(path, "wb") as f:
+        f.truncate(200 << 20)
+        f.seek(446); f.write(struct.pack("<B3sB3sII", 0, b"\xfe\xff\xff", 0x0C, b"\xfe\xff\xff", 2048, 407552))
+        f.seek(510); f.write(b"\x55\xaa")
+    subprocess.run(["mkfs.fat", "-F", "32", "-n", "PHOTOS", "--offset=2048", path, "203776"], check=True, stdout=subprocess.DEVNULL)
 
 
 def main():
@@ -258,11 +285,14 @@ def main():
         f.seek(446 + 48); f.write(bytes(16))           # what Disk Management does
         f.seek(first * 512); f.write(bytes(512 * 64))
     imgs = {}
-    for k in ("7-haven", "8-windows", "9-nothing"):
+    for k in ("7-haven", "7-second", "8-windows", "9-nothing"):
         imgs[k] = W + "/" + k + ".img"
         subprocess.run(["cp", "--sparse=always", IMG, imgs[k]], check=True)
+    photos = W + "/photos.img"
+    data_disk(photos)
+    h1 = hashlib.sha256(open(photos, "rb").read()).digest()
     ts = [threading.Thread(target=start, args=a) for a in (
-        ("7-haven", ["up", "ret"], 45, imgs["7-haven"]), ("8-windows", ["down", "up", "ret"], 5, imgs["8-windows"]),
+        ("7-haven", ["up", "ret"], 60, imgs["7-haven"]), ("7-second", ["up", "ret"], 60, imgs["7-second"], 5, photos), ("8-windows", ["down", "up", "ret"], 5, imgs["8-windows"]),
         ("9-nothing", [], 14, imgs["9-nothing"]), ("10-deleted", [], 8, gone))]
     for t in ts: t.start()
     for t in ts: t.join()
@@ -270,6 +300,12 @@ def main():
     check("with nothing chosen it starts by itself", "STARTED, DL=80" in serial("9-nothing"), serial("9-nothing"))
     check("with the HavenDOS partition deleted it starts too", "STARTED, DL=80" in serial("10-deleted"), serial("10-deleted"))
     check("and starting HavenDOS doesn't start Windows", "STARTED" not in serial("7-haven"))
+    check("HavenDOS runs, from its own volume", any(b"boot menu: the boot disk has" in x for x in logs.get("7-haven", [])), logs.get("7-haven"))
+    got = logs.get("7-second", [])
+    check("as the second disk it runs from its own volume too", any(b"boot menu: the boot disk has" in x for x in got)
+          and any(b"is on disk 1, not on disk 0" in x for x in got), got)
+    check("and the first disk is what it was", hashlib.sha256(open(photos, "rb").read()).digest() == h1)
+    os.unlink(photos)
     for f in list(imgs.values()) + [gone] + ([] if KEEP else [IMG]):
         os.unlink(f)
     print("\nLook at %s/*.png\n%s" % (W, "%d check(s) failed" % len(fails) if fails else "all checks passed"))

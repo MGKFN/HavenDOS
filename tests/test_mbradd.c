@@ -189,16 +189,24 @@ int main(void)
     ck("and never 'done' when a write was lost", good == 0, good);
 
     head("the same for removing it");
-    bad = badrest = 0;
+    bad = badrest = good = again = badcode = 0;
     windows_disk(); snap(); add(&t); nw = 0; mbra_undo(rd, wr, 0, DISK); writes = nw;
     for(int k = 0; k < writes; k += k < 4 || k > writes - 4 ? 1 : 37) for(int mode = 0; mode < 3; mode++){
         windows_disk(); snap(); add(&t); nw = 0;
         if(mode == 0) fail_at = k; else if(mode == 1) fail_one = k; else drop_at = k;
-        mbra_undo(rd, wr, 0, DISK);
+        r = mbra_undo(rd, wr, 0, DISK);
         if(!starts()) bad++;
         if(!rest_same(3)) badrest++;
         fail_at = fail_one = drop_at = -1;
+        if(r == MBRA_OK){ if(memcmp(near_, near0, sizeof near_)) good++; }   /* a lost zero over a zero is no loss */
+        else {
+            if((r == MBRA_E_CLEAN) != (k > 0) || (k > 0 && memcmp(near_[0], near0[0], 512))) badcode++;
+            if(mbra_undo(rd, wr, 0, DISK) != MBRA_OK || memcmp(near_, near0, sizeof near_)) again++;
+        }
     }
+    ck("'done' is only said when the disk is what it was", good == 0, good);
+    ck("it says when only the clearing failed, and the old start is back then", badcode == 0, badcode);
+    ck("a second try finishes it: the disk is what it was, byte for byte", again == 0, again);
     ck("the disk always starts something whole", bad == 0, bad);
     ck("no other sector changed", badrest == 0, badrest);
 
@@ -230,6 +238,10 @@ int main(void)
     r = mbra_scan(rd, 0, DISK, &t);
     ck("then sector 0 isn't ours any more, the partition is", r == MBRA_OK && !t.ours && t.ours_slot == 3, t.ours);
     ck("removing keeps Windows' code and takes the entry out", mbra_undo(rd, wr, 0, DISK) == MBRA_OK && !memcmp(near_[0], near0[0], 512), 0);
+
+    head("our start code, changed by some other program");
+    windows_disk(); snap(); add(&t); near_[0][5] ^= 0xFF; nw = 0;
+    ck("it still needs GRUB, so nothing is removed", mbra_undo(rd, wr, 0, DISK) == MBRA_E_ODD && nw == 0, nw);
 
     head("disks it stays away from");
 #define REFUSE(what, code, setup) do { windows_disk(); setup; snap(); nw = 0; r = add(&t); \

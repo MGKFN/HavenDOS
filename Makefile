@@ -687,13 +687,13 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tia tests/test_installadd.c && \
-	  python3 tools/run_suite.py --name test_installadd --min 450 -- /tmp/hd_tia
+	  python3 tools/run_suite.py --name test_installadd --min 455 -- /tmp/hd_tia
 	@echo "── test_mbradd ────────────────────────────"
 	@echo "  beside Windows on an MBR disk, with every write failing once"
 	@$(TESTCC) -O1 -fno-builtin -Iinclude \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tma tests/test_mbradd.c && \
-	  python3 tools/run_suite.py --name test_mbradd --min 76 -- /tmp/hd_tma
+	  python3 tools/run_suite.py --name test_mbradd --min 80 -- /tmp/hd_tma
 	@echo "── test_stordiag ──────────────────────────"
 	@echo "  the disk controller HavenDOS can't read gets its name"
 	@$(TESTCC) -fno-builtin -Wno-builtin-declaration-mismatch -Iinclude -o /tmp/hd_tsd tests/test_stordiag.c && \
@@ -736,7 +736,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@echo "  the system volume on FAT32: parked, borrowed, found, renamed"
 	@$(TESTCC) -Iinclude -Itests -Wno-builtin-declaration-mismatch \
 	           -Wno-unused-function -o /tmp/hd_tf32s tests/test_fat32sys.c && \
-	  python3 tools/run_suite.py --name test_fat32sys --min 143 -- /tmp/hd_tf32s
+	  python3 tools/run_suite.py --name test_fat32sys --min 155 -- /tmp/hd_tf32s
 	@echo "── test_migrate ───────────────────────────"
 	@echo "  migrate: the names it carries, what counts as empty, the menus"
 	@$(TESTCC) -O1 -Wall -Iinclude -Itests -Wno-builtin-declaration-mismatch \
@@ -766,7 +766,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@echo "  one block layer, and the two orders it holds"
 	@$(TESTCC) -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tblk tests/test_blkdev.c && \
-	  python3 tools/run_suite.py --name test_blkdev --min 92 -- /tmp/hd_tblk
+	  python3 tools/run_suite.py --name test_blkdev --min 96 -- /tmp/hd_tblk
 	@echo "── test_exfat ─────────────────────────────"
 	@echo "  exFAT, against a volume mkfs.exfat wrote and fsck.exfat passed"
 	@# fs/exfat.c is LINKED, and the suite carries its own CRC-32

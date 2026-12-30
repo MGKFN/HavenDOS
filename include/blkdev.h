@@ -227,6 +227,10 @@ int blk_find(uint8_t kind, int unit);
  * Returns an index into this table, or -1 if there is no disk at all. */
 int blk_boot_dev(void);
 
+/* v0.9.21.8: fs/fat32.c found the volume that the boot line names on this
+ * disk, so this is the one, whatever the order says. -1 takes it back. */
+void blk_set_boot_dev(int i);
+
 /* ── for the suites ───────────────────────────────────────────────────
  * tests/test_blkdev.c links this file and registers simulated disks
  * through blk_register() with its own ops tables, so the table, the

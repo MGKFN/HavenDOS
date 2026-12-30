@@ -1991,6 +1991,16 @@ int main(void)
 
             if(z == 1){
                 int total_w, bad = 0, chg = 0;
+                /* one write lost while the boot area is emptied */
+                r = havendos_install_additive(MODEL_DISK, 0, &a, 0);
+                g_wcount = 0; g_wfail_once = 1;
+                r = uninst_run(MODEL_DISK, 0, &u);
+                g_wfail_once = -1; d_read(0, 0, s);
+                ck("uninstall says that the old start is back but not all is gone", r == UNINST_E_BOOTAREA && !memcmp(s, old0, 512), r);
+                ck("and its words say so too", strstr(uninst_strerror(r), "starts the way it did") != 0, 0);
+                ck("run again, it finds the rest", uninst_survey(MODEL_DISK, &u) == UNINST_OK && u.mbr && u.part_index < 0, 0);
+                r = uninst_run(MODEL_DISK, 0, &u);
+                ck("and finishes", r == UNINST_OK && uninst_survey(MODEL_DISK, &u) == UNINST_E_NOTHING, r);
                 g_wcount = 0; g_wfail_once = -1;
                 r = havendos_install_additive(MODEL_DISK, 0, &a, 0);
                 total_w = g_wcount;

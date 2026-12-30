@@ -55,6 +55,8 @@
 #define MBRA_E_WRITE     (-9)   /* and sector 0 is as it was               */
 #define MBRA_E_CHANGED  (-10)   /* the disk is not what was planned for    */
 #define MBRA_E_BROKEN   (-11)   /* sector 0 would not go back either       */
+#define MBRA_E_CLEAN    (-12)   /* undo: the old start is back, but the boot
+                                   area isn't empty yet. Undo again.       */
 
 typedef struct { uint8_t type, active; uint32_t first, count; } mbra_part_t;
 typedef struct {
@@ -64,6 +66,7 @@ typedef struct {
     int      starts;            /* something starts from it at all         */
     int      ours;              /* our start code is in sector 0 now       */
     int      ours_slot;         /* the partition we made, -1               */
+    int      left;              /* our note is there, whatever else is     */
     uint8_t  s0[512];           /* sector 0 as it was read                 */
 } mbra_t;
 
@@ -87,6 +90,7 @@ int mbra_commit(gpt_rd_fn rd, gpt_wr_fn wr, void *ctx, const mbra_t *t,
                 const uint8_t *boot, const uint8_t *core, uint32_t core_len);
 
 /* The way back: the old start code in sector 0, our entry out of it, then
-   the boot area zeroed. MBRA_E_PARAM when there is nothing of ours. wr NULL
+   the boot area zeroed. Also finishes an undo or an install that stopped
+   halfway (`left` alone). MBRA_E_PARAM when there is nothing of ours. wr NULL
    checks only. The data in the partition stays. */
 int mbra_undo(gpt_rd_fn rd, gpt_wr_fn wr, void *ctx, uint64_t disk_sectors);

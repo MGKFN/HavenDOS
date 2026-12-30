@@ -74,6 +74,7 @@ int mbra_scan(gpt_rd_fn rd, void *ctx, uint64_t disk, mbra_t *t)
     /* ours? The note says which partition, sector 0 whether it is in use */
     if(rd(ctx, MBRA_MARK_LBA, s) != 0) return MBRA_E_READ;
     if(note_ok(s)){
+        t->left = 1;
         t->ours = gpt_crc32(t->s0, CODE_LEN) == ma_ld32(s + N_BOOTCRC);
         for(i = 0; i < 4; i++)
             if(t->p[i].type == MBRA_TYPE && t->p[i].first == ma_ld32(s + N_FIRST)
@@ -252,7 +253,9 @@ int mbra_undo(gpt_rd_fn rd, gpt_wr_fn wr, void *ctx, uint64_t disk)
     uint8_t s[512], s0[512];
     int r = mbra_scan(rd, ctx, disk, &t);
     if(r != MBRA_OK) return r;
-    if(!t.ours && t.ours_slot < 0) return MBRA_E_PARAM;
+    if(!t.ours && t.ours_slot < 0 && !t.left) return MBRA_E_PARAM;
+    /* a start code that isn't the one we wrote, but still loads our GRUB */
+    if(!t.ours && has(t.s0, CODE_LEN, "GRUB") && ma_ld32(t.s0 + 0x5C) == MBRA_CORE_LBA) return MBRA_E_ODD;
 
     memcpy(s0, t.s0, 512);
     if(t.ours){
@@ -262,10 +265,13 @@ int mbra_undo(gpt_rd_fn rd, gpt_wr_fn wr, void *ctx, uint64_t disk)
     }
     if(t.ours_slot >= 0) memset(s0 + TABLE + t.ours_slot * 16, 0, 16);
     if(!wr) return MBRA_OK;
-    r = put_s0(rd, wr, ctx, s0, t.s0);
-    if(r != MBRA_OK) return r;
-    /* nothing points here any more. The note goes last. */
+    if(memcmp(s0, t.s0, 512) != 0){
+        r = put_s0(rd, wr, ctx, s0, t.s0);
+        if(r != MBRA_OK) return r;
+    }
+    /* Nothing points here any more. The note goes last, and only when the
+       rest is really empty: it is how the next try knows this is ours. */
     for(uint32_t l = MBRA_CORE_LBA; l <= MBRA_MARK_LBA; l++)
-        if(wr(ctx, l, ma_zero) != 0) return MBRA_E_WRITE;
+        if(!put(rd, wr, ctx, l, ma_zero)) return MBRA_E_CLEAN;
     return MBRA_OK;
 }

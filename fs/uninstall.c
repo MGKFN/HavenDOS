@@ -152,7 +152,7 @@ static int mbr_survey(int disk, uninst_report_t *r)
     mbra_t t;
     s_un_disk = disk;
     if(mbra_scan(gw_rd, 0, inst_disk_sectors(disk), &t) != MBRA_OK) return UNINST_E_NOGPT;
-    if(!t.ours && t.ours_slot < 0) return UNINST_E_NOTHING;
+    if(!t.ours && t.ours_slot < 0 && !t.left) return UNINST_E_NOTHING;
     r->mbr = 1;
     r->did_restore_loader = t.ours;
     if(t.ours_slot >= 0){
@@ -169,6 +169,7 @@ static int mbr_run(int disk, int dry_run, uninst_report_t *r)
     int rc;
     s_un_disk = disk;
     rc = mbra_undo(gw_rd, dry_run ? 0 : gw_wr, 0, inst_disk_sectors(disk));
+    if(rc == MBRA_E_CLEAN) return UNINST_E_BOOTAREA;
     if(rc != MBRA_OK) return UNINST_E_LOADER;
     r->did_remove_part   = r->part_index >= 0;
     r->n_sectors_written = 1 + (int)(MBRA_MARK_LBA - MBRA_CORE_LBA + 1);
@@ -406,6 +407,8 @@ const char *uninst_strerror(int code)
     case UNINST_E_NOTHING:  return "there is no HavenDOS on this disk";
     case UNINST_E_READONLY: return "this disk is read-only";
     case UNINST_E_LOADER:   return "the original boot loader could not be restored";
+    case UNINST_E_BOOTAREA: return "this disk starts the way it did before HavenDOS, but the space "
+                                   "before its first partition could not be emptied";
     case UNINST_E_FILES:    return "\\EFI\\HAVENDOS could not be emptied -- something else is in it";
     case UNINST_E_PART:     return "the partition table entry could not be cleared";
     case UNINST_E_PARAM:    return "bad parameters";

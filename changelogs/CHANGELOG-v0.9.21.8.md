@@ -16,6 +16,8 @@ Windows.
 - **"No disks found" says why.** Many PCs have their disk behind RAID or Intel
   RST, which HavenDOS can't read. The installer now names what your PC has, and
   warns that switching the BIOS to AHCI can stop Windows from starting.
+- **On a second disk too.** HavenDOS beside Windows on an old-style disk starts
+  from there also when it isn't the PC's first disk.
 - **Continue always answers.** Where it was grey and did nothing, it now tells
   you what is wrong and what you can do about it.
 
@@ -27,6 +29,10 @@ Windows.
   Shut down, Windows may not have saved everything to the disk.
 - On such a disk HavenDOS starts the way that Windows does there: in the BIOS's
   Legacy (CSM) mode.
+- Before you change partitions later (moving or deleting System Reserved,
+  making another one active), run `uninstall` in HavenDOS first. The Windows
+  entry in the menu uses the partition table from the day you installed. If
+  Windows doesn't start any more after such a change, `uninstall` repairs that.
 - The installer leaves the disk alone when BitLocker is on, when it is a
   "dynamic disk", or when something else is in the space it needs.
 - Have a backup of what you can't lose. This writes to the start of a disk.

@@ -33,22 +33,25 @@
    disk image when g_disk is open, which is how fat32_init()'s discovery
    is tested: a real GPT made by sgdisk, a real MBR written here, and
    volumes made by mkfs.fat at the partitions' offsets. */
-static FILE *g_disk;
-int blk_count(void){ return g_disk ? 1 : 0; }
+static FILE *g_disk, *g_disk2;                 /* v0.9.21.8: disk 1 */
+static int g_boot;
+static FILE *dsk(int d){ return d == 1 ? g_disk2 : g_disk; }
+void blk_set_boot_dev(int i){ g_boot = i < 0 ? 0 : i; }
+int blk_count(void){ return g_disk ? g_disk2 ? 2 : 1 : 0; }
 int blk_scan(void){ return 0; }
-int blk_boot_dev(void){ return g_disk ? 0 : -1; }
+int blk_boot_dev(void){ return g_disk ? g_boot : -1; }
 /* v0.9.6: the boot line's `vol=`, as fs/blkdev.c keeps it */
 static int g_want_set; static uint32_t g_want;
 int blk_sysvol_serial(uint32_t *s){ if(g_want_set && s) *s = g_want; return g_want_set; }
 int blk_read(int d, uint64_t l, uint8_t *b){
-    (void)d;
-    if(!g_disk || fseek(g_disk, (long)(l * 512u), SEEK_SET)) return 0;
-    return fread(b, 1, 512, g_disk) == 512;
+    FILE *g = dsk(d);
+    if(!g || fseek(g, (long)(l * 512u), SEEK_SET)) return 0;
+    return fread(b, 1, 512, g) == 512;
 }
 int blk_write(int d, uint64_t l, const uint8_t *b){
-    (void)d;
-    if(!g_disk || fseek(g_disk, (long)(l * 512u), SEEK_SET)) return 0;
-    return fwrite(b, 1, 512, g_disk) == 512;
+    FILE *g = dsk(d);
+    if(!g || fseek(g, (long)(l * 512u), SEEK_SET)) return 0;
+    return fwrite(b, 1, 512, g) == 512;
 }
 
 /* v0.9.21.1: ... and many sectors at once, on the system image */
@@ -342,6 +345,35 @@ static void discovery(void){
     ck("open", open_disk(), 0);
     ck("fat32_init still mounts it (no disk that mounted yesterday stops)",
        fat32_init() == 1 && read_is("/cfg.txt", "mbr-legacy"), 0);
+
+    /* v0.9.21.8: beside Windows on the SECOND disk. The first one has a
+       FAT32 volume that is somebody's data. */
+    head("the boot line names a volume on another disk");
+    ck("the second disk: ours, hidden", blank_disk(100), 0);
+    {
+        uint8_t  t[1] = { 0x1C };
+        uint32_t l[1] = { 2048 }, c[1] = { 81920 };
+        ck("MBR", write_mbr(1, t, l, c), 0);
+    }
+    ck("format it", fmt_at_id(2048, "HAVENDOS", "on-disk-1", 0x5555CCCCu)
+       && system("mv " DISK " " DISK "2") == 0, 0);
+    ck("the first disk: data only", blank_disk(100), 0);
+    {
+        uint8_t  t[1] = { 0x0C };
+        uint32_t l[1] = { 2048 }, c[1] = { 81920 };
+        ck("MBR", write_mbr(1, t, l, c), 0);
+    }
+    ck("format it", fmt_at_id(2048, "DATA", "not-ours", 0x77778888u), 0);
+    ck("open both", open_disk() && (g_disk2 = fopen(DISK "2", "r+b")) != 0, 0);
+    g_want_set = 1; g_want = 0x5555CCCCu;
+    ck("vol= finds ours on disk 1", fat32_init() == 1 && read_is("/cfg.txt", "on-disk-1"), 0);
+    ck("and that is this machine's disk now", blk_boot_dev() == 1, blk_boot_dev());
+    ck("asked again, the same", fat32_init() == 1 && read_is("/cfg.txt", "on-disk-1"), 0);
+    blk_set_boot_dev(-1); g_want = 0x12345678u;
+    ck("a serial nobody has: nothing, and not somebody's data", fat32_init() == 0 && blk_boot_dev() == 0, 0);
+    g_want_set = 0;
+    ck("no name: only the first disk, as before", fat32_init() == 1 && read_is("/cfg.txt", "not-ours"), 0);
+    fclose(g_disk2); g_disk2 = 0; remove(DISK "2");
 
     head("a FAT16 partition typed 0x0C is refused");
     ck("blank", blank_disk(100), 0);

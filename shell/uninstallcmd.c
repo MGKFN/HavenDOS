@@ -92,6 +92,8 @@ void cmd_uninstall(void)
 
     if(u.mbr && u.did_restore_loader){
         line("    * put the start code this disk had before HavenDOS back", VGA_WHITE);
+    } else if(u.mbr && !u.did_remove_part){
+        line("    * clear what is left of HavenDOS before the first partition", VGA_WHITE);
     } else if(u.did_restore_loader && u.did_delete_backup){
         line("    * put your ORIGINAL boot loader back", VGA_WHITE);
         line("      (the backup in \\EFI\\BOOT goes back to BOOTX64.EFI)",

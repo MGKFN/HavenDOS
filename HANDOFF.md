@@ -29,7 +29,13 @@ erase the disk.
   when a disk has no GPT; `rep->mbr` says so. The partition has type 0x1C, so
   Windows doesn't mount it. The kernel gets `vol=XXXX-XXXX` and mounts only the
   volume with that serial number (fs/fat32.c).
-- **uninstall** does it backwards (mbra_undo).
+- **uninstall** does it backwards (mbra_undo), and a second run finishes one
+  that stopped halfway.
+- **The copy in 2046 keeps the partition table of the install.** Windows' start
+  code reads the active partition from its own copy, so after System Reserved
+  is moved or another partition is made active, the menu's Windows entry looks
+  in the old place. `uninstall` first (it keeps today's table). Never refresh
+  2046 while our entry is in the table.
 - **drivers/stordiag.c** names the controller when there is no disk, from the
   PCI table. Intel RST in RAID mode speaks AHCI underneath, so support is
   possible, but a disk in a real RAID set or with Optane must then be refused.
@@ -38,8 +44,10 @@ erase the disk.
   test_installadd.c (the whole install, Windows' sectors compared),
   test_stordiag.c, harness/beside_mbr_09218.py (QEMU, with small programs that
   play the part of Windows). NOT tried with a real Windows or on a real PC.
-- **Known limit, older than this:** the system mounts its volume from the first
-  fixed disk it finds. On a second disk it may not find it.
+- **On another disk than the first one** the volume is found by `vol=`
+  (fat32_init), and blk_boot_dev() answers with that disk from then on. Known
+  limit, older than this: the whole-disk and GPT installs write no `vol=`, so on
+  a second disk those may still not be found.
 
 ## v0.9.21.7: Retro PC is an app (30 Dec 2026)
 

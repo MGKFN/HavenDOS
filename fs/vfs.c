@@ -202,7 +202,11 @@ void vfs_init(void) {
            release before did. That, loudly, is the safer of the two. */
         uint32_t want;
         if (!fat16_detected() && blk_sysvol_serial(&want)) {
+            int own = blk_boot_dev();
             fat32_init();
+            /* v0.9.21.8: installed on another disk than the first one */
+            if (fat32_detected() && blk_boot_dev() != own)
+                klog(KLOG_INFO, "vfs: the system is on disk %d, not on disk %d", blk_boot_dev(), own);
             if (!fat32_detected()) {
                 klog(KLOG_WARN, "vfs: the boot line names volume %4x-%4x and "
                      "no HavenDOS partition has it -- using the first one",

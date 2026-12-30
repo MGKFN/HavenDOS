@@ -59,6 +59,8 @@
 #define UNINST_E_PART      (-8)   /* could not clear the table entry     */
 #define UNINST_E_PARAM     (-9)
 #define UNINST_E_TWO      (-10)   /* v0.9.6: a `migrate` is half done      */
+#define UNINST_E_BOOTAREA (-11)   /* v0.9.21.8: the old start is back, GRUB is
+                                     not all gone from the first megabyte    */
 
 typedef struct {
     /* ── what the survey found ──────────────────────────────────── */

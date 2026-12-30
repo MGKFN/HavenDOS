@@ -271,6 +271,19 @@ int main(void)
     ck("...nor its SATA disk", blk_kind(blk_boot_dev()) == BLK_BUS_AHCI,
        blk_kind(blk_boot_dev()));
 
+    /* v0.9.21.8: the volume the boot line names was found on another disk */
+    machine(0,1,2,0,0);
+    blk_scan();
+    { int second = blk_find(BLK_BUS_AHCI, 1);
+      blk_set_boot_dev(second);
+      ck("the disk it was found on wins over the order", blk_boot_dev() == second, blk_boot_dev());
+      machine(0,2,2,0,0); blk_scan();
+      ck("...also when its index moves", blk_boot_dev() == blk_find(BLK_BUS_AHCI, 1), blk_boot_dev());
+      machine(0,1,1,0,0); blk_scan();
+      ck("gone: the order again", blk_boot_dev() == blk_find(BLK_BUS_AHCI, 0), blk_boot_dev());
+      blk_set_boot_dev(-1); machine(0,1,2,0,0); blk_scan();
+      ck("and it can be taken back", blk_boot_dev() == blk_find(BLK_BUS_AHCI, 0), blk_boot_dev()); }
+
     head("a sector reaches the bus it was addressed to");
     machine(1,1,1,1,1);
     blk_scan();

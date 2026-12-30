@@ -3776,15 +3776,15 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
         desktop_open_app(!strcmp(cmd,"ttt")?"tictactoe":cmd);
         vga_clear(); toast_clear();
     }
-    /* v0.9.7: Retro PC. With a file, that image boots straight away;
-       the path goes over first because the desktop opens apps by id. */
     else if(!strcmp(cmd,"defender")){ extern void cmd_defender(const char *); char l[330]; strcpy(l,arg1); strcat(l," "); strcat(l,arg2); cmd_defender(l); }   /* v0.9.21.6 */
     else if(!strcmp(cmd,"retro")){
-        extern int  desktop_open_app(const char *id);
-        extern void retro_set_next(const char *path);
-        if(arg1[0]){ char p[64]; make_path(p, arg1); retro_set_next(p); }
-        desktop_open_app("retro");
-        vga_clear(); toast_clear();
+        /* v0.9.21.7: an app of the App Library (apps/retropc). With a file it boots that */
+        extern void applib_retro(const char *path);
+        extern int  hdef_open_ok(const char *path);
+        char p[64] = "";
+        if(arg1[0]) make_path(p, arg1);
+        if(p[0] && !vfs_exists(p)){ vga_puts("There is no file "); vga_puts(arg1); vga_puts("\n"); }
+        else if(!p[0] || hdef_open_ok(p)) applib_retro(p);
     }
     else if(!strcmp(cmd,"open")){
         extern int desktop_open_by_name(const char*), vga_wm_on(void);

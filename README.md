@@ -8,9 +8,11 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page is always the newest Stable release. From 0.9.21 on there can be Betas beside it; only systems set to Beta get those.
 
-## Current version: 0.9.21.6 "Dionysus"
+## Current version: 0.9.21.7 "Dionysus"
 
-**HavenDefender**, virus protection that is built in. It checks files as they are written and opened, scans USB sticks, puts what it finds in quarantine, and stops a program that starts to scramble your files, then puts them back. It knows 6,234 real malware files by their fingerprint, from ESET's published research, and it can't catch everything. See [the changelog](changelogs/CHANGELOG-v0.9.21.6.md).
+**Retro PC is an app now**, in the App Library, and it does graphics: BOOT OS shows its mode 13h desktop, and FreeDOS with five games, ELKS (a tiny Linux) and MikeOS are new in it. It gets its updates without a new HavenDOS. See [the changelog](changelogs/CHANGELOG-v0.9.21.7.md).
+
+In 0.9.21.6 came **HavenDefender**, virus protection that is built in. It checks files as they are written and opened, scans USB sticks, puts what it finds in quarantine, and stops a program that starts to scramble your files, then puts them back. It knows 6,234 real malware files by their fingerprint, from ESET's published research, and it can't catch everything. See [the changelog](changelogs/CHANGELOG-v0.9.21.6.md).
 
 In 0.9.21.5 there is a new Wi-Fi driver, for laptops with the **Qualcomm Atheros QCA9377** card. Its firmware is built in. It is new and has only run against a simulated card so far. See [its changelog](changelogs/CHANGELOG-v0.9.21.5.md).
 
@@ -218,9 +220,8 @@ sudo make test                                          # the native test suites
 | `usb/` | Host controllers, USB core, HID, mass storage, hubs, usbmux, lockdown |
 | `fs/` | FAT, exFAT, GPT, the block layer, installer, updater and `migrate` |
 | `net/` | TCP/IP, DNS, HTTP, TLS, RSA, X.509, plists |
-| `shell/` | The shell, the desktop, the window chrome and the apps (Retro PC is `shell/retro.c`) |
-| `emu/` | Retro PC's emulated PCs: the 8086 (`cpu86.c`, `pcbios.c`) and the 386 (`cpu386.c`, `pc386.c`) |
-| | Retro PC as a program for Windows and Linux lives in its own repo, [MGKFN/RetroPC](https://github.com/MGKFN/RetroPC). `emu/` comes from there (`tools/sync_emu.py`; `emu/FROM-RETROPC.txt` says which version) |
+| `shell/` | The shell, the desktop, the window chrome and the apps |
+| `apps/` | The apps of the App Library. `apps/retropc` is a window of its own around the emulated PCs of [MGKFN/RetroPC](https://github.com/MGKFN/RetroPC), which is also a program for Windows and Linux (`tools/sync_emu.py` copies them; `src/from.txt` says which version) |
 | `tests/` | Native test suites — `make test` |
 | `tools/` | Build scripts, the checks `make` runs, and the injection harnesses |
 | `harness/` | Scripted QEMU testing |
@@ -228,7 +229,7 @@ sudo make test                                          # the native test suites
 | `docs/` | Hardware test procedures; `docs/roadmap/` holds the roadmap PDFs, built from `docs/rm100x/` |
 | `changelogs/` | One changelog per release |
 | `manual/` | The operator's manual |
-| `archive/` | Old source archives, kept for history; `archive/retro/` holds the old builds Retro PC boots |
+| `archive/` | Old source archives, kept for history |
 
 ## How releases are made
 
@@ -253,7 +254,7 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 | 0.9.18 | released 15 Dec, now 0.9.18.11 | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
 | 0.9.19 | released 21 Dec | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
 | 0.9.20 | released 23 Dec | **SDK, Store, games and a cleaner desktop.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball; a shorter Start menu, a new taskbar and icons; 64-bit on Stable |
-| 0.9.21 | released 25 Dec, now 0.9.21.6 | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
+| 0.9.21 | released 25 Dec, now 0.9.21.7 | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
 | 0.9.22 | 15–27 Feb | **Online and everywhere.** Five languages and keyboards, C on HavenDOS, Mail, a lite browser, Files and Settings finished. Feature freeze |
 | RC1–RC3 | 28 Feb – 10 Mar | Bug fixing only, with a week of daily use on the HP |
 | **1.0** | **13 Mar 2027** | **HavenDOS 1, 27H1 "Brandaris"**, Stable |

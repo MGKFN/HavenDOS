@@ -13,7 +13,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, "tools"))
-from glass_icons import Icon, both, disc, line, minus, plus, poly, ring, rr, soften, text, turn, wedge  # noqa: E402
+from glass_icons import d_retro, Icon, both, disc, line, minus, plus, poly, ring, rr, soften, text, turn, wedge  # noqa: E402
 
 DRAW = {}
 
@@ -281,6 +281,11 @@ def video(i):
     i.glass(minus(rr(34, 50, 222, 206, 20), plus(*holes)), "#c79bff", "#5b2be8")
     i.flat(rr(34, 88, 222, 168, 4), "#2a1569", a=.55)
     i.flat(poly([(106, 98), (106, 158), (158, 128)], 7), "#ffffff")
+
+
+@icon("retropc")
+def retropc(i):
+    d_retro(i)
 
 
 def make(aid):

@@ -315,6 +315,7 @@ static void out_hook(const char *s, int n)
 }
 
 static int writing(const char *id);
+static void retro_carry(void);
 static void applib_run(int slot)
 {
     if (slot < 0 || slot >= g_nin) return;
@@ -334,6 +335,7 @@ static void applib_run(int slot)
     char root[32]; app_dir(root, a.id);
     klog(KLOG_INFO, "applib: run %s %s (%s%s)", a.id, a.version, a.main, a.net ? ", net" : "");
     if (a.kind == K_NATIVE) {
+        if (!strcmp(a.id, "retropc")) retro_carry();
         char opened[256], why[96];
         strcpy(opened, g_opened[slot]); g_opened[slot][0] = 0;
         int bad = nativeapp_run(a.id, root, HX_FILE, a.net, opened, why, sizeof why);
@@ -387,6 +389,138 @@ static void applib_run(int slot)
         if (pxui_begin()) { pxui_dialog(title, msg, ok, 1); pxui_end(); }
     }
     if (out) kfree(out);
+}
+
+/* v0.9.21.7: Retro PC was a part of the system up to 0.9.21.6, and kept its
+   disks in RETRO. It is an app now (apps/retropc). When it runs, what it can
+   use of them goes to where it looks: K-DOS's hard disk, the person's own
+   floppies with theirs, and the hard disks of images on a stick, which wait
+   as x.old for the image to be opened. The old files stay where they are.
+   `carried` has a line for each file that is done, so that one that failed
+   is tried again, and one the person took off the shelf stays away. */
+#define RPD "APPS/retropc/DATA/"
+#define RP_HD 516096u                                   /* the emulated PC's hard disk */
+static struct { char name[40]; uint32_t size; } g_rp[24];
+static int g_rpn;
+static char g_rpdone[2048];
+static int rp_ext(const char *n, const char *ext)       /* the name's length without it, or 0 */
+{
+    int k = (int)strlen(n);
+    return k > 4 && n[k - 4] == '.' && (n[k - 3] | 32) == ext[0] && (n[k - 2] | 32) == ext[1] && (n[k - 1] | 32) == ext[2] ? k - 4 : 0;
+}
+static int rp_done(const char *n)
+{
+    int k = (int)strlen(n);
+    for (const char *p = g_rpdone; *p; ) {
+        const char *e = p; while (*e && *e != '\n') e++;
+        if (e - p == k && !strncmp(p, n, (size_t)k)) return 1;
+        p = *e ? e + 1 : e;
+    }
+    return 0;
+}
+static void rp_cb(const char *n, int dir, uint32_t size)
+{
+    int img = rp_ext(n, "img"), hdd = rp_ext(n, "hdd");
+    if (dir || (int)strlen(n) >= (int)sizeof g_rp[0].name || g_rpn >= 24 || rp_done(n)) return;
+    if ((img && size >= 512 && size <= 2949120u) || (hdd && size == RP_HD)) { strcpy(g_rp[g_rpn].name, n); g_rp[g_rpn++].size = size; }
+}
+/* 1 it is there. tail: written behind it. Half a file is taken away again */
+static int rp_copy(const char *from, uint32_t size, const char *to, const char *tail)
+{
+    uint32_t t = tail ? (uint32_t)strlen(tail) : 0;
+    char *b = (char *)kmalloc(size + t + 1);
+    int ok = b && vfs_read(from, b, size) == (int)size;
+    if (ok) {
+        memcpy(b + size, tail ? tail : "", t);
+        ok = vfs_write(to, b, size + t) == (int)(size + t);
+        if (!ok) vfs_delete(to);
+    }
+    if (b) kfree(b);
+    return ok;
+}
+/* the name the app would give it: letters and digits, eight at most */
+static void rp_base(char *b, const char *n)
+{
+    int k = 0;
+    for (; *n && *n != '.' && k < 8; n++) {
+        char c = *n >= 'A' && *n <= 'Z' ? (char)(*n + 32) : *n;
+        if ((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9')) b[k++] = c;
+    }
+    b[k] = 0;
+    if (!k) strcpy(b, "floppy");
+}
+static char *rp_path(char *d, const char *base, const char *ext) { cat2(d, RPD, base, 40); strcat(d, ext); return d; }
+static int rp_taken(const char *b)
+{
+    static const char *const own[] = { "freedos", "elks", "mikeos", "kdos11b", "bootos31", "bootos50", "bootos52" };
+    char p[40];
+    for (int i = 0; i < 7; i++) if (!strcmp(b, own[i])) return 1;
+    return vfs_exists(rp_path(p, b, ".img")) || vfs_exists(rp_path(p, b, ".nam"));
+}
+static int rp_floppy(const char *name, uint32_t size, int k)        /* k: its length without .IMG */
+{
+    char from[48], to[40], hd[48], base[12], title[40];
+    rp_base(base, name);
+    for (int t = 2; rp_taken(base); t++) {
+        int l = (int)strlen(base);
+        if (t > 99) return 0;
+        if (t > 2) l -= t > 10 ? 2 : 1;
+        if (l > 6) l = 6;
+        if (t > 9) base[l++] = (char)('0' + t / 10);
+        base[l++] = (char)('0' + t % 10); base[l] = 0;
+    }
+    cpyn(title, name, k + 1);
+    cat2(from, "RETRO/", name, sizeof from); cat2(hd, "RETRO/", title, sizeof hd); strcat(hd, ".HDD");
+    int ok = rp_copy(from, size, rp_path(to, base, ".img"), 0);
+    if (ok && vfs_exists(hd)) ok = rp_copy(hd, RP_HD, rp_path(to, base, ".hdd"), 0);
+    if (ok) ok = vfs_write(rp_path(to, base, ".nam"), title, (uint32_t)k) == k;
+    if (!ok) { vfs_delete(rp_path(to, base, ".img")); vfs_delete(rp_path(to, base, ".hdd")); vfs_delete(rp_path(to, base, ".nam")); }
+    return ok;
+}
+static int rp_disk(const char *name, int k)
+{
+    char from[48], to[40], base[12], title[40], img[48];
+    cpyn(title, name, k + 1); cat2(from, "RETRO/", name, sizeof from);
+    cat2(img, "RETRO/", title, sizeof img); strcat(img, ".IMG");
+    if (vfs_exists(img)) return 1;                                  /* it goes with its floppy */
+    rp_base(base, name);
+    if (!strcmp(title, "KDOS11B")) return vfs_exists(rp_path(to, base, ".hdd")) || rp_copy(from, RP_HD, rp_path(to, base, ".hdd"), 0);
+    rp_path(to, base, ".old");
+    return vfs_exists(to) || rp_copy(from, RP_HD, to, title);
+}
+static void retro_carry(void)
+{
+    int n = 0, bad = 0, l;
+    if (!vfs_is_dir("RETRO")) return;
+    l = vfs_exists(RPD "carried") ? vfs_read(RPD "carried", g_rpdone, sizeof g_rpdone - 1) : 0;
+    g_rpdone[l > 0 ? l : 0] = 0;
+    g_rpn = 0; vfs_list_dir("RETRO", rp_cb);
+    if (!g_rpn) return;
+    vfs_mkdir("APPS/retropc/DATA");
+    for (int i = 0; i < g_rpn; i++) {
+        const char *f = g_rp[i].name;
+        int k = rp_ext(f, "img");
+        if (strlen(g_rpdone) + strlen(f) + 2 > sizeof g_rpdone) break;
+        if (k ? rp_floppy(f, g_rp[i].size, k) : rp_disk(f, rp_ext(f, "hdd"))) { strcat(g_rpdone, f); strcat(g_rpdone, "\n"); n++; }
+        else { klog(KLOG_WARN, "applib: RETRO/%s could not be copied to the new Retro PC", f); bad++; }
+    }
+    if (n) { vfs_write(RPD "carried", g_rpdone, (uint32_t)strlen(g_rpdone)); klog(KLOG_INFO, "applib: %d disk(s) of the old Retro PC are in the app now", n); }
+    if (bad) toast_warning("Not all old Retro PC disks could be copied");
+}
+/* `retro [file]`, and File Manager on a .img or .iso when no app opens it */
+void applib_retro(const char *path)
+{
+    applib_scan();
+    int k = inst_find("retropc");
+    if (k >= 0 && k < g_nrun) {
+        if (path && path[0]) applib_open_with(k, path); else desktop_open_app(g_in[k].regid);
+        return;
+    }
+    static const char *const b[] = { "Open the App Library", "Close" };
+    if (!pxui_begin()) { vga_puts("Retro PC is an app now: app install retropc\n"); return; }
+    int a = pxui_dialog("Retro PC is an app now", "It boots old systems from floppies and CDs. Get it in the App Library, under Apps. What you saved in it before is still there.", b, 2);
+    pxui_end();
+    if (a == 0) desktop_open_app("applib");
 }
 
 /* One function a slot: the desktop's registry and its window code tell

@@ -1,14 +1,41 @@
-# HavenDOS — handoff, 29 December 2026
+# HavenDOS — handoff, 30 December 2026
 
-Current release: **v0.9.21.6** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.7** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.6 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.7 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
 after 0.9.21 is 0.9.21.1, 0.9.21.2, 0.9.21.3, 0.9.21.4,
-0.9.21.5 and 0.9.21.6.
+0.9.21.5, 0.9.21.6 and 0.9.21.7.
+
+## v0.9.21.7: Retro PC is an app (30 Dec 2026)
+
+Kyan sent a photo of BOOT OS's mode 13h entry ("a graphics mode Retro PC cannot
+show yet"), asked for more systems in Retro PC, and wanted it as a package,
+version 1.1.0.
+
+- **apps/retropc** is a native App Library app. Its emulators, font and disk
+  images come from github.com/MGKFN/RetroPC with `tools/sync_emu.py <checkout>`
+  (src/from.txt has the version and SHA-256s; `make` checks them). Only
+  src/main.c, app.json and the pictures are HavenDOS's. Emulator bugs are
+  repaired in RetroPC, never here.
+- **Gone from the kernel:** shell/retro.c, emu/, archive/retro/,
+  include/retro_images.h, test_emu86, test_emu386 (RetroPC has them all), and
+  retro386.py and retro_boot.py. Everything below about shell/retro.c is history.
+- **Left in the kernel** (shell/applib.c): `applib_retro()` for the `retro`
+  command and for .img and .iso files when no app opens them, and
+  `retro_carry()`, which copies KDOS11B.HDD and the person's floppies from RETRO
+  to APPS/retropc/DATA once. DATA/carried says it was done.
+- **The other systems** are free software by others: apps/retropc/credits.txt
+  names every part, its licence and the exact commit. Their source is a download
+  of every RetroPC release (GPL). FreeDOS's floppy is made by RetroPC's
+  tools/make_freedos_img.py, the same bytes every time.
+- **Test:** `harness/retropc_09217.py <kernel.elf>`, with any kernel from
+  0.9.20.2. BOOT OS needs minutes in QEMU (an emulator in an emulator), about
+  20 seconds on a PC.
+- Not in the Classic look any more: native apps need the pixel desktop.
 
 ## v0.9.21.6: HavenDefender (29 Dec 2026)
 

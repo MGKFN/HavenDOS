@@ -1,5 +1,6 @@
 #pragma once
 #include "types.h"
+#include "vgacard.h"
 
 /* ════════════════════════════════════════════════════════════════════
    include/emu86.h -- an 8086/80186 interpreter.  v0.9.7.
@@ -80,7 +81,9 @@ typedef struct {
 
 struct emu86 {
     uint8_t  *mem;                 /* EMU86_MEM bytes, owned by caller */
+    vga_t    *vga;                 /* the card behind A0000h-AFFFFh, or 0: plain memory */
     uint16_t  r[8];
+    uint16_t  rh[8];               /* the upper halves of EAX..EDI: the 66h prefix (1.1.0) */
     uint16_t  sr[6];                /* ES CS SS DS, and the 386's FS GS */
     uint16_t  ip, flags;
 
@@ -104,6 +107,8 @@ struct emu86 {
     /* decode state of the instruction being executed */
     int       seg;                 /* segment override, -1 none       */
     int       rep;                 /* 0, 0xF2 or 0xF3                 */
+    int       wide;                /* operand width of a word instruction: 16, or 32 after 66h */
+    int       a32;                 /* 67h seen: 32-bit addressing     */
     uint16_t  op_cs, op_ip;        /* where it started               */
 };
 

@@ -26,26 +26,34 @@ void *memmove(void *d, const void *s, size_t n);
 #define EXC_GP 13
 
 /* ── memory ───────────────────────────────────────────────────────── */
+/* 1.1.0: does an access of n bytes at a touch the VGA's window? The
+   video card is not memory: a read fills its latches and a write goes
+   through them, so those bytes go to emu/vgacard.c one at a time. */
+static inline int on_card(const cpu386_t *c, uint32_t a, uint32_t n){
+    return a + n - 1 - VGA_WIN < VGA_WIN_SZ + n - 1 && c->vga;
+}
 uint8_t cpu386_rd8(const cpu386_t *c, uint32_t a){
+    if(a - VGA_WIN < VGA_WIN_SZ && c->vga) return vga_rd(c->vga, a - VGA_WIN);
     return a < c->mem_size ? c->mem[a] : 0xFF;
 }
 static uint16_t rd16(const cpu386_t *c, uint32_t a){
-    if(a + 1 < c->mem_size && a + 1 > a){ uint16_t v; memcpy(&v, c->mem + a, 2); return v; }
+    if(a + 1 < c->mem_size && a + 1 > a && !on_card(c, a, 2)){ uint16_t v; memcpy(&v, c->mem + a, 2); return v; }
     return (uint16_t)(cpu386_rd8(c, a) | (cpu386_rd8(c, a + 1) << 8));
 }
 uint32_t cpu386_rd32(const cpu386_t *c, uint32_t a){
-    if(a + 3 < c->mem_size && a + 3 > a){ uint32_t v; memcpy(&v, c->mem + a, 4); return v; }
+    if(a + 3 < c->mem_size && a + 3 > a && !on_card(c, a, 4)){ uint32_t v; memcpy(&v, c->mem + a, 4); return v; }
     return (uint32_t)rd16(c, a) | ((uint32_t)rd16(c, a + 2) << 16);
 }
 void cpu386_wr8(cpu386_t *c, uint32_t a, uint8_t v){
+    if(a - VGA_WIN < VGA_WIN_SZ && c->vga){ vga_wr(c->vga, a - VGA_WIN, v); return; }
     if(a < c->mem_size) c->mem[a] = v;
 }
 static void wr16(cpu386_t *c, uint32_t a, uint16_t v){
-    if(a + 1 < c->mem_size && a + 1 > a){ memcpy(c->mem + a, &v, 2); return; }
+    if(a + 1 < c->mem_size && a + 1 > a && !on_card(c, a, 2)){ memcpy(c->mem + a, &v, 2); return; }
     cpu386_wr8(c, a, (uint8_t)v); cpu386_wr8(c, a + 1, (uint8_t)(v >> 8));
 }
 void cpu386_wr32(cpu386_t *c, uint32_t a, uint32_t v){
-    if(a + 3 < c->mem_size && a + 3 > a){ memcpy(c->mem + a, &v, 4); return; }
+    if(a + 3 < c->mem_size && a + 3 > a && !on_card(c, a, 4)){ memcpy(c->mem + a, &v, 4); return; }
     wr16(c, a, (uint16_t)v); wr16(c, a + 2, (uint16_t)(v >> 16));
 }
 static uint32_t rdn(const cpu386_t *c, uint32_t a, int n){
@@ -358,7 +366,9 @@ static void string_op(cpu386_t *c, uint8_t op, int n){
     if(rep && !c->a16 && !(c->eflags & X_DF)){
         uint32_t cnt = c->r[X_ECX], bytes = cnt * (uint32_t)n;
         uint32_t di = c->base[X_ES] + c->r[X_EDI];
-        if(op == 0xAA || op == 0xAB){
+        #define CARD(a) (c->vga && (a) < VGA_WIN + VGA_WIN_SZ && (a) + bytes > VGA_WIN)
+        if(CARD(di)) ;                                  /* the card takes them one by one */
+        else if(op == 0xAA || op == 0xAB){
             if(bytes / (uint32_t)n == cnt && di + bytes <= c->mem_size && di + bytes >= di){
                 uint32_t v = c->r[X_EAX] & MASK(n);
                 if(n == 1) memset(c->mem + di, (int)v, bytes);
@@ -368,7 +378,7 @@ static void string_op(cpu386_t *c, uint8_t op, int n){
             }
         } else if(op == 0xA4 || op == 0xA5){
             uint32_t si = c->base[srcseg] + c->r[X_ESI];
-            if(bytes / (uint32_t)n == cnt && di + bytes <= c->mem_size && si + bytes <= c->mem_size &&
+            if(!CARD(si) && bytes / (uint32_t)n == cnt && di + bytes <= c->mem_size && si + bytes <= c->mem_size &&
                di + bytes >= di && si + bytes >= si && (di <= si || di >= si + bytes)){
                 memmove(c->mem + di, c->mem + si, bytes);
                 c->r[X_EDI] += bytes; c->r[X_ESI] += bytes; c->r[X_ECX] = 0;
@@ -376,6 +386,7 @@ static void string_op(cpu386_t *c, uint8_t op, int n){
             }
         }
     }
+    #undef CARD
     for(;;){
         uint32_t a, b;
         switch(op){
@@ -941,7 +952,7 @@ static void step(cpu386_t *c){
 void cpu386_reset(cpu386_t *c, uint8_t *mem, uint32_t mem_size,
                   const cpu386_host_t *h, void *ctx){
     memset(c, 0, sizeof *c);
-    c->mem = mem; c->mem_size = mem_size;
+    c->mem = mem; c->mem_size = mem_size; c->vga = 0;
     c->host = h; c->ctx = ctx;
     c->eflags = 2;
     c->exc = -1;

@@ -48,6 +48,13 @@ PORTS = {
     "0x4004": "VirtualBox ACPI PM1a_CNT (power off)",
 }
 
+# v0.9.7.2: Retro PC's 386 PC. It names these ports because it IS the
+# hardware behind them -- a guest that writes 0xCF9 or 0x604 is asking
+# the emulated PC to reset or power off, and pc386.c answers by stopping
+# the guest. It never writes a real port: there is no io.h in it, and the
+# emulator files cannot reach one. An app since v0.9.21.7.
+EMULATED = {"apps/retropc/src/pc386.c"}
+
 # Hex literals as tokens: 0x604, 0x0604, 0x604u all mean the port;
 # 0x60400 does not. Not preceded by an identifier character, so
 # R_0x604 style names are not literals either.
@@ -94,13 +101,6 @@ GENERATED = {
     "include/grub_efi32_embed.h", "include/grub_gpt_embed.h",
     "include/font8x8.h", "include/font8x8_ext.h",
 }
-
-# v0.9.7.2: Retro PC's 386 PC. It names these ports because it IS the
-# hardware behind them -- a guest that writes 0xCF9 or 0x604 is asking
-# the emulated PC to reset or power off, and emu/pc386.c answers by
-# stopping the guest. It never writes a real port: there is no io.h in
-# it, and the emulator files cannot reach one.
-EMULATED = {"emu/pc386.c", "emu/pcbios.c"}
 
 # include/machine_asm.h holds the triple fault and the halt loop, which
 # are the two instructions kernel/machine.c cannot reach through io.h.

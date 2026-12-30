@@ -74,7 +74,7 @@ jobs:
           HAVENDOS_SIGN_KEY: ${{ secrets.HAVENDOS_SIGN_KEY }}
         run: |
           # the headers both kernels share come from the main Makefile
-          make include/font8x8_ext.h include/retro_images.h include/grub_embed.h \
+          make include/font8x8_ext.h include/grub_embed.h \
                include/grub_disk_embed.h include/grub_efi_embed.h \
                include/grub_efi32_embed.h include/grub_gpt_embed.h
           make -f Makefile.x64 -j"$(nproc)" kernel

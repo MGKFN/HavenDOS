@@ -35,7 +35,7 @@ be a PS/2 one. Kyan: "His pc has echi but how his keyboard works then".
   an xHCI: untried there.
 - usb/hid.c only lets devices on the xHCI wait for the xHCI's interrupt.
 - **Tests:** tests/test_ehci.c has the Intel hub, which QEMU can't imitate (its
-  hub is full speed). harness/ehci_09219.py starts 8 PCs without PS/2.
+  hub is full speed). harness/ehci_09219.py starts 10 PCs without PS/2.
   `ELF=<old kernel>` shows the bug.
 - **Not run on a real PC.** docs/USB2-HARDWARE-TEST.md is the list for it.
 - Not in it: isochronous transfers (webcam, USB sound) on EHCI and OHCI.

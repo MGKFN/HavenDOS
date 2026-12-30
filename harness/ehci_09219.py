@@ -4,7 +4,10 @@ controllers older than xHCI, in emulated PCs that have no PS/2 at all.
 
   python3 harness/ehci_09219.py [case ...]     two at a time, about a minute each
 
-The kernel is started directly (no GRUB), and what it says and what the
+  ISO=x.iso ELF=its-kernel.elf ... the same from an ISO, with GRUB and the desktop;
+                                   HAVENDOS_QEMU=qemu-system-x86_64 for 64-bit
+
+The kernel is started directly (no GRUB) unless there is an ISO, and what it says and what the
 mouse does are read from its memory. What QEMU can NOT show: its USB hub is
 a full speed one, so a mouse behind a high speed hub -- split transactions,
 every Intel board from 2009 on -- is tests/test_ehci.c's alone.
@@ -45,6 +48,9 @@ CASES = {
     "ohci-hub-late": (["-device", "pci-ohci,id=o", "-device", "usb-hub,bus=o.0,port=1", "-device", KBD % ("o.0", 1) + ",port=1.1"],
                       "OHCI", ("o.0", 1, "1.3")),
     "uhci":     (["-device", "piix3-usb-uhci,id=u", "-device", MOUSE % ("u.0", 1), "-device", KBD % ("u.0", 1)], "UHCI", None),
+    "xhci":     (["-device", "qemu-xhci,id=x", "-device", MOUSE % ("x.0", 2), "-device", KBD % ("x.0", 2)], "xHCI", None),
+    "xhci+ehci": (["-device", "qemu-xhci,id=x", "-device", "usb-ehci,id=e", "-device", KBD % ("x.0", 2), "-device", MOUSE % ("e.0", 2)],
+                  "EHCI", None),
     "stick":    (["-device", "usb-ehci,id=e", "-device", MOUSE % ("e.0", 2), "-drive", "if=none,id=st,format=raw,file=%STICK%",
                   "-device", "usb-storage,drive=st,bus=e.0"], "EHCI", None),
 }
@@ -59,8 +65,9 @@ class PC:
                 f.truncate(64 << 20)
             subprocess.check_call(["mkfs.fat", "-F", "32", "-n", "EHCISTICK", st], stdout=subprocess.DEVNULL)
             extra = [e.replace("%STICK%", st) for e in extra]
-        self.q = Q.Qemu(None, mem=256, usb=False, sock=os.path.join(self.tmp, "q"), machine="pc,i8042=off", boot="c",
-                        extra=["-kernel", ELF, "-append", "havendos.elf mode=shell gfx=text live " + opts] + extra)
+        iso = os.environ.get("ISO")
+        kern = [] if iso else ["-kernel", ELF, "-append", "havendos.elf mode=shell gfx=text live " + opts]
+        self.q = Q.Qemu(iso, mem=512, usb=False, sock=os.path.join(self.tmp, "q"), machine="pc,i8042=off", extra=kern + extra)
         self.q.start()
 
     def mem(self, sym, size=0):
@@ -102,7 +109,7 @@ def run(name):
             bad.append(what)
     pc = PC(name, extra)
     try:
-        ck("a USB keyboard or mouse is bound", pc.wait(r"USB (keyboard|mouse) [0-9A-F]{4}:", 45))
+        ck("a USB keyboard or mouse is bound", pc.wait(r"USB (keyboard|mouse) [0-9A-F]{4}:", 100 if os.environ.get("ISO") else 45))
         time.sleep(float(os.environ.get("SETTLE", "12")))
         if late:
             args = dict(driver="usb-mouse", id="m", bus=late[0], usb_version=late[1])

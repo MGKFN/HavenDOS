@@ -176,7 +176,6 @@ extern void appx_legal(void);
 extern void appx_stars(void);
 extern void appx_themes(void);
 extern void app_mines(void);
-extern void app_retro(void);         /* shell/retro.c, v0.9.7 */
 
 /* Real categories.  The start menu adds Favorites above these and
    All Apps below them; neither is a category an app can belong to. */
@@ -270,7 +269,6 @@ static appreg_t appreg[]={
     {"stopwatch", "Stopwatch",        "Sw", app_stopwatch,      CAT_APPS, 0, TK_RUN},
     {"convert",   "Converter",        "Cv", app_convert,        CAT_APPS},
     /* v0.9.7: the old builds on an emulated PC. 80x25, so boxed. */
-    {"retro",     "Retro PC",         "Rp", app_retro,          CAT_APPS},
     /* v0.9.10: the first app drawn only in pixels (shell/pxui.c) */
     {"images",    "Images",           "Im", app_images,         CAT_APPS, 1},
     {"code",      "Haven Code",       "Hc", app_hcode,          CAT_APPS, 1},
@@ -2857,7 +2855,7 @@ static void fm_collect_cb(const char *name, int is_dir, uint32_t size){
    Now the Type column names it, and Enter (or Open) sends it to the app
    that reads it. */
 typedef struct { const char *ext; const char *kind; char how; } fm_type_t;
-/* how: 'e' editor, 'r' Retro PC, 'h' Hex Viewer, 'm' Music, 'n' nothing yet */
+/* how: 'e' editor, 'r' Retro PC when it is installed (0.9.21.7), 'h' Hex Viewer, 'm' Music, 'n' nothing yet */
 static const fm_type_t FM_TYPES[] = {
     {"TXT","Text",'e'},     {"MD","Markdown",'e'},  {"LOG","Log",'e'},
     {"CFG","Settings",'e'}, {"INI","Settings",'e'}, {"INF","Settings",'e'},
@@ -3164,7 +3162,7 @@ static void fm_open_file(const char *path){
         { extern int pxui_begin(void); extern void pxui_end(void);
           if(!boot_is_classic() && (g_open_as_app || pxui_begin())){ if(!g_open_as_app) pxui_end(); hcode_set_open(path); desktop_open_app("edit"); return; } }
         app_texteditor_load(path); return;
-    case 'r': { extern void retro_set_next(const char *); retro_set_next(path); desktop_open_app("retro"); return; }
+    case 'r': { extern void applib_retro(const char *); if(!fm_open_lib(path)) applib_retro(path); return; }
     case 'h':
         /* v0.9.20: Haven Code shows bytes too; the Hex Viewer is the Classic look's */
         if(!boot_is_classic()){ extern void hcode_open_hex(void); hcode_open_hex(); hcode_set_open(path); desktop_open_app("code"); return; }
@@ -4386,7 +4384,7 @@ static int app_made_over(void (*fn)(void)){
            fn == app_todo || fn == app_mines || fn == app_hexviewer ||
            /* v0.9.19.5: and the last ones */
            fn == appx_guide || fn == appx_manual || fn == appx_legal || fn == app_install ||
-           fn == app_screensaver || fn == app_matrix || fn == app_pipes || fn == appx_stars || fn == app_retro || fn == app_python ||
+           fn == app_screensaver || fn == app_matrix || fn == app_pipes || fn == appx_stars || fn == app_python ||
            fn == app_music || fn == app_crashtest;       /* text versions for the Classic look, since v0.9.19.5 */
 }
 

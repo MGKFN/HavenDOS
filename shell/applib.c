@@ -315,6 +315,7 @@ static void out_hook(const char *s, int n)
 }
 
 static int writing(const char *id);
+static void retro_carry(void);
 static void applib_run(int slot)
 {
     if (slot < 0 || slot >= g_nin) return;
@@ -334,6 +335,7 @@ static void applib_run(int slot)
     char root[32]; app_dir(root, a.id);
     klog(KLOG_INFO, "applib: run %s %s (%s%s)", a.id, a.version, a.main, a.net ? ", net" : "");
     if (a.kind == K_NATIVE) {
+        if (!strcmp(a.id, "retropc")) retro_carry();
         char opened[256], why[96];
         strcpy(opened, g_opened[slot]); g_opened[slot][0] = 0;
         int bad = nativeapp_run(a.id, root, HX_FILE, a.net, opened, why, sizeof why);
@@ -387,6 +389,64 @@ static void applib_run(int slot)
         if (pxui_begin()) { pxui_dialog(title, msg, ok, 1); pxui_end(); }
     }
     if (out) kfree(out);
+}
+
+/* v0.9.21.7: Retro PC was a part of the system up to 0.9.21.6, and kept its
+   disks in RETRO. It is an app now (apps/retropc). The first time it runs,
+   what it needs of them goes to where the app looks, under the names it
+   uses: K-DOS's hard disk, and the person's own floppies with theirs. The
+   old files stay where they are. */
+#define RPD "APPS/retropc/DATA/"
+static char g_rp[24][14]; static int g_rpn;
+static void rp_cb(const char *n, int dir, uint32_t size)
+{
+    int k = (int)strlen(n);
+    if (!dir && k > 4 && k < 13 && (!strcmp(n + k - 4, ".IMG") || !strcmp(n + k - 4, ".img")) && size >= 512 && size <= 2949120u && g_rpn < 24) strcpy(g_rp[g_rpn++], n);
+}
+static int rp_copy(const char *from, const char *to)
+{
+    const uint32_t cap = 2949120u;                      /* the biggest floppy; the hard disk is 504 KB */
+    int ok = 0;
+    char *b = vfs_exists(from) && !vfs_exists(to) ? (char *)kmalloc(cap) : 0;
+    if (!b) return 0;
+    int n = vfs_read(from, b, cap);
+    if (n > 0) ok = vfs_write(to, b, (uint32_t)n) == n;
+    kfree(b);
+    return ok;
+}
+static void retro_carry(void)
+{
+    if (!vfs_is_dir("RETRO") || vfs_exists(RPD "carried")) return;
+    vfs_mkdir("APPS/retropc/DATA");
+    int n = rp_copy("RETRO/KDOS11B.HDD", RPD "kdos11b.hdd");
+    g_rpn = 0; vfs_list_dir("RETRO", rp_cb);
+    for (int i = 0; i < g_rpn; i++) {
+        char from[24], to[40], base[10], low[10]; int k = 0;
+        while (g_rp[i][k] != '.' && k < 8) { char c = g_rp[i][k]; base[k] = c; low[k] = c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; k++; }
+        base[k] = low[k] = 0;
+        cat2(from, "RETRO/", g_rp[i], sizeof from); cat2(to, RPD, low, sizeof to); strcat(to, ".img");
+        if (!rp_copy(from, to)) continue;
+        n++;
+        strcpy(to + strlen(to) - 3, "nam"); vfs_write(to, base, (uint32_t)k);
+        strcpy(to + strlen(to) - 3, "hdd"); strcpy(from + strlen(from) - 3, "HDD"); rp_copy(from, to);
+    }
+    vfs_write(RPD "carried", "1", 1);
+    if (n) klog(KLOG_INFO, "applib: %d disk(s) of the old Retro PC are in the app now", n);
+}
+/* `retro [file]`, and File Manager on a .img or .iso when no app opens it */
+void applib_retro(const char *path)
+{
+    applib_scan();
+    int k = inst_find("retropc");
+    if (k >= 0 && k < g_nrun) {
+        if (path && path[0]) applib_open_with(k, path); else desktop_open_app(g_in[k].regid);
+        return;
+    }
+    static const char *const b[] = { "Open the App Library", "Close" };
+    if (!pxui_begin()) { vga_puts("Retro PC is an app now: app install retropc\n"); return; }
+    int a = pxui_dialog("Retro PC is an app now", "It boots old systems from floppies and CDs. Get it in the App Library, under Apps. What you saved in it before is still there.", b, 2);
+    pxui_end();
+    if (a == 0) desktop_open_app("applib");
 }
 
 /* One function a slot: the desktop's registry and its window code tell

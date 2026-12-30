@@ -8,8 +8,9 @@
 
    A machine of about 1995, as much of it as a kernel of the BOOT OS
    line touches: two 8259 PICs, the 8254 timer, the 8042 keyboard
-   controller (keyboard and PS/2 mouse), the CMOS clock, VGA text mode
-   at B8000h, and the absence of everything else -- no PCI devices, no
+   controller (keyboard and PS/2 mouse), the CMOS clock, a VGA with its
+   text mode at B8000h and its graphics modes at A0000h (1.1.0,
+   emu/vgacard.c), and the absence of everything else -- no PCI devices, no
    disks, no network. A driver that probes for one finds nothing there,
    which every one of those builds already handles, because that is
    what QEMU without the device looks like.
@@ -74,9 +75,11 @@ typedef struct {
     /* CMOS */
     uint8_t  cmos_idx;
 
-    /* VGA */
-    uint8_t  crtc_idx, crtc[32], gc_idx, gc[16], seq_idx, seq[8], attr_idx, attr_flip, attr[32];
-    uint8_t  retrace;
+    /* the PS/2 mouse: it reports only once the guest has enabled it */
+    uint8_t  aux_report, aux_buttons;
+    int      aux_dx, aux_dy;
+
+    vga_t    vga;                     /* emu/vgacard.c (1.1.0) */
 
     uint32_t pci_addr;
     int      stop;                     /* 1 reboot, 2 power off */
@@ -106,12 +109,17 @@ int  pc386_boot(pc386_t *p, const uint8_t *iso, uint32_t size, const pc386_entry
 int  pc386_boot_kernel(pc386_t *p, const uint8_t *k, int klen, const pc386_entry_t *e);
 int  pc386_run(pc386_t *p, uint32_t budget);
 void pc386_key(pc386_t *p, int key);          /* a HavenDOS key code */
+void pc386_scan(pc386_t *p, int code, int down);   /* a key, down and up: set 1, +80h for E0 keys */
+/* the mouse moved dx right and dy down; buttons: 1 left, 2 right, 4 middle */
+void pc386_mouse(pc386_t *p, int dx, int dy, int buttons);
+int  pc386_mouse_on(const pc386_t *p);        /* has the guest enabled it */
 
 typedef struct {
     const uint8_t *cells;              /* char, attr pairs, 80x25        */
     int cols, rows;
     int cx, cy, cursor_on;
-    int graphics;                      /* the guest switched to a graphics mode */
+    int graphics;                      /* a graphics mode is on: draw it with
+                                          vga_draw(&p->vga, p->mem + 0xB8000, ...) */
 } pc386_screen_t;
 void pc386_screen(const pc386_t *p, pc386_screen_t *s);
 

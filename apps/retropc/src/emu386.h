@@ -1,5 +1,6 @@
 #pragma once
 #include "types.h"
+#include "vgacard.h"
 
 /* ════════════════════════════════════════════════════════════════════
    include/emu386.h -- a 32-bit x86 interpreter for Retro PC.  v0.9.7.2.
@@ -62,6 +63,7 @@ typedef struct {
 struct cpu386 {
     uint8_t  *mem;
     uint32_t  mem_size;
+    vga_t    *vga;        /* the card behind A0000h-AFFFFh, or 0: plain memory */
     uint32_t  r[8];
     uint32_t  eip, eflags;
     uint16_t  sel[6];

@@ -220,7 +220,9 @@ static void kbd_write(pc386_t *p, uint8_t v){
 static void aux_write(pc386_t *p, uint8_t v){
     if(p->aux_next){ p->aux_next = 0; kbc_push(p, 0xFA, 1); return; }
     switch(v){
-    case 0xFF: kbc_push(p, 0xFA, 1); kbc_push(p, 0xAA, 1); kbc_push(p, 0x00, 1); break;
+    case 0xFF: p->aux_report = 0; kbc_push(p, 0xFA, 1); kbc_push(p, 0xAA, 1); kbc_push(p, 0x00, 1); break;
+    case 0xF4: p->aux_report = 1; p->aux_dx = p->aux_dy = 0; kbc_push(p, 0xFA, 1); break;
+    case 0xF5: case 0xF6: p->aux_report = 0; kbc_push(p, 0xFA, 1); break;
     case 0xF2: kbc_push(p, 0xFA, 1); kbc_push(p, 0x00, 1); break;
     case 0xE9: kbc_push(p, 0xFA, 1); kbc_push(p, 0, 1); kbc_push(p, 2, 1); kbc_push(p, 100, 1); break;
     case 0xF3: case 0xE8: p->aux_next = v; kbc_push(p, 0xFA, 1); break;
@@ -272,6 +274,15 @@ static uint8_t cmos_read(pc386_t *p){
 /* ── ports ────────────────────────────────────────────────────────── */
 static uint32_t port_in(void *ctx, uint16_t port, int size){
     pc386_t *p = (pc386_t *)ctx;
+    if(port - 0x3B0u < 0x30u){                          /* the VGA: a word is two ports */
+        uint32_t v = 0; int got = 0;
+        for(int i = 0; i < size; i++){
+            uint8_t b = 0xFF;
+            got |= vga_in(&p->vga, (uint16_t)(port + i), &b);
+            v |= (uint32_t)b << (8 * i);
+        }
+        if(got) return v;
+    }
     switch(port){
     case 0x20: case 0xA0: { pic_t *c = &p->pic[port == 0xA0]; return c->read_isr ? c->isr : c->irr; }
     case 0x21: case 0xA1: return p->pic[port == 0xA1].imr;
@@ -291,13 +302,6 @@ static uint32_t port_in(void *ctx, uint16_t port, int size){
     case 0x61: p->port61 ^= 0x10; return (uint32_t)(p->port61 | 0x20);
     case 0x71: return cmos_read(p);
     case 0x92: return 0x02;
-    case 0x3DA: case 0x3BA: p->retrace ^= 0x09; p->attr_flip = 0; return p->retrace;
-    case 0x3D5: return p->crtc[p->crtc_idx & 31];
-    case 0x3D4: return p->crtc_idx;
-    case 0x3CF: return p->gc[p->gc_idx & 15];
-    case 0x3C5: return p->seq[p->seq_idx & 7];
-    case 0x3C1: return p->attr[p->attr_idx & 31];
-    case 0x3CC: return 0x67;
     case 0x3FD: case 0x2FD: case 0x3ED: case 0x2ED: return 0x60;   /* COM: always ready, nothing received */
     case 0xCFC: case 0xCFD: case 0xCFE: case 0xCFF: return 0xFFFFFFFFu;   /* no PCI devices */
     case 0xCF8: return p->pci_addr;
@@ -310,7 +314,11 @@ static uint32_t port_in(void *ctx, uint16_t port, int size){
 static void port_out(void *ctx, uint16_t port, uint32_t v, int size){
     pc386_t *p = (pc386_t *)ctx;
     uint8_t b = (uint8_t)v;
-    (void)size;
+    if(port - 0x3B0u < 0x30u){
+        int got = 0;
+        for(int i = 0; i < size; i++) got |= vga_out(&p->vga, (uint16_t)(port + i), (uint8_t)(v >> (8 * i)));
+        if(got) return;
+    }
     switch(port){
     case 0x20: case 0x21: pic_out(p, 0, port & 1, b); return;
     case 0xA0: case 0xA1: pic_out(p, 1, port & 1, b); return;
@@ -350,16 +358,6 @@ static void port_out(void *ctx, uint16_t port, uint32_t v, int size){
         }
         return;
     case 0x70: p->cmos_idx = b; return;
-    case 0x3D4: case 0x3B4: p->crtc_idx = b; return;
-    case 0x3D5: case 0x3B5: p->crtc[p->crtc_idx & 31] = b; return;
-    case 0x3CE: p->gc_idx = b; return;
-    case 0x3CF: p->gc[p->gc_idx & 15] = b; return;
-    case 0x3C4: p->seq_idx = b; return;
-    case 0x3C5: p->seq[p->seq_idx & 7] = b; return;
-    case 0x3C0:
-        if(!p->attr_flip) p->attr_idx = b & 31; else p->attr[p->attr_idx & 31] = b;
-        p->attr_flip ^= 1;
-        return;
     case 0xCF8: p->pci_addr = v; return;
     case 0xCF9: if(b & 4){ p->stop = 1; say(p, "the system reset itself", 0); } return;
     case 0x604: case 0xB004: case 0x4004:
@@ -414,6 +412,41 @@ void pc386_key(pc386_t *p, int key){
     kbc_feed(p);
 }
 
+/* the key itself, down and up: set 1, 0x80 added for the E0 keys */
+void pc386_scan(pc386_t *p, int code, int down){
+    int room = (p->kq_head - p->kq_tail - 1 + 64) % 64;
+    if(!(code & 0x7F) || room < (down ? 16 : 2)) return;
+    if(code & 0x80) kq(p, 0xE0);
+    kq(p, (uint8_t)(down ? code & 0x7F : code | 0x80));
+    kbc_feed(p);
+}
+
+/* ── the mouse ────────────────────────────────────────────────────── */
+/* One packet at a time: movement adds up while the last one is still
+   being read, so a slow guest gets longer steps and not a queue. */
+static void aux_packet(pc386_t *p, int force){
+    int dx = p->aux_dx, dy = -p->aux_dy;                 /* PS/2 counts up as up */
+    if(!p->aux_report || p->oq_head != p->oq_tail || (p->obf && p->obf_aux)) return;
+    if(!dx && !dy && !force) return;
+    if(dx > 127) dx = 127;
+    if(dx < -127) dx = -127;
+    if(dy > 127) dy = 127;
+    if(dy < -127) dy = -127;
+    p->aux_dx -= dx; p->aux_dy += dy;
+    kbc_push(p, (uint8_t)(8 | (p->aux_buttons & 7) | (dx < 0 ? 0x10 : 0) | (dy < 0 ? 0x20 : 0)), 1);
+    kbc_push(p, (uint8_t)dx, 1);
+    kbc_push(p, (uint8_t)dy, 1);
+    p->aux_buttons &= 7;
+    kbc_feed(p);
+}
+void pc386_mouse(pc386_t *p, int dx, int dy, int buttons){
+    if(!p->aux_report) return;
+    p->aux_dx += dx; p->aux_dy += dy;
+    if((p->aux_buttons & 7) != (buttons & 7)) p->aux_buttons = (uint8_t)((buttons & 7) | 0x80);
+    aux_packet(p, p->aux_buttons & 0x80);
+}
+int pc386_mouse_on(const pc386_t *p){ return p->aux_report; }
+
 /* ── the machine ──────────────────────────────────────────────────── */
 int pc386_init(pc386_t *p, uint8_t *mem, uint32_t mem_size, const pc386_host_t *host, void *hctx){
     memset(p, 0, sizeof *p);
@@ -428,11 +461,11 @@ int pc386_init(pc386_t *p, uint8_t *mem, uint32_t mem_size, const pc386_host_t *
        leaves it for mode 3 -- bit 3 set, so attribute bit 7 blinks. A
        kernel that clears it for 16 background colours can be told
        apart from one that never touched it, which reads back 0x0C. */
-    p->attr[0x10] = 0x0C;
+    vga_set_mode(&p->vga, 3);
+    p->cpu.vga = &p->vga;
     p->pit_last_ms = host->now_ms(hctx);
     /* the BIOS left a blank 80x25 screen and its cursor at the top */
     for(uint32_t i = 0; i < 80u * 25u; i++){ mem[0xB8000 + i * 2] = ' '; mem[0xB8000 + i * 2 + 1] = 0x07; }
-    p->crtc[0x0A] = 0x0D; p->crtc[0x0B] = 0x0E;
     return 0;
 }
 
@@ -547,6 +580,7 @@ int pc386_run(pc386_t *p, uint32_t budget){
     uint32_t now = p->host->now_ms(p->hctx), dt = now - p->pit_last_ms, per = pit_period_us(p);
     int r = X86_BUDGET;
     p->pit_last_ms = now;
+    vga_tick(&p->vga, now);
     if(per < 100) per = 100;                             /* 10 kHz at most */
     if(dt > 200) dt = 200;                               /* a stall is not a burst of ticks */
     p->pit_acc_us += dt * 1000u;
@@ -555,6 +589,7 @@ int pc386_run(pc386_t *p, uint32_t budget){
         uint32_t slice = budget < 20000u ? budget : 20000u;
         if(p->pit_acc_us >= per && !(p->pic[0].irr & 1)){ irq(p, 0); p->pit_acc_us -= per; }
         kbc_feed(p);
+        aux_packet(p, p->aux_buttons & 0x80);
         r = cpu386_run(&p->cpu, slice);
         budget -= slice;
         if(p->stop) return PC386_STOPPED;
@@ -569,10 +604,11 @@ int pc386_run(pc386_t *p, uint32_t budget){
 }
 
 void pc386_screen(const pc386_t *p, pc386_screen_t *s){
-    uint16_t pos = (uint16_t)((p->crtc[0x0E] << 8) | p->crtc[0x0F]);
+    const uint8_t *crtc = p->vga.crtc;
+    uint16_t pos = (uint16_t)((crtc[0x0E] << 8) | crtc[0x0F]);
     s->cells = p->mem + 0xB8000;
     s->cols = 80; s->rows = 25;
     s->cx = pos % 80; s->cy = pos / 80;
-    s->cursor_on = !(p->crtc[0x0A] & 0x20) && pos < 2000;
-    s->graphics = (p->gc[6] & 1) != 0;
+    s->cursor_on = !(crtc[0x0A] & 0x20) && pos < 2000;
+    s->graphics = vga_graphics(&p->vga);
 }

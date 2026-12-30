@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
-"""display_09214.py -- three display bugs of 0.9.21.3, in pictures and checks.
+"""display_09214.py -- display bugs of 0.9.21.3, in pictures and checks.
 
-  retro    Retro PC a second time: nothing of its list is left round the old PC
   caret    the Terminal's cursor stands at the prompt after a snapped window
            is maximised and put back, and after it is resized with the mouse
   size     Settings > Display > Size with a Terminal behind it: the Terminal
            stays readable (a 1920x1080 panel; 1280x800 has one size only)
 
-  python3 harness/display_09214.py [havendos.iso] [--only=retro,caret,size] [--port=N] [-i]
+  python3 harness/display_09214.py [havendos.iso] [--only=caret,size] [--port=N] [-i]
 
 64-bit: HAVENDOS_QEMU=qemu-system-x86_64. SHOTS=<dir> keeps the pictures."""
 import os
@@ -24,25 +23,6 @@ A, O, P, W9, X = H.A, H.O, H.P, H.W9, H.X
 
 def see(d, n):
     return Image.open(d.shot(n)).convert("RGB")
-
-
-def retro():
-    img, vm = X.boot("retro")
-    with vm as q:
-        P.demo_desktop(q); d = O.Desk(q, "retro")
-        W9.open_app(q, "retro pc", settle=3)
-        if "-i" in sys.argv:
-            return O.talk(d)
-        ring = lambda im: im.crop((168, 110, 206, 520)).getextrema()       # left of the old screen; a second window opens 32 px further
-        q.key("ret"); time.sleep(5); one = see(d, "first")
-        A.check("retro: the first time, only the surround", max(b for a, b in ring(one)) < 40, ring(one))
-        q.key("f4"); time.sleep(2); lst = see(d, "list")
-        A.check("retro: F4 goes back to the list", max(b for a, b in ring(lst)) > 100, ring(lst))
-        q.key("ret"); time.sleep(5); two = see(d, "second")
-        A.check("retro: the second time too", max(b for a, b in ring(two)) < 40, ring(two))
-        q.key("f4"); time.sleep(1.5); q.key("esc"); time.sleep(1.5)
-        W9.open_app(q, "retro pc", settle=3); q.key("ret"); time.sleep(5); three = see(d, "opened-again")
-        A.check("retro: and in a new window", max(b for a, b in ring(three)) < 40, ring(three))
 
 
 def carets(im, box, cw, ch):
@@ -113,7 +93,7 @@ def size():
         A.ISO = was
 
 
-ALL = {"retro": retro, "caret": caret, "size": size}
+ALL = {"caret": caret, "size": size}
 
 if __name__ == "__main__":
     os.makedirs(O.OUT, exist_ok=True); os.makedirs(O.SHOTS, exist_ok=True)

@@ -445,8 +445,8 @@ int cdcnet_probe(void)
         }
         if (k < CDC_MAX || slot < 0) continue;
         if (!survey(d, &g_cdc[slot])) continue;
-        if (usb_hc(d->hc) && usb_hc(d->hc)->kind == USB_HC_UHCI) {
-            if (said != d->gen + 1) klog(KLOG_WARN, "usbnet: %4x:%4x is a network adapter, and those need a USB 3 port here",
+        if (usb_hc(d->hc) && (usb_hc(d->hc)->kind == USB_HC_UHCI || usb_hc(d->hc)->kind == USB_HC_OHCI)) {
+            if (said != d->gen + 1) klog(KLOG_WARN, "usbnet: %4x:%4x is a network adapter, and those need a USB 2 or USB 3 port here",
                                          (uint32_t)d->vendor, (uint32_t)d->product);
             said = d->gen + 1;
             memset(&g_cdc[slot], 0, sizeof g_cdc[slot]);

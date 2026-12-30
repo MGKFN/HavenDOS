@@ -132,6 +132,10 @@ static int         force_install=0;  /* set by install=1 on cmdline */
 static int         g_usb_hid_off=0;  /* set by nousbkbd on cmdline      */
 static int         g_i2c_off=0;      /* v0.9.6.7: set by noi2c            */
 int usb_hid_wanted(void){ return !g_usb_hid_off; }
+/* v0.9.21.9: `noehci` leaves the USB 2 controllers, and the OHCIs beside
+   them, to the BIOS. So does nousbkbd: its keyboard needs them. */
+static int         g_ehci_off=0;
+int usb_ehci_wanted(void){ return !g_ehci_off && !g_usb_hid_off; }
 static int         gfx_flip_x=0, gfx_flip_y=0;
 
 static void busy_wait(volatile uint32_t n){while(n--)__asm__ volatile("nop");}
@@ -397,6 +401,7 @@ static void apply_cmdline(const char *s){
            the USB work existed. A machine whose only keyboard is USB
            stays usable either way, which is the point. */
         else if(tok_eq(p,"nousbkbd"))     g_usb_hid_off=1;
+        else if(tok_eq(p,"noehci"))       g_ehci_off=1;
         /* v0.9.6.7 -- the trackpad's controllers, and the search for it,
            left out of the boot entirely. 0.9.6.6 gave those controllers
            a memory window for the first time, and on the HP the search

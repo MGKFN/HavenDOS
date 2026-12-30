@@ -474,6 +474,11 @@ static void kbc_drain(int from_irq){
     int guard = 64;               /* a stuck OBF must not hang the box */
 
     while((status=inb(0x64))&0x01){
+        /* v0.9.21.9: nobody at this port. On a PC whose PS/2 was the BIOS
+           pretending, it goes silent when usb/ehci_hc.c or usb/ohci_hc.c
+           takes the USB controller over: every read is 0xFF then, which
+           reads as "a mouse byte is waiting", for ever. */
+        if(status==0xFF) break;
         uint8_t sc=inb(0x60);
         kbc_delay();              /* let the controller update 0x64 */
         if(from_irq){ g_irq_bytes++; g_irq_last = get_ticks(); }

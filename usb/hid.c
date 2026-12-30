@@ -520,6 +520,12 @@ int usb_hid_init(void)
    report NAKs; on xHCI that comes back as a short or failed transfer
    and is simply nothing to do, which is why a non-positive result is
    not an error here. */
+static int on_xhci(const usb_dev_t *d)
+{
+    const usb_hc_t *h = usb_hc(d->hc);
+    return !h || h->kind == USB_HC_XHCI;
+}
+
 void usb_hid_poll(void)
 {
     int i;
@@ -534,8 +540,11 @@ void usb_hid_poll(void)
     static uint32_t last_poll;
     int asked = xhci_events_maybe();
     uint32_t now = get_ticks();
-    if (!asked && (now - last_poll) < 2u) return;
-    last_poll = now;
+    /* v0.9.21.9: only what is ON the xHCI can wait for its interrupt. A
+       mouse on another controller, in a PC that has both, is looked at
+       every time, and what it says is no proof against that interrupt. */
+    int skip_x = !asked && (now - last_poll) < 2u;
+    if (!skip_x) last_poll = now;
     int found = 0;
 
     for (i = 0; i < g_nhid; i++) {
@@ -543,8 +552,9 @@ void usb_hid_poll(void)
         /* v0.9.7: a report-protocol mouse's report is as long as its
            endpoint says, not the boot protocol's four bytes */
         int want = (h->proto == HID_PROTO_KEYBOARD) ? 8 : (h->rp ? (int)h->mps : 4);
-        int r;
+        int r, on_x = on_xhci(h->dev);
 
+        if (on_x && skip_x) continue;
         if (want > (int)h->mps) want = (int)h->mps;
         if (want > (int)sizeof rep) want = (int)sizeof rep;
         memset(rep, 0, sizeof rep);
@@ -555,7 +565,7 @@ void usb_hid_poll(void)
            second for it on every poll. (v0.8.5.1) */
         r = usb_intr_poll(h->dev, h->ep, 1, rep, want, (int)h->mps);
         if (r <= 0) continue;
-        found = 1;
+        if (on_x) found = 1;
 
         if (h->proto == HID_PROTO_KEYBOARD) {
             if (r >= 8) keyboard_report(h, rep);
@@ -565,7 +575,7 @@ void usb_hid_poll(void)
             mouse_report(rep, r);
         }
     }
-    xhci_gate_report(found && !asked);
+    if (!skip_x) xhci_gate_report(found && !asked);
 
     /* v0.9.21.1: the Caps Lock light, and Num Lock's (bit 0). A USB keyboard does not switch its own:
        it is told, with one byte (bit 1 is Caps Lock here; PS/2 has it in

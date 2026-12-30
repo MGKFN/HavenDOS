@@ -1,14 +1,44 @@
-# HavenDOS — handoff, 29 December 2026
+# HavenDOS — handoff, 30 December 2026
 
-Current release: **v0.9.21.6** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.9** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.6 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.9 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
 after 0.9.21 is 0.9.21.1, 0.9.21.2, 0.9.21.3, 0.9.21.4,
-0.9.21.5 and 0.9.21.6.
+0.9.21.5, 0.9.21.6 and 0.9.21.9.
+
+## v0.9.21.9: USB 2 controllers (30 Dec 2026)
+
+Code_viberzz, a friend of Kyan's, started 0.9.21.3 on a PC with an EHCI: the
+keyboard worked, a wired mouse did not. The keyboard was the BIOS pretending to
+be a PS/2 one. Kyan: "His pc has echi but how his keyboard works then".
+
+- **usb/ehci_hc.c** drives the EHCI: control, bulk, interrupt, split
+  transactions for slow devices behind a high speed hub (every Intel board of
+  2009 to 2013 has one inside the chipset), and the handover of a slow device to
+  a companion controller. **usb/ohci_hc.c** drives the OHCI companions of AMD,
+  NVIDIA and SiS boards. `usb_first_contact()` in usb/core.c is what they share.
+- **Order matters:** `usb_init()` registers EHCI, OHCI, UHCI, xHCI. The EHCI
+  decides for every shared port. `USB_EMOVED` from attach() means "it is on the
+  companion now", and is not an error.
+- **The BIOS keyboard ends when these drivers start**, so usb/hid.c has to have
+  it. `nousbkbd` (the "firmware keyboard" entries in GRUB) and the new `noehci`
+  leave EHCI and OHCI untouched. Port 0x64 then reads 0xFF: drivers/keyboard.c
+  stops there, or the pointer would jump.
+- **UHCI never polled without waiting.** `uhci_bulk()` waits 2 s for a mouse
+  that lies still, and `usb_intr_poll()` fell back to it: with a mouse on a UHCI
+  the whole system crawled. `uhci_poll()` has queue heads of its own.
+- **Hot-plug behind hubs** (usb_hub_changed / usb_hub_rescan), not for hubs on
+  an xHCI: untried there.
+- usb/hid.c only lets devices on the xHCI wait for the xHCI's interrupt.
+- **Tests:** tests/test_ehci.c has the Intel hub, which QEMU can't imitate (its
+  hub is full speed). harness/ehci_09219.py starts 8 PCs without PS/2.
+  `ELF=<old kernel>` shows the bug.
+- **Not run on a real PC.** docs/USB2-HARDWARE-TEST.md is the list for it.
+- Not in it: isochronous transfers (webcam, USB sound) on EHCI and OHCI.
 
 ## v0.9.21.6: HavenDefender (29 Dec 2026)
 

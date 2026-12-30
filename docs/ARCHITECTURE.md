@@ -128,7 +128,7 @@ flowchart TB
 | Filesystems | `fs/vfs.c`, `fat12.c`, `fat16.c`, `fat32.c`, `exfat.c`, `iso9660.c`, `ramfs.c` | FAT, exFAT, ISO 9660, `/USB`, `/CD` | Works on the HP |
 | Bluetooth | `usb/btusb.c`, `bthost.c`, `bthost_le.inc`, `bta2dp.inc`, `sbc.c` | MT7902 Bluetooth: firmware, scan, pairing with classic and LE mice and keyboards, sound to headphones | Scan works on the HP; pairing not tested on it yet |
 | PCI Express | `drivers/pci.c`, `pci_bar.c`, `pci_assign.c` | Finds cards, maps their memory | Works on the HP |
-| USB | `usb/xhci_hc.c`, `uhci_hc.c`, `core.c`, `hub.c`, `hotplug.c` | Controllers, hubs, hot-plug | Works on the HP |
+| USB | `usb/xhci_hc.c`, `ehci_hc.c`, `ohci_hc.c`, `uhci_hc.c`, `core.c`, `hub.c`, `hotplug.c` | Controllers, hubs, hot-plug | Works on the HP |
 | Network stack | `net/` | Ethernet, ARP, IPv4, ICMP, UDP, TCP, DHCP, DNS, HTTP, WebSocket, TLS (BearSSL), X.509 | Works on the HP |
 | Wi-Fi layer | `drivers/wlan.c`, `shell/wifimgr.c` | One interface for every Wi-Fi card, WPA2, saved networks | Works on the HP |
 | MediaTek MT7902 | `drivers/mt7902.c`, `firmware/mediatek/` | The HP's Wi-Fi card | Online; drops now and then |

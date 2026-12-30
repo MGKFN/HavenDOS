@@ -12,9 +12,8 @@
  *
  * The shape of it:
  *
- *   frame_list[0..1023]  -- one entry per millisecond frame, all pointing
- *                           at the same place because this kernel has no
- *                           periodic (interrupt or isochronous) transfers
+ *   frame_list[0..1023]  -- one entry per millisecond frame, by way of the
+ *                           queue heads of polled endpoints (a mouse)
  *        |
  *        v
  *   qh_control  ---->  qh_bulk  ---->  (terminate)
@@ -124,6 +123,15 @@ int uhci_control(const uhci_dev_t *d, uint8_t rtype, uint8_t req,
 int  uhci_bulk(const uhci_dev_t *d, uint8_t ep, int in, void *data, int len,
                 int mps);
 void uhci_bulk_reset_toggle(const uhci_dev_t *d, uint8_t ep, int in);
+
+/* Look at an IN endpoint without waiting (v0.9.21.9): bytes that came, 0
+   for nothing yet, or a UHCI_E* code.  Keeps one transfer waiting on the
+   endpoint from the first call until uhci_poll_stop(), where -1 for the
+   address or the endpoint means all of them.  At most 20 packets a time;
+   `interval` is the endpoint's bInterval. */
+int  uhci_poll(const uhci_dev_t *d, uint8_t ep, void *data, int len, int mps,
+               int interval);
+void uhci_poll_stop(int hc, int addr, int ep);
 
 /* ── bringing a port up ───────────────────────────────────────────────── */
 

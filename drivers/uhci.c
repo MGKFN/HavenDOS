@@ -16,8 +16,8 @@
  * schedule and nothing happens at all, silently.
  *
  *   frame_list[0..1023]   one entry per 1 ms frame
- *          |              (all 1024 point at the same place: this kernel
- *          v               has no periodic or isochronous transfers)
+ *          |              (v0.9.21.9: through the queue heads of polled
+ *          v               endpoints first, see "endpoints that are polled")
  *     qh_control  ---->  qh_bulk  ---->  terminate
  *          |                  |
  *          v                  v
@@ -187,6 +187,20 @@ static uint32_t  frame_list[MAX_HC][1024] __attribute__((aligned(4096)));
 static uhci_qh_t qh_control[MAX_HC]       __attribute__((aligned(16)));
 static uhci_qh_t qh_bulk[MAX_HC]          __attribute__((aligned(16)));
 static uhci_td_t td_pool[MAX_TD]          __attribute__((aligned(16)));
+
+/* v0.9.21.9: endpoints that are polled. Three groups of queue heads before
+   the control queue: 0..3 are met in even frames, 4..7 in odd ones, and
+   both lead to 8 and 9, which are met in every frame. */
+#define INT_QH    10
+#define INT_PIPES 12
+#define INT_TD    20
+static uhci_qh_t qh_int[MAX_HC][INT_QH]    __attribute__((aligned(16)));
+static uhci_td_t int_td[INT_PIPES][INT_TD] __attribute__((aligned(16)));
+static uint8_t   int_buf[INT_PIPES][INT_TD * 64] __attribute__((aligned(16)));
+static struct {
+    uint8_t  used, hc, addr, ep, qh, armed, n, errs;
+    uint32_t retry_at;
+} int_pipe[INT_PIPES];
 static uint8_t   setup_buf[8]      __attribute__((aligned(16)));
 
 /* The descriptor uhci_probe_port() reads into.  Static rather than on the
@@ -542,6 +556,128 @@ int uhci_bulk(const uhci_dev_t *d, uint8_t ep, int in, void *data, int len,
     return moved;
 }
 
+/* ── endpoints that are polled, v0.9.21.9 ─────────────────────────────── */
+/*
+ * uhci_bulk() waits for its transfer, two seconds at most, and a mouse that
+ * lies still answers NAK for as long as it does. The descriptor stays
+ * active all that time -- a NAK is not an end -- so a mouse on this
+ * controller was found and then stopped HavenDOS for two seconds at every
+ * look at it. (usb/uhci_hc.c said for a year that it "returns promptly".)
+ *
+ * So a polled endpoint has a queue head of its own with a transfer waiting
+ * in it. The controller tries it every frame or every other one, and
+ * asking how it stands is a look in memory. usb/xhci_hc.c x_intr_poll() is
+ * the same idea, and has the history.
+ */
+static void int_drop(int i)
+{
+    if (!int_pipe[i].used) return;
+    qh_int[int_pipe[i].hc][int_pipe[i].qh].element = LINK_TERM;
+    __asm__ volatile("" ::: "memory");
+    sleep_ms(2);                              /* the frame it may be in */
+    int_pipe[i].used = 0;
+}
+
+void uhci_poll_stop(int hc, int addr, int ep)
+{
+    for (int i = 0; i < INT_PIPES; i++)
+        if (int_pipe[i].used && int_pipe[i].hc == hc && (addr < 0 || int_pipe[i].addr == addr) &&
+            (ep < 0 || int_pipe[i].ep == (ep & 15))) int_drop(i);
+}
+
+static int int_open(int hc, const uhci_dev_t *d, uint8_t ep, int interval)
+{
+    int i, q, best = -1, room = -1;
+    for (i = 0; i < INT_PIPES && int_pipe[i].used; i++) ;
+    if (i == INT_PIPES) return UHCI_ENOMEM;
+    /* The group with the most free places of the ones that fit: every
+       frame for a device that asks for 1 ms, else every other one. */
+    for (int g = 0; g < 3; g++) {
+        int first = -1, n = 0, lo = g * 4, hi = g == 2 ? INT_QH : lo + 4;
+        for (q = lo; q < hi; q++) {
+            int taken = 0;
+            for (int k = 0; k < INT_PIPES; k++) if (int_pipe[k].used && int_pipe[k].hc == hc && int_pipe[k].qh == q) taken = 1;
+            if (!taken) { n++; if (first < 0) first = q; }
+        }
+        if (n) n += (g == 2) == (interval < 2) ? 10 : 0;
+        if (first >= 0 && n > room) { room = n; best = first; }
+    }
+    if (best < 0) return UHCI_ENOMEM;
+    memset(&int_pipe[i], 0, sizeof int_pipe[i]);
+    int_pipe[i].used = 1; int_pipe[i].hc = (uint8_t)hc; int_pipe[i].addr = d->addr;
+    int_pipe[i].ep = ep & 15; int_pipe[i].qh = (uint8_t)best;
+    return i;
+}
+
+static void int_arm(int i, const uhci_dev_t *d, int len, int mps)
+{
+    int n = 0, t = tog_get(d->addr, int_pipe[i].ep, 1);
+    for (int at = 0; at < len && n < INT_TD; at += mps, n++) {
+        td_build(&int_td[i][n], d->lowspeed, t, PID_IN, d->addr, int_pipe[i].ep,
+                 int_buf[i] + at, len - at < mps ? len - at : mps, 1);
+        if (n) int_td[i][n - 1].link = (uint32_t)(uintptr_t)&int_td[i][n] | LINK_VF;
+        t ^= 1;
+    }
+    int_pipe[i].n = (uint8_t)n;
+    int_pipe[i].armed = 1;
+    __asm__ volatile("" ::: "memory");
+    qh_int[int_pipe[i].hc][int_pipe[i].qh].element = (uint32_t)(uintptr_t)&int_td[i][0];
+}
+
+int uhci_poll(const uhci_dev_t *d, uint8_t ep, void *data, int len, int mps, int interval)
+{
+    int i, k, got = 0, ran = 0, err = UHCI_OK, hc = hc_index_of(d);
+    uint32_t el;
+
+    if (!d || len <= 0 || !data) return UHCI_EPARAM;
+    if (hc < 0)                  return UHCI_ENODEV;
+    if (mps <= 0 || mps > 64) mps = 64;
+    if (len > INT_TD * mps) len = INT_TD * mps;
+
+    for (i = 0; i < INT_PIPES; i++)
+        if (int_pipe[i].used && int_pipe[i].hc == hc && int_pipe[i].addr == d->addr && int_pipe[i].ep == (ep & 15)) break;
+    if (i == INT_PIPES) {
+        i = int_open(hc, d, ep, interval);
+        if (i < 0) return i;
+    }
+    if (!int_pipe[i].armed) {
+        if (int_pipe[i].errs && !tick_after(get_ticks(), int_pipe[i].retry_at)) return 0;
+        int_arm(i, d, len, mps);
+        return 0;
+    }
+
+    /* Over when the queue is empty, or when it stopped at a descriptor that
+       failed or came up short -- run_chain() explains why the flags of a
+       descriptor alone don't say so. */
+    el = qh_int[hc][int_pipe[i].qh].element;
+    if (!(el & LINK_TERM)) {
+        const uhci_td_t *cur = (const uhci_td_t *)(uintptr_t)(el & LINK_MASK);
+        if (!td_stops_queue(cur)) return 0;           /* nothing yet: the usual answer */
+    }
+    for (k = 0; k < int_pipe[i].n; k++) {
+        uint32_t c = int_td[i][k].ctrl;
+        if (c & TD_ACTIVE) break;
+        if (c & TD_ERRMASK) { err = (c & TD_STALL) && !(c & TD_BABBLE) ? UHCI_ESTALL : UHCI_EXFER; break; }
+        got += td_actual(&int_td[i][k]);
+        ran++;
+    }
+    qh_int[hc][int_pipe[i].qh].element = LINK_TERM;
+    if (got > len) got = len;
+    if (got) memcpy(data, int_buf[i], (uint32_t)got);
+    if (ran & 1) tog_set(d->addr, ep, 1, !tog_get(d->addr, ep, 1));
+    if (err != UHCI_OK) {
+        /* A device that was just pulled out fails like this until somebody
+           looks at the port: try again, but not at every look. */
+        int_pipe[i].armed = 0;
+        if (int_pipe[i].errs < 5) int_pipe[i].errs++;
+        int_pipe[i].retry_at = get_ticks() + (1u << int_pipe[i].errs);
+        return got ? got : err;
+    }
+    int_pipe[i].errs = 0;
+    int_arm(i, d, len, mps);
+    return got;
+}
+
 /* ── ports ────────────────────────────────────────────────────────────── */
 
 uint16_t uhci_portsc(int hc, int port) {
@@ -886,12 +1022,18 @@ static int hc_start(const pci_dev_t *d, int slot)
     g_hc[slot].ports = detect_ports(base);
     g_hc[slot].irq   = d->irq;
 
-    /* The schedule.  Every frame points at this controller's control queue,
-       which runs into its bulk queue; nothing here needs periodic
-       transfers.  Each controller gets its own, because they run
-       independently and would otherwise execute each other's descriptors. */
+    /* The schedule.  Every frame leads through the queue heads of polled
+       endpoints, which are empty until there is one, to this controller's
+       control queue and from there to its bulk queue.  Each controller gets
+       its own, because they run independently and would otherwise execute
+       each other's descriptors. */
+    for (int i = 0; i < INT_QH; i++) {
+        const uhci_qh_t *next = i == 3 ? &qh_int[slot][8] : i == INT_QH - 1 ? &qh_control[slot] : &qh_int[slot][i + 1];
+        qh_int[slot][i].head    = (uint32_t)(uintptr_t)next | LINK_QH;
+        qh_int[slot][i].element = LINK_TERM;
+    }
     for (int i = 0; i < 1024; i++)
-        frame_list[slot][i] = (uint32_t)(uintptr_t)&qh_control[slot] | LINK_QH;
+        frame_list[slot][i] = (uint32_t)(uintptr_t)&qh_int[slot][(i & 1) * 4] | LINK_QH;
     qh_control[slot].head    = (uint32_t)(uintptr_t)&qh_bulk[slot] | LINK_QH;
     qh_control[slot].element = LINK_TERM;
     qh_bulk[slot].head       = LINK_TERM;
@@ -917,6 +1059,7 @@ int uhci_init(void)
     g_other_found = 0; g_other_progif = 0;
     g_ehci_released = 0; g_ehci_base = 0;
     memset(toggle_bits, 0, sizeof(toggle_bits));
+    memset(int_pipe, 0, sizeof(int_pipe));
 
     if (!pci_find_class(PCI_CLASS_SERIAL, PCI_SUB_USB, PCI_PROGIF_UHCI, 0)) {
         /* Say what IS there.  A machine newer than about 2009 has EHCI or
@@ -940,8 +1083,11 @@ int uhci_init(void)
     /* There is at least one UHCI here, so this kernel can use the bus.  If
        the UHCIs are companions to an EHCI, the EHCI holds the sockets and a
        USB 2.0 device would attach there, out of reach -- so ask for them
-       back before bringing the companions up. */
-    ehci_release_ports();
+       back before bringing the companions up.  v0.9.21.9: not when
+       usb/ehci_hc.c drives it: that keeps what is fast and hands over what
+       is slow, port by port. */
+    { extern int ehci_active(void) __attribute__((weak));
+      if (!ehci_active || !ehci_active()) ehci_release_ports(); }
 
     for (int nth = 0; nth < MAX_HC; nth++) {
         const pci_dev_t *d = pci_find_class(PCI_CLASS_SERIAL, PCI_SUB_USB,

@@ -15,27 +15,15 @@
  * driver see usb_dev_t and usb_control(). The second back-end lands
  * beside this one rather than beside the driver.
  *
- * ── THE ONE THING UHCI CANNOT DO HONESTLY ────────────────────────────
+ * ── POLLED ENDPOINTS, v0.9.21.9 ──────────────────────────────────────
  *
- * It has no interrupt transfers. include/uhci.h says so in its own
- * header comment: the frame list points every one of its 1024 entries at
- * the same control queue head, because "this kernel has no periodic
- * (interrupt or isochronous) transfers".
- *
- * A UHCI transfer descriptor does not actually distinguish the two -- an
- * interrupt endpoint and a bulk endpoint are the same TD with a different
- * endpoint number -- so intr() below runs the transfer through the bulk
- * queue, and it works. What is lost is the SCHEDULING: a real interrupt
- * endpoint is polled by the controller every bInterval frames whether or
- * not anybody asked, and this is polled only when something calls. A
- * device with nothing to report NAKs, the TD stays active, and the
- * transfer ends in UHCI_ETIMEOUT rather than in "no report this time".
- *
- * For a boot keyboard that is the difference between a key being noticed
- * in a millisecond and being noticed when the shell next polls, which is
- * what this kernel does for PS/2 anyway. It is written down here rather
- * than discovered later, and it is not a problem on the machine this
- * release is aimed at: that one has no UHCI at all.
+ * This used to say that an interrupt endpoint is run through the bulk
+ * queue, that a mouse with nothing to report ends in UHCI_ETIMEOUT, and
+ * further down that this "returns promptly". The timeout is two seconds:
+ * a mouse on a UHCI was found, and then everything stood still. QEMU's
+ * -usb with a usb-mouse shows it. uhci_poll() in drivers/uhci.c is what
+ * the other controllers do: a transfer that stays on the endpoint, and a
+ * look at it that never waits.
  */
 
 #include "../include/types.h"
@@ -228,16 +216,35 @@ static int hc_bulk(usb_hc_t *h, const usb_dev_t *d, uint8_t ep, int in,
 {
     uhci_dev_t u;
     to_uhci(h, d, &u);
+    if (in) uhci_poll_stop(h->index, d->addr, ep);    /* one transfer at a time per endpoint */
     return xlate(uhci_bulk(&u, ep, in, data, len, mps));
 }
 
-/* See the header comment: the same TD, through the bulk queue. */
+static int hc_intr_poll(usb_hc_t *h, const usb_dev_t *d, uint8_t ep, int in,
+                        void *data, int len, int mps)
+{
+    uhci_dev_t u;
+    int i, interval = 1;
+    if (!in) return USB_EPARAM;
+    for (i = 0; i < d->nep; i++)
+        if (d->ep[i].addr == (uint8_t)((ep & 15) | 0x80) && d->ep[i].attr == USB_EP_INTR)
+            interval = d->ep[i].interval;
+    to_uhci(h, d, &u);
+    return xlate(uhci_poll(&u, ep, data, len, mps, interval));
+}
+
+/* The one that waits. An interrupt OUT is the same TD as a bulk one. */
 static int hc_intr(usb_hc_t *h, const usb_dev_t *d, uint8_t ep, int in,
                    void *data, int len, int mps)
 {
-    uhci_dev_t u;
-    to_uhci(h, d, &u);
-    return xlate(uhci_bulk(&u, ep, in, data, len, mps));
+    int ms;
+    if (!in) return hc_bulk(h, d, ep, 0, data, len, mps);
+    for (ms = 0; ms < 1000; ms++) {
+        int r = hc_intr_poll(h, d, ep, 1, data, len, mps);
+        if (r) return r;
+        sleep_ms(1);
+    }
+    return USB_ETIMEOUT;
 }
 
 static void hc_reset_toggle(usb_hc_t *h, const usb_dev_t *d, uint8_t ep,
@@ -245,34 +252,27 @@ static void hc_reset_toggle(usb_hc_t *h, const usb_dev_t *d, uint8_t ep,
 {
     uhci_dev_t u;
     to_uhci(h, d, &u);
+    if (in) uhci_poll_stop(h->index, d->addr, ep);
     uhci_bulk_reset_toggle(&u, ep, in);
 }
 
-/* Nothing to do. A UHCI endpoint exists because the device says it does;
-   there is no controller-side object to create. This is the asymmetry
-   include/usb.h exists to carry -- on xHCI the same call is a Configure
-   Endpoint command and every endpoint beyond the default pipe is dead
-   without it. */
+/* The device table is about to change: nothing may stay queued for an
+   address that somebody else gets next. */
+static void hc_detach(usb_hc_t *h, const usb_dev_t *d) { uhci_poll_stop(h->index, d->addr, -1); }
+static void hc_release_all(usb_hc_t *h)                { uhci_poll_stop(h->index, -1, -1); }
+
+/* No controller-side object to create, as there is on xHCI. But a new
+   configuration starts its endpoints at DATA0 (v0.9.21.9); those marked
+   keep are another driver's and run on. */
 static int hc_configure(usb_hc_t *h, usb_dev_t *d)
 {
-    (void)h; (void)d;
+    int i;
+    for (i = 0; i < d->nep; i++)
+        if (!d->ep[i].keep) hc_reset_toggle(h, d, d->ep[i].addr & 15, d->ep[i].addr & 0x80);
     return USB_OK;
 }
 
-/* Designated, not positional -- see the note on XHCI_OPS.
-
-   detach is deliberately absent too, v0.8.6.1. On xHCI the controller
-   owns the device and a slot has to be handed back with Disable Slot or
-   `usb rescan` runs the controller out of them -- which is what the HP
-   did. Here an address is just a number this kernel hands out, and
-   usb_enumerate() resets the counter before it walks, so there is
-   nothing held and nothing to give back. That is the same asymmetry
-   configure() exists for.
-
-   intr_poll is deliberately absent: UHCI needs no non-blocking poll,
-   because a UHCI transfer descriptor records a NAK as a status bit the
-   driver reads rather than retrying silently, so hc_intr() returns
-   promptly on its own. usb_intr_poll() falls back to it. */
+/* Designated, not positional -- see the note on XHCI_OPS. */
 static const usb_hc_ops_t UHCI_OPS = {
     .name           = "UHCI",
     .port_count     = hc_port_count,
@@ -283,6 +283,9 @@ static const usb_hc_ops_t UHCI_OPS = {
     .bulk           = hc_bulk,
     .intr           = hc_intr,
     .reset_toggle   = hc_reset_toggle,
+    .intr_poll      = hc_intr_poll,
+    .detach         = hc_detach,
+    .release_all    = hc_release_all,
     .configure      = hc_configure,
 };
 

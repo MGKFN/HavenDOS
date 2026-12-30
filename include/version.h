@@ -248,7 +248,8 @@
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.21.6"
+/* v0.9.21.9: USB 2 controllers (EHCI), and the OHCI ones beside them. .7 and .8 are other branches. */
+#define HAVENDOS_VER_NUM    "0.9.21.9"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

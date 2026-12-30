@@ -696,6 +696,158 @@ static void hdr_value(const char *hbuf, const char *name, char *out, int cap)
     }
 }
 
+/* Browser requests are deliberately single-hop. Validate at the privilege
+   boundary even when the caller has already normalized the URL. */
+static int browser_url_ok(const char *s)
+{
+    if (!s) return 0;
+    int i = !strncmp(s, "https://", 8) ? 8 : !strncmp(s, "http://", 7) ? 7 : 0;
+    if (!i) return 0;
+    int start = i, label = 0;
+    for (; s[i] && s[i] != ':' && s[i] != '/'; i++) {
+        char c = s[i];
+        if (i - start >= 127) return 0;
+        if (c == '.') {
+            if (!label || s[i-1] == '-') return 0;
+            label = 0;
+        } else {
+            if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+                  (c >= '0' && c <= '9') || c == '-')) return 0;
+            if ((!label && c == '-') || ++label > 63) return 0;
+        }
+    }
+    if (!label || s[i-1] == '-') return 0;
+    if (s[i] == ':') {
+        unsigned port = 0; int digits = 0; i++;
+        while (s[i] >= '0' && s[i] <= '9') {
+            if (++digits > 5) return 0;
+            port = port * 10u + (unsigned)(s[i++] - '0');
+        }
+        if (!digits || !port || port > 65535) return 0;
+    }
+    if (s[i] != '/') return 0;
+    for (; s[i]; i++)
+        if (i >= 2047 || (unsigned char)s[i] <= 32 ||
+            (unsigned char)s[i] >= 127 || s[i] == '\\' || s[i] == '#') return 0;
+    return 1;
+}
+static int browser_byte(int fd, uint8_t *b)
+{
+    return left_ms() && http_recv(fd, b, 1, left_ms()) == 1;
+}
+static int browser_body(int fd, uint8_t *buf, uint32_t cap, int length, int chunked)
+{
+    uint32_t n = 0;
+    if (chunked) {
+        for (unsigned chunks = 0; chunks < 65536; chunks++) {
+            uint32_t size = 0; int digits = 0, extension = 0, cr = 0, complete = 0;
+            for (int i = 0; i < 64; i++) {
+                uint8_t c;
+                if (!browser_byte(fd, &c)) return HTTP_ERR_RECV;
+                if (cr) { if (c != '\n') return HTTP_ERR_RECV; complete = 1; break; }
+                if (c == '\r') { cr = 1; continue; }
+                if (extension) continue;
+                if (c == ';' && digits) { extension = 1; continue; }
+                int v = c >= '0' && c <= '9' ? c-'0' :
+                        c >= 'a' && c <= 'f' ? c-'a'+10 :
+                        c >= 'A' && c <= 'F' ? c-'A'+10 : -1;
+                if (v < 0 || ++digits > 8) return HTTP_ERR_RECV;
+                size = size * 16u + (unsigned)v;
+            }
+            if (!complete || !digits) return HTTP_ERR_RECV;
+            if (!size) {
+                /* Consume a bounded trailer section, including its final CRLF. */
+                int prev = 0, line = 0;
+                for (int i = 0; i < 4096; i++) {
+                    uint8_t c; if (!browser_byte(fd, &c)) return HTTP_ERR_RECV;
+                    if (prev == '\r' && c == '\n') {
+                        if (!line) return (int)n;
+                        line = 0;
+                    } else if (c != '\r' && c != '\n') line++;
+                    prev = c;
+                }
+                return HTTP_ERR_RECV;
+            }
+            if (size > cap - n) return HTTP_ERR_NOMEM;
+            while (size) {
+                uint16_t want = size > 1024 ? 1024 : (uint16_t)size;
+                int got = left_ms() ? http_recv(fd, buf+n, want, left_ms()) : -1;
+                if (got <= 0) return HTTP_ERR_RECV;
+                n += (unsigned)got; size -= (unsigned)got;
+            }
+            uint8_t a, b;
+            if (!browser_byte(fd, &a) || !browser_byte(fd, &b) || a != '\r' || b != '\n')
+                return HTTP_ERR_RECV;
+        }
+        return HTTP_ERR_RECV;
+    }
+    if (length >= 0 && (uint32_t)length > cap) return HTTP_ERR_NOMEM;
+    while (length < 0 || n < (uint32_t)length) {
+        if (n == cap) return HTTP_ERR_NOMEM;
+        uint32_t want = cap - n;
+        if (want > 1024) want = 1024;
+        if (length >= 0 && want > (uint32_t)length - n) want = (uint32_t)length - n;
+        int got = left_ms() ? http_recv(fd, buf+n, (uint16_t)want, left_ms()) : -1;
+        if (got <= 0) return length < 0 && http_eof(fd) ? (int)n : HTTP_ERR_RECV;
+        n += (unsigned)got;
+    }
+    return (int)n;
+}
+int http_browser_get(const char *url, void *buf, uint32_t cap,
+                     char *type, int type_cap, char *location, int location_cap, int *length)
+{
+    if (!browser_url_ok(url) || !buf || !cap || cap > HTTP_BODY_MAX ||
+        !type || type_cap < 2 || !location || location_cap < 2 || !length)
+        return HTTP_ERR_URL;
+    *length = 0; type[0] = location[0] = 0;
+    if (!cx()) return HTTP_ERR_NOMEM;
+    parsed_url_t *pu = &cx()->pu;
+    if (parse_url(url, pu) < 0) return HTTP_ERR_URL;
+    g_deadline = get_ticks() + 3000u;
+    int fd = -1, result = open_request(pu, 0, &fd);
+    if (result < 0) { g_deadline = 0; return result; }
+    char *h = cx()->hbuf;
+    int n = read_headers(fd, pu->is_https, h, HTTP_MAX_HEADER);
+    int status = 0;
+    if (n < 2 || !((n >= 4 && !memcmp(h+n-4, "\r\n\r\n", 4)) ||
+                    !memcmp(h+n-2, "\n\n", 2))) { result = HTTP_ERR_RECV; goto done; }
+    for (int i=0; i<n; i++) if (!h[i]) { result=HTTP_ERR_RECV; goto done; }
+    char code[8], te[64], cl[32], ce[64], loc[2048], ct[96];
+    const char *p = h; while (*p && *p != ' ') p++;
+    if (*p != ' ' || p[1] < '1' || p[1] > '5' ||
+        p[2] < '0' || p[2] > '9' || p[3] < '0' || p[3] > '9' ||
+        (p[4] != ' ' && p[4] != '\r' && p[4] != '\n')) { result = HTTP_ERR_RECV; goto done; }
+    code[0]=p[1]; code[1]=p[2]; code[2]=p[3]; code[3]=0;
+    status = (code[0]-'0')*100 + (code[1]-'0')*10 + code[2]-'0';
+    hdr_value(h, "location:", loc, sizeof loc);
+    hdr_value(h, "content-type:", ct, sizeof ct);
+    if (strlen(loc) == sizeof loc - 1) { result = HTTP_ERR_NOMEM; goto done; }
+    if ((int)strlen(loc) >= location_cap || (int)strlen(ct) >= type_cap) { result = HTTP_ERR_NOMEM; goto done; }
+    strcpy(location, loc); strcpy(type, ct);
+    if (status != 200) { result = status; goto done; }
+    hdr_value(h, "content-length:", cl, sizeof cl);
+    hdr_value(h, "transfer-encoding:", te, sizeof te);
+    hdr_value(h, "content-encoding:", ce, sizeof ce);
+    if ((ce[0] && (!hdr_is(ce, "identity") || strlen(ce)!=8)) ||
+        (te[0] && (!hdr_is(te, "chunked") || strlen(te)!=7 || cl[0]))) { result = HTTP_ERR_RECV; goto done; }
+    int length_value = -1;
+    if (cl[0]) {
+        unsigned v = 0;
+        for (int i=0; cl[i]; i++) {
+            if (cl[i]<'0' || cl[i]>'9' || v > HTTP_BODY_MAX / 10u) { result=HTTP_ERR_NOMEM; goto done; }
+            v=v*10u+(unsigned)(cl[i]-'0');
+            if (v > HTTP_BODY_MAX) { result=HTTP_ERR_NOMEM; goto done; }
+        }
+        length_value = (int)v;
+    }
+    result = browser_body(fd, buf, cap, length_value, te[0] != 0);
+    if (result >= 0) { *length = result; result = status; }
+done:
+    if (pu->is_https) tlsb_close(fd); else tcp_close(fd);
+    g_deadline = 0;
+    return result;
+}
+
 static int stream_open_in_time(const char *url, http_stream_t *st);
 int http_stream_open(const char *url, http_stream_t *st)
 {

@@ -531,6 +531,17 @@ static int32_t a_http(const char *url, void *buf, uint32_t cap)
     int st = http_get(url, &r);
     return st == 200 ? r.body_len : st < 0 ? st : -st;
 }
+static int32_t a_http_once(const char *url, void *buf, uint32_t cap, haven_http_info_t *info)
+{
+    if (!me()->net || !info || !buf || !cap || cap > HV_HTTP_MAX_BODY) return -1;
+    memset(info, 0, sizeof *info);
+    int n = 0;
+    int r = http_browser_get(url, buf, cap, info->content_type, sizeof info->content_type,
+                             info->location, sizeof info->location, &n);
+    info->status = r > 0 ? r : 0;
+    info->length = n;
+    return r;
+}
 static void a_pointer(int32_t shape) { appptr_shape(shape); }
 static int32_t a_buttons(void)                          /* the driver's bits are HV_BTN_'s */
 {
@@ -583,6 +594,7 @@ static const haven_abi_t g_abi = {
     a_mods, a_title, a_pick, a_psize, a_pread, a_pwrite, a_opath,
     a_buttons,
     a_preadat, a_is_full,
+    a_http_once,
 };
 
 #include "appgate.inc"
@@ -594,7 +606,7 @@ static const haven_abi_t g_abi = {
    itself cannot write; the switch for all apps in Settings > Security; this
    list, the apps that are in ring 3 with that switch off. */
 extern int cfg_ring3_apps(void);
-static const char *const ring3_apps[] = { "chess", 0 };
+static const char *const ring3_apps[] = { "chess", "havenweb", 0 };
 static void ring_file(char *p, const char *root) { strcpy(p, root); strcat(p, "/RING"); }
 int nativeapp_ring3(const char *id, const char *root)
 {
@@ -707,6 +719,13 @@ static int run_app(const char *id, const char *root, const char *file, const rin
     memset(m, 0, sizeof *m);
 
     int ours = pymain || sys;
+    /* Web content must never be processed in the kernel's address space. */
+    if (!ours && !strcmp(id, "havenweb") &&
+        (!userland_ready() || !nativeapp_ring3(id, root))) {
+        strncpy(why, "Haven Browser requires Ring 3 isolation.", (size_t)cap - 1);
+        why[cap - 1] = 0;
+        return -1;
+    }
     int32_t n = ours ? 0 : size_of(root, file);
     char p[96]; strcpy(p, root); strcat(p, "/"); strcat(p, file);
     uint32_t fp = n > 0 ? ((uint32_t)n + 4096u + 16u) / 4096u : 0;

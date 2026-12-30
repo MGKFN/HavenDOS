@@ -16,7 +16,7 @@
 
 #include <stdint.h>
 
-#define HAVEN_ABI 4
+#define HAVEN_ABI 5
 
 /* one frame's input */
 typedef struct {
@@ -32,6 +32,13 @@ typedef struct {
 } haven_theme_t;
 
 typedef struct { int32_t year, month, day, hour, minute, second; } haven_date_t;
+
+/* A single GET, with redirects returned to the caller for policy checks. */
+#define HV_HTTP_MAX_BODY (512u * 1024u)
+typedef struct {
+    int32_t status, length;
+    char content_type[96], location[2048];
+} haven_http_info_t;
 
 typedef struct {
     uint32_t abi;                    /* HAVEN_ABI of the system */
@@ -122,6 +129,8 @@ typedef struct {
     /* -- table 4: HavenDOS 0.9.21 -- */
     int32_t (*path_read_at)(const char *path, uint32_t off, void *buf, uint32_t n);     /* a piece of a document: what came, -1 */
     int32_t (*is_fullscreen)(void);
+    /* Table 5: no automatic redirects. Negative on failure or incomplete body. */
+    int32_t (*http_once)(const char *url, void *buf, uint32_t cap, haven_http_info_t *info);
 } haven_abi_t;
 
 /* pointer(): the arrow comes back by itself on the title bar, over menus and

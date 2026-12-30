@@ -62,6 +62,27 @@ static int attribute_string(hb_dom *d,const char *s,int n) {
     }
     return hb_dom_string(d,buf,k);
 }
+static int has_token(const char *s,int n,const char *token) {
+    int z=(int)strlen(token);
+    for(int i=0;i<n;) {
+        while(i<n && space(s[i]))++i;
+        int a=i;while(i<n && !space(s[i]))++i;
+        if(i-a==z) {
+            int j=0;while(j<z && lower(s[a+j])==token[j])++j;
+            if(j==z)return 1;
+        }
+    }
+    return 0;
+}
+static int dimension_attr(const char *s,int n) {
+    int value=0;
+    if(!n)return 0;
+    for(int i=0;i<n;++i) {
+        if(s[i]<'0' || s[i]>'9' || value>4096/10)return 0;
+        value=value*10+s[i]-'0';if(value>4096)return 0;
+    }
+    return value;
+}
 static int flush_text(hb_dom *d,int parent,const char *buf,int n) {
     if(!n)return 1;
     int node=hb_dom_add(d,parent,"#text");
@@ -144,6 +165,9 @@ int hb_html_parse(hb_dom *d,const char *s,int len) {
             a=i;while(i<len && !space(s[i]) && s[i]!='=' && s[i]!='>' && s[i]!='/')++i;
             if(i==a){++i;continue;}
             char attr[16];word(attr,sizeof attr,s+a,i-a);
+            if(eq(attr,"checked"))n->flags|=HB_CHECKED;
+            if(eq(attr,"selected"))n->flags|=HB_SELECTED;
+            if(eq(attr,"disabled"))n->flags|=HB_DISABLED;
             while(i<len && space(s[i]))++i;
             if(i>=len || s[i]!='=')continue;
             ++i;while(i<len && space(s[i]))++i;
@@ -152,9 +176,13 @@ int hb_html_parse(hb_dom *d,const char *s,int len) {
             if(quote)while(i<len && s[i]!=quote)++i;
             else while(i<len && !space(s[i]) && s[i]!='>')++i;
             int count=i-a;
-            if(eq(attr,"href") || eq(attr,"src") || eq(attr,"action"))n->href=attribute_string(d,s+a,count);
+            if(eq(attr,"rel") && has_token(s+a,count,"stylesheet"))n->flags|=HB_STYLESHEET;
+            if(eq(attr,"href") || eq(attr,"src") || eq(attr,"action") || eq(attr,"for"))n->href=attribute_string(d,s+a,count);
             else if(eq(attr,"name"))n->name=attribute_string(d,s+a,count);
             else if(eq(attr,"value"))n->value=attribute_string(d,s+a,count);
+            else if(eq(attr,"alt"))n->alt=attribute_string(d,s+a,count);
+            else if(eq(attr,"width"))n->attr_width=dimension_attr(s+a,count);
+            else if(eq(attr,"height"))n->attr_height=dimension_attr(s+a,count);
             else if(eq(attr,"id") || eq(attr,"class") || eq(attr,"style") || eq(attr,"type") || eq(attr,"method")) {
                 char *out=eq(attr,"id")?n->id:eq(attr,"class")?n->cls:eq(attr,"style")?n->style:eq(attr,"type")?n->type:n->method;
                 int cap=out==n->id?sizeof n->id:out==n->cls?sizeof n->cls:out==n->style?sizeof n->style:out==n->type?sizeof n->type:sizeof n->method;
@@ -167,7 +195,7 @@ int hb_html_parse(hb_dom *d,const char *s,int len) {
         if(i<len)++i;
         if(eq(tag,"script") || eq(tag,"style")) {
             int end=raw_end(s,len,i,tag);
-            if(eq(tag,"style"))n->text=hb_dom_string(d,s+i,end-i);
+            n->text=hb_dom_string(d,s+i,end-i);
             i=end;while(i<len && s[i]!='>')++i;if(i<len)++i;
         } else if(!self && !void_tag(tag)) {
             if(depth>=DEPTH){d->truncated=1;break;}

@@ -3,7 +3,7 @@
 #include <string.h>
 #include <stdio.h>
 
-int hb_fetch(hb_response *r, const char *url, hb_shield *shield, const hb_url *origin) {
+static int fetch(hb_response *r,const char *url,hb_shield *shield,const hb_url *origin,int same_origin) {
     hb_url u, next;
     char current[HB_URL_CAP], resolved[HB_URL_CAP];
     r->length = r->status = 0; r->body[0] = r->type[0] = r->error[0] = r->url[0] = r->title[0] = 0;
@@ -11,13 +11,18 @@ int hb_fetch(hb_response *r, const char *url, hb_shield *shield, const hb_url *o
     strcpy(current, u.full);
     for (int hop = 0; hop <= 5; ++hop) {
         if (!hb_url_parse(current, &u)) break;
+        if (same_origin && (!origin || u.secure!=origin->secure || u.port!=origin->port || strcmp(u.host,origin->host))) {
+            strcpy(r->error,"Cross-origin script blocked.");return 0;
+        }
         if (origin && origin->secure && !u.secure) {
             strcpy(r->error, "Haven Shield blocked insecure content."); return 0;
         }
         const char *reason = hb_block(shield, &u, origin ? origin : &u);
         if (reason) { snprintf(r->error, sizeof r->error, "Haven Shield blocked: %s", reason); return 0; }
         haven_http_info_t info;
-        int rc = hv_http_once(u.full, r->body, HB_BODY, &info);
+        char request_url[HB_URL_CAP];strcpy(request_url,u.full);
+        char *fragment=strchr(request_url,'#');if(fragment)*fragment=0;
+        int rc = hv_http_once(request_url, r->body, HB_BODY, &info);
         r->status = rc;
         if (rc == 301 || rc == 302 || rc == 303 || rc == 307 || rc == 308) {
             if (hop == 5 || !hb_url_resolve(&u, info.location, resolved, sizeof resolved) ||
@@ -28,7 +33,11 @@ int hb_fetch(hb_response *r, const char *url, hb_shield *shield, const hb_url *o
             strcpy(current, resolved); continue;
         }
         if (rc != 200 || info.length < 0 || info.length > HB_BODY) {
-            if (rc == -4) strcpy(r->error, "Secure connection failed. Check the site certificate and system clock.");
+            if (rc == -2) strcpy(r->error, "The website's host name could not be resolved.");
+            else if (rc == -3) strcpy(r->error, "The connection to the website failed.");
+            else if (rc == -4) strcpy(r->error, "Secure connection failed. Check the site certificate and system clock.");
+            else if (rc == -9) strcpy(r->error, "The request timed out.");
+            else if (rc == -8) strcpy(r->error, "The response exceeded the available memory or size limit.");
             else if (rc < 0) snprintf(r->error, sizeof r->error, "Request failed or exceeded the size limit (%d).", rc);
             else snprintf(r->error, sizeof r->error, "Website returned HTTP %d.", rc);
             return 0;
@@ -38,4 +47,10 @@ int hb_fetch(hb_response *r, const char *url, hb_shield *shield, const hb_url *o
         return 1;
     }
     strcpy(r->error, "Invalid redirect."); return 0;
+}
+int hb_fetch(hb_response *r,const char *url,hb_shield *shield,const hb_url *origin) {
+    return fetch(r,url,shield,origin,0);
+}
+int hb_fetch_same_origin(hb_response *r,const char *url,hb_shield *shield,const hb_url *origin) {
+    return fetch(r,url,shield,origin,1);
 }

@@ -86,6 +86,41 @@ int main(void) {
     a=hb_css_style(&css,&dom.nodes[node("p",0)],root);
     b=hb_css_style(&css,&dom.nodes[node("p",1)],root);
     CHECK(a.fg==0x0000ff && b.display==HB_BLOCK);
+    parse("<style>div > p {color:red} div p {font-size:1.5em} "
+          "div > section p {color:blue} #x {color:green} "
+          "p {width:5rem;min-height:2em;max-width:100px}</style>"
+          "<div><section><p id=x>nested</p></section><p>direct</p></div>");
+    a=hb_css_style(&css,&dom.nodes[node("p",0)],root);
+    b=hb_css_style(&css,&dom.nodes[node("p",1)],root);
+    CHECK(a.fg==0x008000 && a.size==24 && a.width==80 && a.min_height==48 && a.max_width==100);
+    CHECK(b.fg==0xff0000 && b.size==24);
+    parse("<style>div > p {color:red} div section > p {color:blue}</style>"
+          "<div><article><p>no direct match</p></article><section><p>yes</p></section></div>");
+    a=hb_css_style(&css,&dom.nodes[node("p",0)],root);
+    b=hb_css_style(&css,&dom.nodes[node("p",1)],root);
+    CHECK(a.fg==root.fg && b.fg==0x0000ff);
+    parse("<style>p {font-size:125%;line-height:1.5;text-decoration:underline}</style>"
+          "<p>line</p><pre>a  b\nc</pre>");
+    a=hb_css_style(&css,&dom.nodes[node("p",0)],root);
+    CHECK(a.size==20 && a.line_height==30 && a.underline);
+    layout_at(200);
+    CHECK(run("line")>=0 && layout.runs[run("line")].h==30 && run("c")>=0);
+    parse("<form action='/find'><label for='q'>Query</label><input id=q name=q value=hello>"
+          "<input name=c type=checkbox checked><input name=r type=radio value=a checked>"
+          "<input name=r type=radio value=b><textarea name=t>hello world</textarea>"
+          "<select name=s><option value=a>A</option><option selected value=b>B</option></select>"
+          "<button>Send</button></form>");
+    hb_forms_init(&forms,&dom);
+    CHECK(forms.count==7 && forms.fields[1].checked && forms.fields[2].checked);
+    CHECK(!strcmp(forms.fields[4].value,"hello world") && !strcmp(forms.fields[5].value,"b"));
+    CHECK(hb_form_label(&forms,&dom,node("label",0))==0);
+    hb_form_toggle(&forms,&dom,3);
+    CHECK(!forms.fields[2].checked && forms.fields[3].checked);
+    CHECK(hb_form_select(&forms,&dom,5,0) && !strcmp(forms.fields[5].value,"a"));
+    hb_url base;char target[HB_URL_CAP];
+    CHECK(hb_url_parse("https://example.com/",&base));
+    CHECK(hb_form_submit(&forms,&dom,node("button",0),&base,target,sizeof target) &&
+          !strcmp(target,"https://example.com/find?q=hello&c=on&r=b&t=hello%20world&s=a"));
     parse("<div style='width:100px;height:40px;padding:5px;border:2px solid red;background:#abc'>ab cd</div>");
     layout_at(200);
     CHECK(layout.count>=3 && layout.runs[0].box);

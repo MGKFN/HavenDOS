@@ -10,8 +10,9 @@ typedef struct { hb_record item[HB_VISITS]; int count; } hb_history;
 typedef struct {
     int provider, history, shield, third_party;
     char home[HB_URL_CAP], custom[HB_URL_CAP], filter_url[HB_URL_CAP];
+    int javascript, images, cache;
 } hb_settings;
 void hb_storage_load(hb_settings *s, hb_bookmarks *b, hb_history *h, hb_shield *shield);
-void hb_storage_save(const hb_settings *s, const hb_bookmarks *b, const hb_history *h, const hb_shield *shield);
+int hb_storage_save(const hb_settings *s, const hb_bookmarks *b, const hb_history *h, const hb_shield *shield);
 const char *hb_provider(const hb_settings *s);
 #endif

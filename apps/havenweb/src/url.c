@@ -15,6 +15,32 @@ int hb_domain_match(const char *host, const char *domain) {
     for (size_t i = 0; i < d; ++i) if (lower(host[h-d+i]) != lower(domain[i])) return 0;
     return 1;
 }
+/* Normalize literal dot segments while preserving the query and fragment. */
+static int append_path(char *out,int used,const char *p) {
+    const char *end=p;while(*end && *end!='?' && *end!='#')++end;
+    int root=used;
+    while(p<end) {
+        int left=(int)(end-p);
+        int dot=left>=2 && p[0]=='/' && p[1]=='.' && (left==2 || p[2]=='/');
+        int up=left>=3 && p[0]=='/' && p[1]=='.' && p[2]=='.' && (left==3 || p[3]=='/');
+        if(dot || up) {
+            p+=up?3:2;
+            if(up) {
+                while(used>root && out[used-1]!='/')--used;
+                if(used>root)--used;
+            }
+            if(p==end) {if(used>=HB_URL_CAP-1)return 0;out[used++]='/';}
+            continue;
+        }
+        const char *a=p++;while(p<end && *p!='/')++p;
+        int n=(int)(p-a);if(n>=HB_URL_CAP-used)return 0;
+        memcpy(out+used,a,(size_t)n);used+=n;
+    }
+    if(used==root){if(used>=HB_URL_CAP-1)return 0;out[used++]='/';}
+    int rest=(int)strlen(end);
+    if(rest>=HB_URL_CAP-used)return 0;
+    memcpy(out+used,end,(size_t)rest+1);return 1;
+}
 int hb_url_parse(const char *s, hb_url *u) {
     if (!s || !u || strlen(s) >= HB_URL_CAP) return 0;
     memset(u, 0, sizeof *u);
@@ -51,17 +77,11 @@ int hb_url_parse(const char *s, hb_url *u) {
     int used = snprintf(u->full, sizeof u->full, "%s://%s", u->secure ? "https" : "http", u->host);
     if (u->port != (u->secure ? 443 : 80))
         used += snprintf(u->full + used, sizeof u->full - (size_t)used, ":%d", u->port);
-    if (*p != '/') u->full[used++] = '/';
-    while (*p && *p != '#') {
-        if (used >= HB_URL_CAP - 1) return 0;
-        u->full[used++] = *p++;
-    }
-    u->full[used] = 0;
-    return 1;
+    return append_path(u->full,used,p);
 }
 int hb_url_resolve(const hb_url *base, const char *ref, char *out, int cap) {
     char tmp[HB_URL_CAP]; hb_url parsed;
-    if (!base || !ref || !*ref || !out || cap < 2) return 0;
+    if (!base || !ref || !out || cap < 2) return 0;
     if (prefix(ref, "http://") || prefix(ref, "https://")) {
         if (!hb_url_parse(ref, &parsed)) return 0;
     } else {
@@ -72,14 +92,20 @@ int hb_url_resolve(const hb_url *base, const char *ref, char *out, int cap) {
             n = snprintf(tmp, sizeof tmp, "%s:%s", base->secure ? "https" : "http", ref);
         else if (*ref == '/')
             n = snprintf(tmp, sizeof tmp, "%.*s%s", (int)(authority-base->full), base->full, ref);
-        else if (*ref == '#')
-            n = snprintf(tmp, sizeof tmp, "%s", base->full);
+        else if (*ref == '#' || !*ref) {
+            const char *hash=strchr(base->full,'#');
+            n=snprintf(tmp,sizeof tmp,"%.*s%s",hash?(int)(hash-base->full):(int)strlen(base->full),base->full,ref);
+        }
         else if (*ref == '?') {
-            const char *q = strchr(base->full, '?');
+            const char *q = strchr(base->full, '?'),*hash=strchr(base->full,'#');
+            if(hash && (!q || hash<q))q=hash;
             n = snprintf(tmp, sizeof tmp, "%.*s%s", q ? (int)(q-base->full) : (int)strlen(base->full), base->full, ref);
         } else {
-            if (strchr(ref, ':')) return 0;
-            const char *end = strchr(authority, '?');
+            const char *colon=strchr(ref,':'),*sep=ref;
+            while(*sep && *sep!='/' && *sep!='?' && *sep!='#')++sep;
+            if(colon && colon<sep)return 0;
+            const char *end = strchr(authority, '?'),*hash=strchr(authority,'#');
+            if(hash && (!end || hash<end))end=hash;
             if (!end) end = base->full + strlen(base->full);
             const char *last = end;
             while (last > authority && last[-1] != '/') --last;

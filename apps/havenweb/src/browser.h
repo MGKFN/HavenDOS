@@ -10,6 +10,8 @@
 #include "downloads.h"
 #include "storage.h"
 #include "forms.h"
+#include "resources.h"
+#include "javascript.h"
 enum { HB_VIEW_PAGE, HB_VIEW_MARKS, HB_VIEW_HISTORY, HB_VIEW_DOWNLOADS, HB_VIEW_SETTINGS };
 typedef struct {
     hb_navigation nav;
@@ -20,6 +22,8 @@ typedef struct {
     hb_history history;
     hb_downloads downloads;
     hb_forms forms[HB_TABS];
+    hb_sheets sheets[HB_TABS];
+    hb_js_state scripts[HB_TABS];
     hb_shield shield;
     hb_dom dom;
     hb_css css;

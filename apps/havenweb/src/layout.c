@@ -5,7 +5,7 @@
 typedef struct {
     hb_layout *out;
     const hb_dom *dom;
-    const hb_css *css;
+    hb_css *css;
     hb_measure measure;
     int left,right,x,y,line,line_start,space,align;
 } flow;
@@ -37,6 +37,11 @@ static int measure(flow *f,const char *s,hb_style st) {
     int w=f->measure(s,st.size,st.bold);
     return w>0?w:1;
 }
+static int limit(int value,int minimum,int maximum) {
+    if(maximum>=0 && value>maximum)value=maximum;
+    if(minimum>=0 && value<minimum)value=minimum;
+    return value;
+}
 static void place_word(flow *f,const char *word,hb_style st,int link) {
     char part[96];int len=(int)strlen(word),at=0;
     while(at<len && !f->out->truncated) {
@@ -58,7 +63,7 @@ static void place_word(flow *f,const char *word,hb_style st,int link) {
         if(w>f->right-f->left)w=f->right-f->left;
         int i=reserve(f);if(i<0)return;
         hb_run *r=&f->out->runs[i];
-        r->x=f->x+gap;r->y=f->y;r->w=w;r->h=st.size+5;r->style=st;r->link=link;
+        r->x=f->x+gap;r->y=f->y;r->w=w;r->h=st.line_height>st.size+5?st.line_height:st.size+5;r->style=st;r->link=link;
         if(st.has_paint_bg){r->style.has_bg=1;r->style.bg=st.paint_bg;}
         strcpy(r->text,part);
         f->x+=gap+w;if(r->h>f->line)f->line=r->h;
@@ -74,7 +79,17 @@ static void words(flow *f,const char *p,hb_style st,int link) {
         unsigned char c=(unsigned char)*p++;
         if(c<128 && space((char)c)) {
             if(n){word[n]=0;place_word(f,word,st,link);n=0;}
-            f->space=1;continue;
+            if(st.white_space) {
+                f->space=0;
+                if(c=='\n') {
+                    if(f->line)newline(f);
+                    else {f->y+=st.line_height>st.size+5?st.line_height:st.size+5;f->line_start=f->out->count;}
+                } else if(c!='\r') {
+                    int spaces=c=='\t'?4:1;
+                    while(spaces--)place_word(f," ",st,link);
+                }
+            } else f->space=1;
+            continue;
         }
         if(c>=128) {
             if(c==0xc2 && (unsigned char)*p==0xa0){++p;c=' ';}
@@ -91,9 +106,19 @@ static void words(flow *f,const char *p,hb_style st,int link) {
 static void replaced(flow *f,const hb_node *node,int index,hb_style st,int link,int control) {
     int available=f->right-f->left;
     int w=control?180:node->image_w,h=control?30:node->image_h;
-    if(!control && (!node->image || w<=0 || h<=0)){words(f,"[Image]",st,link);return;}
+    if(!control && (!node->image || w<=0 || h<=0)){
+        words(f,node->alt?f->dom->text+node->alt:"[Image]",st,link);return;
+    }
+    int explicit_w=!control && node->attr_width>0,explicit_h=!control && node->attr_height>0;
+    if(explicit_w)w=node->attr_width;
+    if(explicit_h)h=node->attr_height;
+    if(st.width>=0)explicit_w=1;
+    if(st.height>=0)explicit_h=1;
     if(st.width>=0)w=st.width_percent?available*st.width/100:st.width;
     if(st.height>=0)h=st.height;
+    if(!control && explicit_w && !explicit_h && node->image_w>0)h=w*node->image_h/node->image_w;
+    if(!control && explicit_h && !explicit_w && node->image_h>0)w=h*node->image_w/node->image_h;
+    w=limit(w,st.min_width,st.max_width);h=limit(h,st.min_height,st.max_height);
     if(w>available && w>0){h=h*available/w;w=available;}
     if(h>300 && h>0){w=w*300/h;h=300;}
     if(w<=0 || h<=0)return;
@@ -116,6 +141,7 @@ static void node_layout(flow *f,int index,hb_style parent,int link,int depth,int
     if(depth>=128 || f->out->truncated)return;
     const hb_node *n=&f->dom->nodes[index];
     hb_style st=hb_css_style(f->css,n,parent);
+    if(f->css->exhausted){f->out->truncated=1;return;}
     if(st.display==HB_NONE)return;
     int block=st.display==HB_BLOCK;
     int left=f->left,right=f->right,align=f->align,box=-1,top=0,content_y=0;
@@ -124,10 +150,10 @@ static void node_layout(flow *f,int index,hb_style parent,int link,int depth,int
         int x0=left+st.margin[HB_LEFT],x1=right-st.margin[HB_RIGHT];
         if(x1<=x0)return;
         int extra=st.padding[HB_LEFT]+st.padding[HB_RIGHT]+2*st.border_width;
-        if(st.width>=0) {
-            int w=st.width_percent?(x1-x0)*st.width/100:st.width;
-            if(w+extra<x1-x0)x1=x0+w+extra;
-        }
+        int w=st.width>=0?(st.width_percent?(x1-x0)*st.width/100:st.width):x1-x0-extra;
+        if(w<0)w=0;
+        w=limit(w,st.min_width,st.max_width);
+        if(w+extra<x1-x0)x1=x0+w+extra;
         if(x1<=x0)return;
         top=f->y;
         if(st.has_bg || st.border_width) {
@@ -142,6 +168,7 @@ static void node_layout(flow *f,int index,hb_style parent,int link,int depth,int
         f->y+=st.padding[HB_TOP]+st.border_width;content_y=f->y;
         f->x=f->left;f->align=st.align;f->space=0;f->line_start=f->out->count;
     }
+    if(n->id[0])f->out->anchor_y[index]=f->y;
     if(eq(n->tag,"a") && n->href)link=n->href;
     if(f->right<=f->left) {
         /* Padding and borders can consume the entire available content width. */
@@ -155,8 +182,10 @@ static void node_layout(flow *f,int index,hb_style parent,int link,int depth,int
         }
     } else if(eq(n->tag,"#text") && n->text)words(f,f->dom->text+n->text,st,link);
     else if(eq(n->tag,"img"))replaced(f,n,index,st,link,0);
-    else if((eq(n->tag,"input") && !eq(n->type,"hidden")) || eq(n->tag,"button"))replaced(f,n,index,st,link,1);
+    else if((eq(n->tag,"input") && !eq(n->type,"hidden")) || eq(n->tag,"button") ||
+            eq(n->tag,"textarea") || eq(n->tag,"select"))replaced(f,n,index,st,link,1);
     else {
+        int label_start=f->out->count;
         if(eq(n->tag,"li"))marker(f,ordinal,st,link);
         int item=0,cells=0;
         if(block && eq(n->tag,"tr"))for(int c=n->first;c>=0;c=f->dom->nodes[c].next)
@@ -180,19 +209,24 @@ static void node_layout(flow *f,int index,hb_style parent,int link,int depth,int
             if(eq(f->dom->nodes[c].tag,"li") && eq(n->tag,"ol"))number=++item;
             node_layout(f,c,st,link,depth+1,number);
         }
+        if(eq(n->tag,"label"))
+            for(int i=label_start;i<f->out->count;++i)f->out->runs[i].label=index+1;
     }
     if(block) {
         newline(f);
-        if(st.height>=0 && f->y<content_y+st.height)f->y=content_y+st.height;
+        int height=st.height>=0?st.height:f->y-content_y;
+        f->y=content_y+limit(height,st.min_height,st.max_height);
         f->y+=st.padding[HB_BOTTOM]+st.border_width;
         if(box>=0)f->out->runs[box].h=f->y-top;
         f->y+=st.margin[HB_BOTTOM];
         f->left=left;f->right=right;f->x=left;f->align=align;f->space=0;f->line_start=f->out->count;
     }
 }
-void hb_layout_page(hb_layout *out,const hb_dom *d,const hb_css *css,int width,unsigned fg,hb_measure measure_fn) {
+void hb_layout_page(hb_layout *out,const hb_dom *d,hb_css *css,int width,unsigned fg,hb_measure measure_fn) {
     out->count=out->height=out->truncated=0;
+    for(int i=0;i<HB_NODES;++i)out->anchor_y[i]=-1;
     if(width<32 || !measure_fn || !d || !css || !d->count)return;
+    css->work=css->exhausted=0;
     flow f={out,d,css,measure_fn,0,width,0,0,0,0,0,0};
     hb_style root;memset(&root,0,sizeof root);root.fg=fg;root.size=16;
     node_layout(&f,0,root,0,0,0);newline(&f);out->height=f.y;

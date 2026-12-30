@@ -7,4 +7,5 @@ typedef struct {
     int length, status;
 } hb_response;
 int hb_fetch(hb_response *r, const char *url, hb_shield *shield, const hb_url *origin);
+int hb_fetch_same_origin(hb_response *r,const char *url,hb_shield *shield,const hb_url *origin);
 #endif

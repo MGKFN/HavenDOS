@@ -7,4 +7,5 @@ void hb_render(const hb_layout *layout,int x,int y,int w,int h,int scroll,hv_the
                const hb_dom *dom,const hb_forms *forms);
 int hb_render_link(const hb_layout *layout,int x,int y,int scroll);
 int hb_render_control(const hb_layout *layout,int x,int y,int scroll);
+int hb_render_label(const hb_layout *layout,int x,int y,int scroll);
 #endif

@@ -1,10 +1,30 @@
 #include "renderer.h"
 #include "images.h"
 #include <string.h>
+static void paint(int x,int y,int w,int h,int scroll,int ox,int oy,int vw,int vh,unsigned color) {
+    hb_clip c;
+    if(hb_clip_rect(x,y,w,h,scroll,vw,vh,&c))hv_fill(ox+c.x,oy+c.y,c.w,c.h,color);
+}
 void hb_render(const hb_layout *l,int x,int y,int w,int h,int scroll,hv_theme t,const hb_dom *d,const hb_forms *f) {
     for(int i=0;i<l->count;++i) {
         const hb_run *r=&l->runs[i];int yy=r->y-scroll;
-        if(yy<0 || yy+r->h>h || r->x>=w)continue;
+        hb_clip clip;
+        if(!hb_clip_rect(r->x,r->y,r->w,r->h,scroll,w,h,&clip))continue;
+        if(r->box) {
+            if(r->style.has_bg)paint(r->x,r->y,r->w,r->h,scroll,x,y,w,h,r->style.bg);
+            int b=r->style.border_width;
+            if(b>0) {
+                if(b>r->w)b=r->w;if(b>r->h)b=r->h;
+                paint(r->x,r->y,r->w,b,scroll,x,y,w,h,r->style.border);
+                paint(r->x,r->y+r->h-b,r->w,b,scroll,x,y,w,h,r->style.border);
+                paint(r->x,r->y,b,r->h,scroll,x,y,w,h,r->style.border);
+                paint(r->x+r->w-b,r->y,b,r->h,scroll,x,y,w,h,r->style.border);
+            }
+            continue;
+        }
+        /* Text and scaled images have no SDK clipping context. Skip partially
+           visible runs so they cannot draw over the browser chrome. */
+        if(yy<0 || yy+r->h>h || r->x<0 || r->x+r->w>w)continue;
         if(r->image) {
             const hv_image *im=hb_image_at(r->image);
             if(im)hv_draw_scaled(im,x+r->x,y+yy,r->w,r->h);

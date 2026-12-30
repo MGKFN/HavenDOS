@@ -52,14 +52,42 @@ static void rebuild(hb_browser *b,int w,unsigned fg) {
             hb_dom_init(&b->dom);
             int n=hb_dom_add(&b->dom,0,"#text");
             if(n>=0)b->dom.nodes[n].text=hb_dom_string(&b->dom,r->body,r->length);
+            if(b->dom.truncated) {
+                strcpy(r->error,"Document exceeds the browser's parsing limits.");
+                b->layout.count=b->layout.height=0;
+                b->layout_width=w;b->layout_fg=fg;b->dirty=0;b->fetch_images=0;
+                return;
+            }
         } else {
-            hb_html_parse(&b->dom,r->body,r->length);
+            if(!hb_html_parse(&b->dom,r->body,r->length)) {
+                strcpy(r->error,"Document exceeds the browser's parsing limits.");
+                b->layout.count=b->layout.height=0;
+                b->layout_width=w;b->layout_fg=fg;b->dirty=0;b->fetch_images=0;
+                return;
+            }
+            r->title[0]=0;
+            for(int i=0;i<b->dom.count;++i)if(!strcmp(b->dom.nodes[i].tag,"title")) {
+                char raw[128];hb_dom_text_content(&b->dom,i,raw,sizeof raw);
+                int k=0,space=0;
+                for(int j=0;raw[j] && k<(int)sizeof r->title-1;++j) {
+                    unsigned char c=(unsigned char)raw[j];
+                    if(c<=32){space=k>0;continue;}
+                    if(space && k<(int)sizeof r->title-1){r->title[k++]=' ';space=0;}
+                    if(c>=128){while(((unsigned char)raw[j+1]&0xc0)==0x80)++j;c='?';}
+                    if(k<(int)sizeof r->title-1)r->title[k++]=(char)c;
+                }
+                r->title[k]=0;break;
+            }
             if(!b->forms[b->nav.active].initialized)hb_forms_init(&b->forms[b->nav.active],&b->dom);
             hb_url base;
             if(hb_url_parse(r->url,&base))hb_images_attach(&b->dom,&base,&b->shield,b->fetch_images);
         }
         hb_css_init(&b->css,&b->dom);
         hb_layout_page(&b->layout,&b->dom,&b->css,w,fg,hv_text_w);
+        if(b->layout.truncated) {
+            strcpy(r->error,"Document exceeds the browser's layout limits.");
+            b->layout.count=b->layout.height=0;
+        }
     } else b->layout.count=b->layout.height=0;
     b->layout_width=w;b->layout_fg=fg;b->dirty=0;b->fetch_images=0;
 }
@@ -69,7 +97,7 @@ static void load(hb_browser *b,int record) {
     b->view=HB_VIEW_PAGE;hb_address_set(&b->address,url);b->dirty=1;
     if(!*url){memset(&b->pages[i],0,sizeof b->pages[i]);return;}
     hb_response *r=&b->pages[i];
-    r->length=0;strcpy(r->error,"Connecting...");
+    r->length=0;r->title[0]=0;strcpy(r->error,"Connecting...");
     int w=hv_width(),h=hv_height();
     hb_window_draw(b,w,h);hv_sys->present();
     if(!hb_fetch(&incoming,url,&b->shield,0)) {

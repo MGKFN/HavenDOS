@@ -6,7 +6,7 @@
 int hb_fetch(hb_response *r, const char *url, hb_shield *shield, const hb_url *origin) {
     hb_url u, next;
     char current[HB_URL_CAP], resolved[HB_URL_CAP];
-    r->length = r->status = 0; r->body[0] = r->type[0] = r->error[0] = r->url[0] = 0;
+    r->length = r->status = 0; r->body[0] = r->type[0] = r->error[0] = r->url[0] = r->title[0] = 0;
     if (!hb_url_parse(url, &u)) { strcpy(r->error, "Invalid web address."); return 0; }
     strcpy(current, u.full);
     for (int hop = 0; hop <= 5; ++hop) {

@@ -15,4 +15,6 @@ typedef struct {
 void hb_dom_init(hb_dom *d);
 int hb_dom_add(hb_dom *d, int parent, const char *tag);
 int hb_dom_string(hb_dom *d, const char *s, int len);
+/* Concatenate descendant text in document order. Always terminate when cap > 0. */
+int hb_dom_text_content(const hb_dom *d, int node, char *out, int cap);
 #endif

@@ -111,6 +111,7 @@ void hb_window_draw(hb_browser *b,int w,int h) {
     for(int i=0;i<b->nav.count;++i) {
         const char *url=hb_nav_url(&b->nav.tabs[i]);hb_url u;
         const char *title=*url && hb_url_parse(url,&u)?u.host:"New tab";
+        if(b->pages[i].title[0])title=b->pages[i].title;
         if(b->nav.tabs[i].private_mode)title="Private tab";
         hb_rect tab=g.tabs[i];unsigned bg=i==b->nav.active?t.sel:t.raised;
         hv_round(tab.x,tab.y,tab.w,tab.h,8,bg);

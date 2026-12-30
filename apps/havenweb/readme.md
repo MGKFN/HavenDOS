@@ -67,19 +67,67 @@ panel. Right-click a bookmark to reorder, edit or remove it.
 
 ## Supported content
 
-The initial renderer supports common headings, paragraphs, links, lists,
-basic table content, inline and embedded CSS declarations, and a subset of
-tag, class and ID selectors. CSS supports colors, backgrounds, font size
-and weight, simple margins, padding, borders and alignment. HTML parsing
-is a limited subset and does not implement the full HTML parsing algorithm.
-Images support PNG and JPEG within the limits below. Same-origin GET forms
+The HTML parser builds a bounded parent/child tree from tokens. It handles
+document, head, body and title elements, headings, paragraphs, breaks,
+links, images, lists, basic tables, divisions, spans and nested text.
+It recovers from some omitted paragraph, list and table cell end tags.
+Common named entities and decimal or hexadecimal numeric references are
+decoded into UTF-8 in the document tree. Tab labels use the document title
+when available.
+
+Inline declarations and internal style sheets support element, class, ID,
+compound and comma-separated selectors. Rules cascade by specificity and
+source order, with inline declarations applied last. Text color, size,
+weight and alignment inherit. The subset includes background colors,
+nonnegative pixel margins and padding, simple borders, block width in pixels
+or percent, minimum content height in pixels, and block, inline and none
+display values. Layout supports wrapped inline text, vertical blocks,
+ordered list markers and equal-width table cells. The painter clips box
+backgrounds and borders to the viewport. Partly visible text and images are
+skipped until fully visible because the SDK has no text clipping context.
+
+PNG and JPEG images work within the limits below. Same-origin GET forms
 support basic text fields and submit controls. Password fields and POST
 forms are disabled.
 
-External stylesheets, JavaScript, cookies, complex table layout, CSS
-positioning, flexbox and grid are unsupported. Pages requiring these features
-may be incomplete or unusable. The browser is not a general replacement for
-a modern desktop browser.
+The parser implements a limited recovery algorithm and does not implement
+the full HTML tree-building standard. Native text rendering uses a fallback
+glyph for non-ASCII characters. External stylesheets, descendant and
+pseudo-selectors, important declarations, CSS positioning, flexbox, grid,
+floating elements, table spans and inline box dimensions are unsupported.
+JavaScript and cookies are unsupported. Pages requiring these features may
+be incomplete or unusable.
+
+## Rendering architecture and memory
+
+`html_parser.c` tokenizes HTML into the node and text arenas in `dom.c`.
+`css_parser.c` parses declarations and sorts selector rules by specificity.
+`layout.c` traverses the computed styles and creates a bounded display list
+of boxes, text, images and controls. `renderer.c` paints the visible list
+through the native SDK. Navigation and fetching remain in the existing
+browser and network modules.
+
+The application owns fixed-size DOM, CSS and display-list storage. Parsing
+and layout do not allocate per node. The DOM is limited to 8,192 nodes,
+512 KiB of text and 128 nested elements. CSS is limited to 256 selectors and
+the display list to 32,768 runs. Exceeding a DOM or display-list limit
+produces a recoverable page error. Image decoding uses the existing
+stb_image dependency and a bounded cache. Untrusted documents are processed
+in the application's required Ring 3 address space.
+
+On the 64-bit host, `sizeof(hb_browser)` is 16,568,548 bytes, including
+3,309,580 bytes for the DOM and 7,077,900 bytes for the display list.
+This excludes the separate response buffers, SDK/runtime allocations and
+the image cache, which is limited to 16 MiB. These are structure sizes,
+and guest peak memory has yet to be measured.
+
+The [Hubbub](https://www.netsurf-browser.org/projects/hubbub/) C parser
+and [LibCSS](https://github.com/netsurf-browser/libcss) are MIT-licensed
+candidates for future integration. Hubbub requires LibParserUtils and
+character encoding support. LibCSS also requires LibParserUtils and a
+selection interface. Their build, allocator and memory behavior need
+measurement on both HavenDOS targets before adoption. The current engine
+uses the existing in-tree modules without adding a library dependency.
 
 ## Haven Shield
 
@@ -88,7 +136,7 @@ patterns, `@@` exceptions and the `$third-party` option. Unsupported rule
 syntax is rejected. The default rules cover a small set of advertising and
 tracking domains. Third-party classification uses exact host comparison,
 which can also block related subdomains. Per-site exceptions can be changed
-from the shield button. HTTPS downgrades and mixed-content requests are
+from the shield button or Site protection menu. HTTPS downgrades and mixed-content requests are
 blocked. The blocker applies to browser requests only.
 Settings can add individual rules or replace the rule set from an HTTPS
 plain-text list. Updates require explicit confirmation.
@@ -142,3 +190,17 @@ therefore remain unverified in the guest. Use the repository's
 `harness/ring3apps_0922.py` workflow with each freshly built ISO and
 `--only=apps --apps=havenweb` to check launch and isolation. Perform the
 interactive browser checks and boot a second app in each guest before release.
+
+### Milestone 3 validation
+
+`make test` includes `test_havenrender` alongside the browser state and
+interface suites. The rendering tests exercise tree construction, entities,
+malformed input, cascade and inheritance, box dimensions, wrapping, lists,
+tables and viewport boundaries. They use a simulated SDK drawing table.
+On the Windows host, the rendering suite passed 42 checks, the state suite
+passed 57 and the interface suite passed 23. Both browser architectures
+built successfully and the catalogue validator accepted the package.
+The chrome, menu geometry, disk name and kernel log suites passed, along
+with the TLS stage consistency check. The full HavenDOS regression suite
+requires Linux tools and POSIX facilities unavailable on this host.
+QEMU runtime testing remains outstanding.

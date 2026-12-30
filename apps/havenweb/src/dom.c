@@ -22,3 +22,21 @@ int hb_dom_string(hb_dom *d, const char *s, int len) {
     int i = d->used; memcpy(d->text + i, s, (size_t)len);
     d->text[i+len] = 0; d->used += len + 1; return i;
 }
+int hb_dom_text_content(const hb_dom *d,int node,char *out,int cap) {
+    if(!out || cap<=0)return 0;
+    out[0]=0;
+    if(!d || node<0 || node>=d->count)return 0;
+    int used=0,cur=node,steps=0;
+    while(cur>=0 && steps++<d->count) {
+        const hb_node *n=&d->nodes[cur];
+        if(!strcmp(n->tag,"#text") && n->text>0 && n->text<d->used) {
+            const char *s=d->text+n->text;
+            while(*s && used<cap-1)out[used++]=*s++;
+        }
+        if(n->first>=0){cur=n->first;continue;}
+        while(cur!=node && d->nodes[cur].next<0)cur=d->nodes[cur].parent;
+        if(cur==node)break;
+        cur=d->nodes[cur].next;
+    }
+    out[used]=0;return used;
+}

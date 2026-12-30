@@ -1,0 +1,15 @@
+{
+  "name": "Retro PC",
+  "version": "1.1.0",
+  "author": "Tech Haven",
+  "category": "Apps",
+  "summary": "Boots FreeDOS, a tiny Linux and Tech Haven's old systems",
+  "description": "Old operating systems, on two emulated PCs in a window. With the app come FreeDOS with five games, ELKS (a tiny Linux with a desktop) and MikeOS.\nTech Haven's own first systems are there too: K-DOS Beta 1.1b and BOOT OS 0.3.1, 0.5.0 and 0.5.2.\nNew in 1.1.0: graphics, so BOOT OS shows its mode 13h desktop, the mouse, and the three systems by others.\nHave your own? Open a .img boot floppy or a small .iso in File Manager. Windows and today's Linux don't start in it, and there is no sound.\nThe old systems never touch this PC's disks. What they save stays in the app, and Start over puts one back as it was. F4 leaves a running system.\nFreeDOS, ELKS and MikeOS belong to their authors: credits.txt in the app's folder names them, their licences and where the source code is.",
+  "kind": "native",
+  "permissions": [],
+  "opens": [
+    "img",
+    "iso"
+  ],
+  "min_havendos": "0.9.20.2"
+}

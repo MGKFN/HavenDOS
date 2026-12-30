@@ -8,7 +8,7 @@ flowchart TB
 
     subgraph SEE["What you see"]
         desktop["Desktop & windows<br/>shell/desktop.c · drivers/wm_core.inc · shell/taskbar.c"]
-        apps["Apps<br/>settings · music · radio · hcode · discord · python · games · retro"]
+        apps["Apps<br/>settings · music · radio · hcode · discord · python · games"]
         shell["Terminal & shell<br/>shell/shell.c · help · man"]
         applib["App Library<br/>shell/applib.c · haven module (modhaven.c) · apps/"]
     end
@@ -107,7 +107,7 @@ flowchart TB
 | System | Where | What it does | Status, 23 Dec 2026 |
 | --- | --- | --- | --- |
 | Desktop & windows | `shell/desktop.c`, `drivers/wm_core.inc`, `shell/taskbar.c`, `shell/startmenu.c`, `shell/taskswitch.c` | Pixel desktop, windows, Start menu, taskbar with search and Bluetooth, Wi-Fi, sound and battery panels, twenty themes | Works on the HP |
-| Apps | `shell/settings.c`, `music.c`, `radio.c`, `hcode.c`, `discord.c`, `pythoncmd.c`, `tetris.c`, `retro.c` and more | Settings, Music and internet radio, Haven Code, Discord, Python, games, Retro PC | Works on the HP |
+| Apps | `shell/settings.c`, `music.c`, `radio.c`, `hcode.c`, `discord.c`, `pythoncmd.c`, `tetris.c` and more | Settings, Music and internet radio, Haven Code, Discord, Python, games (Retro PC is an app of the App Library since 0.9.21.7) | Works on the HP |
 | Terminal & shell | `shell/shell.c`, `help.c`, `man.c` | Commands, pipes, `>` and `save` | Works on the HP |
 | App Library | `shell/applib.c`, `kernel/apploader.c`, `shell/nativeapp.c`, `sdk/`, `third_party/micropython/port/modhaven.c`, `apps/`, `tools/apps/build_catalog.py`, `.github/workflows/apps-catalog.yml` | A catalogue signed like updates (branch `apps-catalog`): install, update, remove, the `app` command. Python apps in a sandbox (the `haven` module), programs in C made with the SDK (32 and 64-bit, no sandbox), and chip firmware into `/FIRMWARE` | QEMU only |
 | Accounts, lock & reset | `shell/login.c`, `passhash.c`, `powermgr.c`, `sysreset.c` | Sign-in with PBKDF2 passwords and a wait after five wrong ones, lock when away, Reset in three sizes at the next start | Works in QEMU |

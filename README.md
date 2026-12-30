@@ -12,7 +12,9 @@ HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page 
 
 **USB mice and keyboards work on PCs from about 2002 to 2012.** Those have USB 2 controllers (EHCI), which HavenDOS did not drive until now: the keyboard worked through the BIOS and the mouse did not work at all. USB sticks on them are fast too. See [the changelog](changelogs/CHANGELOG-v0.9.21.9.md).
 
-In 0.9.21.6 came **HavenDefender**, virus protection that is built in. It checks files as they are written and opened, scans USB sticks, puts what it finds in quarantine, and stops a program that starts to scramble your files, then puts them back. It knows 6,234 real malware files by their fingerprint, from ESET's published research, and it can't catch everything. See [its changelog](changelogs/CHANGELOG-v0.9.21.6.md).
+In 0.9.21.7 **Retro PC became an app**, in the App Library, and it does graphics: BOOT OS shows its mode 13h desktop, and FreeDOS with five games, ELKS (a tiny Linux) and MikeOS are new in it. It gets its updates without a new HavenDOS. See [its changelog](changelogs/CHANGELOG-v0.9.21.7.md).
+
+In 0.9.21.6 came **HavenDefender**, virus protection that is built in. It checks files as they are written and opened, scans USB sticks, puts what it finds in quarantine, and stops a program that starts to scramble your files, then puts them back. It knows 6,234 real malware files by their fingerprint, from ESET's published research, and it can't catch everything. See [the changelog](changelogs/CHANGELOG-v0.9.21.6.md).
 
 In 0.9.21.5 there is a new Wi-Fi driver, for laptops with the **Qualcomm Atheros QCA9377** card. Its firmware is built in. It is new and has only run against a simulated card so far. See [its changelog](changelogs/CHANGELOG-v0.9.21.5.md).
 
@@ -220,9 +222,8 @@ sudo make test                                          # the native test suites
 | `usb/` | Host controllers, USB core, HID, mass storage, hubs, usbmux, lockdown |
 | `fs/` | FAT, exFAT, GPT, the block layer, installer, updater and `migrate` |
 | `net/` | TCP/IP, DNS, HTTP, TLS, RSA, X.509, plists |
-| `shell/` | The shell, the desktop, the window chrome and the apps (Retro PC is `shell/retro.c`) |
-| `emu/` | Retro PC's emulated PCs: the 8086 (`cpu86.c`, `pcbios.c`) and the 386 (`cpu386.c`, `pc386.c`) |
-| | Retro PC as a program for Windows and Linux lives in its own repo, [MGKFN/RetroPC](https://github.com/MGKFN/RetroPC). `emu/` comes from there (`tools/sync_emu.py`; `emu/FROM-RETROPC.txt` says which version) |
+| `shell/` | The shell, the desktop, the window chrome and the apps |
+| `apps/` | The apps of the App Library. `apps/retropc` is a window of its own around the emulated PCs of [MGKFN/RetroPC](https://github.com/MGKFN/RetroPC), which is also a program for Windows and Linux (`tools/sync_emu.py` copies them; `src/from.txt` says which version) |
 | `tests/` | Native test suites — `make test` |
 | `tools/` | Build scripts, the checks `make` runs, and the injection harnesses |
 | `harness/` | Scripted QEMU testing |
@@ -230,7 +231,7 @@ sudo make test                                          # the native test suites
 | `docs/` | Hardware test procedures; `docs/roadmap/` holds the roadmap PDFs, built from `docs/rm100x/` |
 | `changelogs/` | One changelog per release |
 | `manual/` | The operator's manual |
-| `archive/` | Old source archives, kept for history; `archive/retro/` holds the old builds Retro PC boots |
+| `archive/` | Old source archives, kept for history |
 
 ## How releases are made
 

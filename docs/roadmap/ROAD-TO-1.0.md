@@ -75,6 +75,7 @@ Supersedes the January 1.0 date and "0.9.8 = HTTPS" in THS-RM-1005 REV E; RM-100
   in real mode with the BIOS) → 0.3 disks + CD boot → 0.4 graphics → 0.5 486 → 0.6 Pentium → 1.0 installs
   Windows XP from a CD → 1.x 64-bit → 2.0 full speed via the host CPU (WHPX/KVM) for Windows 10/11.
 - Kyan, 25 Nov: "in RetroPC it's laggy". Cause: every instruction is interpreted in software (~70 M/s).
-  The GPU wouldn't help with that. Real speed is RetroPC 2.0 (host virtualization); before that, a faster
+  The GPU wouldn't help with that. Real speed is RetroPC 3.0 (host virtualization); before that, a faster
   interpreter (instruction cache / decoded-block cache) is the realistic win.
-- Next for Retro PC: 0.2. HavenDOS copies `emu/` from that repo.
+- Since HavenDOS 0.9.21.7 it is an app of the App Library (`apps/retropc`), version 1.1.0: VGA graphics, a mouse, FreeDOS, ELKS
+  and MikeOS. The app copies `emu/` from that repo. Next: 1.2, one PC (its ROADMAP.md).

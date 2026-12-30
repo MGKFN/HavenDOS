@@ -43,7 +43,7 @@ all: havendos.iso
 
 # The 64-bit beta (Makefile.x64), separate from the release build.
 .PHONY: x64
-x64: include/font8x8_ext.h include/retro_images.h include/grub_embed.h include/grub_disk_embed.h include/grub_efi_embed.h include/grub_efi32_embed.h include/grub_gpt_embed.h
+x64: include/font8x8_ext.h include/grub_embed.h include/grub_disk_embed.h include/grub_efi_embed.h include/grub_efi32_embed.h include/grub_gpt_embed.h
 	$(MAKE) -f Makefile.x64
 
 # ── grub_embed.h: pre-generated, rebuild manually if GRUB changes ──────────
@@ -156,11 +156,7 @@ boot/boot.pass1.o: boot/boot.S
 include/font8x8_ext.h: include/font8x8.h tools/make_font_ext.py
 	python3 tools/make_font_ext.py include/font8x8.h include/font8x8_ext.h
 
-# v0.9.7: the old builds Retro PC carries, checked against their SHA-256
-include/retro_images.h: archive/retro/IMAGES.txt $(wildcard archive/retro/*.img) $(wildcard archive/retro/*.elf) $(wildcard archive/retro/*.cfg) tools/make_retro_images.py
-	python3 tools/make_retro_images.py include/retro_images.h
-
-havendos_pass1.elf: include/font8x8_ext.h include/retro_images.h include/grub_embed.h include/grub_efi_embed.h $(OBJS_PASS1) $(MPYLIB) $(MONO) $(BEARLIB) $(UACPILIB)
+havendos_pass1.elf: include/font8x8_ext.h include/grub_embed.h include/grub_efi_embed.h $(OBJS_PASS1) $(MPYLIB) $(MONO) $(BEARLIB) $(UACPILIB)
 	$(LD) $(LDFLAGS) -o $@ $(OBJS_PASS1) $(MONO) $(MPYLIB) $(BEARLIB) $(UACPILIB) $(LIBGCC)
 
 include/kernel_elf.h: havendos_pass1.elf
@@ -383,7 +379,7 @@ TESTCC = gcc -std=gnu99
 # suites at that, the ones standing between the installer and somebody's
 # Windows partition. tools/run_suite.py now refuses a suite that comes
 # in under its floor, so this cannot hide again even if a rule breaks.
-test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
+test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
       tests/fat32_fixture.inc tests/esp_fixture.inc tests/update_fixture.inc \
       tests/exfat_fixture.inc \
       tests/fat32.img tests/fat16.img tests/fat12.img \
@@ -1017,22 +1013,6 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -no-pie -Iinclude -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_trtl tests/test_rtl8169.c && \
 	  python3 tools/run_suite.py --name test_rtl8169 --min 223 -- /tmp/hd_trtl
-	@echo "── test_emu86 ─────────────────────────────"
-	@echo "  Retro PC: the 80186/386 additions, the BIOS, and K-DOS against QEMU"
-	@# v0.9.7: emu/cpu86.c and emu/pcbios.c, booting K-DOS Beta 1.1b from
-	@# include/retro_images.h -- the bytes the kernel ships. The 8086 core
-	@# itself is checked against a real 8088 by tools/check_emu86_sst.py.
-	@$(TESTCC) -g -fsanitize=address,undefined -Iinclude -Itests \
-	           -Wno-builtin-declaration-mismatch \
-	           -o /tmp/hd_temu tests/test_emu86.c emu/cpu86.c emu/pcbios.c && \
-	  python3 tools/run_suite.py --name test_emu86 --min 86 -- /tmp/hd_temu
-	@echo "── test_emu386 ────────────────────────────"
-	@echo "  Retro PC's 386: its ALU against this CPU, programs, and BOOT OS booted (v0.9.7.2)"
-	@# -O2 and no sanitizers: part 3 boots three kernels through their
-	@# boot animations, about a billion instructions each.
-	@$(TESTCC) -O2 -Iinclude -Wall -Wno-builtin-declaration-mismatch \
-	           -o /tmp/hd_t386 tests/test_emu386.c && \
-	  python3 tools/run_suite.py --name test_emu386 --min 36 -- /tmp/hd_t386
 	@echo "── test_window ────────────────────────────"
 	@echo "  an app's window: title bar, buttons, taskbar"
 	@# v0.9.6.5: chrome_layout() and chrome_hit() out of shell/chrome.c,
@@ -1160,7 +1140,7 @@ clean:
 	rm -f tests/appreg.inc $(OBJS) $(OBJS_PASS1) $(OBJS:.o=.d) $(OBJS_PASS1:.o=.d) \
 	      havendos.elf havendos_pass1.elf havendos.iso \
 	      HavenDOS-*.iso \
-	      isodir/boot/havendos.elf include/kernel_elf.h include/grub_disk_embed.h include/retro_images.h \
+	      isodir/boot/havendos.elf include/kernel_elf.h include/grub_disk_embed.h \
 	      tests/bars.inc tests/vercmp.inc \
 	      tests/fat32.img tests/fat16.img tests/fat12.img tests/fat32_fixture.inc \
 	      tests/fat32.img.scratch tests/fat32.img.part tests/fat32.img.fsck \

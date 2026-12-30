@@ -1536,17 +1536,16 @@ const cmddoc_t cmddb[] = {
 
     { "retro", NULL, CDB_APPS,
       "retro [file]",
-      "Run the old builds on an emulated PC",
-      "Retro PC: an 80186 with the 386's 16-bit additions, a BIOS, a floppy "
-      "and a hard disk of its own, in a window. K-DOS Beta 1.1b, the first "
-      "build that survived, is built in (log in as admin, password 1234). "
-      "With no file it lists the built-in images and any .IMG in RETRO; "
-      "with a file it boots that one. F4 or the window's X leaves. The old "
-      "PC's hard disk is a .HDD file, saved when you leave -- never a real "
-      "disk.",
-      "retro\tthe list\n"
-      "retro RETRO/OLD.IMG\tboot an image from the disk",
-      "open dmesg" },
+      "Run old systems on an emulated PC",
+      "Opens Retro PC, an app from the App Library: FreeDOS, ELKS (a tiny "
+      "Linux), MikeOS, K-DOS Beta 1.1b and BOOT OS, on PCs of their own in "
+      "a window. With a file it boots that one, a .img floppy or a .iso CD. "
+      "F4 leaves. It was a part of HavenDOS up to 0.9.21.6; when it is not "
+      "installed, this says how to get it.",
+      "app install retropc\tget it\n"
+      "retro\tthe shelf\n"
+      "retro OLD.IMG\tboot an image",
+      "app open" },
 
     { "notes", NULL, CDB_APPS,
       "notes",

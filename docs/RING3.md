@@ -168,7 +168,6 @@ These could move later, each with a gate and checks of its own:
 | --- | --- |
 | File Manager, with Trash | its code has to come out of `shell/desktop.c` first; it needs every file |
 | Discord | encrypted connections, work in the background, notifications |
-| Retro PC | reading real disks; the emulators themselves can move |
 | Camera | a way to the USB camera |
 
 Not measured on a real PC yet.

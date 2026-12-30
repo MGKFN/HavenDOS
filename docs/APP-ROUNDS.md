@@ -23,6 +23,7 @@ app and takes pictures; add steps for what is new. On 32 and 64-bit.
 
 | App | Last round | What it got | Next time, maybe |
 |---|---|---|---|
+| Retro PC | 30 Dec 2026, 1.1.0 | an app of its own; VGA graphics, a mouse, FreeDOS, ELKS and MikeOS | sound; its emulators are worked on in RetroPC |
 | DOOM, Castle 3D, 3D Tour, ClassiCube | 27 Dec 2026, 1.2.0 | graphics quality from Low to Ultra | |
 | Dice | 25 Dec 2026, 1.1.0 | dice of 4 to 100 sides, hold and roll again, earlier totals | a score sheet for five dice |
 | Lights Out | 25 Dec 2026, 1.1.0 | stars, earlier levels, undo, hint | bigger boards |

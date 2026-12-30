@@ -83,12 +83,16 @@ static void panel(hb_browser *b,hb_rect p,hv_theme t) {
     if(b->view==HB_VIEW_SETTINGS) {
         const char *providers[]={"DuckDuckGo","Google","Bing","Custom"};
         char row[128];snprintf(row,sizeof row,"Search provider: %s",providers[b->prefs.provider]);
-        for(int i=b->list_top;i<9 && y+32<p.y+p.h;++i,y+=38) {
+        for(int i=b->list_top;i<15 && y+32<p.y+p.h;++i,y+=38) {
             const char *s=i==0?row:i==1?(b->shield.enabled?"Haven Shield: On":"Haven Shield: Off"):
               i==2?(b->shield.third_party?"Block third-party hosts: On":"Block third-party hosts: Off"):
               i==3?(b->prefs.history?"Save history: On":"Save history: Off"):
               i==4?"Set current page as home":i==5?"Clear history":
-              i==6?"Add a custom filter rule":i==7?"Add or update filter list":"Update saved filter list";
+              i==6?"Add a custom filter rule":i==7?"Add or update filter list":i==8?"Update saved filter list":
+              i==9?(b->prefs.images?"Load images: On":"Load images: Off"):
+              i==10?(b->prefs.javascript?"JavaScript: On":"JavaScript: Off"):
+              i==11?"Clear resource cache":i==12?"Clear history and cache":
+              i==13?"JavaScript diagnostics":(b->prefs.cache?"Resource cache: On":"Resource cache: Off");
             button(rect(18,y,p.w>360?320:p.w-36,32),s,t,0);
         }
         return;
@@ -111,6 +115,7 @@ void hb_window_draw(hb_browser *b,int w,int h) {
     for(int i=0;i<b->nav.count;++i) {
         const char *url=hb_nav_url(&b->nav.tabs[i]);hb_url u;
         const char *title=*url && hb_url_parse(url,&u)?u.host:"New tab";
+        if(b->pages[i].title[0])title=b->pages[i].title;
         if(b->nav.tabs[i].private_mode)title="Private tab";
         hb_rect tab=g.tabs[i];unsigned bg=i==b->nav.active?t.sel:t.raised;
         hv_round(tab.x,tab.y,tab.w,tab.h,8,bg);

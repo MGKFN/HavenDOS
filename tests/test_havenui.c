@@ -39,13 +39,17 @@ static int32_t request(const char *url,void *buf,uint32_t cap,haven_http_info_t 
     if(!strcmp(url,"https://example.com/redirect")) {
         strcpy(info->location,"http://example.com/insecure");return 302;
     }
-    const char html[]="<html><body><p>Test page</p></body></html>";
+    const char html[]="<html><head><title>Test title</title></head><body><p id='section'>Test page</p></body></html>";
     if(cap<sizeof html)return -1;
     memcpy(buf,html,sizeof html);info->length=sizeof html-1;
     strcpy(info->content_type,"text/html");return 200;
 }
 static uint32_t *canvas(int32_t *w,int32_t *h) { *w=640;*h=480;return 0; }
 static void present(void) {}
+static void theme(haven_theme_t *t) { memset(t,0,sizeof *t);t->text=0x123456; }
+static int32_t text_width(const char *s,int32_t size,int32_t bold) {
+    (void)bold;return (int32_t)strlen(s)*(size/2);
+}
 static void date(haven_date_t *d) { *d=(haven_date_t){2026,12,30,12,0,0}; }
 static int32_t menu(int32_t x,int32_t y,const char *const *items,int32_t n) {
     (void)x;(void)y;(void)items;return menu_choice<n?menu_choice:-1;
@@ -53,13 +57,16 @@ static int32_t menu(int32_t x,int32_t y,const char *const *items,int32_t n) {
 static void toast(const char *s,int32_t kind) { (void)s;(void)kind; }
 static const haven_abi_t sdk={
     .abi=HAVEN_ABI,.size=sizeof(haven_abi_t),.canvas=canvas,.present=present,
-    .date=date,.menu=menu,.toast=toast,.http_once=request,
+    .date=date,.menu=menu,.toast=toast,.http_once=request,.theme=theme,.text_w=text_width,
     .file_size=file_size,.file_read=file_read,.file_write=file_write,.file_remove=file_remove
 };
 const haven_abi_t *hv_sys=&sdk;
 /* Rendering and image decoding are outside this state integration test. */
 void hb_window_draw(hb_browser *b,int w,int h) { (void)b;(void)w;(void)h; }
 void hb_images_clear(void) {}
+void hb_js_run(hb_js_state *s,hb_dom *d,const hb_url *u,hb_shield *shield) {
+    (void)s;(void)d;(void)u;(void)shield;
+}
 void hb_images_attach(hb_dom *d,const hb_url *u,hb_shield *s,int fetch) {
     (void)d;(void)u;(void)s;(void)fetch;
 }
@@ -67,6 +74,9 @@ int hb_render_link(const hb_layout *l,int x,int y,int scroll) {
     (void)l;(void)x;(void)y;(void)scroll;return 0;
 }
 int hb_render_control(const hb_layout *l,int x,int y,int scroll) {
+    (void)l;(void)x;(void)y;(void)scroll;return 0;
+}
+int hb_render_label(const hb_layout *l,int x,int y,int scroll) {
     (void)l;(void)x;(void)y;(void)scroll;return 0;
 }
 static hb_browser browser,restored;
@@ -86,6 +96,9 @@ int main(void) {
     click(g.go);
     CHECK(requests==1 && !strcmp(last_url,"https://example.com/one"));
     CHECK(!strcmp(hb_nav_url(&browser.nav.tabs[0]),last_url));
+    hb_browser_draw(&browser);
+    CHECK(!strcmp(browser.pages[0].title,"Test title"));
+    CHECK(browser.layout.count>0 && browser.layout.height>0);
     type_address("https://example.com/two");
     hb_browser_key(&browser,HV_KEY_TAB,0);
     CHECK(browser.toolbar_focus==HB_TOOL_GO+1 && !browser.address.focus);
@@ -114,6 +127,13 @@ int main(void) {
     type_address("https://example.com/redirect");hb_browser_key(&browser,HV_KEY_ENTER,0);
     CHECK(!strcmp(last_url,"https://example.com/redirect"));
     CHECK(strstr(browser.pages[0].error,"Insecure redirect")!=0);
+    type_address("https://example.com/anchors");hb_browser_key(&browser,HV_KEY_ENTER,0);
+    hb_browser_draw(&browser);int before_fragment=requests;
+    type_address("https://example.com/anchors#section");hb_browser_key(&browser,HV_KEY_ENTER,0);
+    hb_browser_draw(&browser);
+    CHECK(requests==before_fragment && !strcmp(browser.pages[0].url,"https://example.com/anchors#section"));
+    click(g.back);hb_browser_draw(&browser);
+    CHECK(requests==before_fragment && !strcmp(browser.pages[0].url,"https://example.com/anchors"));
     for(int i=0;i<8;i++)free(files[i].data);
     printf("%d/%d passed\n",passed,total);
     return passed==total?0:1;

@@ -1,6 +1,7 @@
 #include "browser.h"
 #include <haven.h>
 static hb_browser browser;
+HV_STACK(1024 * 1024);
 int main(void) {
     hv_input in;
     hv_title("Haven Browser");

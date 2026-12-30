@@ -5,6 +5,7 @@
 #define STBI_NO_STDIO
 #define STBI_ONLY_PNG
 #define STBI_ONLY_JPEG
+#define STBI_ONLY_BMP
 #define STBI_NO_HDR
 #define STBI_NO_LINEAR
 #define STBI_MAX_DIMENSIONS 1024
@@ -31,13 +32,27 @@ static int lookup(const char *url) {
     for(int i=0;i<CACHE;++i)if(cache[i].image.px && !strcmp(cache[i].url,url))return i;
     return -1;
 }
+static int image_type(const char *type,const unsigned char *data,int n) {
+    if(!strncmp(type,"image/png",9) && (!type[9] || type[9]==';'))
+        return n>=8 && !memcmp(data,"\x89PNG\r\n\x1a\n",8);
+    if(!strncmp(type,"image/jpeg",10) && (!type[10] || type[10]==';'))
+        return n>=3 && data[0]==0xff && data[1]==0xd8 && data[2]==0xff;
+    if(!strncmp(type,"image/bmp",9) && (!type[9] || type[9]==';'))
+        return n>=2 && data[0]=='B' && data[1]=='M';
+    return 0;
+}
 static int fetch_image(const char *url,const hb_url *base,hb_shield *shield) {
-    if(!hb_fetch(&response,url,shield,base))return -1;
+    if(!hb_fetch(&response,url,shield,base)) {memset(&response,0,sizeof response);return -1;}
+    if(!image_type(response.type,(const unsigned char *)response.body,response.length)) {
+        memset(&response,0,sizeof response);return -1;
+    }
+    char final_url[HB_URL_CAP];strcpy(final_url,response.url);
     int w,h,channels;
     if(!stbi_info_from_memory((const unsigned char *)response.body,response.length,&w,&h,&channels) ||
-       w<1 || h<1 || w>1024 || h>1024) return -1;
+       w<1 || h<1 || w>1024 || h>1024) {memset(&response,0,sizeof response);return -1;}
     unsigned bytes=(unsigned)w*(unsigned)h*4u;
     unsigned char *pixels=stbi_load_from_memory((const unsigned char *)response.body,response.length,&w,&h,&channels,4);
+    memset(&response,0,sizeof response);
     if(!pixels)return -1;
     if(w<1 || h<1 || w>1024 || h>1024){stbi_image_free(pixels);return -1;}
     bytes=(unsigned)w*(unsigned)h*4u;
@@ -59,7 +74,8 @@ static int fetch_image(const char *url,const hb_url *base,hb_shield *shield) {
         unsigned v=(unsigned)p[3]<<24 | (unsigned)p[0]<<16 | (unsigned)p[1]<<8 | p[2];
         out[i]=v;
     }
-    entry *e=&cache[slot];strcpy(e->url,url);e->image=(hv_image){w,h,out};
+    /* Redirects are revalidated on the next request through the original URL. */
+    entry *e=&cache[slot];strcpy(e->url,final_url);e->image=(hv_image){w,h,out};
     e->bytes=bytes;e->age=++clock_age;total+=bytes;return slot;
 }
 void hb_images_attach(hb_dom *d,const hb_url *base,hb_shield *shield,int fetch) {
@@ -67,6 +83,8 @@ void hb_images_attach(hb_dom *d,const hb_url *base,hb_shield *shield,int fetch) 
     for(int i=0;i<d->count;++i) {
         hb_node *n=&d->nodes[i];char url[HB_URL_CAP];
         if(attached>=4 || strcmp(n->tag,"img") || !n->href || !hb_url_resolve(base,d->text+n->href,url,sizeof url))continue;
+        hb_url target;
+        if(!hb_url_parse(url,&target) || (base->secure && !target.secure) || hb_block(shield,&target,base))continue;
         int slot=lookup(url);
         if(slot<0 && fetch && attempts<4){++attempts;slot=fetch_image(url,base,shield);}
         if(slot>=0) {

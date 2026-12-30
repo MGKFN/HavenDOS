@@ -5,7 +5,7 @@
 #define HB_TRAIL 32
 typedef struct {
     char trail[HB_TRAIL][HB_URL_CAP];
-    int pos, count, pinned, private_mode, scroll;
+    int pos, count, pinned, private_mode, scroll, anchor_pending;
 } hb_tab;
 typedef struct {
     hb_tab tabs[HB_TABS], closed;

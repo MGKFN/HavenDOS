@@ -1043,8 +1043,18 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	  $(HB_TEST_CORE) && \
 	  python3 tools/run_suite.py --name test_havenweb --min 57 -- /tmp/hd_hb
 	@$(TESTCC) -Isdk/include -o /tmp/hd_hbui tests/test_havenui.c \
-	  apps/havenweb/src/browser.c apps/havenweb/src/network.c apps/havenweb/src/storage.c apps/havenweb/src/downloads.c $(HB_TEST_CORE) && \
-	  python3 tools/run_suite.py --name test_havenui --min 21 -- /tmp/hd_hbui
+	  apps/havenweb/src/browser.c apps/havenweb/src/network.c apps/havenweb/src/storage.c apps/havenweb/src/downloads.c apps/havenweb/src/resources.c $(HB_TEST_CORE) && \
+	  python3 tools/run_suite.py --name test_havenui --min 23 -- /tmp/hd_hbui
+	@$(TESTCC) -Isdk/include -o /tmp/hd_hbr tests/test_havenrender.c \
+	  apps/havenweb/src/renderer.c $(HB_TEST_CORE) && \
+	  python3 tools/run_suite.py --name test_havenrender --min 42 -- /tmp/hd_hbr
+	@$(TESTCC) -Isdk/include -o /tmp/hd_hbj tests/test_havenjs.c \
+	  apps/havenweb/src/javascript.c apps/havenweb/src/duktape_port.c \
+	  apps/havenweb/src/network.c apps/havenweb/src/resources.c $(HB_TEST_CORE) -lm && \
+	  python3 tools/run_suite.py --name test_havenjs --min 10 -- /tmp/hd_hbj
+	@$(TESTCC) -Isdk/include -o /tmp/hd_hbi tests/test_havenimages.c \
+	  apps/havenweb/src/images.c apps/havenweb/src/network.c $(HB_TEST_CORE) -lm && \
+	  python3 tools/run_suite.py --name test_havenimages --min 8 -- /tmp/hd_hbi
 	@echo "── test_apploader ─────────────────────────"
 	@echo "  native apps: the loader, and an app built with the SDK, 32 and 64-bit"
 	@python3 sdk/hvbuild.py tests/sdkapp > /tmp/hd_sdkapp.log || { cat /tmp/hd_sdkapp.log; exit 1; }

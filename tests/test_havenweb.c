@@ -42,7 +42,9 @@ int main(void) {
     CHECK(hb_address_key(&address,'e',0)==0 && !strcmp(address.text,"ne"));
     CHECK(hb_address_key(&address,10,0)==1 && !address.focus);
     CHECK(hb_url_parse("HTTPS://Example.COM:443/a?q=1#frag",&u));
-    CHECK(!strcmp(u.full,"https://example.com/a?q=1"));
+    CHECK(!strcmp(u.full,"https://example.com/a?q=1#frag"));
+    CHECK(hb_url_parse("https://example.com/a/../b/./c?x=1#part",&u) &&
+          !strcmp(u.full,"https://example.com/b/c?x=1#part"));
     CHECK(hb_url_parse("http://localhost:8080",&u) && u.port==8080);
     CHECK(!hb_url_parse("https://user@host/",&u));
     CHECK(!hb_url_parse("file:///etc/passwd",&u));
@@ -53,6 +55,7 @@ int main(void) {
     CHECK(hb_url_resolve(&base,"next",out,sizeof out) && !strcmp(out,"https://example.com/a/next"));
     CHECK(hb_url_resolve(&base,"//other.test/x",out,sizeof out) && !strcmp(out,"https://other.test/x"));
     CHECK(hb_url_resolve(&base,"?q=2",out,sizeof out) && !strcmp(out,"https://example.com/a/b?q=2"));
+    CHECK(hb_url_resolve(&base,"#section",out,sizeof out) && !strcmp(out,"https://example.com/a/b?x=1#section"));
     CHECK(!hb_url_resolve(&base,"javascript:alert(1)",out,sizeof out));
     CHECK(hb_address("hello world",0,out,sizeof out) && strstr(out,"hello%20world"));
     CHECK(hb_address("Example.com",0,out,sizeof out) && !strcmp(out,"https://example.com/"));

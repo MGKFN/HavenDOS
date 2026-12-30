@@ -4,29 +4,47 @@
 #include <string.h>
 #include <stdio.h>
 static hb_rect rect(int x,int y,int w,int h){return (hb_rect){x,y,w,h};}
-int hb_hit(hb_rect r,int x,int y){return x>=r.x && y>=r.y && x<r.x+r.w && y<r.y+r.h;}
-hb_geometry hb_geometry_make(int w,int h,int count) {
-    hb_geometry g;memset(&g,0,sizeof g);
-    int tw=(w-50)/count;if(tw>190)tw=190;if(tw<28)tw=28;
-    for(int i=0;i<count;++i)g.tabs[i]=rect(6+i*tw,4,tw-3,29);
-    g.add=rect(8+count*tw,4,32,29);
-    int y=39, bw=w<500?27:34, x=6;
-    g.back=rect(x,y,bw,34);x+=bw+3;g.forward=rect(x,y,bw,34);x+=bw+3;
-    g.reload=rect(x,y,bw,34);x+=bw+3;g.home=rect(x,y,bw,34);x+=bw+3;
-    int right=w-5;
-    g.menu=rect(right-bw,y,bw,34);right-=bw+3;
-    g.downloads=rect(right-bw,y,bw,34);right-=bw+3;
-    g.mark=rect(right-bw,y,bw,34);right-=bw+3;
-    g.shield=rect(x,y,bw,34);x+=bw+3;
-    g.address=rect(x,y,right-x,34);
-    g.page=rect(0,79,w,h>103?h-103:0);g.status=rect(0,h-24,w,24);
-    return g;
-}
 static void button(hb_rect r,const char *label,hv_theme t,int active) {
     if(r.w<1 || r.h<1)return;
     unsigned bg=active?t.sel:t.raised,fg=active?t.sel_text:t.text;
     hv_round(r.x,r.y,r.w,r.h,8,bg);
     hv_text_center(r.x,r.y+(r.h-hv_text_h(15))/2,r.w,label,15,1,fg,bg);
+}
+/* Toolbar symbols are drawn on a 16 by 16 grid using the SDK canvas. */
+static void icon(hb_rect r,int tool,hv_theme t,int focused,int active) {
+    if(r.w<=0)return;
+    unsigned bg=focused?t.sel:t.raised,fg=focused?t.sel_text:active?t.accent:t.text;
+    hv_round(r.x,r.y,r.w,r.h,8,bg);
+    int x=r.x+(r.w-16)/2,y=r.y+(r.h-16)/2;
+#define L(a,b,c,d) hv_line(x+(a),y+(b),x+(c),y+(d),fg)
+    switch(tool) {
+    case HB_TOOL_BACK: L(12,8,3,8);L(3,8,8,3);L(3,8,8,13);break;
+    case HB_TOOL_FORWARD: L(3,8,12,8);L(12,8,7,3);L(12,8,7,13);break;
+    case HB_TOOL_RELOAD:
+        L(13,6,11,3);L(11,3,6,2);L(6,2,3,5);L(3,5,2,10);
+        L(2,10,5,14);L(5,14,10,14);L(10,14,13,11);
+        L(13,2,13,6);L(13,6,9,6);break;
+    case HB_TOOL_HOME:
+        L(1,8,8,2);L(8,2,15,8);L(4,7,4,14);L(4,14,12,14);L(12,14,12,7);
+        L(7,14,7,10);L(7,10,9,10);L(9,10,9,14);break;
+    case HB_TOOL_MARK:
+        L(8,1,10,6);L(10,6,15,6);L(15,6,11,10);L(11,10,13,15);
+        L(13,15,8,12);L(8,12,3,15);L(3,15,5,10);L(5,10,1,6);
+        L(1,6,6,6);L(6,6,8,1);break;
+    case HB_TOOL_SETTINGS:
+        hv_circle(x+8,y+8,6,fg);hv_circle(x+8,y+8,4,bg);hv_circle(x+8,y+8,2,fg);
+        L(8,0,8,3);L(8,13,8,16);L(0,8,3,8);L(13,8,16,8);
+        L(2,2,4,4);L(12,12,14,14);L(2,14,4,12);L(12,4,14,2);break;
+    case HB_TOOL_MENU:
+        hv_circle(x+3,y+8,1,fg);hv_circle(x+8,y+8,1,fg);hv_circle(x+13,y+8,1,fg);break;
+    case HB_TOOL_SHIELD:
+        L(8,1,14,4);L(14,4,13,10);L(13,10,8,15);L(8,15,3,10);
+        L(3,10,2,4);L(2,4,8,1);L(5,8,7,10);L(7,10,11,6);break;
+    case HB_TOOL_DOWNLOADS:
+        L(8,1,8,11);L(4,7,8,11);L(8,11,12,7);
+        L(2,12,2,15);L(2,15,14,15);L(14,15,14,12);break;
+    }
+#undef L
 }
 static void dashboard(hb_browser *b,hb_rect p,hv_theme t) {
     int cx=p.w/2, top=p.y+25;
@@ -60,6 +78,7 @@ static void panel(hb_browser *b,hb_rect p,hv_theme t) {
     const char *name=b->view==HB_VIEW_MARKS?"Bookmarks":b->view==HB_VIEW_HISTORY?"History":b->view==HB_VIEW_DOWNLOADS?"Downloads":"Settings";
     hv_text(18,p.y+14,name,22,1,t.text,t.field);
     if(b->view==HB_VIEW_HISTORY)button(rect(p.w-96,p.y+10,80,30),"Search",t,0);
+    if(b->view==HB_VIEW_MARKS)button(rect(p.w-116,p.y+10,100,30),"Add page",t,0);
     int y=p.y+50;
     if(b->view==HB_VIEW_SETTINGS) {
         const char *providers[]={"DuckDuckGo","Google","Bing","Custom"};
@@ -93,12 +112,17 @@ void hb_window_draw(hb_browser *b,int w,int h) {
         const char *url=hb_nav_url(&b->nav.tabs[i]);hb_url u;
         const char *title=*url && hb_url_parse(url,&u)?u.host:"New tab";
         if(b->nav.tabs[i].private_mode)title="Private tab";
-        button(g.tabs[i],title,t,i==b->nav.active);
+        hb_rect tab=g.tabs[i];unsigned bg=i==b->nav.active?t.sel:t.raised;
+        hv_round(tab.x,tab.y,tab.w,tab.h,8,bg);
+        if(tab.w>12)hv_text_max(tab.x+6,tab.y+5,title,15,1,i==b->nav.active?t.sel_text:t.text,bg,tab.w-12);
     }
-    button(g.add,"+",t,0);button(g.back,"<",t,0);button(g.forward,">",t,0);
-    button(g.reload,"R",t,0);button(g.home,"H",t,0);
-    button(g.shield,b->shield.enabled?"S":"!",t,b->shield.enabled);
-    button(g.mark,"*",t,0);button(g.downloads,"D",t,0);button(g.menu,"...",t,0);
+    button(g.add,"+",t,0);
+    for(int i=0;i<HB_TOOLS;++i) {
+        hb_rect r=hb_tool_rect(&g,i);
+        int focused=b->toolbar_focus==i+1 && !b->address.focus;
+        if(i==HB_TOOL_GO)button(r,"Go",t,focused);
+        else if(i!=HB_TOOL_ADDRESS)icon(r,i,t,focused,i==HB_TOOL_SHIELD && b->shield.enabled);
+    }
     if(g.address.w>0) {
         hv_round(g.address.x,g.address.y,g.address.w,g.address.h,12,b->address.focus?t.accent:t.field);
         const char *s=b->address.text[0]?b->address.text:"Search or enter a website";

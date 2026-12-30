@@ -14,7 +14,11 @@ from source after a pull request is merged.
 
 ## Architecture
 
-The interface uses the native SDK frame, drawing, theme and input APIs.
+The native window title is set through the SDK. The toolbar uses the SDK's
+drawing, theme and input APIs, with compact controls in narrower windows.
+Go submits the address field. The star opens bookmarks, and the gear opens
+settings. The menu retains access to downloads and site protection when
+the compact toolbar hides their buttons.
 Navigation owns bounded tab trails. The request adapter checks each URL and
 redirect through Haven Shield before calling the single-hop SDK API. The
 document pipeline parses HTML into a bounded DOM, applies a CSS subset,
@@ -27,6 +31,18 @@ synchronous. The application requires Ring 3 at launch. Kernel networking
 and certificate validation remain trusted components. TLS uses the system
 root store and clock, and invalid certificates fail closed.
 
+## Engine preparation
+
+The repository has no general-purpose HTML engine or JavaScript runtime.
+The browser's own bounded parser, CSS subset, layout and display list are
+separate modules. They render supported static HTML directly and have host
+tests. They do not implement the full HTML or CSS standards.
+
+Hubbub and LibCSS are candidates for a future portability experiment. Their
+allocator, C runtime, memory use and licensing need evaluation on both
+targets before adoption. A JavaScript engine would also require a separate
+isolation and execution-budget design. JavaScript is currently disabled.
+
 ## Controls
 
 Use the toolbar to navigate, bookmark the current page, open downloads or
@@ -38,7 +54,8 @@ restore, bookmarks, history and settings.
 | Ctrl+T / Ctrl+W | New / close tab |
 | Ctrl+Shift+T | Restore the last closed public tab |
 | Ctrl+Tab | Switch tabs |
-| Ctrl+L | Focus the address field |
+| Ctrl+L / Ctrl+D | Focus the address field / bookmark the current page |
+| Tab / Shift+Tab, Enter | Move between toolbar controls and activate |
 | Alt+Left / Alt+Right | Back / forward |
 | Ctrl+R | Reload |
 | Up / Down, Page Up / Page Down | Scroll |
@@ -103,8 +120,25 @@ with execution and memory limits.
 
 ## Tests
 
-Compile `tests/test_havenweb.c` with the sources for URL handling, navigation,
-ad blocking, DOM, HTML, CSS, layout, forms, bookmarks and history. The
-test prints a passed/total summary for `tools/run_suite.py`. Test the kernel
-request boundary and both architectures in QEMU with local HTTP and HTTPS
-fixtures before any hardware release.
+On a Linux build host, `make test` runs the browser state tests and the
+host-side interface integration tests along with the existing suites. The
+interface tests simulate the SDK table and network responses. They exercise
+address submission, navigation, tabs, bookmarks, settings and redirect
+rejection. They do not boot HavenDOS or test actual drawing.
+
+### Milestone 2 validation
+
+The SDK built the 32-bit and 64-bit browser packages. The browser state suite
+passed 57 checks and the interface suite passed 21 checks on the Windows
+host. The catalogue validator accepted the package. Existing chrome,
+menu geometry, disk name and kernel log host suites also passed.
+
+The full kernel/ISO builds and `make test` could not run on this host because
+the Linux build tools and POSIX test facilities were unavailable. The
+existing application loader test requires `mmap` and `mprotect`. QEMU and
+bootable HavenDOS images were unavailable. Boot, App Library discovery,
+launch, window drawing, real input, close, other apps and Ring 3 isolation
+therefore remain unverified in the guest. Use the repository's
+`harness/ring3apps_0922.py` workflow with each freshly built ISO and
+`--only=apps --apps=havenweb` to check launch and isolation. Perform the
+interactive browser checks and boot a second app in each guest before release.

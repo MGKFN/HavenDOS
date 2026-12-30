@@ -3,6 +3,7 @@
 static hb_browser browser;
 int main(void) {
     hv_input in;
+    hv_title("Haven Browser");
     hb_browser_init(&browser);
     while(hv_frame_ms(&in,500)) {
         if(in.key>=0)hb_browser_key(&browser,in.key,hv_mods());

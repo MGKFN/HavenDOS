@@ -361,6 +361,7 @@ tests/update_esp.img tests/update_fixture.inc: tools/make_update_fixture.py
 	python3 tools/make_update_fixture.py tests
 
 TESTCC = gcc -std=gnu99
+HB_TEST_CORE = $(addprefix apps/havenweb/src/,$(addsuffix .c,url adblock navigation dom html_parser css_parser layout forms bookmarks history addressbar geometry))
 
 .PHONY: test
 # v0.8.5.6: the .img files are prerequisites too, and that is the whole
@@ -1037,6 +1038,13 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tuh tests/test_usbhid.c && \
 	  python3 tools/run_suite.py --name test_usbhid --min 64 -- /tmp/hd_tuh
+	@echo "── Haven Browser state and interface ─────"
+	@$(TESTCC) -Isdk/include -o /tmp/hd_hb tests/test_havenweb.c \
+	  $(HB_TEST_CORE) && \
+	  python3 tools/run_suite.py --name test_havenweb --min 57 -- /tmp/hd_hb
+	@$(TESTCC) -Isdk/include -o /tmp/hd_hbui tests/test_havenui.c \
+	  apps/havenweb/src/browser.c apps/havenweb/src/network.c apps/havenweb/src/storage.c apps/havenweb/src/downloads.c $(HB_TEST_CORE) && \
+	  python3 tools/run_suite.py --name test_havenui --min 21 -- /tmp/hd_hbui
 	@echo "── test_apploader ─────────────────────────"
 	@echo "  native apps: the loader, and an app built with the SDK, 32 and 64-bit"
 	@python3 sdk/hvbuild.py tests/sdkapp > /tmp/hd_sdkapp.log || { cat /tmp/hd_sdkapp.log; exit 1; }

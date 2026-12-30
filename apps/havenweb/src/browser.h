@@ -24,7 +24,7 @@ typedef struct {
     hb_dom dom;
     hb_css css;
     hb_layout layout;
-    int view, list_top, custom_edit, edit_index, layout_width, dirty, fetch_images;
+    int view, list_top, custom_edit, edit_index, layout_width, dirty, fetch_images, toolbar_focus;
     char history_query[128];
     unsigned layout_fg;
 } hb_browser;

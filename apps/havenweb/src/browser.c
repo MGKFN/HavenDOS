@@ -17,7 +17,8 @@ static int starts(const char *s,const char *p) {
 }
 static void save(hb_browser *b) { hb_storage_save(&b->prefs,&b->marks,&b->history,&b->shield); }
 static void edit_address(hb_browser *b,int mode,const char *value) {
-    b->custom_edit=mode;hb_address_set(&b->address,value);hb_address_focus(&b->address);
+    b->custom_edit=mode;b->toolbar_focus=HB_TOOL_ADDRESS+1;
+    hb_address_set(&b->address,value);hb_address_focus(&b->address);
 }
 static void update_filters(hb_browser *b,const char *url) {
     hb_url u;
@@ -103,7 +104,7 @@ static void go(hb_browser *b,const char *input) {
 }
 static void switch_tab(hb_browser *b,int i) {
     if(i<0 || i>=b->nav.count)return;
-    b->nav.active=i;b->view=HB_VIEW_PAGE;b->dirty=1;
+    b->nav.active=i;b->view=HB_VIEW_PAGE;b->dirty=1;b->toolbar_focus=0;b->custom_edit=0;
     hb_address_set(&b->address,hb_nav_url(&b->nav.tabs[i]));
 }
 static void add_tab(hb_browser *b,int priv) {
@@ -124,6 +125,8 @@ static void close_tab(hb_browser *b) {
 static void restore_tab(hb_browser *b) {
     if(hb_tab_restore(&b->nav)) {
         b->pages[b->nav.active]=b->closed_page;
+        memset(&b->forms[b->nav.active],0,sizeof b->forms[0]);
+        b->forms[b->nav.active].focus=-1;
         memset(&b->closed_page,0,sizeof b->closed_page);switch_tab(b,b->nav.active);
     }
 }
@@ -144,9 +147,30 @@ void hb_browser_init(hb_browser *b) {
     hb_storage_load(&b->prefs,&b->marks,&b->history,&b->shield);
     hb_downloads_load(&b->downloads);b->dirty=1;
 }
+static void bookmark_page(hb_browser *b) {
+    hb_url u;
+    if(!hb_url_parse(hb_nav_url(&b->nav.tabs[b->nav.active]),&u)) {
+        hv_toast("Open a page to bookmark it.");return;
+    }
+    if(hb_bookmark_find(&b->marks,u.full)>=0){hv_toast("Page is already bookmarked.");return;}
+    if(hb_bookmark_add(&b->marks,u.full,u.host)){save(b);hv_toast("Bookmark added.");}
+    else hv_toast("Bookmark limit reached.");
+}
+static void shield_menu(hb_browser *b,int x,int y) {
+    hb_url u;const char *cur=hb_nav_url(&b->nav.tabs[b->nav.active]);
+    if(hb_url_parse(cur,&u)) {
+        static const char *const choices[]={"Toggle protection for this site","Shield settings"};
+        int n=hv_menu(x,y,choices,2);
+        if(n==0) {
+            int exists=0;
+            for(int i=0;i<b->shield.nexempt;++i)if(!strcmp(b->shield.exempt[i],u.host))exists=1;
+            hb_site_exempt(&b->shield,u.host,!exists);save(b);
+        } else if(n==1){b->view=HB_VIEW_SETTINGS;b->list_top=0;}
+    } else {b->view=HB_VIEW_SETTINGS;b->list_top=0;}
+}
 static void menu(hb_browser *b,int x,int y) {
-    static const char *const items[]={"New tab","New private tab","Duplicate tab","Pin / unpin tab","Close tab","Restore closed tab","Bookmarks","History","Downloads","Settings"};
-    int n=hv_menu(x,y,items,10);
+    static const char *const items[]={"New tab","New private tab","Duplicate tab","Pin / unpin tab","Close tab","Restore closed tab","Bookmarks","History","Downloads","Settings","Site protection"};
+    int n=hv_menu(x,y,items,11);
     if(n==0 || n==1)add_tab(b,n==1);
     else if(n==2) {
         int old=b->nav.active;
@@ -155,18 +179,44 @@ static void menu(hb_browser *b,int x,int y) {
     else if(n==4)close_tab(b);
     else if(n==5)restore_tab(b);
     else if(n>=6 && n<=9){b->view=n-5;b->list_top=0;b->address.focus=0;}
+    else if(n==10)shield_menu(b,x,y);
+}
+static void submit_address(hb_browser *b) {
+    b->address.focus=1;
+    hb_browser_key(b,HV_KEY_ENTER,0);
 }
 void hb_browser_key(hb_browser *b,int key,int mods) {
     int ctrl=(mods&HV_MOD_CTRL)!=0,alt=(mods&HV_MOD_ALT)!=0,shift=(mods&HV_MOD_SHIFT)!=0;
     int k=key;
     if(ctrl && k>=1 && k<=26)k+='a'-1;
-    if(ctrl && (k=='l' || k=='L')){b->custom_edit=0;hb_address_focus(&b->address);return;}
+    if(ctrl && (k=='l' || k=='L')){b->custom_edit=0;b->toolbar_focus=HB_TOOL_ADDRESS+1;hb_address_focus(&b->address);return;}
+    if(ctrl && (k=='d' || k=='D')){bookmark_page(b);return;}
     if(ctrl && (k=='t' || k=='T')){if(shift)restore_tab(b);else add_tab(b,0);return;}
     if(ctrl && (k=='w' || k=='W')){close_tab(b);return;}
     if(ctrl && key==HV_KEY_TAB){switch_tab(b,(b->nav.active+1)%b->nav.count);return;}
     if(ctrl && (k=='r' || k=='R')){load(b,0);return;}
     if(alt && key==HV_KEY_LEFT){move(b,-1);return;}
     if(alt && key==HV_KEY_RIGHT){move(b,1);return;}
+    hb_forms *focused_form=&b->forms[b->nav.active];
+    if(key==HV_KEY_TAB && (b->address.focus || b->toolbar_focus ||
+       b->view!=HB_VIEW_PAGE || !focused_form->initialized || focused_form->focus<0)) {
+        hb_geometry g=hb_geometry_make(hv_width(),hv_height(),b->nav.count);
+        int i=b->toolbar_focus?b->toolbar_focus-1:(shift?0:-1);
+        do {
+            i=(i+(shift?HB_TOOLS-1:1))%HB_TOOLS;
+        } while(hb_tool_rect(&g,i).w<=0);
+        b->toolbar_focus=i+1;b->address.focus=0;
+        if(i==HB_TOOL_ADDRESS)hb_address_focus(&b->address);
+        return;
+    }
+    if((key==HV_KEY_ENTER || key=='\r') && b->toolbar_focus && !b->address.focus) {
+        int i=b->toolbar_focus-1;
+        if(i==HB_TOOL_GO){submit_address(b);return;}
+        hb_geometry g=hb_geometry_make(hv_width(),hv_height(),b->nav.count);
+        hb_rect r=hb_tool_rect(&g,i);
+        if(r.w>0)hb_browser_click(b,r.x+r.w/2,r.y+r.h/2,hv_width(),hv_height());
+        return;
+    }
     if(b->address.focus) {
         char clip[2048];const char *p=0;
         if(key==22){int n=hv_paste(clip,sizeof clip);if(n>=0 && n<(int)sizeof clip){clip[n]=0;p=clip;}}
@@ -200,6 +250,7 @@ void hb_browser_key(hb_browser *b,int key,int mods) {
             hb_address_set(&b->address,hb_nav_url(&b->nav.tabs[b->nav.active]));
         } else if(action==1)go(b,b->address.text);
         else if(action<0){b->custom_edit=0;hb_address_set(&b->address,hb_nav_url(&b->nav.tabs[b->nav.active]));}
+        if(action)b->toolbar_focus=0;
         return;
     }
     hb_forms *f=&b->forms[b->nav.active];
@@ -260,36 +311,25 @@ static void settings_click(hb_browser *b,int row) {
 }
 void hb_browser_click(hb_browser *b,int x,int y,int w,int h) {
     hb_geometry g=hb_geometry_make(w,h,b->nav.count);
+    b->toolbar_focus=0;
     for(int i=0;i<b->nav.count;++i)if(hb_hit(g.tabs[i],x,y)){switch_tab(b,i);return;}
     if(hb_hit(g.add,x,y)){add_tab(b,0);return;}
     if(hb_hit(g.back,x,y)){move(b,-1);return;}
     if(hb_hit(g.forward,x,y)){move(b,1);return;}
     if(hb_hit(g.reload,x,y)){load(b,0);return;}
     if(hb_hit(g.home,x,y)){home(b);return;}
-    if(hb_hit(g.address,x,y)){b->custom_edit=0;hb_address_set(&b->address,hb_nav_url(&b->nav.tabs[b->nav.active]));hb_address_focus(&b->address);return;}
+    if(hb_hit(g.address,x,y)){b->custom_edit=0;b->toolbar_focus=HB_TOOL_ADDRESS+1;hb_address_set(&b->address,hb_nav_url(&b->nav.tabs[b->nav.active]));hb_address_focus(&b->address);return;}
+    if(hb_hit(g.go,x,y)){submit_address(b);return;}
     if(hb_hit(g.menu,x,y)){menu(b,x,y);return;}
+    if(hb_hit(g.settings,x,y)){b->view=HB_VIEW_SETTINGS;b->list_top=0;b->address.focus=0;return;}
     if(hb_hit(g.downloads,x,y)){b->view=HB_VIEW_DOWNLOADS;b->list_top=0;return;}
-    if(hb_hit(g.shield,x,y)) {
-        hb_url u;const char *cur=hb_nav_url(&b->nav.tabs[b->nav.active]);
-        if(hb_url_parse(cur,&u)) {
-            static const char *const choices[]={"Toggle protection for this site","Shield settings"};
-            int n=hv_menu(x,y,choices,2);
-            if(n==0) {
-                int exists=0;for(int i=0;i<b->shield.nexempt;++i)if(!strcmp(b->shield.exempt[i],u.host))exists=1;
-                hb_site_exempt(&b->shield,u.host,!exists);save(b);
-            } else if(n==1)b->view=HB_VIEW_SETTINGS;
-        } else b->view=HB_VIEW_SETTINGS;
-        return;
-    }
+    if(hb_hit(g.shield,x,y)){shield_menu(b,x,y);return;}
     if(hb_hit(g.mark,x,y)) {
-        const char *u=hb_nav_url(&b->nav.tabs[b->nav.active]);hb_url parsed;
-        if(!hb_url_parse(u,&parsed)){b->view=HB_VIEW_MARKS;b->list_top=0;return;}
-        int i=hb_bookmark_find(&b->marks,parsed.full);
-        if(i>=0)hb_bookmark_remove(&b->marks,i);else hb_bookmark_add(&b->marks,parsed.full,parsed.host);
-        save(b);hv_toast(i>=0?"Bookmark removed.":"Bookmark added.");return;
+        b->view=HB_VIEW_MARKS;b->list_top=0;b->address.focus=0;return;
     }
     if(!hb_hit(g.page,x,y))return;
     b->address.focus=0;
+    if(b->view==HB_VIEW_MARKS && y<g.page.y+45 && x>w-125){bookmark_page(b);return;}
     if(b->view==HB_VIEW_HISTORY && y<g.page.y+45 && x>w-110) {
         edit_address(b,4,b->history_query);return;
     }

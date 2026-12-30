@@ -10,6 +10,8 @@
 #include "../apps/havenweb/src/forms.h"
 #include "../apps/havenweb/src/bookmarks.h"
 #include "../apps/havenweb/src/history.h"
+#include "../apps/havenweb/src/window.h"
+#include "../apps/havenweb/src/addressbar.h"
 static hb_dom dom;
 static hb_css css;
 static hb_layout layout;
@@ -23,6 +25,22 @@ static int passed, total;
 static int measure(const char *s,int size,int bold) { (void)bold;return (int)strlen(s)*(size/2); }
 int main(void) {
     hb_url u,base;char out[HB_URL_CAP];
+    hb_geometry narrow=hb_geometry_make(320,480,HB_TABS);
+    hb_geometry wide=hb_geometry_make(1024,768,1);
+    CHECK(narrow.address.w>40 && narrow.go.w>0);
+    CHECK(narrow.shield.w==0 && narrow.downloads.w==0);
+    CHECK(wide.shield.w>0 && wide.downloads.w>0 && wide.settings.w>0);
+    CHECK(narrow.address.x+narrow.address.w<narrow.go.x);
+    CHECK(wide.go.x+wide.go.w<wide.mark.x);
+    CHECK(hb_hit(wide.settings,wide.settings.x+1,wide.settings.y+1));
+    CHECK(!hb_hit(narrow.shield,0,0));
+    CHECK(hb_tool_rect(&wide,HB_TOOL_GO).x==wide.go.x);
+    CHECK(narrow.tabs[HB_TABS-1].x+narrow.tabs[HB_TABS-1].w<narrow.add.x);
+    hb_addressbar address={0};
+    hb_address_set(&address,"old");hb_address_focus(&address);
+    CHECK(hb_address_key(&address,'n',0)==0 && !strcmp(address.text,"n"));
+    CHECK(hb_address_key(&address,'e',0)==0 && !strcmp(address.text,"ne"));
+    CHECK(hb_address_key(&address,10,0)==1 && !address.focus);
     CHECK(hb_url_parse("HTTPS://Example.COM:443/a?q=1#frag",&u));
     CHECK(!strcmp(u.full,"https://example.com/a?q=1"));
     CHECK(hb_url_parse("http://localhost:8080",&u) && u.port==8080);

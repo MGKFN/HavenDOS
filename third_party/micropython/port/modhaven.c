@@ -602,6 +602,12 @@ static mp_obj_t haven_read(mp_obj_t name)
 }
 static MP_DEFINE_CONST_FUN_OBJ_1(haven_read_obj, haven_read);
 
+/* v0.9.21.6: the ransomware shield stopped this program (shell/defender.c) */
+extern int hdef_prog_stopped(void) __attribute__((weak));
+static void still_allowed(void)
+{
+    if (hdef_prog_stopped && hdef_prog_stopped()) mp_raise_msg(&mp_type_OSError, MP_ERROR_TEXT("HavenDefender stopped this program"));
+}
 static mp_obj_t haven_write(mp_obj_t name, mp_obj_t data)
 {
     char full[80]; data_path(full, name);
@@ -609,14 +615,16 @@ static mp_obj_t haven_write(mp_obj_t name, mp_obj_t data)
     if (dir[0] && !vfs_is_dir(dir)) vfs_mkdir(dir);
     mp_buffer_info_t bi; mp_get_buffer_raise(data, &bi, MP_BUFFER_READ);
     if (bi.len > 4u * 1024 * 1024) mp_raise_ValueError(MP_ERROR_TEXT("4 MB at most"));
-    return mp_obj_new_bool(vfs_write(full, (const char *)bi.buf, (uint32_t)bi.len) == (int)bi.len);
+    int ok = vfs_write(full, (const char *)bi.buf, (uint32_t)bi.len) == (int)bi.len;
+    still_allowed();
+    return mp_obj_new_bool(ok);
 }
 static MP_DEFINE_CONST_FUN_OBJ_2(haven_write_obj, haven_write);
 
 static mp_obj_t haven_exists(mp_obj_t name) { char full[80]; data_path(full, name); return mp_obj_new_bool(vfs_exists(full)); }
 static MP_DEFINE_CONST_FUN_OBJ_1(haven_exists_obj, haven_exists);
 
-static mp_obj_t haven_remove(mp_obj_t name) { char full[80]; data_path(full, name); return mp_obj_new_bool(vfs_delete(full) == 0); }
+static mp_obj_t haven_remove(mp_obj_t name) { char full[80]; data_path(full, name); int ok = vfs_delete(full) == 0; still_allowed(); return mp_obj_new_bool(ok); }
 static MP_DEFINE_CONST_FUN_OBJ_1(haven_remove_obj, haven_remove);
 
 static mp_obj_t g_listing;

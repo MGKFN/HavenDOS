@@ -345,6 +345,11 @@ def main():
         if not os.path.exists(p):
             fail("missing firmware/qualcomm/%s" % f)
         shutil.copy2(p, os.path.join(stage, "docs"))
+    # v0.9.21.6: and for ESET's malware fingerprints in HavenDefender (BSD)
+    p = os.path.join(ROOT, "defender", "LICENSE-ESET.txt")
+    if not os.path.exists(p):
+        fail("missing defender/LICENSE-ESET.txt")
+    shutil.copy2(p, os.path.join(stage, "docs"))
 
     upd_readme = os.path.join(ROOT, "rescue", "README-UPDATE.md")
     if os.path.exists(upd_readme):

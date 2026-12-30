@@ -176,6 +176,10 @@ drivers/rtw8821cu.o drivers/rtw8821cu.pass1.o: $(RTW_FW) include/rtw8821c_table.
 # v0.9.21.5: and Qualcomm's, for the QCA9377
 QCA_FW = $(addprefix firmware/qualcomm/qca9377_,firmware-6.bin board-2.bin board.bin)
 drivers/qca9377.o drivers/qca9377.pass1.o: $(QCA_FW)
+# v0.9.21.6: and what HavenDefender knows, made from malware.txt and rules.txt
+defender/defs.bin: defender/malware.txt defender/rules.txt defender/SERIAL tools/defender/build_defs.py
+	python3 tools/defender/build_defs.py
+shell/defender.o shell/defender.pass1.o: defender/defs.bin
 
 # 3D for apps in ring 3 (ring3/glwire.h): a small program of its own, linked
 # for its place in an app's memory and carried in the kernel as bytes. The
@@ -561,6 +565,13 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc include/retro_images.h \
 	@$(TESTCC) -g -fsanitize=address,undefined -Iinclude -w -o /tmp/hd_tzip tests/test_ziparc.c kernel/png.c && \
 	  python3 tools/run_suite.py --name test_ziparc_names --min 23 -- /tmp/hd_tzip names && \
 	  python3 tools/run_suite.py --name test_ziparc --min 24 -- python3 tests/ziparc_judge.py /tmp/hd_tzip
+	@echo "── test_hdengine ──────────────────────────"
+	@echo "  HavenDefender's scanner, with the real definitions, over our own files too (v0.9.21.6)"
+	@python3 tools/defender/build_defs.py --check
+	@$(TESTCC) -g -O1 -fsanitize=address,undefined -Iinclude -Ithird_party/bearssl/inc -Ithird_party/bearssl/src -w -o /tmp/hd_eng tests/test_hdengine.c kernel/png.c \
+	  $(addprefix third_party/bearssl/src/,hash/sha1.c hash/sha2small.c codec/dec32be.c codec/enc32be.c codec/enc64be.c) && \
+	  python3 tools/run_suite.py --name test_hdengine --min 500 -- env ASAN_OPTIONS=detect_leaks=0 /tmp/hd_eng defender/defs.bin \
+	    $$(find shell kernel fs net drivers apps include docs sdk/include -name '*.[ch]' -o -name '*.py' -o -name '*.md' -o -name '*.png')
 	@echo "── test_jpeg ──────────────────────────────"
 	@echo "  JPEG and GIF, read and written, against libjpeg (v0.9.21)"
 	@$(TESTCC) -g -O1 -fsanitize=address -Iinclude -w -o /tmp/hd_tjpg tests/test_jpeg.c && \

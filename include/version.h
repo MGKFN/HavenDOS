@@ -240,14 +240,15 @@
 /* v0.9.21.3: the Terminal keeps its output on large screens; animations; a quieter start; the pointer in game menus; Music, User Guide and Event Log; Alt+F4; one switch for ring 3. */
 /* v0.9.21.4: three display bugs (Terminal behind Settings, its cursor, Retro PC); File Manager with several files at once; Text Editor with word wrap. */
 /* v0.9.21.5: Qualcomm Atheros QCA9377 Wi-Fi (drivers/qca9377.c), for JSplashh's laptop. */
-#define HAVENDOS_VER_BUILD  5
+/* v0.9.21.6: HavenDefender, against malware (shell/defender.c, shell/hdengine.c). */
+#define HAVENDOS_VER_BUILD  6
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.21.5"
+#define HAVENDOS_VER_NUM    "0.9.21.6"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

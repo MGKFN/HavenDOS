@@ -1464,6 +1464,8 @@ static void cmd_add(const char *path)
     int known = g_fsize >= 0;
     if (!known && vfs_exists(path) && !vfs_is_dir(path)) g_fsize = 8 << 20;
     if (g_fsize < 16 || (uint32_t)g_fsize > PKG_MAX) { vga_puts("There is no package there: app add /USB/MYAPP.HAP\n"); return; }
+    { extern int hdef_open_ok(const char *);             /* v0.9.21.6 */
+      if (!hdef_open_ok(path)) { vga_puts("HavenDefender stopped it: it was not added.\n"); return; } }
     uint32_t pages = ((uint32_t)g_fsize + 16u + 4095u) / 4096u, il = 0;
     uint8_t *b = (uint8_t *)pmm_alloc_contig(pages);
     ce_t *c = (ce_t *)kmalloc(sizeof *c);

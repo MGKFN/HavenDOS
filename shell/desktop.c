@@ -150,6 +150,9 @@ extern void app_hcode(void);        /* shell/hcode.c, v0.9.13 */
 extern void app_camera(void);       /* shell/camera.c, v0.9.21 */
 #include "../include/trash.h"        /* v0.9.13: trash_move and the rest */
 extern void hcode_set_open(const char *path);
+extern void app_defender(void);      /* shell/defenderapp.c, v0.9.21.6 */
+extern int  hdef_open_ok(const char *path), hdef_scan(int kind, const char *path), hdef_blocked(void);
+extern void defender_show(int page);
 extern void app_wallpapers(void);    /* shell/wallpapers.c, v0.9.15 */
 extern void images_set_open(const char *path);
 static void app_python(void){ extern int python_main(const char *); extern int python_px(void); if(python_px()) return; vga_clear(); python_main(0); }  /* v0.9.10 */
@@ -299,6 +302,8 @@ static appreg_t appreg[]={
     {"users",     "User Manager",     "Um", app_usermanager,    CAT_SYSTEM},
     {"audit",     "Login Audit Log",  "Al", app_logviewer,      CAT_SYSTEM},
     /* v0.9.20: Boot Log and Login Audit Log in one (shell/events.c) */
+    /* v0.9.21.6: against malware (shell/defenderapp.c, shell/defender.c) */
+    {"defender",  "HavenDefender",    "Df", app_defender,       CAT_SYSTEM, 1},
     {"events",    "Event Log",        "El", app_events,         CAT_SYSTEM, 1},
     {"install",   "Install HavenDOS", "In", app_install,        CAT_SYSTEM, 0, TK_SOLO},
     {"selftest",  "Self Test",        "Se", appx_selftest,      CAT_SYSTEM},
@@ -3027,9 +3032,10 @@ static int fm_copy_file(const char *from, const char *to, uint32_t size, const c
     if(!b){ *why="Copy failed: not enough memory for it"; return 0; }
     n=vfs_read(from,b,size?size:1);
     if(n<0 || (uint32_t)n!=size){ kfree(b); *why="Copy failed: the file would not read"; return 0; }
+    int was=hdef_blocked();
     w=vfs_write(to,b,(uint32_t)n);
     kfree(b);
-    if(w!=n){ vfs_delete(to); *why="Copy failed: the copy would not write (disk full or read-only?)"; return 0; }
+    if(w!=n){ vfs_delete(to); *why=hdef_blocked()!=was?"HavenDefender did not let this file be copied":"Copy failed: the copy would not write (disk full or read-only?)"; return 0; }
     return 1;
 }
 
@@ -3131,6 +3137,7 @@ static int fm_open_lib(const char *path){
     return k >= 0 && applib_open_with(k, path) >= 0;
 }
 static void fm_open_file(const char *path){
+    if(!hdef_open_ok(path)) return;                      /* v0.9.21.6 */
     /* v0.9.21: a zip opens in File Manager, in the folder it is in */
     if(ext_is(path, "zip") && vga_wm_on()){
         int c = 0; for(int i = 0; path[i]; i++) if(path[i] == '/') c = i;
@@ -3325,7 +3332,7 @@ static int fx_action(int act, int idx){
     case 0:                                             /* Open */
         if(idx < 0) return 0;
         if(isdir){ strncpy(fm_cwd, full, FM_PATH - 1); fm_cwd[FM_PATH - 1] = 0; return 1; }
-        if(ext_is(full, "zip")){ zip_view(full); return 1; }
+        if(ext_is(full, "zip")){ if(hdef_open_ok(full)) zip_view(full); return 1; }
         fm_open_file(full); return 0;
     case 10: {                                          /* v0.9.21: make a .zip of it */
         if(idx < 0) return 0;
@@ -3401,6 +3408,10 @@ static int fx_action(int act, int idx){
         vfs_delete(full);
         if(vfs_exists(full)){ fx_say("Delete failed: is the folder empty?"); return 0; }
         fx_say("Folder deleted"); return 1;
+    case 12:                                            /* v0.9.21.6 */
+        if(idx < 0) return 0;
+        if(!hdef_scan(3, full)){ fx_say("HavenDefender is scanning already"); return 0; }
+        defender_show(1); return 0;
     case 6:                                             /* New folder */
         name[0] = 0;
         if(!pxui_prompt("New folder", "Name for the new folder", name, sizeof name, 0)) return 0;
@@ -3767,13 +3778,13 @@ static int app_files_px(void){
                 if(r >= 0 && fx_many(act[r])) reload = 1;
             } else if(menu_at >= 0){
                 static const char *const nm[] = { "Open", "Rename", "Copy", "Cut", "Paste here", "Move to Trash",
-                                                  "New folder", "Pin to desktop", "Open in Haven Code", "Move to...", "Make a .zip of it", "Extract here" };
-                static const uint8_t for_file[] = { 0, 1, 2, 3, 4, 5, 10, 6, 7, 8, 9 }, for_dir[] = { 0, 1, 4, 5, 10, 6, 7 },
-                                     for_zip[] = { 0, 11, 1, 2, 3, 4, 5, 6, 7, 9 };
+                                                  "New folder", "Pin to desktop", "Open in Haven Code", "Move to...", "Make a .zip of it", "Extract here", "Scan with HavenDefender" };
+                static const uint8_t for_file[] = { 0, 1, 2, 3, 4, 5, 10, 6, 7, 8, 9, 12 }, for_dir[] = { 0, 1, 4, 5, 10, 6, 7, 12 },
+                                     for_zip[] = { 0, 11, 1, 2, 3, 4, 5, 6, 7, 9, 12 };
                 int zip = !fm_dirs[menu_at] && ext_is(fm_names[menu_at], "zip");
                 const uint8_t *act = fm_dirs[menu_at] ? for_dir : zip ? for_zip : for_file;
                 int nit = fm_dirs[menu_at] ? (int)sizeof for_dir : zip ? (int)sizeof for_zip : (int)sizeof for_file;
-                const char *it[12]; for(int i = 0; i < nit; i++) it[i] = nm[act[i]];
+                const char *it[13]; for(int i = 0; i < nit; i++) it[i] = nm[act[i]];
                 int mx, my; mouse_get_px(&mx, &my);
                 int wx, wy, ww, wh; vga_wm_rect(task_current(), &wx, &wy, &ww, &wh);
                 r = pxui_menu(mx - wx, my - wy, it, nit);
@@ -4363,7 +4374,7 @@ extern void classic_stage_end(void);
 /* no text version at all: v0.9.10, v0.9.11, and v0.9.19.1's App Library */
 static int app_only_px(void (*fn)(void)){
     return fn == app_images || fn == app_camera || fn == app_updates || fn == app_hcode || fn == app_trash || fn == app_wallpapers || fn == app_discord ||
-           fn == app_applib || fn == app_ring3demo || fn == app_events || fn == app_diskutil || applib_is_fn(fn);
+           fn == app_applib || fn == app_defender || fn == app_ring3demo || fn == app_events || fn == app_diskutil || applib_is_fn(fn);
 }
 static int app_made_over(void (*fn)(void)){
     return fn == app_settings_v2 || fn == app_filemanager || fn == app_texteditor || fn == app_calculator || fn == app_system ||

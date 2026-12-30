@@ -9,15 +9,18 @@
 # published on the branch apps-catalog, which the App Library reads from:
 #   https://raw.githubusercontent.com/MGKFN/HavenDOS/apps-catalog/catalog.txt
 # The branch holds only the newest catalogue (force-pushed, one commit).
+#
+# v0.9.21.6: HavenDefender's definitions (defender/) go the same way, as
+# defender.signed, signed as "havendos-defs-v1".
 
 name: App Library catalogue
 
 on:
   push:
     branches: [main]
-    paths: ["apps/**", "tools/apps/**", "sdk/**", ".github/workflows/apps-catalog.yml"]
+    paths: ["apps/**", "tools/apps/**", "sdk/**", "defender/**", "tools/defender/**", ".github/workflows/apps-catalog.yml"]
   pull_request:
-    paths: ["apps/**", "tools/apps/**", "sdk/**"]
+    paths: ["apps/**", "tools/apps/**", "sdk/**", "defender/**", "tools/defender/**"]
   workflow_dispatch:
 
 permissions:
@@ -43,7 +46,9 @@ jobs:
 
       - name: Check the apps (pull request)
         if: github.event_name == 'pull_request'
-        run: python3 tools/apps/build_catalog.py /tmp/catalog --check
+        run: |
+          python3 tools/apps/build_catalog.py /tmp/catalog --check
+          python3 tools/defender/build_defs.py --check
 
       - name: Build and sign
         if: github.event_name != 'pull_request'
@@ -54,6 +59,10 @@ jobs:
           python3 tools/apps/build_catalog.py /tmp/catalog
           test -s /tmp/catalog/catalog.sig
           test -s /tmp/catalog/catalog.signed
+          python3 tools/defender/build_defs.py --check
+          python3 tools/defender/build_defs.py --publish /tmp/catalog/defender.signed
+          test -s /tmp/catalog/defender.signed
+          cp defender/LICENSE-ESET.txt /tmp/catalog/          # the fingerprints are ESET's
 
       - name: Publish on apps-catalog
         if: github.event_name != 'pull_request'

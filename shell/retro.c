@@ -69,6 +69,8 @@ extern int      chrome_take_close(void);
 /* `retro <file>` hands the desktop a path before opening the app */
 #include "../include/fmpath.h"
 static char g_next[FM_PATH];
+/* v0.9.21.6: boot viruses live on diskettes (shell/defender.c) */
+extern int hdef_open_ok(const char *path), hdef_bytes_ok(const char *name, const uint8_t *d, uint32_t n);
 void retro_set_next(const char *path){
     int i = 0;
     while(path && path[i] && i < FM_PATH - 1){ g_next[i] = path[i]; i++; }
@@ -679,7 +681,7 @@ static void run_usb(const usb_img_t *u){
         if(!buf) return;
         got = usb_read(u, buf, u->size);
         strcpy(title, "stick: "); strcat(title, u->name);
-        if(got > 0) run_386(title, 0, 0, 0, 0, buf, (uint32_t)got);
+        if(got > 0){ if(hdef_bytes_ok(u->name, buf, (uint32_t)got)) run_386(title, 0, 0, 0, 0, buf, (uint32_t)got); }
         else toast_info("Retro PC could not read that file off the stick -- is it still plugged in?");
         kfree(buf);
         return;
@@ -693,6 +695,7 @@ static void run_usb(const usb_img_t *u){
                              : "Retro PC could not read that file off the stick -- is it still plugged in?");
         return;
     }
+    if(!hdef_bytes_ok(u->name, buf, (uint32_t)got)){ kfree(buf); return; }
     hd_name(hdpath, RETRO_DIR "/", u->name);
     strcpy(title, "stick: "); strcat(title, u->name);
     run_image(title, buf, (uint32_t)got, hdpath);

@@ -109,6 +109,8 @@ static const char *privacy_lines[]={
     "     - DNS lookups needed to resolve names you supply",
     "     - DHCP, to obtain an address on your local network",
     "     - checking for updates, when you run that command",
+    "     - HavenDefender's definitions, when you ask for them, or once",
+    "       a day after you switch that on",
     "   No connection is opened at boot and none is kept open in the",
     "   background.",
     "",

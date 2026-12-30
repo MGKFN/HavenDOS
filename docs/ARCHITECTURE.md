@@ -111,6 +111,7 @@ flowchart TB
 | Terminal & shell | `shell/shell.c`, `help.c`, `man.c` | Commands, pipes, `>` and `save` | Works on the HP |
 | App Library | `shell/applib.c`, `kernel/apploader.c`, `shell/nativeapp.c`, `sdk/`, `third_party/micropython/port/modhaven.c`, `apps/`, `tools/apps/build_catalog.py`, `.github/workflows/apps-catalog.yml` | A catalogue signed like updates (branch `apps-catalog`): install, update, remove, the `app` command. Python apps in a sandbox (the `haven` module), programs in C made with the SDK (32 and 64-bit, no sandbox), and chip firmware into `/FIRMWARE` | QEMU only |
 | Accounts, lock & reset | `shell/login.c`, `passhash.c`, `powermgr.c`, `sysreset.c` | Sign-in with PBKDF2 passwords and a wait after five wrong ones, lock when away, Reset in three sizes at the next start | Works in QEMU |
+| HavenDefender | `shell/hdengine.c`, `defender.c`, `defenderapp.c`, `defender/`, `tools/defender/` | Virus scanner (fingerprints and rules), live check in `fs/vfs.c`, USB scan, quarantine, ransomware shield, signed definitions beside the app catalogue | New in 0.9.21.6; QEMU, with test files only |
 | Boot, 32-bit | `boot/boot.S`, `fs/esp.c` | GRUB2 Multiboot, one ISO for BIOS and UEFI | Works on the HP |
 | 64-bit | `boot/boot64.S`, `boot/linker64.ld`, `Makefile.x64` | Same source in long mode, RAM above 4 GB, Stable since 0.9.20 (`x64-` releases; the ISO holds both kernels) | Works on the HP |
 | Memory | `kernel/pmm.c`, `heap.c`, `hmem.c` | Pages, heap, memory above 4 GB | Works on the HP |

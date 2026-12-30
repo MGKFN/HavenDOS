@@ -4,6 +4,7 @@
    Paths passed to the usbv_* calls are the part after /USB ("" is its
    root). Conventions follow the VFS: bytes or -1, 0 or -1, 1 or 0. */
 int  usbv_present(void);
+uint32_t usbv_id(void);                /* which stick it is; 0: none */
 int  usbv_writable(void);              /* FAT32: yes; exFAT: read only */
 int  usbv_path(const char *p, const char **rest);
 int  usbv_read(const char *rest, char *buf, uint32_t max);

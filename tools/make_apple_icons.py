@@ -53,6 +53,7 @@ SPECS = {
     "install":    ("#ff6b4a", "#d9381e", "install_desktop", "#ffffff"),
     "selftest":   ("#30d158", "#1a9f3c", "fact_check", "#ffffff"),
     "disk":       ("#dfe4ea", "#9aa3af", "@disk", "#ffffff"),
+    "defender":   ("#34d5c1", "#0a7d8c", "@shield", "#ffffff"),   # v0.9.21.6
     "events":     ("#7b6cff", "#3f2fc4", "@events", "#ffffff"),
     "images":     ("#8ad8ff", "#2a8cf0", "@picture", "#ffffff"),
     "applib":     ("#3d9bff", "#0a55e8", "@applib", "#ffffff"),
@@ -409,6 +410,25 @@ def d_events(img, col):
         put(img, shape(rr(110, y - 11, 110 + w, y + 11, 11)), "#ffffff")
 
 
+def d_shield(img, col):
+    """HavenDefender: a shield, one half in the shade, with a tick."""
+    def outline(k):                                  # k: how far inside the edge
+        pts = []
+        for i in range(41):                          # the right side, top to bottom
+            t = i / 40.0
+            x = 74 if t < 0.42 else 74 * max(0.0, math.cos((t - 0.42) / 0.58 * math.pi / 2)) ** 0.8
+            pts.append((max(0.0, x - k), 62 + k + t * (150 - 2 * k)))
+        top = [(0, 40 + k), (30, 56 + k)]
+        right = top + pts
+        return [(128 + x, y) for x, y in right] + [(128 - x, y) for x, y in reversed(right)]
+    put(img, shape(lambda d: d.polygon([(U(x), U(y)) for x, y in outline(0)], fill=255)), col)
+    inner = outline(12)
+    put(img, shape(lambda d: d.polygon([(U(x), U(y)) for x, y in inner], fill=255)), "#16a3a0", shadow=False)
+    half = [(x, y) for x, y in inner if x >= 128]
+    put(img, shape(lambda d: d.polygon([(U(x), U(y)) for x, y in [(128, 52)] + half + [(128, 200)]], fill=255)), "#0c7f88", shadow=False)
+    put(img, shape(lambda d: d.line([(U(94), U(126)), (U(120), U(152)), (U(166), U(100))], fill=255, width=U(18), joint="curve")), "#ffffff")
+
+
 def d_picture(img, col):
     put(img, shape(lambda d: d.ellipse([U(150), U(48), U(198), U(96)], fill=255)), "#ffd60a")
     put(img, shape(lambda d: d.polygon([(U(96), U(212)), (U(176), U(104)), (U(262), U(212)), (U(262), U(262)), (U(96), U(262))], fill=255)), "#2fb36a")
@@ -470,7 +490,7 @@ def d_bin(img, col):
 DRAW = {"@terminal": d_terminal, "@page": d_page, "@calc": d_calc, "@reminders": d_reminders,
         "@clock": d_clock, "@pulse": d_pulse, "@snake": d_snake, "@blocks": d_blocks,
         "@2048": d_2048, "@python": d_python, "@files": d_files, "@folder": d_folder, "@disk": d_disk,
-        "@events": d_events, "@picture": d_picture, "@gear": d_gear, "@calendar": d_calendar,
+        "@events": d_events, "@shield": d_shield, "@picture": d_picture, "@gear": d_gear, "@calendar": d_calendar,
         "@apps": d_apps, "@applib": d_applib, "@bin": d_bin}
 FREE = ("_folder", "trash")          # their own outline, no squircle behind them
 KYAN = os.path.join(HERE, "assets", "kyan_icons")

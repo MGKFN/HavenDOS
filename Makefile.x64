@@ -71,6 +71,11 @@ $(B)/drivers/rtw8821cu.o $(B)/drivers/rtw8821cu.pass1.o: firmware/realtek/rtw882
 # v0.9.21.5: and Qualcomm's
 $(B)/drivers/qca9377.o $(B)/drivers/qca9377.pass1.o: $(addprefix firmware/qualcomm/qca9377_,firmware-6.bin board-2.bin board.bin)
 
+# v0.9.21.6: what HavenDefender knows, made by Makefile
+defender/defs.bin: defender/malware.txt defender/rules.txt defender/SERIAL tools/defender/build_defs.py
+	$(MAKE) -f Makefile $@
+$(B)/shell/defender.o $(B)/shell/defender.pass1.o: defender/defs.bin
+
 # 3D for apps in ring 3, see Makefile
 $(B)/glapp.bin: ring3/glapp.c ring3/glwire.h ring3/glapp.ld sdk/include/haven_gl.h sdk/include/GL/gl.h
 	@mkdir -p $(B)

@@ -1465,6 +1465,7 @@ extern int  cfg_lock_saver(void);  extern void cfg_set_lock_saver(int);
 extern int  cfg_ring3_apps(void);  extern void cfg_set_ring3_apps(int);
 extern int  applib_ring3_count(int *of), userland_ready(void);
 extern int  audit_recent(int n, char *who, char *what, char *when);
+extern int  cfg_defender(void);
 static int g_goto = -1;                 /* a page opens another one */
 static const int lock_steps[] = { 0, 60, 120, 300, 600, 1800 };
 #define NLOCK ((int)(sizeof lock_steps/sizeof lock_steps[0]))
@@ -1508,13 +1509,14 @@ static void change_mine(void){
 }
 static int page_security(int k, int *sel){
     int admin=current_user_admin();
-    enum { P_MINE, P_OTHERS, P_AUTO, P_AWAY, P_SAVER, P_RING3, P_N };
+    enum { P_MINE, P_OTHERS, P_AUTO, P_AWAY, P_SAVER, P_RING3, P_DEFEND, P_N };
     int act = k=='\n'||k=='\r'||k==' ', side = k==KEY_LEFT||k==KEY_RIGHT;
     if(k==KEY_UP && *sel>0) (*sel)--;
     else if(k==KEY_DOWN && *sel<P_N-1) (*sel)++;
     else if(act || side){
         if(*sel==P_MINE){ if(act) change_mine(); }
         else if(*sel==P_OTHERS){ if(act){ g_goto=S_ACCOUNTS; return 1; } }
+        else if(*sel==P_DEFEND){ if(act){ extern void defender_show(int page); defender_show(3); } }   /* v0.9.21.6 */
         else if(!admin) say(VGA_YELLOW,"Only an administrator can change this.");
         else if(*sel==P_AUTO){
             if(cfg_autologin()){ cfg_set_autologin(0); say(VGA_LIGHT_GREEN,"HavenDOS asks who you are at every start."); }
@@ -1558,6 +1560,9 @@ static int page_security(int k, int *sel){
     { int of, n=applib_ring3_count(&of);
       klog_snprintf(b,sizeof b,"%d of %d",userland_ready()?n:0,of);
       info(y++,"Apps in ring 3 now",b,VGA_WHITE); }
+    put(PX+1,++y-1,"Against viruses and other malware",VGA_DARK_GREY,VGA_BLACK);
+    { int on=cfg_defender()&7;
+      row(y++,*sel==P_DEFEND,"HavenDefender",on==7?"on":on?"partly on":"off",on==7?VGA_LIGHT_GREEN:VGA_YELLOW); }
     { char who[16], what[40], when[20], l[84];
       int room=(g_px?(g_ph-12-g_top)/g_rh+2:H-3)-(y+1), n=0; if(room>8) room=8;
       for(;n<room && audit_recent(n,who,what,when);n++){

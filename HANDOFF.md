@@ -1,14 +1,57 @@
 # HavenDOS — handoff, 29 December 2026
 
-Current release: **v0.9.21.5** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.6** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.5 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.6 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
-after 0.9.21 is 0.9.21.1, 0.9.21.2, 0.9.21.3, 0.9.21.4
-and 0.9.21.5.
+after 0.9.21 is 0.9.21.1, 0.9.21.2, 0.9.21.3, 0.9.21.4,
+0.9.21.5 and 0.9.21.6.
+
+## v0.9.21.6: HavenDefender (29 Dec 2026)
+
+Asked for by Kyan: a defender against real malware. Three parts:
+
+- **shell/hdengine.c, the scanner.** Bytes in, verdict out; no files, no
+  screen, so tests/test_hdengine.c runs it on the PC. SHA-1 and SHA-256
+  fingerprints, 41 rules (words that must all be in a file of a kind), double
+  names like photo.jpg.exe, zips two deep.
+- **shell/defender.c, the service.** Hooks in vfs_write() and vfs_delete()
+  (weak, so tools without it still link), checks before anything is opened or
+  run, the USB scan, quarantine, history, definitions. Scans are the job
+  BG_DEFENDER (shell/bgjob.c).
+- **shell/defenderapp.c, the window** and the command `defender`.
+
+- **The definitions** are defender/ (malware.txt and rules.txt), packed into
+  defender/defs.bin by tools/defender/build_defs.py. malware.txt comes from
+  github.com/eset/malware-ioc by tools/defender/collect.py: hashes only, never
+  a sample, and not those of the real programs that ESET lists beside the
+  malware. Our own words in rules.txt are split with ~ and stored xor 0x5C, or
+  HavenDOS would find itself (and so would other scanners).
+- **New definitions without a release**: change defender/, raise SERIAL, run
+  build_defs.py, push to main. apps-catalog.yml signs them ("havendos-defs-v1")
+  and puts defender.signed beside the catalogue. A HavenDOS takes only a
+  signed file with a higher serial.
+- **The daily update is off** until somebody turns it on: the Privacy Policy
+  promises that HavenDOS goes online only when asked (shell/legal.c).
+- **Ransomware shield**: while a Python or H program runs (not a native
+  one, which without ring 3 could go around all of this), the first
+  write or delete of a readable file keeps a copy in memory. Three files made
+  unreadable, ten deleted or twenty written over stop it, and the copies go back. HavenDOS's own
+  apps are not watched, and a program somebody chose to trust isn't either.
+- Opening checks files up to 32 MB (music and video up to 4 MB); writing and
+  scans check all.
+- Quarantine is QUARANT/ on the system disk: Q0001.HDQ (xor 0xA5, so nothing
+  can run it), INDEX.TXT, ALLOW.TXT, HISTORY.TXT, DEFS.DAT. Programs can't
+  touch it (shell/sysgate.inc). In a live session it is in memory.
+- Only an administrator can turn something off, put something back or trust it.
+- **harness/ is full of real attacks on HavenDOS** (ring3apps_0922.py), and
+  the scanner says so. That is right, not a bug.
+- Tested with the EICAR test file and programs of our own that behave badly, in
+  QEMU. No live malware was run, and none is in the repo.
+- Tests: tests/test_hdengine.c, harness/defender_09216.py.
 
 ## v0.9.21.5: Qualcomm QCA9377 Wi-Fi (29 Dec 2026)
 

@@ -1519,6 +1519,21 @@ const cmddoc_t cmddb[] = {
       NULL,
       "calc" },
 
+    { "defender", NULL, CDB_USERS,
+      "defender\ndefender scan [full|usb|<file or folder>]\ndefender update\ndefender quarantine\n"
+      "defender restore <n>\ndefender delete <n>\ndefender history\ndefender on|off",
+      "Look for viruses and other malware",
+      "HavenDefender. It checks files as they are saved, opened and run, USB "
+      "sticks as they go in, and stops programs that scramble your files. "
+      "Alone it says what is on and how the last scan went. scan looks at "
+      "your files, your apps and the stick; scan full at the whole disk. "
+      "Malware goes into quarantine, where nothing can run it. It finds what "
+      "is on its list or acts like malware: something brand new can get past it.",
+      "defender scan\tyour files, apps and the stick\n"
+      "defender scan /USB\tonly the stick\n"
+      "defender quarantine\twhat was caught",
+      "hash lock" },
+
     { "retro", NULL, CDB_APPS,
       "retro [file]",
       "Run the old builds on an emulated PC",

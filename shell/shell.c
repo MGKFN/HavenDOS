@@ -424,7 +424,7 @@ static const char *shell_cmds[]={
     "2048","breakout","convert","memory","notes","stopwatch","tictactoe","ttt",
     "adduser","alias","app","banner","base64","beep","boot","bpkg",
     "calc","calendar","cat","cd","chat","chmod","chown","clear",
-    "bootmenu","cls","color","copy","cowsay","cp","crash","curl","dashboard","date",
+    "bootmenu","cls","color","copy","cowsay","cp","crash","curl","dashboard","date","defender",
     "del","deluser","df","diff","dir","disk","dmesg","dns",
     "echo","edit","env","exfat","exit","export","fat16","fat32","fg","find","gfx","grep",
     "guide","h","hash","head","help","hex","history",
@@ -2797,8 +2797,8 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     else if(!strcmp(cmd,"write")){
         if(!arg1[0]||!arg2[0]){vga_puts("Usage: write <file> <text>\n");return;}
         char fp[64]; make_path(fp,arg1);
-        vfs_write(fp,arg2,strlen(arg2));
-        vga_printf("Written to %s (%u bytes)\n",fp,(uint32_t)strlen(arg2));
+        if(vfs_write(fp,arg2,strlen(arg2))<0) vga_printf("%s was not written.\n",fp);     /* v0.9.21.6: said "Written" */
+        else vga_printf("Written to %s (%u bytes)\n",fp,(uint32_t)strlen(arg2));
     }
 
     else if(!strcmp(cmd,"mkdir")){
@@ -2962,11 +2962,13 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
             else vga_puts("cp: files over 16 MB are not copied\n");
             return;
         }
-        int cw=vfs_write(fp2,cb,(uint32_t)cr);
+        extern int hdef_blocked(void);
+        int was=hdef_blocked(), cw=vfs_write(fp2,cb,(uint32_t)cr);
         kfree(cb);
         if(cw!=cr){
             vga_set_color(VGA_LIGHT_RED,VGA_BLACK);
-            vga_printf("cp: wrote %d of %d bytes to %s -- disk full or read-only?\n",cw<0?0:cw,cr,fp2);
+            if(hdef_blocked()!=was) vga_puts("cp: HavenDefender did not let this file be copied\n");
+            else vga_printf("cp: wrote %d of %d bytes to %s -- disk full or read-only?\n",cw<0?0:cw,cr,fp2);
             vga_set_color(VGA_WHITE,VGA_BLACK);
             return;
         }
@@ -3776,6 +3778,7 @@ static void exec_cmd(const char *cmd, const char *arg1, const char *arg2){
     }
     /* v0.9.7: Retro PC. With a file, that image boots straight away;
        the path goes over first because the desktop opens apps by id. */
+    else if(!strcmp(cmd,"defender")){ extern void cmd_defender(const char *); char l[330]; strcpy(l,arg1); strcat(l," "); strcat(l,arg2); cmd_defender(l); }   /* v0.9.21.6 */
     else if(!strcmp(cmd,"retro")){
         extern int  desktop_open_app(const char *id);
         extern void retro_set_next(const char *path);

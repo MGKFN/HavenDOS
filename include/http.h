@@ -42,6 +42,10 @@
 #include "http_types.h"
 
 int http_get(const char *url, http_resp_t *resp);
+/* Browser request: one validated HTTP(S) GET, with no automatic redirects. */
+int http_browser_get(const char *url, void *buf, uint32_t cap,
+                     char *type, int type_cap, char *location, int location_cap,
+                     int *length);
 
 /* v0.9.15.1: any method, extra header lines (each ending CRLF), a body.
    The status, or a negative HTTP_ERR_*. No redirects. */

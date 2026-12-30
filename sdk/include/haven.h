@@ -248,6 +248,10 @@ static inline int  hv_audio_queued(void)    { return hv_sys->audio_queued(); }
 static inline void hv_audio_close(void)     { hv_sys->audio_close(); }
 /* The body's length, or < 0. Needs "permissions": ["net"] in app.json. */
 static inline int  hv_http_get(const char *url, void *buf, uint32_t cap) { return hv_sys->http_get(url, buf, cap); }
+/* One bounded GET. Redirect locations are returned for the app to validate. */
+static inline int hv_http_once(const char *url, void *buf, uint32_t cap, haven_http_info_t *info) {
+    HV_NEEDS(5); return hv_sys->http_once(url, buf, cap, info);
+}
 void hv_log(const char *fmt, ...) __attribute__((format(printf, 1, 2)));    /* to dmesg */
 
 #ifdef __cplusplus

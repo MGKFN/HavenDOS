@@ -451,6 +451,22 @@ static uintptr_t gate(struct uproc *p, uint32_t nr)
         if (r >= 0) out(p, at, k, (uint32_t)r < cap ? (uint32_t)r + 1u : cap);
         a_free(k);
         break; }
+    case NR(http_once): {
+        uint32_t cap = U(p, 2);
+        char url[2048]; haven_http_info_t info; memset(&info, 0, sizeof info);
+        T(p, 0, url, sizeof url);
+        r = -1;
+        if (!cap || cap > HV_HTTP_MAX_BODY) break;
+        at = user_arg(p, 1); room(p, at, cap, 1);
+        uintptr_t outinfo = user_arg(p, 3); room(p, outinfo, sizeof info, 1);
+        char *k = (char *)a_alloc(cap);
+        if (!k) break;
+        r = a_http_once(url, k, cap, &info);
+        if (r == 200 && info.length > 0 && (uint32_t)info.length <= cap)
+            out(p, at, k, (uint32_t)info.length);
+        out(p, outinfo, &info, sizeof info);
+        a_free(k);
+        break; }
 
     case NR(log):  a_log(T(p, 0, a, 256)); break;
     case NR(gl):   wide = 1; big = gl_start(p, U(p, 0)); break;

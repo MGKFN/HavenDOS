@@ -27,6 +27,8 @@
 #include "../include/types.h"
 #include "../include/install_add.h"
 #include "../include/esp.h"
+#include "../include/mbr_add.h"
+#include "../include/stordiag.h"
 
 extern int      keyboard_waitchar(void);
 extern void     sleep_ms(uint32_t);
@@ -87,7 +89,7 @@ static int      disk_is_readonly(int i){ return blk_readonly(i); }
    code path the install itself takes, so a row that says there is room
    is a row the install agrees with. */
 #define DMODE_WIPE     0   /* no GPT: the whole-disk installer, destructive */
-#define DMODE_ADD      1   /* GPT with usable free space: install beside it */
+#define DMODE_ADD      1   /* usable free space: install beside what is there */
 #define DMODE_PREVIEW  2   /* ...but no write path to this bus yet          */
 #define DMODE_NOROOM   3   /* GPT, and nowhere to put a partition           */
 #define DMODE_SMALL    4   /* too small for either                          */
@@ -147,6 +149,17 @@ static void plan_disks(void)
             g_dmode[i] = (mb < 15) ? DMODE_SMALL : DMODE_WIPE;
             g_dmbr[i] = disk_has_mbr_parts(i);
             g_dblank[i] = g_dmode[i] == DMODE_WIPE && !g_dmbr[i] && havendos_install_blank(i);
+            /* v0.9.21.8: a disk with old-style partitions is not only for
+               erasing. DMODE_WIPE with g_dmbr set means "only erasing is
+               possible", and g_dplan_rc says why. */
+            if(g_dmode[i] == DMODE_WIPE && g_dmbr[i]){
+                havendos_install_set_gap(0);
+                g_dplan_rc[i] = havendos_install_additive(i, 1, &g_dplan[i], 0);
+                if(g_dplan_rc[i] == INSTADD_OK)
+                    g_dmode[i] = disk_is_readonly(i) ? DMODE_PREVIEW : DMODE_ADD;
+                else if(g_dplan_rc[i] == INSTADD_E_ALREADY && g_dplan[i].mbr_others)
+                    g_dmode[i] = DMODE_DONE;
+            }
             continue;
         }
         /* A GPT disk. Ask the additive installer what it would do. */
@@ -262,7 +275,7 @@ static void noroom_reason(int i, int row)
 {
     int rc = g_dplan_rc[i];
     vga_puts_at(havendos_install_add_strerror(rc),6,row,WARN,BODY_BG);
-    if(rc == INSTADD_E_NOSPACE || rc == INSTADD_E_TOOSMALL){
+    if(rc == INSTADD_E_NOSPACE || rc == INSTADD_E_TOOSMALL || rc == INSTADD_E_VOLSPACE){
         vga_puts_at("Shrink a partition in Windows' Disk Management "
                     "to make room, then retry.",6,row+1,VGA_LIGHT_GREY,BODY_BG);
     } else if(rc == INSTADD_E_ESP){
@@ -307,6 +320,22 @@ static void box(int x,int y,int w,int h){
         vga_putchar_at(' ',x,j,VGA_DARK_GREY,BODY_BG);
         vga_putchar_at(' ',x+w-1,j,VGA_DARK_GREY,BODY_BG);
     }
+}
+
+/* Words wrapped to w columns; the row after the last one. */
+static int text_wrap(const char *s, int x, int y, int w, vga_color_t fg){
+    char l[80];
+    while(*s && y < 24){
+        int n = 0, cut = 0;
+        while(*s == ' ') s++;
+        while(s[n] && n < w && n < 79){ if(s[n] == ' ') cut = n; n++; }
+        if(!s[n]) cut = n;                     /* the rest fits */
+        if(!cut) cut = n;
+        memcpy(l, s, (uint32_t)cut); l[cut] = 0;
+        vga_puts_at(l, x, y++, fg, BODY_BG);
+        s += cut;
+    }
+    return y;
 }
 
 static void puts_center(const char *s, int row, vga_color_t fg, vga_color_t bg){
@@ -442,6 +471,26 @@ static void screen_already_installed(int drive)
     keyboard_waitchar();
 }
 
+/* v0.9.21.8: the same for an MBR disk that HavenDOS shares. Its partition is
+   hidden from Windows, so "delete HAVENDOS there" would not be findable. */
+static const char S_ALREADY_MBR[] =
+    "HavenDOS is already on this disk, beside what else is on it.\n\n"
+    "# What you can do\n"
+    "- To use it: take the install stick out, start from the disk and choose HavenDOS in the menu.\n"
+    "- To upgrade it: start it and run Updates.\n"
+    "- To remove it: start it, open the Terminal and type uninstall. The computer then starts as it did before HavenDOS.\n";
+static void screen_already_beside(int drive)
+{
+    (void)drive;
+    cls(); hdr("Already Installed", 2, 6);
+    footer("Press any key to go back");
+    int y = text_wrap("HavenDOS is already on this disk, beside what else is on it.",6,4,68,OK_COL) + 1;
+    y = text_wrap("To use it: take the install stick out, start from the disk and choose HavenDOS in the menu.",6,y,68,BODY_FG) + 1;
+    y = text_wrap("To upgrade it: start it and run `update`.",6,y,68,BODY_FG) + 1;
+    text_wrap("To remove it: start it and run `uninstall`. The computer then starts as it did before HavenDOS.",6,y,68,BODY_FG);
+    keyboard_waitchar();
+}
+
 /* ── How many rows this screen has ────────────────────────────────
    The list is drawn from row 8 and the two hint lines go under it, so ten
    rows is what fits in 25. That was never a constraint before: the disk
@@ -483,12 +532,48 @@ static const char *part_beside(const gpt_part_t *p, int n, uint64_t lba, int bef
     }
     return before ? "the start of the disk" : "the end of the disk";
 }
+/* The partitions of a disk, whichever table it has. An MBR has no names, so
+   these get one: "partition 2 (NTFS, 433.1 GB)". */
+static int disk_parts(int drive, gpt_part_t *out, int max){
+    mbra_t t; uint8_t s[512]; char sz[16];
+    int n = 0;
+    if(inst_disk_has_gpt(drive)) return inst_disk_gpt_parts(drive, out, max);
+    if(mbra_scan(gpt_rd, (void*)(long)drive, disk_sectors(drive), &t) != MBRA_OK) return 0;
+    for(int i = 0; i < 4 && n < max; i++){
+        const char *k;
+        if(!t.p[i].type) continue;
+        memset(&out[n], 0, sizeof out[n]);
+        out[n].first_lba = t.p[i].first;
+        out[n].last_lba  = (uint64_t)t.p[i].first + t.p[i].count - 1;
+        out[n].slot = i;
+        switch(t.p[i].type){
+        case 0x05: case 0x0F: k = "extended"; break;
+        case 0x27:            k = "recovery"; break;
+        case 0x82:            k = "Linux swap"; break;
+        case 0x83:            k = "Linux"; break;
+        default:
+            k = "other";
+            if(disk_read(drive, t.p[i].first, s)){
+                if(!memcmp(s + 3, "NTFS", 4)) k = "NTFS";
+                else if(!memcmp(s + 3, "EXFAT", 5)) k = "exFAT";
+                else if(!memcmp(s + 82, "FAT32", 5)) k = "FAT32";
+                else if(!memcmp(s + 54, "FAT", 3)) k = "FAT";
+            }
+        }
+        strcpy(out[n].name, "partition ");
+        utoa((uint32_t)i + 1, out[n].name + 10, 10);
+        strcat(out[n].name, " ("); strcat(out[n].name, k); strcat(out[n].name, ", ");
+        mb_or_gb(t.p[i].count, sz); strcat(out[n].name, sz); strcat(out[n].name, ")");
+        n++;
+    }
+    return n;
+}
 static int screen_gap_picker(int drive){
     gpt_gap_t g[8];
     static gpt_part_t parts[GPT_MAX_PARTS];
     int n = havendos_install_gaps(drive, g, 8), sel = 0, np;
     if(n <= 1) return 1;                      /* one choice is no choice */
-    np = inst_disk_gpt_parts(drive, parts, GPT_MAX_PARTS);
+    np = disk_parts(drive, parts, GPT_MAX_PARTS);
     if(np < 0) np = 0;
     for(int i = 1; i < n; i++) if(g[i].sectors < g[sel].sectors) sel = i;
     for(;;){
@@ -647,7 +732,7 @@ static int screen_drive_picker(int ndisks){
                 vga_puts_at("TOO SMALL (min 15MB)",42,8+i,WARN,bg);
                 break;
             default:
-                vga_puts_at(g_dmbr[i] ? "MBR partitions - WIPES disk" : "no partition table - WIPES disk",42,8+i,
+                vga_puts_at(g_dmbr[i] ? "can only be WIPED: see why" : "no partition table - WIPES disk",42,8+i,
                             VGA_YELLOW,bg);
                 break;
             }
@@ -687,7 +772,8 @@ static int screen_drive_picker(int ndisks){
             case DMODE_WIPE:
                 return sel;
             case DMODE_DONE:
-                screen_already_installed(sel);
+                if(g_dplan[sel].mbr) screen_already_beside(sel);
+                else screen_already_installed(sel);
                 break;
             case DMODE_SELF:
                 vga_puts_at(havendos_install_add_strerror(INSTADD_E_SELF),
@@ -858,6 +944,81 @@ static int screen_additive_preview(int drive, int writable)
     }
 }
 
+/* ── v0.9.21.8: a disk with old-style (MBR) partitions ──────────────────
+   Two things can be done with it, and one of them loses everything on it, so
+   the person says which. 1 beside, 2 erase, 0 back. The bar never starts on
+   erasing. */
+static int screen_how(int drive)
+{
+    int can = g_dmode[drive] == DMODE_ADD, sel = 0, told = 0;
+    for(;;){
+        cls(); hdr("How to Install",2,6);
+        footer("Up/Down=select  ENTER=continue  ESC=back to the disks");
+        vga_puts_at("There are partitions on this disk.",6,3,BODY_FG,BODY_BG);
+        vga_puts_at(sel == 0 ? ">" : " ",6,6,ACC,BODY_BG);
+        vga_puts_at("Keep everything, install in the free space",8,6,sel == 0 ? VGA_WHITE : BODY_FG,BODY_BG);
+        int y = 7;
+        if(can) y = text_wrap("Every partition stays. HavenDOS gets one of its own.",10,y,62,OK_COL);
+        else {
+            y = text_wrap("Not possible here:",10,y,62,VGA_YELLOW);
+            y = text_wrap(havendos_install_add_strerror(g_dplan_rc[drive]),10,y,62,VGA_YELLOW);
+        }
+        y++;
+        vga_puts_at(sel == 1 ? ">" : " ",6,y,ACC,BODY_BG);
+        vga_puts_at("Erase the whole disk",8,y,sel == 1 ? VGA_WHITE : BODY_FG,BODY_BG);
+        y = text_wrap(g_dplan[drive].mbr_windows ? "Windows and every file on this disk are lost for good."
+                                                 : "Every partition and every file on it are lost for good.",10,y+1,62,WARN);
+        if(told) text_wrap(havendos_install_add_todo(g_dplan_rc[drive]),6,y+2,68,VGA_YELLOW);
+        int c = keyboard_waitchar();
+        if(c == 27) return 0;
+        if(c == 0x148) sel = 0;
+        if(c == 0x150) sel = 1;
+        if(c == '\n' || c == '\r'){
+            if(sel == 1) return 2;
+            if(can) return 1;
+            told = 1;
+        }
+    }
+}
+
+static int screen_mbr_preview(int drive, int writable)
+{
+    const inst_add_t *pl = &g_dplan[drive];
+    static gpt_part_t parts[4];
+    char l[80], b[16];
+    int n = disk_parts(drive, parts, 4), row = 3;
+    cls(); hdr(writable ? "What will be written" : "What WOULD be written",3,6);
+    footer(writable ? "ENTER=continue  ESC=go back" : "ESC=go back  (this disk cannot be written yet)");
+    vga_puts_at("These partitions stay exactly as they are:",6,row++,ACC,BODY_BG);
+    for(int i = 0; i < n; i++) vga_puts_at(parts[i].name,8,row++,OK_COL,BODY_BG);
+    row++;
+    vga_puts_at("A new partition, in free space:",6,row++,ACC,BODY_BG);
+    mb_or_gb(pl->part_sectors, b); strcpy(l, b);
+    strcat(l, ", FAT32, sectors "); lba_str(pl->part_first, b); strcat(l, b);
+    strcat(l, " to "); lba_str(pl->part_last, b); strcat(l, b);
+    vga_puts_at(l,8,row++,BODY_FG,BODY_BG);
+    vga_puts_at("It is hidden from Windows, which gives it no drive letter.",8,row++,VGA_LIGHT_GREY,BODY_BG);
+    row++;
+    vga_puts_at("Outside of it:",6,row++,ACC,BODY_BG);
+    vga_puts_at("sector 0: the start code and one entry in the partition table",8,row++,BODY_FG,BODY_BG);
+    vga_puts_at("sectors 1024 to 2047: the boot loader, in unused space",8,row++,BODY_FG,BODY_BG);
+    row++;
+    if(pl->mbr_starts){
+        row = text_wrap(pl->mbr_windows ? "The way Windows starts now is saved, and it stays in the start menu."
+                                        : "The way the disk starts now is saved, and it stays in the start menu.",6,row,68,OK_COL);
+    } else
+        row = text_wrap("This disk will start in the BIOS's Legacy (CSM) mode only.",6,row,68,VGA_YELLOW);
+    if(pl->mbr_windows)
+        row = text_wrap("Did you use Shut Down in Windows? Start it once more and choose Restart, or it may not have saved everything to the disk.",6,row,68,VGA_YELLOW);
+    vga_puts_at(writable ? "Nothing has been written yet. ENTER goes on to the confirmation."
+                         : "THIS IS A PREVIEW ONLY. Nothing has been written.",6,22,VGA_LIGHT_GREY,BODY_BG);
+    for(;;){
+        int k = keyboard_waitchar();
+        if(k == 27) return 0;
+        if(k == '\n' || k == '\r') return writable;
+    }
+}
+
 /* ── Screen 3b: the additive confirmation ───────────────────────────── */
 static int screen_additive_confirm(int drive)
 {
@@ -877,16 +1038,25 @@ static int screen_additive_confirm(int drive)
     vga_puts_at("Nothing is deleted.",12,7,OK_COL,BODY_BG);
     vga_puts_at("No existing partition is moved, resized or reformatted.",
                 12,8,OK_COL,BODY_BG);
+    if(pl->mbr){
+        vga_puts_at("The way the disk starts now is saved first.",12,9,OK_COL,BODY_BG);
+    } else {
     vga_puts_at("No file on the EFI partition is overwritten without a",
                 12,9,OK_COL,BODY_BG);
     vga_puts_at("verified copy being taken first.",12,10,OK_COL,BODY_BG);
+    }
     for(int x=11;x<69;x++) vga_putchar_at(' ',x,11,VGA_DARK_GREY,BODY_BG);
+    if(pl->mbr){
+        vga_puts_at("What is written: one new partition in free space, and",12,12,BODY_FG,BODY_BG);
+        vga_puts_at("the start of the disk. The previous screen listed it.",12,13,BODY_FG,BODY_BG);
+    } else {
     vga_puts_at("What is written: one new partition in free space, four",
                 12,12,BODY_FG,BODY_BG);
     vga_puts_at("sectors of the partition table, and new files on the",
                 12,13,BODY_FG,BODY_BG);
     vga_puts_at("EFI partition. The previous screen listed them.",
                 12,14,BODY_FG,BODY_BG);
+    }
 
     /* Honest, and placed where the old screen put its all-caps warning. A
        confirmation screen that promises safety and nothing else invites
@@ -895,7 +1065,7 @@ static int screen_additive_confirm(int drive)
                 6,17,VGA_YELLOW,BODY_BG);
     vga_puts_at("Back up anything you cannot lose before continuing.",
                 6,18,VGA_YELLOW,BODY_BG);
-    if(pl->esp.has_microsoft)
+    if(pl->esp.has_microsoft || pl->mbr_windows)
         vga_puts_at("Windows was found on this disk and is expected to keep "
                     "booting.",6,19,VGA_LIGHT_GREY,BODY_BG);
 
@@ -1049,18 +1219,23 @@ static void screen_done(void){
 }
 
 /* ── Screen: no drives found ─────────────────────────────────────── */
+/* v0.9.21.8: says which controller the PC has. It ended in `cli; hlt`, so the
+   only way on was the power button. */
 static void screen_no_drives(void){
+    const char *nm; int k = stor_diag(&nm);
+    char l[80];
     cls(); hdr("No Disks Found",0,6);
-
-    box(12,6,56,10);
-    puts_center("No disks detected (NVMe, SATA, IDE or VirtIO).",9,WARN,BODY_BG);
-    puts_center("HavenDOS requires a disk to install.",11,BODY_FG,BODY_BG);
-    puts_center("In QEMU: attach a -drive or -cdrom disk.",13,BODY_FG,BODY_BG);
-    puts_center("On real PC: ensure disk is connected and BIOS",13,BODY_FG,BODY_BG);
-    puts_center("is set to AHCI or Legacy IDE mode.",14,BODY_FG,BODY_BG);
-
-    footer("System halted. Attach a disk and reboot.");
-    for(;;) __asm__ volatile("cli; hlt");
+    footer(from_system() ? "Press any key to go back" : "Press any key to restart");
+    vga_puts_at("HavenDOS found no disk it can install on.",6,4,WARN,BODY_BG);
+    strcpy(l, "Disk controller: "); strcat(l, k ? nm : "none");
+    vga_puts_at(l,6,6,ACC,BODY_BG);
+    int y = text_wrap(stor_diag_what(k),6,8,68,BODY_FG) + 1;
+    y = text_wrap(stor_diag_todo(k),6,y,68,k == STOR_RAID ? VGA_YELLOW : BODY_FG) + 1;
+    if(!from_system())
+        text_wrap("To use HavenDOS without installing it, choose the first entry of the boot menu.",6,y,68,BODY_FG);
+    keyboard_waitchar();
+    if(from_system()){ havendos_install_image_release(); return; }
+    machine_reset();
 }
 
 /* ── Screen: install error ───────────────────────────────────────── */
@@ -1082,6 +1257,14 @@ static const char *install_why(int code){
         default:  why = "See the code above; dmesg has the detail.";    break;
     }
     return why;
+}
+/* what a failed install beside another system means for that system */
+static const char *beside_failed(int code){
+    return code == INSTADD_E_MBR_BROKEN
+        ? "Your files are unchanged, but the computer may not start from this disk now. "
+          "A Windows install stick can repair that: Repair your computer, then Command Prompt, "
+          "then bootrec /fixmbr. Check the disk's cable too."
+        : "Windows and every partition that was there are unchanged.";
 }
 static void screen_error(int code){
     cls(); hdr("Install Failed",0,6);
@@ -1152,15 +1335,19 @@ static void wizard_body(void){
         if(drive<0) continue;
 
         /* Two installers, and which one runs is decided by what is on the
-           disk -- never by a menu item the user might pick wrongly. A disk
-           with a partition table gets the additive path; only a disk with
-           no table at all reaches the one that wipes. */
+           disk. A GPT disk gets the additive path and a disk with no table the
+           one that wipes. v0.9.21.8: with old-style partitions on it the
+           person chooses, on a screen that never starts on erasing. */
         if(g_dmode[drive]==DMODE_PREVIEW){
-            screen_additive_preview(drive, 0);
+            if(g_dplan[drive].mbr) screen_mbr_preview(drive, 0);
+            else screen_additive_preview(drive, 0);
             continue;
         }
 
-        if(g_dmode[drive]==DMODE_ADD){
+        int how = g_dmode[drive] == DMODE_ADD ? 1 : 2;
+        if(g_dmbr[drive] && !(how = screen_how(drive))) continue;
+
+        if(how == 1){
             inst_add_t rep;
             int ret;
 
@@ -1170,7 +1357,8 @@ static void wizard_body(void){
             g_dplan_rc[drive] = havendos_install_additive(drive, 1, &g_dplan[drive], 0);
             if(!screen_gap_picker(drive))          continue;
             if(g_dplan_rc[drive] != INSTADD_OK)    continue;
-            if(!screen_additive_preview(drive, 1)) continue;
+            if(!(g_dplan[drive].mbr ? screen_mbr_preview(drive, 1)
+                                    : screen_additive_preview(drive, 1))) continue;
             if(!screen_additive_confirm(drive))    continue;
 
             screen_progress(drive);
@@ -1186,9 +1374,7 @@ static void wizard_body(void){
                 vga_puts_at(havendos_install_add_strerror(ret),6,6,WARN,BODY_BG);
                 if(ret==INSTADD_E_ESP)
                     vga_puts_at(esp_strerror(rep.esp_rc),6,8,WARN,BODY_BG);
-                vga_puts_at("Windows and every partition that was there "
-                            "are unchanged.",
-                            6,10,VGA_LIGHT_GREY,BODY_BG);
+                text_wrap(beside_failed(ret),6,10,68,VGA_LIGHT_GREY);
                 keyboard_waitchar();
                 /* The disk has changed, so the cached plans have not. */
                 plan_disks();
@@ -1199,7 +1385,7 @@ static void wizard_body(void){
             continue;
         }
 
-        /* DMODE_WIPE: no partition table at all. */
+        /* DMODE_WIPE: no partition table at all, or erasing was chosen. */
         uint32_t mb=(uint32_t)(disk_sectors(drive)/2048);
 
         if(!screen_confirm(drive,mb)) continue;

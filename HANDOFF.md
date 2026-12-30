@@ -1,14 +1,45 @@
 # HavenDOS — handoff, 30 December 2026
 
-Current release: **v0.9.21.7** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.8** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.7 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.8 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
 after 0.9.21 is 0.9.21.1, 0.9.21.2, 0.9.21.3, 0.9.21.4,
-0.9.21.5, 0.9.21.6 and 0.9.21.7.
+0.9.21.5, 0.9.21.6, 0.9.21.7 and 0.9.21.8.
+
+## v0.9.21.8: beside Windows on an MBR disk (30 Dec 2026)
+
+Code_viberzz, a friend of Kyan's, tried to install on their own PC: an old-style
+(MBR) disk with Windows and 32 GB made free, and a BIOS on RAID. The installer
+found no disk and Continue did nothing; with AHCI it would have offered only to
+erase the disk.
+
+- **fs/mbr_add.c** (include/mbr_add.h says what is written and why there): GRUB
+  in sectors 1024 on, the old sector 0 in 2046, a note of ours in 2047, and
+  sector 0 last, in one write. The Windows disk signature, the other three
+  entries and the active flag stay. Refused: four partitions, BitLocker,
+  dynamic disks, tables we don't understand, a boot area that is in use.
+- **The menu** chainloads sector 2046, the very start code that ran before.
+  GRUB's core has a small menu of its own inside (boot/beside/grub.cfg) that
+  does the same when the HavenDOS partition is gone.
+- **fs/install.c, beside_mbr()** is reached through havendos_install_additive()
+  when a disk has no GPT; `rep->mbr` says so. The partition has type 0x1C, so
+  Windows doesn't mount it. The kernel gets `vol=XXXX-XXXX` and mounts only the
+  volume with that serial number (fs/fat32.c).
+- **uninstall** does it backwards (mbra_undo).
+- **drivers/stordiag.c** names the controller when there is no disk, from the
+  PCI table. Intel RST in RAID mode speaks AHCI underneath, so support is
+  possible, but a disk in a real RAID set or with Optane must then be refused.
+  Not done.
+- **Tests:** tests/test_mbradd.c (every write fails once, in three ways),
+  test_installadd.c (the whole install, Windows' sectors compared),
+  test_stordiag.c, harness/beside_mbr_09218.py (QEMU, with small programs that
+  play the part of Windows). NOT tried with a real Windows or on a real PC.
+- **Known limit, older than this:** the system mounts its volume from the first
+  fixed disk it finds. On a second disk it may not find it.
 
 ## v0.9.21.7: Retro PC is an app (30 Dec 2026)
 

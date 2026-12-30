@@ -303,6 +303,8 @@ static const char *const pages[] = {
 "From the live session, open Install HavenDOS or type install.\n"
 "- Beside Windows, HavenDOS makes a partition of its own and an entry in the "
 "boot menu. It touches nothing else.\n"
+"- For that it needs free space: in Windows, open Disk Management and choose "
+"Shrink Volume. Then choose Restart, not Shut down.\n"
 "- On a disk that you give it, it can use the whole disk.\n"
 "- Nothing is written until you type the confirmation word.\n"
 "\n"

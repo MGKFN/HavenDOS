@@ -50,7 +50,7 @@ LIBUACPI  := $(B)/libuacpi.a
 
 SHARED_HDRS = include/font8x8_ext.h include/grub_embed.h \
               include/grub_disk_embed.h include/grub_efi_embed.h \
-              include/grub_efi32_embed.h include/grub_gpt_embed.h
+              include/grub_efi32_embed.h include/grub_gpt_embed.h include/grub_beside_embed.h
 
 VER := $(shell sed -n 's/^\#define[[:space:]]*HAVENDOS_VER_NUM[[:space:]]*"\([^"]*\)".*/\1/p' include/version.h)
 ISO64 := HavenDOS-$(VER)-x64.iso

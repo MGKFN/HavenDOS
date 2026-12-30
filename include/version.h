@@ -242,6 +242,7 @@
 /* v0.9.21.5: Qualcomm Atheros QCA9377 Wi-Fi (drivers/qca9377.c), for JSplashh's laptop. */
 /* v0.9.21.6: HavenDefender, against malware (shell/defender.c, shell/hdengine.c). */
 /* v0.9.21.7: Retro PC is an app of the App Library (apps/retropc) and not in the kernel any more. */
+/* v0.9.21.8: the installer adds HavenDOS beside Windows on an old-style (MBR) disk, and says why when it can't go on. */
 #define HAVENDOS_VER_BUILD  6
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
@@ -249,7 +250,7 @@
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.21.7"
+#define HAVENDOS_VER_NUM    "0.9.21.8"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

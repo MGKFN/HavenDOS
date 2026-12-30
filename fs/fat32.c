@@ -1854,9 +1854,13 @@ int fat32_init(void){
                The byte is a hint only: fat32_mount_dev() re-derives the
                type from the cluster count and will refuse a partition that
                is labelled FAT32 and is not one. */
-            if(type != 0x0B && type != 0x0C) continue;
+            /* v0.9.21.8: 0x1C is the hidden one, which HavenDOS gets beside
+               Windows (include/mbr_add.h). Only ever ours by its label. */
+            if(type != 0x0B && type != 0x0C && !(type == 0x1C && pass == 0)) continue;
             if(pass == 0){
+                uint32_t want;
                 if(!local_read(0, lba, bs) || !bpb_label_is_ours(bs)) continue;
+                if(blk_sysvol_serial(&want) && ld32(bs + 67) != want) continue;
             }
             if(fat32_mount_system(local_read, local_write, 0, lba)){
                 fat32_on_disk(g_f32_dev);

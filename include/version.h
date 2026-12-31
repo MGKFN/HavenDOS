@@ -242,14 +242,15 @@
 /* v0.9.21.5: Qualcomm Atheros QCA9377 Wi-Fi (drivers/qca9377.c), for JSplashh's laptop. */
 /* v0.9.21.6: HavenDefender, against malware (shell/defender.c, shell/hdengine.c). */
 /* v0.9.21.7: Retro PC is an app of the App Library (apps/retropc) and not in the kernel any more. */
-#define HAVENDOS_VER_BUILD  6
+/* v0.9.21.8: Browser Beta maintenance build, newer than the 0.9.21.7 Stable and Beta. */
+#define HAVENDOS_VER_BUILD  8
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.21.7"
+#define HAVENDOS_VER_NUM    "0.9.21.8"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Beta"
@@ -327,7 +328,7 @@
    (CH50) from 25 Dec, when Kyan said so. A system with the Beta takes the
    Stable one of the same number (fs/update.c). */
 #define HAVENDOS_CHANNEL_ID  20
-#define HAVENDOS_LEVEL       2      /* 1 maintenance, 2 feature update, 3 the half-year release */
+#define HAVENDOS_LEVEL       1      /* 1 maintenance, 2 feature update, 3 the half-year release */
 #define HAVENDOS_VENDOR     "TechHaven Studios"
 
 /* ── IS THIS A PRE-RELEASE? ──────────────────────────────────────────

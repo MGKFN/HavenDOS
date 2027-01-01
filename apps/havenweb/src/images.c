@@ -8,6 +8,7 @@
 #define STBI_ONLY_BMP
 #define STBI_NO_HDR
 #define STBI_NO_LINEAR
+#define STBI_NO_THREAD_LOCALS            /* a HavenDOS app has none: every picture ended the browser */
 #define STBI_MAX_DIMENSIONS 1024
 #define STB_IMAGE_IMPLEMENTATION
 #include "../../../third_party/stb/stb_image.h"

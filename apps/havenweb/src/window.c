@@ -131,7 +131,14 @@ void hb_window_draw(hb_browser *b,int w,int h) {
     if(g.address.w>0) {
         hv_round(g.address.x,g.address.y,g.address.w,g.address.h,12,b->address.focus?t.accent:t.field);
         const char *s=b->address.text[0]?b->address.text:"Search or enter a website";
+        int room=g.address.w-22;
+        if(b->address.focus && b->address.text[0] && !b->address.selected)
+            while(*s && hv_text_w(s,15,0)>room)++s;      /* keep what is being typed in sight */
         hv_text_max(g.address.x+9,g.address.y+7,s,15,0,b->address.focus?t.on_accent:t.text,b->address.focus?t.accent:t.field,g.address.w-18);
+        if(b->address.focus && !b->address.selected) {
+            int caret=g.address.x+9+(b->address.text[0]?hv_text_w(s,15,0):0);
+            if(caret<g.address.x+g.address.w-4)hv_fill(caret,g.address.y+8,2,18,t.on_accent);
+        }
     }
     hv_fill(g.page.x,g.page.y,g.page.w,g.page.h,t.field);
     if(b->view!=HB_VIEW_PAGE)panel(b,g.page,t);
@@ -141,6 +148,9 @@ void hb_window_draw(hb_browser *b,int w,int h) {
         else if(r->error[0]) {
             hv_text(24,g.page.y+22,!strcmp(r->error,"Connecting...")?"Loading page":"Page unavailable",22,1,t.text,t.field);
             hv_text_max(24,g.page.y+57,r->error,15,0,t.muted,t.field,w-48);
+        } else if(!b->layout.count && !b->dirty) {
+            hv_text(24,g.page.y+22,"Nothing to show",22,1,t.text,t.field);
+            hv_text_max(24,g.page.y+57,"This page is empty, or it is built by scripts that Haven Browser can't run.",15,0,t.muted,t.field,w-48);
         } else hb_render(&b->layout,12,g.page.y+8,w-24,g.page.h-16,b->nav.tabs[b->nav.active].scroll,t,
                          &b->dom,&b->forms[b->nav.active]);
     }
@@ -150,6 +160,8 @@ void hb_window_draw(hb_browser *b,int w,int h) {
     const char *state=b->nav.tabs[b->nav.active].private_mode?"Private browsing":
         valid && b->pages[b->nav.active].length ? (current.secure?"HTTPS  |  Haven Shield":"HTTP  |  Connection not encrypted") :
         b->shield.enabled?"Haven Shield on":"Haven Shield off";
+    if(b->view==HB_VIEW_PAGE && valid && b->pages[b->nav.active].length && !b->pages[b->nav.active].error[0] &&
+       !b->dirty && (b->dom.truncated || b->layout.truncated))state="A long page: only the first part is shown";
     hv_text(9,g.status.y+3,state,13,0,t.muted,t.panel);
     hv_textf(w>230?w-115:110,g.status.y+3,13,0,t.muted,t.panel,"Blocked: %d",b->shield.blocked);
 }

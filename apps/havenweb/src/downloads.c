@@ -13,7 +13,6 @@ void hb_downloads_load(hb_downloads *d) {
     }
 }
 int hb_download_save(hb_downloads *d,const char *url,const void *data,int n,int private_mode) {
-    if(n<0 || n>512*1024)return 0;
     char path[256]="download.bin";
     const char *p=strrchr(url,'/'); p=p?p+1:url;
     int k=0;

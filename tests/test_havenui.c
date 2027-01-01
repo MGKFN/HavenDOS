@@ -49,6 +49,11 @@ static int32_t request(const char *url,void *buf,uint32_t cap,haven_http_info_t 
         info->length=700*1024;strcpy(info->content_type,"text/html");return 200;
     }
     if(!strcmp(url,"https://example.com/forbidden"))return 403;
+    if(!strcmp(url,"https://example.com/long") || !strcmp(url,"https://example.com/long.txt")) {
+        int n=0,text=url[strlen(url)-1]=='t';
+        while(n<900*1024)n+=sprintf((char*)buf+n,text?"Line %d of a long file\n":"<p>Paragraph <b>%d</b></p>",n);
+        info->length=n;strcpy(info->content_type,text?"text/plain":"text/html");return 200;
+    }
     const char html[]="<html><head><title>Test title</title></head><body><p id='section'>Test page</p></body></html>";
     if(cap<sizeof html)return -1;
     memcpy(buf,html,sizeof html);info->length=sizeof html-1;
@@ -109,6 +114,7 @@ int main(void) {
     hb_browser_draw(&browser);
     CHECK(!strcmp(browser.pages[0].title,"Test title"));
     CHECK(browser.layout.count>0 && browser.layout.height>0);
+    CHECK(!strcmp(browser.history.item[browser.history.count-1].title,"Test title"));
     type_address("https://example.com/two");
     hb_browser_key(&browser,HV_KEY_TAB,0);
     CHECK(browser.toolbar_focus==HB_TOOL_GO+1 && !browser.address.focus);
@@ -150,6 +156,17 @@ int main(void) {
     CHECK(!browser.pages[browser.nav.active].error[0] && browser.layout.count>0);
     type_address("https://example.com/forbidden");hb_browser_key(&browser,HV_KEY_ENTER,0);
     CHECK(strstr(browser.pages[browser.nav.active].error,"403")!=0);
+    const char *const longs[]={"https://example.com/long","https://example.com/long.txt"};
+    for(int i=0;i<2;++i) {
+        type_address(longs[i]);hb_browser_key(&browser,HV_KEY_ENTER,0);hb_browser_draw(&browser);
+        CHECK(!browser.pages[browser.nav.active].error[0] && browser.layout.count>1000 && browser.dom.truncated);
+        hb_browser_key(&browser,HV_KEY_END,0);CHECK(browser.nav.tabs[browser.nav.active].scroll>10000);
+        hb_browser_key(&browser,HV_KEY_HOME,0);CHECK(!browser.nav.tabs[browser.nav.active].scroll);
+    }
+    /* the start page opens what was visited last */
+    click(g.home);before=requests;
+    hb_browser_click(&browser,320,79+25+229+22+30+5,640,480);
+    CHECK(requests==before+1 && !strcmp(last_url,"https://example.com/long.txt"));
     for(int i=0;i<8;i++)free(files[i].data);
     printf("%d/%d passed\n",passed,total);
     return passed==total?0:1;

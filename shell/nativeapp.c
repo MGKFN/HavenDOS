@@ -30,6 +30,7 @@
 #include "../include/sound.h"
 #include "../include/clipboard.h"
 #include "../include/http.h"
+#include "../include/bgjob.h"
 #include "../include/keys.h"
 #include "../include/apploader.h"
 #include "../include/appptr.h"
@@ -534,16 +535,69 @@ static int32_t a_http(const char *url, void *buf, uint32_t cap)
 #if HV_HTTP_MAX_BODY != HTTP_BROWSER_MAX_BODY
 #error "Browser HTTP cap mismatch"
 #endif
+/* v0.9.21.9: a page loads behind (BG_WEB). It loaded in the app's own task,
+   and a server that took its time held the whole desktop for up to 30 s: no
+   pointer, no Start menu. One at a time; what the job writes to is its own, so
+   an app that is closed or ended meanwhile leaves nothing it could write over. */
+typedef struct {
+    char     url[2048];
+    haven_http_info_t info;
+    uint8_t *body;
+    uint32_t cap, pages, owner;                  /* owner: the waiting task's id + 1, or 0 */
+    int      r;
+} web_t;
+static web_t *g_web;
+static int web_job(void *a)
+{
+    web_t *w = (web_t *)a;
+    int n = 0;
+    w->r = http_browser_get(w->url, w->body, w->cap, w->info.content_type, sizeof w->info.content_type,
+                            w->info.location, sizeof w->info.location, &n);
+    w->info.status = w->r > 0 ? w->r : 0;
+    w->info.length = n;
+    return 0;
+}
+static void web_free(void)
+{
+    if (g_web) pmm_free_contig(g_web, g_web->pages);
+    g_web = 0;
+}
+static int web_taken(void) { return g_web && (bg_busy(BG_WEB) || (g_web->owner && task_find_id(g_web->owner - 1u) >= 0)); }
 static int32_t a_http_once(const char *url, void *buf, uint32_t cap, haven_http_info_t *info)
 {
-    if (!me()->net || !info || !buf || !cap || cap > HV_HTTP_MAX_BODY) return -1;
+    inst_t *m = me();
+    if (!m->net || !info || !buf || !cap || cap > HV_HTTP_MAX_BODY || strlen(url) >= sizeof g_web->url) return -1;
     memset(info, 0, sizeof *info);
-    int n = 0;
-    int r = http_browser_get(url, buf, cap, info->content_type, sizeof info->content_type,
-                             info->location, sizeof info->location, &n);
-    info->status = r > 0 ? r : 0;
-    info->length = n;
-    return r;
+    /* as in a_sleep(): others draw meanwhile */
+    int on = px_canvas_active(), left = 0;
+    int32_t r = HTTP_ERR_NOMEM;
+    if (m->open) gl_done(m);
+    if (on) pxui_end();
+    bg_follow_t f = { 0, { 0 } };
+    while (!left && web_taken()) left = bg_follow(&f);
+    if (!left) {
+        uint32_t at = (sizeof(web_t) + 15u) & ~15u, pages = (at + cap + 4095u) / 4096u;
+        web_free();
+        if ((g_web = (web_t *)pmm_alloc_contig(pages)) != 0) {
+            memset(g_web, 0, sizeof *g_web);
+            strcpy(g_web->url, url);
+            g_web->body = (uint8_t *)g_web + at; g_web->cap = cap; g_web->pages = pages;
+            g_web->owner = task_id(task_current()) + 1u;
+            if (bg_start(BG_WEB, "Loading a page", web_job, g_web)) {
+                while (!left && bg_busy(BG_WEB)) left = bg_follow(&f);
+                if (!left) {
+                    r = g_web->r;
+                    *info = g_web->info;
+                    if (info->length > 0 && (uint32_t)info->length <= cap) memcpy(buf, g_web->body, (size_t)info->length);
+                }
+            }
+            /* closed: the job ends by itself, and the next one clears up */
+            if (left) g_web->owner = 0; else web_free();
+        }
+    }
+    bg_follow_end(&f);
+    if (on && !pxui_begin()) m->open = 0;
+    return left ? HTTP_ERR_TIMEOUT : r;
 }
 static void a_pointer(int32_t shape) { appptr_shape(shape); }
 static int32_t a_buttons(void)                          /* the driver's bits are HV_BTN_'s */

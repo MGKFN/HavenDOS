@@ -116,6 +116,50 @@ int hb_url_resolve(const hb_url *base, const char *ref, char *out, int cap) {
     if (strlen(parsed.full) >= (size_t)cap) return 0;
     strcpy(out, parsed.full); return 1;
 }
+int hb_url_escape(const char *s, int n, char *out, int cap) {
+    static const char hex[] = "0123456789ABCDEF";
+    int k = 0;
+    while (n > 0 && (unsigned char)*s <= 32) { ++s; --n; }
+    while (n > 0 && (unsigned char)s[n-1] <= 32) --n;
+    for (int i = 0; i < n; ++i) {
+        unsigned char c = (unsigned char)s[i];
+        if (c < 32) continue;
+        if (k + 3 >= cap) return -1;
+        if (c == '\\') c = '/';
+        if (c > 32 && c < 127) out[k++] = (char)c;
+        else { out[k++] = '%'; out[k++] = hex[c >> 4]; out[k++] = hex[c & 15]; }
+    }
+    if (cap > 0) out[k] = 0;
+    return k;
+}
+static int hex_digit(char c) {
+    c = lower(c);
+    return digit(c) ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+int hb_url_unwrap(const hb_url *u, char *out, int cap) {
+    static const struct { const char *domain, *path, *key; } links[] = {
+        {"duckduckgo.com", "/l/?", "uddg="}, {"google.com", "/url?", "q="}
+    };
+    const char *path = strchr(u->full + (u->secure ? 8 : 7), '/');
+    for (unsigned i = 0; path && i < sizeof links / sizeof links[0]; ++i) {
+        if (!hb_domain_match(u->host, links[i].domain) || strncmp(path, links[i].path, strlen(links[i].path))) continue;
+        const char *p = strchr(path, '?');
+        while (p && strncmp(p + 1, links[i].key, strlen(links[i].key))) p = strchr(p + 1, '&');
+        if (!p) return 0;
+        p += 1 + strlen(links[i].key);
+        char raw[HB_URL_CAP], tmp[HB_URL_CAP]; hb_url target; int k = 0;
+        while (*p && *p != '&' && *p != '#' && k < (int)sizeof raw - 1) {
+            int a = -1, b = -1;
+            if (*p == '%' && p[1] && (a = hex_digit(p[1])) >= 0) b = hex_digit(p[2]);
+            if (b >= 0) { raw[k++] = (char)(a * 16 + b); p += 3; }
+            else raw[k++] = *p++;
+        }
+        if (hb_url_escape(raw, k, tmp, sizeof tmp) < 0 || !hb_url_parse(tmp, &target) ||
+            strlen(target.full) >= (size_t)cap) return 0;
+        strcpy(out, target.full); return 1;
+    }
+    return 0;
+}
 int hb_address(const char *s, const char *provider, char *out, int cap) {
     hb_url u; char tmp[HB_URL_CAP]; int n;
     if (!s || !*s || cap < 2) return 0;
@@ -126,7 +170,7 @@ int hb_address(const char *s, const char *provider, char *out, int cap) {
         if (n < 0 || n >= (int)sizeof tmp || !hb_url_parse(tmp, &u)) return 0;
     } else {
         if (strstr(s, "://")) return 0;
-        const char *p = provider && *provider ? provider : "https://duckduckgo.com/?q=";
+        const char *p = provider && *provider ? provider : "https://html.duckduckgo.com/html/?q=";
         size_t k = strlen(p);
         if (k >= sizeof tmp) return 0;
         memcpy(tmp, p, k);

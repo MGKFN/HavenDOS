@@ -5,7 +5,7 @@
 
 static int fetch(hb_response *r,const char *url,hb_shield *shield,const hb_url *origin,int same_origin) {
     hb_url u, next;
-    char current[HB_URL_CAP], resolved[HB_URL_CAP];
+    char current[HB_URL_CAP], resolved[HB_URL_CAP], location[HB_URL_CAP];
     r->length = r->status = 0; r->body[0] = r->type[0] = r->error[0] = r->url[0] = r->title[0] = 0;
     if (!hb_url_parse(url, &u)) { strcpy(r->error, "Invalid web address."); return 0; }
     strcpy(current, u.full);
@@ -25,7 +25,8 @@ static int fetch(hb_response *r,const char *url,hb_shield *shield,const hb_url *
         int rc = hv_http_once(request_url, r->body, HB_BODY, &info);
         r->status = rc;
         if (rc == 301 || rc == 302 || rc == 303 || rc == 307 || rc == 308) {
-            if (hop == 5 || !hb_url_resolve(&u, info.location, resolved, sizeof resolved) ||
+            if (hop == 5 || hb_url_escape(info.location, (int)strlen(info.location), location, sizeof location) < 1 ||
+                !hb_url_resolve(&u, location, resolved, sizeof resolved) ||
                 !hb_url_parse(resolved, &next)) {
                 strcpy(r->error, "Invalid or excessive redirects."); return 0;
             }

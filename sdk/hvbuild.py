@@ -168,6 +168,8 @@ def check_elf(b, name):
             t, _, off, va, _, fs, _, _ = struct.unpack_from("<IIQQQQQQ", b, phoff + 56 * i)
         else:
             t, off, va, _, fs, _, _, _ = struct.unpack_from("<IIIIIIII", b, phoff + 32 * i)
+        if t == 7:
+            raise BuildError(name + ": has thread-local variables (__thread), which HavenDOS doesn't have: the app would stop at the first one")
         if t != 2:
             continue
         dyn = {}

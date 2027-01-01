@@ -29,7 +29,7 @@ static void clean_records(hb_record *r,int *count,int max) {
     *count=n;
 }
 const char *hb_provider(const hb_settings *s) {
-    static const char *const urls[]={"https://duckduckgo.com/?q=","https://www.google.com/search?q=","https://www.bing.com/search?q="};
+    static const char *const urls[]={"https://html.duckduckgo.com/html/?q=","https://www.google.com/search?q=","https://www.bing.com/search?q="};
     if(s->provider>=0 && s->provider<3)return urls[s->provider];
     return s->custom[0]?s->custom:urls[0];
 }

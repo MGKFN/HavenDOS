@@ -1,4 +1,5 @@
 #include "layout.h"
+#include "text.h"
 #include <string.h>
 #include <stdint.h>
 
@@ -71,12 +72,13 @@ static void place_word(flow *f,const char *word,hb_style st,int link) {
         if(at<len)newline(f);
     }
 }
-/* The SDK font accepts ASCII. Preserve UTF-8 in the DOM and use one fallback
-   glyph per non-ASCII character for measurement and painting. */
+/* The SDK font accepts ASCII. Preserve UTF-8 in the DOM and fold each character
+   to the nearest ASCII for measurement and painting. */
 static void words(flow *f,const char *p,hb_style st,int link) {
     char word[96];int n=0;
     while(*p && !f->out->truncated) {
-        unsigned char c=(unsigned char)*p++;
+        unsigned char c=(unsigned char)*p;char shown[HB_FOLD];
+        int size=hb_fold(&p,shown);
         if(c<128 && space((char)c)) {
             if(n){word[n]=0;place_word(f,word,st,link);n=0;}
             if(st.white_space) {
@@ -91,21 +93,15 @@ static void words(flow *f,const char *p,hb_style st,int link) {
             } else f->space=1;
             continue;
         }
-        if(c>=128) {
-            if(c==0xc2 && (unsigned char)*p==0xa0){++p;c=' ';}
-            else {
-                while(((unsigned char)*p&0xc0)==0x80)++p;
-                c='?';
-            }
-        }
-        word[n++]=(char)c;
-        if(n==(int)sizeof word-1){word[n]=0;place_word(f,word,st,link);n=0;}
+        if(n+size>=(int)sizeof word){word[n]=0;place_word(f,word,st,link);n=0;}
+        memcpy(word+n,shown,(size_t)size);n+=size;
     }
     if(n){word[n]=0;place_word(f,word,st,link);}
 }
 static void replaced(flow *f,const hb_node *node,int index,hb_style st,int link,int control) {
     int available=f->right-f->left;
-    int w=control?180:node->image_w,h=control?30:node->image_h;
+    int box=control && (eq(node->type,"checkbox") || eq(node->type,"radio"));
+    int w=box?38:control?180:node->image_w,h=control?30:node->image_h;
     if(!control && (!node->image || w<=0 || h<=0)){
         words(f,node->alt?f->dom->text+node->alt:"[Image]",st,link);return;
     }
@@ -141,7 +137,6 @@ static void node_layout(flow *f,int index,hb_style parent,int link,int depth,int
     if(depth>=128 || f->out->truncated)return;
     const hb_node *n=&f->dom->nodes[index];
     hb_style st=hb_css_style(f->css,n,parent);
-    if(f->css->exhausted){f->out->truncated=1;return;}
     if(st.display==HB_NONE)return;
     int block=st.display==HB_BLOCK;
     int left=f->left,right=f->right,align=f->align,box=-1,top=0,content_y=0;
@@ -168,6 +163,9 @@ static void node_layout(flow *f,int index,hb_style parent,int link,int depth,int
         f->y+=st.padding[HB_TOP]+st.border_width;content_y=f->y;
         f->x=f->left;f->align=st.align;f->space=0;f->line_start=f->out->count;
     }
+    /* the parser drops the spaces between blocks; a page may have set them in a line */
+    int in_line=!block && (eq(n->tag,"li") || eq(n->tag,"div"));
+    if(in_line)f->space=1;
     if(n->id[0])f->out->anchor_y[index]=f->y;
     if(eq(n->tag,"a") && n->href)link=n->href;
     if(f->right<=f->left) {
@@ -186,7 +184,7 @@ static void node_layout(flow *f,int index,hb_style parent,int link,int depth,int
             eq(n->tag,"textarea") || eq(n->tag,"select"))replaced(f,n,index,st,link,1);
     else {
         int label_start=f->out->count;
-        if(eq(n->tag,"li"))marker(f,ordinal,st,link);
+        if(eq(n->tag,"li") && !st.no_marker)marker(f,ordinal,st,link);
         int item=0,cells=0;
         if(block && eq(n->tag,"tr"))for(int c=n->first;c>=0;c=f->dom->nodes[c].next)
             if(eq(f->dom->nodes[c].tag,"td") || eq(f->dom->nodes[c].tag,"th"))++cells;
@@ -212,6 +210,7 @@ static void node_layout(flow *f,int index,hb_style parent,int link,int depth,int
         if(eq(n->tag,"label"))
             for(int i=label_start;i<f->out->count;++i)f->out->runs[i].label=index+1;
     }
+    if(in_line)f->space=1;
     if(block) {
         newline(f);
         int height=st.height>=0?st.height:f->y-content_y;

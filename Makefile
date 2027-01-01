@@ -367,7 +367,7 @@ tests/update_esp.img tests/update_fixture.inc: tools/make_update_fixture.py
 	python3 tools/make_update_fixture.py tests
 
 TESTCC = gcc -std=gnu99
-HB_TEST_CORE = $(addprefix apps/havenweb/src/,$(addsuffix .c,url adblock navigation dom html_parser css_parser layout forms bookmarks history addressbar geometry))
+HB_TEST_CORE = $(addprefix apps/havenweb/src/,$(addsuffix .c,url text adblock navigation dom html_parser css_parser layout forms bookmarks history addressbar geometry))
 
 .PHONY: test
 # v0.8.5.6: the .img files are prerequisites too, and that is the whole

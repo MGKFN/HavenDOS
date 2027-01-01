@@ -21,6 +21,7 @@
 #define SPACE    (1u<<22)
 #define LINE     (1u<<23)
 #define UNDER    (1u<<24)
+#define MARKER   (1u<<25)
 enum { UNIT_PX, UNIT_EM, UNIT_REM, UNIT_PERCENT };
 static char lower(char c){return c>='A' && c<='Z'?c+32:c;}
 static int ws(char c){return c==' ' || c=='\t' || c=='\n' || c=='\r' || c=='\f';}
@@ -108,7 +109,10 @@ static unsigned spacing(const char *key,char *v,hb_style *s,int padding) {
     if(eq(key,base)) {
         char *parts[4];int n=split_values(v,parts,4),a[4];
         if(n<1)return 0;
-        for(int i=0;i<n;++i)if(!length(parts[i],0,64,&a[i],0))return 0;
+        for(int i=0;i<n;++i) {
+            if(eq(parts[i],"auto"))a[i]=0;
+            else if(!length(parts[i],0,64,&a[i],0))return 0;
+        }
         edges[0]=a[0];edges[1]=n>1?a[1]:a[0];
         edges[2]=n>2?a[2]:a[0];edges[3]=n>3?a[3]:edges[1];
         for(int i=0;i<4;++i)mask|=padding?P(i):M(i);
@@ -169,9 +173,14 @@ static unsigned declaration(char *key,char *v,hb_style *s) {
         }
     }
     if(eq(key,"display")) {
-        if(eq(v,"block") || eq(v,"inline") || eq(v,"none")) {
-            s->display=eq(v,"block")?HB_BLOCK:eq(v,"none")?HB_NONE:HB_INLINE;return DISPLAY;
-        }
+        if(eq(v,"none"))s->display=HB_NONE;
+        else if(!strncmp(v,"inline",6))s->display=HB_INLINE;
+        else if(eq(v,"block") || eq(v,"flow-root") || eq(v,"list-item") || eq(v,"flex") || eq(v,"grid"))s->display=HB_BLOCK;
+        else return 0;
+        return DISPLAY;
+    }
+    if(eq(key,"list-style") || eq(key,"list-style-type")) {
+        s->no_marker=!strncmp(v,"none",4);return MARKER;
     }
     if(eq(key,"width") && dimension(v,1,&n,&pct)){
         s->width=n;s->width_unit=pct;return WIDTH;
@@ -230,6 +239,7 @@ static void apply(hb_style *s,const hb_style *v,unsigned m) {
     if(m&SPACE)s->white_space=v->white_space;
     if(m&LINE){s->line_value=v->line_value;s->line_unit=v->line_unit;}
     if(m&UNDER)s->underline=v->underline;
+    if(m&MARKER)s->no_marker=v->no_marker;
 }
 static int compound(const char *p,int n,unsigned *specificity) {
     int i=0;unsigned sp=0;
@@ -321,6 +331,15 @@ static int matches(hb_css *css,const char *p,const hb_node *n) {
     }
     return depth && prev[0];
 }
+/* Is what stands in this @ block meant for this browser? Only blocks without a
+   condition are: a size or a feature asked for is taken as not there. */
+static int at_rule(const char *p,int n) {
+    char s[32];int k=0;
+    for(int i=0;i<n && k<(int)sizeof s-1;++i)if(!ws(p[i]) || (k && s[k-1]!=' '))s[k++]=ws(p[i])?' ':lower(p[i]);
+    while(k && s[k-1]==' ')--k;
+    s[k]=0;
+    return eq(s,"@media screen") || eq(s,"@media all") || (!strncmp(s,"@layer",6) && (!s[6] || s[6]==' '));
+}
 static void add_sheet(hb_css *c,const char *p) {
         while(*p && c->count<256) {
             while(ws(*p))++p;
@@ -329,8 +348,20 @@ static void add_sheet(hb_css *c,const char *p) {
                 if(*p)p+=2;
                 continue;
             }
+            if(*p=='}'){++p;continue;}
+            if(*p=='@') {
+                const char *at=p;
+                while(*p && *p!='{' && *p!=';' && *p!='}')++p;
+                if(*p!='{'){if(*p==';')++p;continue;}
+                int open=at_rule(at,(int)(p-at));
+                ++p;
+                if(open)continue;          /* its end is skipped as a lone brace */
+                int level=1;
+                while(*p && level){if(*p=='{')++level;else if(*p=='}')--level;++p;}
+                continue;
+            }
             const char *a=p;while(*p && *p!='{' && *p!='}')++p;
-            if(*p!='{')break;
+            if(*p!='{')continue;
             const char *end=p++;const char *body=p;
             while(*p && *p!='}')++p;
             if(!*p)break;
@@ -371,7 +402,8 @@ void hb_css_init(hb_css *c,const hb_dom *d) {
 static int block_tag(const char *t) {
     static const char *const tags[]={"document","html","body","div","p","section","article","header","footer","nav",
         "main","ul","ol","li","table","thead","tbody","tfoot","tr","td","th","h1","h2","h3","h4","h5","h6",
-        "pre","form","blockquote","hr"};
+        "pre","form","blockquote","hr","aside","figure","figcaption","address","fieldset","details","summary",
+        "dl","dt","dd","center","noscript"};
     for(unsigned i=0;i<sizeof tags/sizeof tags[0];++i)if(eq(t,tags[i]))return 1;
     return 0;
 }
@@ -379,16 +411,19 @@ hb_style hb_css_style(hb_css *c,const hb_node *n,hb_style parent) {
     hb_style s;memset(&s,0,sizeof s);
     s.fg=parent.fg;s.size=parent.size?parent.size:16;s.bold=parent.bold;s.align=parent.align;
     s.white_space=parent.white_space;s.line_height=parent.line_height;s.underline=parent.underline;
-    s.paint_bg=parent.paint_bg;s.has_paint_bg=parent.has_paint_bg;
+    s.no_marker=parent.no_marker;s.paint_bg=parent.paint_bg;s.has_paint_bg=parent.has_paint_bg;
     s.width=s.height=-1;s.border=0x808080;s.display=block_tag(n->tag)?HB_BLOCK:HB_INLINE;
     s.line_unit=-1;
     s.min_width=s.max_width=s.min_height=s.max_height=-1;
     if(eq(n->tag,"#text") || eq(n->tag,"document"))return s;
     if(eq(n->tag,"head") || eq(n->tag,"script") || eq(n->tag,"style") || eq(n->tag,"title") ||
-       eq(n->tag,"meta") || eq(n->tag,"link") || eq(n->tag,"base"))s.display=HB_NONE;
+       eq(n->tag,"meta") || eq(n->tag,"link") || eq(n->tag,"base") ||
+       eq(n->tag,"datalist") || (n->flags&HB_HIDDEN))s.display=HB_NONE;
     if(eq(n->tag,"p") || eq(n->tag,"ul") || eq(n->tag,"ol") || eq(n->tag,"table"))
         s.margin[HB_TOP]=s.margin[HB_BOTTOM]=8;
     if(eq(n->tag,"ul") || eq(n->tag,"ol"))s.padding[HB_LEFT]=24;
+    if(eq(n->tag,"dd") || eq(n->tag,"blockquote"))s.margin[HB_LEFT]=24;
+    if(eq(n->tag,"center"))s.align=1;
     if(eq(n->tag,"td") || eq(n->tag,"th"))for(int i=0;i<4;++i)s.padding[i]=4;
     if(n->tag[0]=='h' && n->tag[1]>='1' && n->tag[1]<='6' && !n->tag[2]) {
         static const int sizes[]={32,26,21,18,16,15};

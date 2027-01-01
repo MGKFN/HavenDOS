@@ -2,6 +2,7 @@
 #include "window.h"
 #include "renderer.h"
 #include "images.h"
+#include "text.h"
 #include <haven.h>
 #include <string.h>
 #include <stdio.h>
@@ -57,37 +58,33 @@ static void rebuild(hb_browser *b,int w,unsigned fg) {
     if(r->length && !r->error[0]) {
         if(mime(r->type,"text/plain")) {
             hb_dom_init(&b->dom);
-            int n=hb_dom_add(&b->dom,0,"#text");
-            if(n>=0)b->dom.nodes[n].text=hb_dom_string(&b->dom,r->body,r->length);
-            if(b->dom.truncated) {
-                strcpy(r->error,"Document exceeds the browser's parsing limits.");
-                b->layout.count=b->layout.height=0;
-                b->layout_width=w;b->layout_fg=fg;b->dirty=0;b->fetch_images=0;
-                return;
-            }
+            int n=hb_dom_add(&b->dom,hb_dom_add(&b->dom,0,"pre"),"#text");
+            int size=r->length<HB_TEXT-2?r->length:HB_TEXT-2;
+            b->dom.nodes[n].text=hb_dom_string(&b->dom,r->body,size);
+            b->dom.truncated=size<r->length;
         } else {
-            if(!hb_html_parse(&b->dom,r->body,r->length)) {
-                strcpy(r->error,"Document exceeds the browser's parsing limits.");
-                b->layout.count=b->layout.height=0;
-                b->layout_width=w;b->layout_fg=fg;b->dirty=0;b->fetch_images=0;
-                return;
-            }
+            /* A page past the limits is shown as far as it goes; the status line says so. */
+            hb_html_parse(&b->dom,r->body,r->length);
             hb_url script_base;
             if(b->prefs.javascript && hb_url_parse(r->url,&script_base))
                 hb_js_run(&b->scripts[b->nav.active],&b->dom,&script_base,&b->shield);
             r->title[0]=0;
             for(int i=0;i<b->dom.count;++i)if(!strcmp(b->dom.nodes[i].tag,"title")) {
-                char raw[128];hb_dom_text_content(&b->dom,i,raw,sizeof raw);
+                char full[192],raw[192];hb_dom_text_content(&b->dom,i,full,sizeof full);
+                hb_fold_string(full,raw,sizeof raw);
                 int k=0,space=0;
                 for(int j=0;raw[j] && k<(int)sizeof r->title-1;++j) {
                     unsigned char c=(unsigned char)raw[j];
                     if(c<=32){space=k>0;continue;}
                     if(space && k<(int)sizeof r->title-1){r->title[k++]=' ';space=0;}
-                    if(c>=128){while(((unsigned char)raw[j+1]&0xc0)==0x80)++j;c='?';}
                     if(k<(int)sizeof r->title-1)r->title[k++]=(char)c;
                 }
                 r->title[k]=0;break;
             }
+            /* a visit was written down before its title was known */
+            hb_record *last=b->history.count?&b->history.item[b->history.count-1]:0;
+            if(last && r->title[0] && b->prefs.history && !b->nav.tabs[b->nav.active].private_mode &&
+               !strcmp(last->url,r->url) && strcmp(last->title,r->title)){strcpy(last->title,r->title);save(b);}
             if(!b->forms[b->nav.active].initialized)hb_forms_init(&b->forms[b->nav.active],&b->dom);
             hb_url base;
             if(b->prefs.images && hb_url_parse(r->url,&base))hb_images_attach(&b->dom,&base,&b->shield,b->fetch_images);
@@ -122,10 +119,6 @@ static void rebuild(hb_browser *b,int w,unsigned fg) {
             }
             tab->anchor_pending=0;
         }
-        if(b->layout.truncated) {
-            strcpy(r->error,"Document exceeds the browser's layout limits.");
-            b->layout.count=b->layout.height=0;
-        }
     } else b->layout.count=b->layout.height=0;
     b->layout_width=w;b->layout_fg=fg;b->dirty=0;b->fetch_images=0;
 }
@@ -151,7 +144,9 @@ static void load(hb_browser *b,int record) {
         if(hv_dialog("Download file","Save this file to a location you choose? Files are never opened automatically.",buttons,2)==0)
             hb_download_save(&b->downloads,incoming.url,incoming.body,incoming.length,tab->private_mode);
         memset(&incoming,0,sizeof incoming);
-        hb_nav_move(tab,-1);
+        if(!hb_nav_move(tab,-1)) {
+            strcpy(r->error,"This address is a file, not a page.");return;
+        }
         hb_address_set(&b->address,hb_nav_url(tab));
         /* The previous page remains in the tab only when it was retained. */
         r->length=0;r->error[0]=0;
@@ -250,7 +245,8 @@ static void bookmark_page(hb_browser *b) {
         hv_toast("Open a page to bookmark it.");return;
     }
     if(hb_bookmark_find(&b->marks,u.full)>=0){hv_toast("Page is already bookmarked.");return;}
-    if(hb_bookmark_add(&b->marks,u.full,u.host)){save(b);hv_toast("Bookmark added.");}
+    const char *title=b->pages[b->nav.active].title;
+    if(hb_bookmark_add(&b->marks,u.full,title[0]?title:u.host)){save(b);hv_toast("Bookmark added.");}
     else hv_toast("Bookmark limit reached.");
 }
 static void shield_menu(hb_browser *b,int x,int y) {
@@ -286,7 +282,7 @@ static void form_submit(hb_browser *b,int node) {
     hb_forms *f=&b->forms[b->nav.active];hb_url base;char target[HB_URL_CAP];
     if(hb_url_parse(hb_nav_url(&b->nav.tabs[b->nav.active]),&base) &&
        hb_form_submit(f,&b->dom,node,&base,target,sizeof target) &&
-       hb_nav_go(&b->nav.tabs[b->nav.active],target))load(b,0);
+       hb_nav_go(&b->nav.tabs[b->nav.active],target))load(b,1);
     else hv_toast("Only same-origin GET forms without passwords are supported.");
 }
 static void form_activate(hb_browser *b,int field,int x,int y) {
@@ -298,8 +294,9 @@ static void form_activate(hb_browser *b,int field,int x,int y) {
     if(kind==HB_FIELD_SUBMIT){form_submit(b,node);return;}
     if(kind==HB_FIELD_CHECK || kind==HB_FIELD_RADIO){hb_form_toggle(f,&b->dom,field);return;}
     if(kind==HB_FIELD_SELECT) {
-        char labels[32][128];const char *items[32];int count=0;
-        while(count<32 && hb_form_option(&b->dom,node,count,labels[count],sizeof labels[count])) {
+        char labels[32][128],full[128];const char *items[32];int count=0;
+        while(count<32 && hb_form_option_text(&b->dom,node,count,full,sizeof full)) {
+            hb_fold_string(full,labels[count],sizeof labels[count]);
             items[count]=labels[count];++count;
         }
         if(count) {
@@ -407,6 +404,8 @@ void hb_browser_key(hb_browser *b,int key,int mods) {
         return;
     }
     if(key==HV_KEY_PGDN || key==HV_KEY_DOWN)hb_browser_scroll(b,-(key==HV_KEY_PGDN?8:1),hv_width(),hv_height());
+    if(key==HV_KEY_HOME)hb_browser_scroll(b,1<<20,hv_width(),hv_height());
+    if(key==HV_KEY_END)hb_browser_scroll(b,-(1<<20),hv_width(),hv_height());
     if(key==HV_KEY_PGUP || key==HV_KEY_UP)hb_browser_scroll(b,key==HV_KEY_PGUP?8:1,hv_width(),hv_height());
 }
 static void settings_click(hb_browser *b,int row) {
@@ -507,6 +506,11 @@ void hb_browser_click(hb_browser *b,int x,int y,int w,int h) {
         int row=(y-(top+229))/22;
         if(x>=w/2-ww/2 && x<w/2+ww/2 && y>=top+229 && row>=0 && row<b->marks.count && row<4)
             go(b,b->marks.item[row].url);
+        else if(x>=w/2-ww/2 && x<w/2+ww/2 && !b->nav.tabs[b->nav.active].private_mode) {
+            int marks=b->marks.count<4?b->marks.count:4,first=top+229+(marks?marks:1)*22+30;
+            row=y<first?-1:(y-first)/22;
+            if(row>=0 && row<3 && row<b->history.count)go(b,b->history.item[b->history.count-1-row].url);
+        }
         return;
     }
     int link=hb_render_link(&b->layout,x-12,y-g.page.y-8,b->nav.tabs[b->nav.active].scroll);
@@ -525,7 +529,11 @@ void hb_browser_click(hb_browser *b,int x,int y,int w,int h) {
     }
     b->forms[b->nav.active].focus=-1;
     if(link>0 && link<b->dom.used && hb_url_parse(hb_nav_url(&b->nav.tabs[b->nav.active]),&base) &&
-       hb_url_resolve(&base,b->dom.text+link,target,sizeof target))go(b,target);
+       hb_url_resolve(&base,b->dom.text+link,target,sizeof target)) {
+        hb_url found;char real[HB_URL_CAP];
+        if(hb_url_parse(target,&found) && hb_url_unwrap(&found,real,sizeof real))go(b,real);
+        else go(b,target);
+    }
 }
 void hb_browser_context(hb_browser *b,int x,int y,int w,int h) {
     hb_geometry g=hb_geometry_make(w,h,b->nav.count);

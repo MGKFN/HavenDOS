@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""browser_default_09218.py -- Haven Browser comes with HavenDOS, on an installed system.
+"""browser_09219.py -- Haven Browser comes with HavenDOS, on an installed system.
 
-  python3 harness/browser_default_09218.py <havendos.elf> <installed.img[.gz]> [--only=life,old,cut] [--port=N] [--password=...]
+  python3 harness/browser_09219.py <havendos.elf> <installed.img[.gz]> [--only=life,old,cut,use] [--port=N] [--password=...]
 
 <installed.img> is the disk of an installed HavenDOS with one account; it is
 copied, and <havendos.elf> goes on the copy, as an update would do. With a
@@ -13,13 +13,20 @@ copied, and <havendos.elf> goes on the copy, as an update would do. With a
   old    an older browser (0.1.0, as the Beta had it) is replaced at the
          first start, and its DATA stays; a newer one is left alone
   cut    a start that was cut off halfway: APP.INF is there, the program is not
+  use    what somebody does with it: a link, a second tab, a form, back, a
+         bookmark that is there after a restart, a big page, a download on the
+         disk, a server that never answers (the desktop goes on)
+  https  a good certificate, one nobody signed, one for another site. Not in the
+         default: the kernel must trust the test authority, see https_0912.py
 
 SHOTS=<dir> keeps pictures. Needs mtools."""
 import gzip
+import io
 import http.server
 import os
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import threading
@@ -30,7 +37,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import qemu as Q                       # noqa: E402
 import windows_099 as W9               # noqa: E402
-from PIL import Image                  # noqa: E402
+from PIL import Image, ImageChops                  # noqa: E402
 
 
 def opt(name, default=""):
@@ -94,7 +101,7 @@ class Run:
     """One start of the PC, signed in, with the Terminal open."""
     def __init__(self, disk, name):
         self.name = name
-        self.vm = Q.Qemu(disk=disk.img, boot="c", mem=1024, usb=False, sock=WORK + "/qmp", extra=["-nic", "user,model=e1000"])
+        self.vm = Q.Qemu(disk=disk.img, boot="c", mem=1024, usb=False, sock=WORK + "/qmp", extra=["-nic", "user,model=e1000", "-device", "qemu-xhci,id=xhci", "-device", "usb-tablet,bus=xhci.0"])
 
     def __enter__(self):
         self.q = self.vm.__enter__()
@@ -148,6 +155,158 @@ def serve():
     s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
     threading.Thread(target=s.serve_forever, daemon=True).start()
     return s.server_address[1], seen
+
+
+LONG = "".join("<h2>Part %d</h2>\n<p>It\u2019s \u201cpart %d\u201d \u2013 caf\u00e9, na\u00efve \u2026 <a href='/part/%d'>more</a></p>\n<ul>\n<li>one</li>\n<li>two</li>\n</ul>\n" % (i, i, i) for i in range(3000))
+
+
+def picture():
+    b = io.BytesIO()
+    Image.new("RGB", (200, 100), GREEN).save(b, "PNG")
+    return b.getvalue()
+
+
+PAGES = {
+    "/": ("text/html; charset=utf-8", "<html><head><title>Start \u2013 caf\u00e9</title><style>@media (max-width:600px){p{color:red}} nav ul{list-style:none} nav li{display:inline-block}"
+                       "body{color:#222}</style></head><body><nav><ul>\n<li><a href='/two'>Second page</a></li> <li><a href='/find'>Form</a></li>\n</ul></nav>"
+                       "<h1>\u201cHello\u201d from this PC</h1><p>Dark text &rsquo;on&rsquo; a dark page &raquo; still readable &hellip;</p><img src=/pic.png></body></html>"),
+    "/pic.png": ("image/png", picture()),
+    "/two": ("text/html", "<title>Second</title><h1>Second page</h1>"),
+    "/find": ("text/html", "<title>Form</title><form action='/found'><input name=q> <select name=c><option value=1>Denmark<option value=2>Norway</select> <input type=checkbox name=x checked> <button>Find</button></form>"),
+    "/found": ("text/html", "<title>Found</title><h1>Found it</h1>"),
+    "/long": ("text/html; charset=utf-8", "<title>Long</title><h1>A long page</h1>" + LONG),
+    "/files/tool.bin": ("application/octet-stream", bytes(range(256)) * 4800),
+}
+
+
+def site(tls=None):
+    """PAGES on this PC; /hang is never answered. Returns the port and what was asked for."""
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append(self.path)
+            if self.path == "/hang":
+                time.sleep(60); return
+            kind, body = PAGES.get(self.path.split("?")[0], ("text/html", "<title>Other</title><h1>Other</h1>"))
+            body = body if isinstance(body, bytes) else body.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", kind); self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    seen = []
+    s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+    if tls:
+        c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        c.load_cert_chain("/tmp/hd_https/%s.pem" % tls, "/tmp/hd_https/%s.key" % tls)
+        s.socket = c.wrap_socket(s.socket, server_side=True)
+    threading.Thread(target=s.serve_forever, daemon=True).start()
+    return s.server_address[1], seen
+
+
+class Browser:
+    """The browser's window in a Run, and a pointer that counts in pixels."""
+    X, Y, W = 161, 96, 894                     # its inside on a 1280x800 screen
+
+    def __init__(self, r):
+        self.r, self.q = r, r.q
+        r.line("ifconfig dhcp", 5)
+        r.line("app open havenweb", 5)
+
+    def go(self, url, seen=None, want=None, limit=25):
+        self.q.key("ctrl", "l"); time.sleep(0.4)
+        self.q.type(url + "\n", settle=0.06)
+        return self.asked(seen, want, limit) if seen is not None else None
+
+    def asked(self, seen, want, limit=25):
+        """wait until the server was asked for this, and the page had time to come"""
+        t = time.time()
+        while time.time() - t < limit:
+            if want in seen:
+                time.sleep(2.5)
+                return True
+            time.sleep(0.2)
+        return False
+
+    def click(self, x, y, settle=0.6):
+        def send(*e):
+            self.q.cmd_qmp("input-send-event", events=list(e)); time.sleep(0.15)
+        send(*[{"type": "abs", "data": {"axis": a, "value": int(v * 32767 / n)}} for a, v, n in (("x", self.X + x, 1280), ("y", self.Y + y, 800))])
+        for down in (True, False):
+            send({"type": "btn", "data": {"down": down, "button": "left"}})
+        time.sleep(settle)
+
+
+def use():
+    port, seen = site()
+    at = "http://10.0.2.2:%d" % port
+    d = Disk("use")
+    with Run(d, "use") as r:
+        b = Browser(r)
+        check("a page opens", b.go(at + "/", seen, "/"), seen)
+        im = r.shot("use-1-page")
+        n = sum(c for c, k in im.getcolors(1 << 22) if k == GREEN)
+        check("... with its picture", n == 200 * 100 and "/pic.png" in seen, (n, seen, r.log()))
+        b.click(75, 108)
+        check("a click on a link opens it", b.asked(seen, "/two"), seen)
+        b.q.key("alt", "left")
+        time.sleep(3)
+        check("back loads the page before", seen.count("/") == 2, seen)
+        b.q.key("ctrl", "d"); time.sleep(1)
+        b.q.key("ctrl", "t"); time.sleep(1)
+        check("a second tab", b.go(at + "/find", seen, "/find"), seen)
+        b.click(60, 105)
+        b.q.type("blue sky", settle=0.06); time.sleep(0.5)
+        r.shot("use-2-form")
+        b.q.key("ret")
+        check("a form is sent", b.asked(seen, "/found?q=blue%20sky&c=1&x=on"), seen)
+        r.shot("use-3-found")
+        t = time.time()
+        check("a page of %d KB" % (len(PAGES["/long"][1].encode()) // 1024), b.go(at + "/long", seen, "/long"), seen)
+        r.shot("use-4-long")
+        b.q.key("end"); time.sleep(3)
+        r.shot("use-5-long-end")
+        check("a file", b.go(at + "/files/tool.bin", seen, "/files/tool.bin"), seen)
+        r.shot("use-6-file")
+        b.q.key("ret"); time.sleep(2)
+        r.shot("use-7-save")
+        b.q.key("ret"); time.sleep(6)
+        r.shot("use-8-saved")
+        b.go(at + "/hang", seen, "/hang")
+        was = r.shot()
+        r.q.key("meta_l"); time.sleep(1.5)
+        now = r.shot("use-9-hang")
+        check("the desktop goes on while a server does not answer", ImageChops.difference(was.crop((10, 190, 640, 720)), now.crop((10, 190, 640, 720))).getbbox() is not None)
+        r.q.key("esc"); time.sleep(1)
+        b.click(871, -16); time.sleep(2)          # the window's X, while it still waits
+        r.shot("use-9-closed")
+        check("... and the browser can be closed then", "app havenweb: ended" in r.log(), r.log())
+    size = len(PAGES["/files/tool.bin"][1])
+    got = subprocess.run(["mtype", "-i", d.at, "::/HOME/demo/tool.bin"], capture_output=True).stdout
+    check("the file of %d KB is on the disk, whole" % (size // 1024), got == PAGES["/files/tool.bin"][1], len(got))
+    with Run(d, "again") as r:
+        b = Browser(r)
+        r.shot("use-10-start")
+        n = len(seen)
+        b.click(300, 343)
+        check("the bookmark is there after a restart, and opens", b.asked(seen[n:] or seen, "/") and len(seen) > n, seen[n:])
+        r.shot("use-11-bookmark")
+
+
+def https():
+    good, seen = site("good")
+    self_signed, no1 = site("selfsigned")
+    other, no2 = site("othername")
+    d = Disk("https")
+    with Run(d, "https") as r:
+        b = Browser(r)
+        check("HTTPS with a good certificate", b.go("https://10.0.2.2:%d/" % good, seen, "/"), seen)
+        r.shot("https-1-good")
+        b.go("https://10.0.2.2:%d/" % self_signed); time.sleep(6)
+        r.shot("https-2-self-signed")
+        b.go("https://10.0.2.2:%d/" % other); time.sleep(6)
+        r.shot("https-3-other-site")
+        check("the other two are never asked for a page", not no1 and not no2, (no1, no2))
 
 
 def life():
@@ -211,9 +370,9 @@ def main():
             shutil.copyfileobj(f, g)
     else:
         os.symlink(os.path.abspath(BASE), base)
-    for n in opt("only", "life,old,cut").split(","):
+    for n in opt("only", "life,old,cut,use").split(","):
         print(n, flush=True)
-        {"life": life, "old": old, "cut": cut}[n]()
+        {"life": life, "old": old, "cut": cut, "use": use, "https": https}[n]()
     shutil.rmtree(WORK, ignore_errors=True)
     print("FAILED: %d" % fails if fails else "all good")
     sys.exit(bool(fails))

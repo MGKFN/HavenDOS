@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """browser_default_09218.py -- Haven Browser comes with HavenDOS, on an installed system.
 
-  python3 harness/browser_default_09218.py <havendos.elf> <installed.img[.gz]> [--only=life,old] [--port=N] [--password=...]
+  python3 harness/browser_default_09218.py <havendos.elf> <installed.img[.gz]> [--only=life,old,cut] [--port=N] [--password=...]
 
 <installed.img> is the disk of an installed HavenDOS with one account; it is
 copied, and <havendos.elf> goes on the copy, as an update would do. With a
@@ -12,6 +12,7 @@ copied, and <havendos.elf> goes on the copy, as an update would do. With a
          not, nothing else of APPS changes
   old    an older browser (0.1.0, as the Beta had it) is replaced at the
          first start, and its DATA stays; a newer one is left alone
+  cut    a start that was cut off halfway: APP.INF is there, the program is not
 
 SHOTS=<dir> keeps pictures. Needs mtools."""
 import gzip
@@ -45,6 +46,7 @@ SHOTS = os.environ.get("SHOTS")
 VERSION = re.search(r'"version": "([^"]+)"', open(os.path.join(ROOT, "apps/havenweb/app.json")).read()).group(1)
 AT, SIZE = max(((int(a, 16), int(n, 16)) for a, n in re.findall(
     r"^([0-9a-f]+) ([0-9a-f]+) . g_lines$", subprocess.check_output(["nm", "-S", ELF], text=True), re.M)), key=lambda x: x[1])
+SIZE32 = os.path.getsize(os.path.join(ROOT, "apps/havenweb/build/app32.hx"))
 GREEN = (20, 160, 90)
 fails = 0
 
@@ -77,6 +79,11 @@ class Disk:
     def read(self, p):
         r = subprocess.run(["mtype", "-i", self.at, "::" + p], capture_output=True)
         return r.stdout.decode("latin1") if r.returncode == 0 else None
+
+    def program(self):
+        """how long the program on the disk is, or None"""
+        r = subprocess.run(["mtype", "-i", self.at, "::/APPS/havenweb/app32.hx"], capture_output=True)
+        return len(r.stdout) if r.returncode == 0 else None
 
     def version(self):
         m = re.search(r"^version=(.*)$", self.read("/APPS/havenweb/APP.INF") or "", re.M)
@@ -156,7 +163,7 @@ def life():
         im = r.shot("browser-page")
         n = sum(c for c, k in im.getcolors(1 << 22) if max(abs(k[i] - GREEN[i]) for i in range(3)) < 6)
         log = r.log()
-        check("it runs in ring 3, as an app", "applib: run havenweb" in log and "ring 3" in log, log)
+        check("it runs in ring 3, as an app", "applib: run havenweb" in log and re.search(r"app havenweb: .*loaded.*ring 3", log), log)
         check("it shows a page", n > 8000 and len(seen) > 0, (n, seen))
     check("the disk has it, and the note", d.version() == VERSION and (d.read("/APPS/BUNDLED") or "").strip() == VERSION, (d.version(), d.read("/APPS/BUNDLED")))
     with Run(d, "second") as r:
@@ -182,7 +189,16 @@ def old():
             log = r.log()
         check("%s becomes %s" % (have, want), d.version() == want, (d.version(), log))
         check("... and what the person had in it stays", d.read("/APPS/havenweb/DATA/bookmark.txt") == "mine")
-        check("... its program is %s" % ("new" if have != want else "the same"), (d.read("/APPS/havenweb/app32.hx") == "old") == (have == want))
+        check("... its program is %s" % ("new" if have != want else "the same"), d.program() == (3 if have == want else SIZE32), d.program())
+
+
+def cut():
+    d = Disk("cut")
+    d.mkdir("/APPS"); d.mkdir("/APPS/havenweb")
+    d.text("/APPS/havenweb/APP.INF", "name=Haven Browser\nversion=%s\nauthor=Tech Haven Studios\ncategory=Apps\nmain=app32.hx\nmin=0.9.21.8\nnet=1\nkind=native\n" % VERSION)
+    with Run(d, "cut") as r:
+        log = r.log()
+    check("half a browser is put there again, whole", d.program() == SIZE32 and (d.read("/APPS/BUNDLED") or "").strip() == VERSION, (d.program(), log))
 
 
 def main():
@@ -195,9 +211,9 @@ def main():
             shutil.copyfileobj(f, g)
     else:
         os.symlink(os.path.abspath(BASE), base)
-    for n in opt("only", "life,old").split(","):
+    for n in opt("only", "life,old,cut").split(","):
         print(n, flush=True)
-        {"life": life, "old": old}[n]()
+        {"life": life, "old": old, "cut": cut}[n]()
     shutil.rmtree(WORK, ignore_errors=True)
     print("FAILED: %d" % fails if fails else "all good")
     sys.exit(bool(fails))

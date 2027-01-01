@@ -1540,9 +1540,12 @@ static void bundled_browser(void)
     int r = vfs_read("APPS/havenweb/APP.INF", inf, sizeof inf - 1);
     have[0] = 0;
     if (r > 0) { inf[r] = 0; inf_value(inf, "version", have, sizeof have); }
-    /* there: only an older one is replaced (DATA stays). Not there: put it
-       there once, and not again when the person took it away. */
-    if (r > 0 ? applib_vercmp(have, c->version) < 0 : !vfs_exists(BUNDLED)) {
+    /* An older one is replaced (DATA stays), a newer one left alone. Without
+       the note it was never put there, or not to the end: APP.INF is the first
+       file of the package, so it proves nothing. With the note and no browser,
+       the person took it away. */
+    int cmp = r > 0 ? applib_vercmp(have, c->version) : 0;
+    if (cmp < 0 || (!cmp && !vfs_exists(BUNDLED))) {
         vfs_delete(BUNDLED);               /* a start that is cut off here tries again */
         g_err[0] = 0;
         if (unpack(c, havenweb_hap, n)) {

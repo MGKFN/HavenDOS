@@ -30,7 +30,7 @@ v0.9.21.8+beta (31 Dec), from release/0.9.21.8-browser-beta.
   0.1.0 said 0.9.21, so the App Library offered it to 0.9.21.7, where it only
   says "This app needs a newer HavenDOS".
 - The browser does not run in ring 0, whatever Settings > Security says.
-- **Test:** `harness/browser_default_09218.py <kernel.elf> <installed.img>`.
+- **Test:** `python3 harness/browser_default_09218.py <kernel.elf> <installed.img>`.
 - Limits of the browser itself: docs/haven-browser/compatibility.md.
 
 ## v0.9.21.7: Retro PC is an app (30 Dec 2026)

@@ -1,14 +1,37 @@
-# HavenDOS — handoff, 30 December 2026
+# HavenDOS — handoff, 1 January 2027
 
-Current release: **v0.9.21.7** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.8** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.7 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.8 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
 after 0.9.21 is 0.9.21.1, 0.9.21.2, 0.9.21.3, 0.9.21.4,
-0.9.21.5, 0.9.21.6 and 0.9.21.7.
+0.9.21.5, 0.9.21.6, 0.9.21.7 and 0.9.21.8.
+
+## v0.9.21.8: Haven Browser comes with HavenDOS (1 Jan 2027)
+
+Haven Browser (apps/havenweb) is sathvik-coder's, PR 82 and 83. Kyan asked for
+it as a default app. Two Betas had it first: v0.9.21.7+beta (30 Dec) and
+v0.9.21.8+beta (31 Dec), from release/0.9.21.8-browser-beta.
+
+- **It stays an app.** `make` builds its package and puts it in both kernels
+  (1.2 MB each); `bundled_browser()` in shell/applib.c unpacks it into APPS/ when the
+  desktop starts. An older copy is replaced and keeps its DATA; a newer one
+  from the App Library is left alone.
+- **APPS/BUNDLED** is the note that it was put there, so a browser somebody
+  removed stays away. In the Betas it came back at every start. The two Resets
+  that remove apps remove the note too (shell/sysreset.c).
+- **A change in apps/havenweb needs a higher version in its app.json**, or
+  nobody who has it gets it: neither the App Library nor a new HavenDOS replaces
+  the same number. The Betas changed it and both said 0.1.0; this is 0.1.1.
+- **min_havendos is 0.9.21.8**: it asks for call table 5 and pages up to 2 MB.
+  0.1.0 said 0.9.21, so the App Library offered it to 0.9.21.7, where it only
+  says "This app needs a newer HavenDOS".
+- The browser does not run in ring 0, whatever Settings > Security says.
+- **Test:** `harness/browser_default_09218.py <kernel.elf> <installed.img>`.
+- Limits of the browser itself: docs/haven-browser/compatibility.md.
 
 ## v0.9.21.7: Retro PC is an app (30 Dec 2026)
 

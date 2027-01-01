@@ -76,7 +76,7 @@ defender/defs.bin: defender/malware.txt defender/rules.txt defender/SERIAL tools
 	$(MAKE) -f Makefile $@
 $(B)/shell/defender.o $(B)/shell/defender.pass1.o: defender/defs.bin
 
-# The test image embeds the same dual-architecture browser package.
+# Haven Browser comes with HavenDOS, see Makefile
 apps/havenweb/build/havenweb.hap: $(shell find apps/havenweb/src sdk/include sdk/lib third_party/duktape -type f) apps/havenweb/app.json apps/havenweb/icon.png apps/havenweb/readme.md sdk/hvbuild.py
 	$(MAKE) -f Makefile $@
 $(B)/shell/applib.o $(B)/shell/applib.pass1.o: apps/havenweb/build/havenweb.hap

@@ -1502,46 +1502,61 @@ void app_applib(void)
     pxui_take_wheel(0);
 }
 
-/* Test image only: the native browser package is built from the merged SDK
-   sources and carried in BOTH kernels. Use the normal App Library loader,
-   including its Ring 3 policy; never replace an existing user's app/data. */
+/* Haven Browser comes with HavenDOS. Its package (apps/havenweb, built from
+   this source) is carried in the kernel and unpacked by the App Library's own
+   code, so from then on it is an app like the others: it runs in ring 3, gets
+   its updates from the catalogue, and can be removed.
+   APPS/BUNDLED says which version was put there. Without that file a person
+   who removes the browser would find it back at the next start. */
+#define BUNDLED "APPS/BUNDLED"
 __asm__(".section .rodata\n.balign 16\nhavenweb_hap:\n.incbin \"apps/havenweb/build/havenweb.hap\"\nhavenweb_hap_end:\n.previous\n");
 extern const uint8_t havenweb_hap[], havenweb_hap_end[];
 static const uint8_t *hap_find(const uint8_t *b, int n, const char *want, uint32_t *len);
-static void browser_test_preinstall(void)
+static void bundled_browser(void)
 {
-    if (vfs_exists("APPS/havenweb") || vfs_is_dir("APPS/havenweb")) return;
     int n = (int)(havenweb_hap_end - havenweb_hap);
     uint32_t len = 0;
     const uint8_t *info = hap_find(havenweb_hap, n, "app.inf", &len);
-    char inf[768], value[16];
-    if (!info || len >= sizeof inf) return;
-    memcpy(inf, info, len); inf[len] = 0;
+    char inf[1024], have[16], value[16];
     ce_t *c = (ce_t *)kmalloc(sizeof *c);
     if (!c) return;
     memset(c, 0, sizeof *c);
-    inf_value(inf, "id", c->id, sizeof c->id);
-    inf_value(inf, "name", c->name, sizeof c->name);
-    inf_value(inf, "version", c->version, sizeof c->version);
-    inf_value(inf, "author", c->author, sizeof c->author);
-    inf_value(inf, "category", c->category, sizeof c->category);
-    inf_value(inf, "main", c->main, sizeof c->main);
-    inf_value(inf, "min", c->min, sizeof c->min);
-    inf_value(inf, "net", value, sizeof value); c->net = value[0] == '1';
-    inf_value(inf, "kind", value, sizeof value); c->kind = K_NATIVE;
-    g_err[0] = 0;
-    if (strcmp(c->id, "havenweb") || !c->name[0] || strcmp(value, "native") ||
-        !applib_file_ok(c->main) || too_new(c)) {
-        klog(KLOG_WARN, "applib: invalid bundled browser metadata");
-    } else if (unpack(c, havenweb_hap, n)) {
-        klog(KLOG_WARN, "applib: bundled browser not installed: %s", g_err);
+    if (info && len < sizeof inf) {
+        memcpy(inf, info, len); inf[len] = 0;
+        inf_value(inf, "id", c->id, sizeof c->id);
+        inf_value(inf, "name", c->name, sizeof c->name);
+        inf_value(inf, "version", c->version, sizeof c->version);
+        inf_value(inf, "author", c->author, sizeof c->author);
+        inf_value(inf, "category", c->category, sizeof c->category);
+        inf_value(inf, "main", c->main, sizeof c->main);
+        inf_value(inf, "min", c->min, sizeof c->min);
+        inf_value(inf, "net", value, sizeof value); c->net = value[0] == '1';
+        c->kind = K_NATIVE;
     }
-    g_err[0] = 0;
+    if (strcmp(c->id, "havenweb") || !c->name[0] || !applib_file_ok(c->main) || too_new(c)) {
+        klog(KLOG_WARN, "applib: the browser in this kernel is not a package it can use");
+        kfree(c); return;
+    }
+    int r = vfs_read("APPS/havenweb/APP.INF", inf, sizeof inf - 1);
+    have[0] = 0;
+    if (r > 0) { inf[r] = 0; inf_value(inf, "version", have, sizeof have); }
+    /* there: only an older one is replaced (DATA stays). Not there: put it
+       there once, and not again when the person took it away. */
+    if (r > 0 ? applib_vercmp(have, c->version) < 0 : !vfs_exists(BUNDLED)) {
+        vfs_delete(BUNDLED);               /* a start that is cut off here tries again */
+        g_err[0] = 0;
+        if (unpack(c, havenweb_hap, n)) {
+            klog(KLOG_WARN, "applib: the browser was not installed: %s", g_err);
+            g_err[0] = 0; kfree(c); return;
+        }
+        r = 1;
+    }
+    if (r > 0 && !vfs_exists(BUNDLED)) vfs_write(BUNDLED, c->version, (uint32_t)strlen(c->version));
     kfree(c);
 }
 
 /* at boot, from the desktop: the installed apps into Start */
-void applib_boot(void) { browser_test_preinstall(); applib_scan(); }
+void applib_boot(void) { bundled_browser(); applib_scan(); }
 
 /* ── the `app` command ──────────────────────────────────────────── */
 

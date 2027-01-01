@@ -64,7 +64,7 @@ static void fresh(void)
     static const char *const files[] = { "BOOT/HAVENDOS.ELF", "BOOT/HAVENDOS.BAK", "BOOT/ARCH.INF", "BOOT/GRUB/GRUB.CFG", "EFI/X.EFI", "FIRMWARE/WIFI.BIN", "HAVENDOS.TXT",
         ".accounts", ".passwd", ".passwd2", ".theme", ".font", ".power", ".desktop", ".havendos_config", "DESKTOP.CFG", "TASKBAR.CFG", "FAVORITE.CFG", "CLASSIC.CFG", "ETC/ALIASES.TXT",
         ".wifinets", ".wifichan", ".btdevs", ".shell_history", ".calc_history", ".reminders", "DISCORD.CFG", "loginlog.txt", "NOTES.TXT", "GAMES/HI.SCO",
-        "HOME/kyan/essay.docx", "HOME/kyan/SCHOOL/A/deep.txt", "TRASH/old.txt", "APPS/SERIAL", "APPS/SOURCE", "APPS/doom/APP.ELF", "APPS/doom/RES/x", "APPS/doom/DATA/SAVES/1.sav",
+        "HOME/kyan/essay.docx", "HOME/kyan/SCHOOL/A/deep.txt", "TRASH/old.txt", "APPS/SERIAL", "APPS/SOURCE", "APPS/BUNDLED", "APPS/doom/APP.ELF", "APPS/doom/RES/x", "APPS/doom/DATA/SAVES/1.sav",
         "APPS/paint/APP.ELF", "APPS/mt7902/FW.BIN", "USB/PHOTOS/me.jpg", "USB/.accounts", "CD/track1", 0 };
     nn = 0; cut = -1; nowrite = stuck = warns = live = busy = 0; disk = admin = 1; g_gone = g_left = 0; g_note[0] = 0;
     for(int i = 0; dirs[i]; i++) mk(dirs[i], 1, "");
@@ -82,10 +82,10 @@ static int cfg_new(void){ char b[64]; int n = vfs_read(".havendos_config", b, 63
 static int right(int kind)
 {
     if(!sys_ok()) return 0;
-    if(kind == 1) return cfg_new() && ALL(1, ".accounts", ".passwd", ".wifinets", ".btdevs", "DISCORD.CFG", "APPS/doom/APP.ELF", "APPS/SOURCE", "HOME/kyan/essay.docx", "TRASH/old.txt", "NOTES.TXT", ".shell_history");
+    if(kind == 1) return cfg_new() && ALL(1, ".accounts", ".passwd", ".wifinets", ".btdevs", "DISCORD.CFG", "APPS/doom/APP.ELF", "APPS/SOURCE", "APPS/BUNDLED", "HOME/kyan/essay.docx", "TRASH/old.txt", "NOTES.TXT", ".shell_history");
     if(kind == 2) return cfg_new() && ALL(1, ".accounts", ".passwd", ".passwd2", ".reminders", "HOME/kyan/essay.docx", "HOME/kyan/SCHOOL/A/deep.txt", "TRASH/old.txt", "NOTES.TXT", "GAMES/HI.SCO", "APPS/doom/DATA/SAVES/1.sav")
-        && ALL(0, ".wifinets", ".btdevs", ".wifichan", "DISCORD.CFG", ".shell_history", "APPS/SOURCE", "APPS/doom/APP.ELF", "APPS/doom/APP.INF", "APPS/doom/RES", "APPS/paint");
-    return ALL(0, ".havendos_config", ".accounts", ".passwd", ".passwd2", "HOME", "HOME/kyan", "TRASH", "ETC", "GAMES", "NOTES.TXT", ".reminders", "loginlog.txt", "APPS/doom", "APPS/paint", "APPS/SOURCE", ".wifinets");
+        && ALL(0, ".wifinets", ".btdevs", ".wifichan", "DISCORD.CFG", ".shell_history", "APPS/SOURCE", "APPS/BUNDLED", "APPS/doom/APP.ELF", "APPS/doom/APP.INF", "APPS/doom/RES", "APPS/paint");
+    return ALL(0, ".havendos_config", ".accounts", ".passwd", ".passwd2", "HOME", "HOME/kyan", "TRASH", "ETC", "GAMES", "NOTES.TXT", ".reminders", "loginlog.txt", "APPS/doom", "APPS/paint", "APPS/SOURCE", "APPS/BUNDLED", ".wifinets");
 }
 
 int main(void)

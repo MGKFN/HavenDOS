@@ -242,7 +242,7 @@
 /* v0.9.21.5: Qualcomm Atheros QCA9377 Wi-Fi (drivers/qca9377.c), for JSplashh's laptop. */
 /* v0.9.21.6: HavenDefender, against malware (shell/defender.c, shell/hdengine.c). */
 /* v0.9.21.7: Retro PC is an app of the App Library (apps/retropc) and not in the kernel any more. */
-/* v0.9.21.8: Browser Beta maintenance build, newer than the 0.9.21.7 Stable and Beta. */
+/* v0.9.21.8: Haven Browser comes with HavenDOS (apps/havenweb, shell/applib.c). A Beta of this number came first, on 31 Dec. */
 #define HAVENDOS_VER_BUILD  8
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
@@ -253,7 +253,7 @@
 #define HAVENDOS_VER_NUM    "0.9.21.8"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
-#define HAVENDOS_CHANNEL    "Beta"
+#define HAVENDOS_CHANNEL    "Stable"
 /* "Gaia", v0.9.3: the earth -- the ground an install stands on, and now
    all of it rather than the first 2047 MB. RM-1003 named it for 0.9.1;
    the display series ("Janus", 0.9.0-0.9.2.2) took those numbers first,
@@ -327,8 +327,8 @@
 /* v0.9.21: Beta (CH20) on 24 Dec 2026, beside the Stable 0.9.20.4; Stable
    (CH50) from 25 Dec, when Kyan said so. A system with the Beta takes the
    Stable one of the same number (fs/update.c). */
-#define HAVENDOS_CHANNEL_ID  20
-#define HAVENDOS_LEVEL       1      /* 1 maintenance, 2 feature update, 3 the half-year release */
+#define HAVENDOS_CHANNEL_ID  50
+#define HAVENDOS_LEVEL       2      /* 1 maintenance, 2 feature update, 3 the half-year release */
 #define HAVENDOS_VENDOR     "TechHaven Studios"
 
 /* ── IS THIS A PRE-RELEASE? ──────────────────────────────────────────

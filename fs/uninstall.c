@@ -8,6 +8,7 @@
 #include "gpt.h"
 #include "gpt_write.h"
 #include "fat32.h"
+#include "mbr_add.h"
 
 extern int inst_disk_read(int idx, uint64_t lba, uint8_t *buf);
 extern int inst_disk_write(int idx, uint64_t lba, const uint8_t *buf);
@@ -143,6 +144,39 @@ static int mount_for(int disk, uninst_report_t *r, int want_write,
     return UNINST_E_NOESP;
 }
 
+/* v0.9.21.8: the MBR disk. Only what fs/mbr_add.c put there is ours; a disk
+   HavenDOS has to itself (the whole-disk install) is not something to undo. */
+static int mbr_survey(int disk, uninst_report_t *r)
+{
+    extern uint64_t inst_disk_sectors(int);
+    mbra_t t;
+    s_un_disk = disk;
+    int rc = mbra_scan(gw_rd, 0, inst_disk_sectors(disk), &t);
+    if(rc != MBRA_OK) return rc == MBRA_E_READ ? UNINST_E_READ : UNINST_E_NOGPT;
+    if(!t.ours && t.ours_slot < 0 && !t.left) return UNINST_E_NOTHING;
+    r->mbr = 1;
+    r->did_restore_loader = t.ours;
+    if(t.ours_slot >= 0){
+        r->n_havendos   = 1;
+        r->part_index   = t.ours_slot;
+        r->part_first   = t.p[t.ours_slot].first;
+        r->part_sectors = t.p[t.ours_slot].count;
+    }
+    return UNINST_OK;
+}
+static int mbr_run(int disk, int dry_run, uninst_report_t *r)
+{
+    extern uint64_t inst_disk_sectors(int);
+    int rc;
+    s_un_disk = disk;
+    rc = mbra_undo(gw_rd, dry_run ? 0 : gw_wr, 0, inst_disk_sectors(disk));
+    if(rc == MBRA_E_CLEAN) return UNINST_E_BOOTAREA;
+    if(rc != MBRA_OK) return UNINST_E_LOADER;
+    r->did_remove_part   = r->part_index >= 0;
+    r->n_sectors_written = 1 + (int)(MBRA_MARK_LBA - MBRA_CORE_LBA + 1);
+    return UNINST_OK;
+}
+
 int uninst_survey(int disk, uninst_report_t *r)
 {
     int rc, esp_idx = -1;
@@ -152,6 +186,7 @@ int uninst_survey(int disk, uninst_report_t *r)
     memset(r, 0, sizeof *r);
     r->part_index = -1;
     r->esp_index  = -1;
+    if(!inst_disk_has_gpt(disk)) return mbr_survey(disk, r);
 
     /* Read-only: mounted with no write function, so nothing reachable
        from here can put a byte on somebody's boot partition. */
@@ -257,6 +292,7 @@ int uninst_run(int disk, int dry_run, uninst_report_t *r)
        names both, which is neither of the two things anybody wants. */
     if(sv.n_havendos > 1) return UNINST_E_TWO;
     *r = sv;
+    if(sv.mbr) return mbr_run(disk, dry_run, r);
 
     /* ── 1 and 2: the boot loader and our files, on the ESP ─────── */
     if(sv.esp_rc == UNINST_OK){
@@ -367,11 +403,14 @@ const char *uninst_strerror(int code)
     case UNINST_E_TWO:      return "this disk has two HavenDOS partitions -- a move "
                                    "is in progress: finish it with 'migrate finish'";
     case UNINST_E_NOGPT:    return "this disk has no GPT";
+    case UNINST_E_READ:     return "this disk could not be read";
     case UNINST_E_NOESP:    return "no EFI System Partition on this disk";
     case UNINST_E_MOUNT:    return "the EFI System Partition would not mount";
     case UNINST_E_NOTHING:  return "there is no HavenDOS on this disk";
     case UNINST_E_READONLY: return "this disk is read-only";
     case UNINST_E_LOADER:   return "the original boot loader could not be restored";
+    case UNINST_E_BOOTAREA: return "this disk starts the way it did before HavenDOS, but the space "
+                                   "before its first partition could not be emptied";
     case UNINST_E_FILES:    return "\\EFI\\HAVENDOS could not be emptied -- something else is in it";
     case UNINST_E_PART:     return "the partition table entry could not be cleared";
     case UNINST_E_PARAM:    return "bad parameters";

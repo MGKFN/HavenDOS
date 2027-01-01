@@ -219,7 +219,7 @@ typedef struct {
     int     nak_left;
     int     short_by;
 
-    uint8_t in_data[1024];
+    uint8_t in_data[2048];
     int     in_len, in_pos;
     uint8_t out_data[1024];
     int     out_len;
@@ -762,17 +762,26 @@ int main(void)
        "FRBASEADD ignores the low 12 bits: a misaligned frame list makes "
        "the controller walk the wrong memory");
     {
-        int all = (r_frba[0] >= 0x1000), qbit = all;
-        if (all) {
-            uint32_t first = rd32(r_frba[0]);
-            for (int i = 0; i < 1024; i++) {
-                uint32_t e = rd32(r_frba[0] + i * 4);
-                if (e != first) all = 0;
-                if (!(e & 2))   qbit = 0;
+        /* v0.9.21.9: through the queue heads of polled endpoints now, and
+           from every one of the 1024 to the same control queue */
+        int all = (r_frba[0] >= 0x1000), qbit = all, longest = 0;
+        uint32_t last = 0;
+        for (int i = 0; all && i < 1024; i++) {
+            uint32_t e = rd32(r_frba[0] + i * 4);
+            int n = 0;
+            for (; !(e & 1) && n < 32; n++) {
+                if (!(e & 2)) qbit = 0;
+                if (rd32((e & ~15u) + QH_ELEM) != 1) all = 0;     /* idle: nothing in any of them */
+                if (rd32((e & ~15u) + QH_HEAD) & 1) break;
+                e = rd32((e & ~15u) + QH_HEAD);
             }
+            if (!i) last = e;
+            if (e != last || n >= 32) all = 0;
+            if (n > longest) longest = n;
         }
-        ck("all 1024 frames point at the same queue head", all, "");
-        ck("and the entry is marked as a queue head, not a TD", qbit,
+        ck("all 1024 frames end in the same, idle, queue head", all, "");
+        ck("on a short way", longest >= 1 && longest <= 8, "every queue head costs a read in every frame");
+        ck("and every entry is marked as a queue head, not a TD", qbit,
            "the Q bit tells the controller how to interpret the pointer");
     }
     ck("the controller is running", (uhci_usbcmd(0) & 0x0001) != 0, "");
@@ -1238,6 +1247,72 @@ int main(void)
         r = uhci_control(&d, USB_DIR_IN, USB_REQ_GET_DESCRIPTOR, 0x0100, 0, big, 18);
         ck("a control transfer is complete too", r == 18 && big[17] == 1, "");
         sim_gap = 0;
+    }
+
+    head("an endpoint that is polled: asking never waits (v0.9.21.9)");
+    {
+        build_bus(1, 0, 2);
+        detach_all();
+        sim_attach(0, 0, 1, 0x1C4F, 0x0034, 8, 0);
+        sim_power_on();
+        pci_init();
+        ck("a low speed mouse on the first controller", uhci_init() != 0, "");
+        uhci_dev_t d;
+        ck("comes up", uhci_probe_port(0, 0, &d) == UHCI_OK && d.lowspeed, "");
+        sim_dev_t *m = &sim[0];
+        uint8_t rep[8];
+        int waited = 0, r = 0;
+        m->nak_left = 1 << 30;                       /* it lies still */
+        for (int i = 0; i < 50; i++) {
+            uint32_t t0 = sim_frames;
+            r |= uhci_poll(&d, 1, rep, 4, 8, 10);
+            waited += (int)(sim_frames - t0);
+            sleep_ms(1);
+        }
+        ck("a mouse that lies still answers 0, 50 times", r == 0, "");
+        ck("and not one of them took a frame", waited == 0,
+           "uhci_bulk() waited two seconds here, so a PC with its mouse on a UHCI stood still");
+        for (int n = 1; n <= 3; n++) {               /* it moves, three times: the toggle goes on */
+            m->nak_left = 0; m->in_pos = 0; m->in_len = 4;
+            m->in_data[0] = 0; m->in_data[1] = (uint8_t)n; m->in_data[2] = 7; m->in_data[3] = 0;
+            for (int f = 0; f < 6 && m->in_pos == 0; f++) sleep_ms(1);
+            m->nak_left = 1 << 30;
+            r = uhci_poll(&d, 1, rep, 4, 8, 10);
+            ck("a movement arrives whole, once", r == 4 && rep[1] == n && rep[2] == 7 && uhci_poll(&d, 1, rep, 4, 8, 10) == 0, "");
+        }
+        ck("with the data toggle right every time", m->tog_errors == 0, "a wrong one loses every second movement");
+        m->nak_left = 0; m->in_len = m->in_pos = 0;
+        uhci_poll_stop(0, d.addr, -1);
+        { int c0 = m->in_count; sleep_ms(8);
+          ck("after a stop nothing is asked any more", m->in_count == c0, "the address may be somebody else's next"); }
+    }
+
+    head("a network card's frame is read whole by asking (v0.9.21.9)");
+    {
+        build_bus(1, 0, 1);
+        detach_all();
+        sim_attach(0, 0, 0, 0x0781, 0x5567, 8, 0);
+        sim_power_on();
+        pci_init();
+        uhci_init();
+        uhci_dev_t d;
+        static uint8_t big[2048];
+        ck("the device is found", uhci_probe_port(0, 0, &d) == UHCI_OK, "");
+        uhci_bulk_reset_toggle(&d, EP_BULK_IN, 1);
+        sim_dev_t *s = &sim[0];
+        dev_reset_eps(s);
+        s->tog_errors = 0;
+        static const int want[] = { 1000, 1516, 2048 };
+        for (int k = 0; k < 3; k++) {
+            int r = 0, same = 1;
+            for (int i = 0; i < want[k]; i++) s->in_data[i] = (uint8_t)(i * 7 + k);
+            s->in_len = want[k]; s->in_pos = 0; s->nak_left = 0;
+            for (int i = 0; i < 200 && !r; i++) { r = uhci_poll(&d, EP_BULK_IN, big, 2048, 64, 1); sleep_ms(1); if (s->in_pos >= s->in_len) s->nak_left = 1 << 30; }
+            for (int i = 0; i < want[k]; i++) if (big[i] != (uint8_t)(i * 7 + k)) same = 0;
+            ck(k == 0 ? "1000 bytes" : k == 1 ? "1516 bytes" : "2048 bytes", r == want[k] && same, "cut off after 20 packets, and taken for a whole frame");
+        }
+        ck("with the data toggle right", s->tog_errors == 0, "");
+        uhci_poll_stop(0, d.addr, -1);
     }
 
     /* ── the machine the music player may actually run on ─────────────── */

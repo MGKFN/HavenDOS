@@ -69,16 +69,9 @@
 
    NOT DETECTED, and recorded rather than claimed:
 
-     - A DEVICE BEHIND A HUB.  A hub reports port changes on its
-       interrupt IN endpoint, which means a control transfer or an
-       interrupt poll per hub per interval, and the HP cannot test any
-       of it: two boots on 25 October had the stick on root port 0
-       directly and `usb -vv` showed no hub anywhere -- this laptop's
-       side sockets appear to be wired straight to the xHCI root
-       ports.  0.8.7 shipped a NIC layer nothing could exercise and
-       the next release was spent finding out what was wrong with it.
-       Not again, in the same release, on a path with a control
-       transfer in it.
+     - A DEVICE BEHIND A HUB ON AN xHCI. Behind one on another
+       controller it is, since v0.9.21.9: see hubs_work() below and
+       usb/hub.c. The HP has no hub, so nobody has tried it there.
      - AN UNPLUG AND REPLUG INSIDE ONE INTERVAL -- on UHCI. The bitmap
        is the same before and after. On xHCI, v0.9.7.3 sees it: see
        "THE REPLUG" below.
@@ -109,6 +102,7 @@
    is the one place the rescan ORDER lives, and pulling in four headers
    to say so would invite somebody to call them in a different order
    somewhere else. */
+extern void sleep_ms(uint32_t ms);
 extern int  msc_rescan(void);
 extern int  blk_scan(void);
 extern void usbnet_release(void);
@@ -171,9 +165,12 @@ void usb_rescan_all(void)
  *
  * Returns 0 when the walk happened in place, or -1 after falling back
  * to the whole-bus walk (a hub was involved). */
+static void rebind(uint32_t removed);
+static int  port_had_device(int hc, int port);
+
 int usb_rescan_ports(const uint32_t *mask, int nhc)
 {
-    uint32_t removed = 0;
+    uint32_t removed = 0, moved = usb_ports_moved();
     int c, up = 0;
 
     for(c = 0; c < nhc && c < USB_MAX_HC; c++){
@@ -193,6 +190,30 @@ int usb_rescan_ports(const uint32_t *mask, int nhc)
     }
     (void)up;
 
+    /* v0.9.21.9: an EHCI found a USB 1 device and handed it to the
+       controller beside it: it is on a port there now */
+    if(moved != usb_ports_moved()){
+        sleep_ms(150);
+        for(c = 0; c < nhc && c < USB_MAX_HC; c++){
+            const usb_hc_t *h = usb_hc(c);
+            uint32_t want = 0, rm = 0;
+            int p, n;
+            if(!h || (h->kind != USB_HC_UHCI && h->kind != USB_HC_OHCI)) continue;
+            n = h->ops->port_count((usb_hc_t *)h);
+            for(p = 0; p < n && p < 32; p++)
+                if(h->ops->port_connected((usb_hc_t *)h, p) && !port_had_device(c, p)) want |= 1u << p;
+            if(!want) continue;
+            if(usb_enumerate_ports(c, want, &rm) < 0){ usb_rescan_all(); return -1; }
+            removed |= rm;
+        }
+    }
+    rebind(removed);
+    return 0;
+}
+
+/* The class drivers, after the table changed in place. */
+static void rebind(uint32_t removed)
+{
     if(removed){
         int mi = usbmux_dev_index();
         if(usbnet_uses_any(removed)) usbnet_release();
@@ -209,7 +230,6 @@ int usb_rescan_ports(const uint32_t *mask, int nhc)
     g_last.nics    = usbnet_count();
     g_last.hubs    = usb_hub_count();
     g_last.behind  = usb_hub_devices();
-    return 0;
 }
 
 /* ── the port bitmap ─────────────────────────────────────────────────
@@ -326,13 +346,14 @@ static void note_rescan(uint32_t now)
    device did NOT answer (the HP's port 12 says "no answer (-4)" every
    boot) can drop and reconnect as a consequence of being reset, which
    sets its change bit again; acting on that would walk the bus every
-   second, for ever. Only a port that had a working device counts. */
+   second, for ever. Only a port that had a working device counts, and one
+   that was pulled out (its entry can stay, not valid) is no device. */
 static int port_had_device(int hc, int port)
 {
     int n = usb_device_count();
     for(int i = 0; i < n; i++){
         const usb_dev_t *d = usb_device(i);
-        if(d && d->hc == hc && (d->parent < 0 ? d->port == port : d->rootport == port)) return 1;
+        if(d && d->valid && d->hc == hc && (d->parent < 0 ? d->port == port : d->rootport == port)) return 1;
     }
     return 0;
 }
@@ -387,6 +408,36 @@ void usb_hotplug_baseline(void)
     }
 }
 
+/* v0.9.21.9: the hubs. A hub goes on reporting a change until it is dealt
+   with, so nothing is lost while a storm is waited out. */
+static void hubs_work(void)
+{
+    uint32_t now = kpoll_ticks(), ports = 0, removed = 0;
+    int hub, got;
+
+    if((int32_t)(now - g_hold_until) < 0) return;
+    hub = usb_hub_changed(&ports);
+    if(hub < 0) return;
+    if(storm_now(now)){
+        g_hold_until = now + HP_HOLD_FIRST;
+        g_holds++;
+        klog(KLOG_WARN, "usb: ports keep changing -- held off for %u s", HP_HOLD_FIRST / 100u);
+        return;
+    }
+    kpoll_enter();
+    got = usb_hub_rescan(hub, ports, &removed);
+    kpoll_leave();
+    if(!removed && !got) return;         /* nothing came or went: a port that was reset says so too */
+    note_rescan(now);
+    if(!removed && got < 0) return;      /* it came and did not answer: that counts for a storm */
+    g_changes++;
+    g_rescans++;
+    rebind(removed);
+    klog(KLOG_OK, "usb: %u devices after hot-plug behind a hub", (uint32_t)g_last.devices);
+    g_settled++;
+    if(g_last.nics > 0) net_dhcp_retry_reset();
+}
+
 static void usb_hotplug_work(void)
 {
     int nhc = usb_hc_count();
@@ -394,6 +445,7 @@ static void usb_hotplug_work(void)
     uint32_t mask[USB_MAX_HC];
 
     for(int c = 0; c < USB_MAX_HC; c++) mask[c] = 0;
+    hubs_work();
 
     for(int c = 0; c < nhc && c < USB_MAX_HC; c++){
         const usb_hc_t *h = usb_hc(c);

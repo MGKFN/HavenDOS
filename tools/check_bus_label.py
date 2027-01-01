@@ -68,6 +68,7 @@ EXEMPT = {
     "drivers/nvme.c", "drivers/ahci.c", "drivers/ata.c", "drivers/virtio.c",
     "drivers/pci.c", "drivers/pci_bar.c", "drivers/uhci.c",
     "usb/xhci_hc.c", "usb/uhci_hc.c", "usb/core.c",
+    "usb/ehci_hc.c", "usb/ohci_hc.c",
     "kernel/main.c",          # the boot log names each controller it finds
     "shell/lspci.c",          # describes PCI devices, not installer disks
     "shell/neofetch.c",       # reports the booted system's own disk
@@ -86,6 +87,7 @@ EXEMPT = {
     "usb/btusb.c",            # Bluetooth on USB: names the bus it is on
     "drivers/rtw8821cu.c",    # v0.9.18.7: a Wi-Fi adapter on USB, not a disk
     "drivers/virtionet.c",    # v0.9.20.4: the VirtIO network card, not a disk
+    "drivers/stordiag.c",     # v0.9.21.8: names the controller, not a disk
 }
 
 # A single line may opt out with `bus-label-ok: <reason>` in a comment on

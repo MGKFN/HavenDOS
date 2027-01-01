@@ -50,7 +50,7 @@ LIBUACPI  := $(B)/libuacpi.a
 
 SHARED_HDRS = include/font8x8_ext.h include/grub_embed.h \
               include/grub_disk_embed.h include/grub_efi_embed.h \
-              include/grub_efi32_embed.h include/grub_gpt_embed.h
+              include/grub_efi32_embed.h include/grub_gpt_embed.h include/grub_beside_embed.h
 
 VER := $(shell sed -n 's/^\#define[[:space:]]*HAVENDOS_VER_NUM[[:space:]]*"\([^"]*\)".*/\1/p' include/version.h)
 ISO64 := HavenDOS-$(VER)-x64.iso
@@ -59,6 +59,7 @@ ISO64 := HavenDOS-$(VER)-x64.iso
 all: iso
 kernel: $(B)/havendos64.elf
 
+include/grub_beside_embed.h: boot/beside/early.cfg boot/beside/grub.cfg
 $(SHARED_HDRS):
 	$(MAKE) -f Makefile $@
 
@@ -75,6 +76,11 @@ $(B)/drivers/qca9377.o $(B)/drivers/qca9377.pass1.o: $(addprefix firmware/qualco
 defender/defs.bin: defender/malware.txt defender/rules.txt defender/SERIAL tools/defender/build_defs.py
 	$(MAKE) -f Makefile $@
 $(B)/shell/defender.o $(B)/shell/defender.pass1.o: defender/defs.bin
+
+# Haven Browser comes with HavenDOS, see Makefile
+apps/havenweb/build/havenweb.hap: $(shell find apps/havenweb/src sdk/include sdk/lib third_party/duktape third_party/stb/stb_image.h -type f) apps/havenweb/app.json apps/havenweb/icon.png apps/havenweb/readme.md sdk/hvbuild.py
+	$(MAKE) -f Makefile $@
+$(B)/shell/applib.o $(B)/shell/applib.pass1.o: apps/havenweb/build/havenweb.hap
 
 # 3D for apps in ring 3, see Makefile
 $(B)/glapp.bin: ring3/glapp.c ring3/glwire.h ring3/glapp.ld sdk/include/haven_gl.h sdk/include/GL/gl.h

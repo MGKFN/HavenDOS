@@ -12,6 +12,8 @@ int hb_form_index(const hb_forms *f,int node);
 int hb_form_kind(const hb_dom *d,int node);
 void hb_form_toggle(hb_forms *f,const hb_dom *d,int field);
 int hb_form_option(const hb_dom *d,int select,int ordinal,char *out,int cap);
+/* What an option is called on the screen, where hb_form_option() is its value. */
+int hb_form_option_text(const hb_dom *d,int select,int ordinal,char *out,int cap);
 int hb_form_select(hb_forms *f,const hb_dom *d,int field,int ordinal);
 int hb_form_label(const hb_forms *f,const hb_dom *d,int label);
 int hb_form_submit(const hb_forms *f,const hb_dom *d,int node,const hb_url *base,char *out,int cap);

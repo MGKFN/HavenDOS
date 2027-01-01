@@ -136,7 +136,8 @@ static void apps(int with_data)
         const char *name = q + 1;
         if (strlen(name) > PATHMAX - 40) continue;
         strcpy(p, "APPS/"); strcat(p, name);
-        if (*q != 'd') { if (with_data && !same_ci(name, "SERIAL")) del(p); continue; }
+        /* BUNDLED: without it the browser comes back, as on a new HavenDOS (shell/applib.c) */
+        if (*q != 'd') { if (same_ci(name, "BUNDLED") || (with_data && !same_ci(name, "SERIAL"))) del(p); continue; }
         if (is_firmware(p)) continue;
         int n = (int)strlen(p);
         empty_dir(p, 1, with_data ? 0 : keep_data);

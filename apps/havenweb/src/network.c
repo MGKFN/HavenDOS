@@ -5,7 +5,7 @@
 
 static int fetch(hb_response *r,const char *url,hb_shield *shield,const hb_url *origin,int same_origin) {
     hb_url u, next;
-    char current[HB_URL_CAP], resolved[HB_URL_CAP];
+    char current[HB_URL_CAP], resolved[HB_URL_CAP], location[HB_URL_CAP];
     r->length = r->status = 0; r->body[0] = r->type[0] = r->error[0] = r->url[0] = r->title[0] = 0;
     if (!hb_url_parse(url, &u)) { strcpy(r->error, "Invalid web address."); return 0; }
     strcpy(current, u.full);
@@ -25,7 +25,8 @@ static int fetch(hb_response *r,const char *url,hb_shield *shield,const hb_url *
         int rc = hv_http_once(request_url, r->body, HB_BODY, &info);
         r->status = rc;
         if (rc == 301 || rc == 302 || rc == 303 || rc == 307 || rc == 308) {
-            if (hop == 5 || !hb_url_resolve(&u, info.location, resolved, sizeof resolved) ||
+            if (hop == 5 || hb_url_escape(info.location, (int)strlen(info.location), location, sizeof location) < 1 ||
+                !hb_url_resolve(&u, location, resolved, sizeof resolved) ||
                 !hb_url_parse(resolved, &next)) {
                 strcpy(r->error, "Invalid or excessive redirects."); return 0;
             }
@@ -37,7 +38,9 @@ static int fetch(hb_response *r,const char *url,hb_shield *shield,const hb_url *
             else if (rc == -3) strcpy(r->error, "The connection to the website failed.");
             else if (rc == -4) strcpy(r->error, "Secure connection failed. Check the site certificate and system clock.");
             else if (rc == -9) strcpy(r->error, "The request timed out.");
-            else if (rc == -8) strcpy(r->error, "The response exceeded the available memory or size limit.");
+            else if (rc == -8) strcpy(r->error, "Response too large (2 MiB limit) or not enough memory.");
+            else if (rc == -6) strcpy(r->error, "The server response was incomplete or unsupported.");
+            else if (rc == 403) strcpy(r->error, "HTTP 403: the website refused access.");
             else if (rc < 0) snprintf(r->error, sizeof r->error, "Request failed or exceeded the size limit (%d).", rc);
             else snprintf(r->error, sizeof r->error, "Website returned HTTP %d.", rc);
             return 0;

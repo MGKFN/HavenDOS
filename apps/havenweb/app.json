@@ -1,11 +1,11 @@
 {
   "name": "Haven Browser",
-  "version": "0.1.0",
+  "version": "0.1.2",
   "author": "Tech Haven Studios",
   "category": "Apps",
   "summary": "A private, native browser for HavenDOS",
   "description": "Haven Browser brings native web navigation to HavenDOS.\nYour Internet. Your Privacy. Your Haven.",
   "kind": "native",
   "permissions": ["net"],
-  "min_havendos": "0.9.21"
+  "min_havendos": "0.9.21.8"
 }

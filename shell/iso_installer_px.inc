@@ -24,6 +24,8 @@ static uint32_t pi_bad(void){ return pxui_theme()->hc ? pxui_theme()->text : 0xf
 static uint32_t pi_good(void){ const pxui_theme_t *t = pxui_theme(); return t->hc ? t->text : pxui_theme()->bg > 0x808080u ? 0x1f8a3bu : 0x32d74bu; }
 static uint32_t pi_warn(void){ const pxui_theme_t *t = pxui_theme(); return t->hc ? t->text : pxui_theme()->bg > 0x808080u ? 0xb25000u : 0xffb340u; }
 
+static char pi_up(char c){ return c >= 'a' && c <= 'z' ? (char)(c - 32) : c; }
+
 /* a page with text to read, which scrolls: 1 the first button, 2 the second */
 static int pi_doc(const char *icon, const char *title, const char *sub, int step,
                   const char *text, const char *first, const char *second)
@@ -61,6 +63,7 @@ static int pi_doc(const char *icon, const char *title, const char *sub, int step
     return k;
 }
 
+static void pi_nodisk(void);
 static int pi_welcome(int ndisks)
 {
     int sys = from_system();
@@ -87,15 +90,53 @@ static int pi_welcome(int ndisks)
             y += is + fp;
         }
         char line[80];
-        if (ndisks <= 0) strcpy(line, "No disks found. Connect one, or set the BIOS to AHCI, and restart.");
+        if (ndisks <= 0) {
+            const char *nm;
+            if (stor_diag(&nm) == STOR_RAID) klog_snprintf(line, sizeof line, "No disk found: HavenDOS can't read %s. Continue shows more.", nm);
+            else strcpy(line, "No disk found that HavenDOS can use. Continue shows why.");
+        }
         else if (ndisks == 1) klog_snprintf(line, sizeof line, "Found one disk (%s).", inst_disk_bus_name(0));
         else klog_snprintf(line, sizeof line, "Found %d disks.", ndisks);
         px_text(b.x, b.y + b.h - px_text_h(fp, 1), line, fp, 1, ndisks > 0 ? pi_good() : pi_bad(), t->bg, b.w);
-        int k = stage_buttons(c, "Continue", sys ? "Close" : "Restart", ndisks > 0, &in);
+        int k = stage_buttons(c, "Continue", sys ? "Close" : "Restart", 1, &in);
         stage_show();
+        if (k == 1 && ndisks <= 0) { pi_nodisk(); pi_fresh(&in); continue; }
         if (k) return k;
         stage_wait(&in, 0);
     }
+}
+
+/* v0.9.21.8: no disk to install on: which controller this PC has, and what
+   can be done. Continue leads here; it was grey and did nothing. */
+static void pi_nodisk(void)
+{
+    static char txt[1100];
+    const char *nm; int k = stor_diag(&nm);
+    klog_snprintf(txt, sizeof txt,
+        "Installing needs a disk that HavenDOS can read, and it found none in this PC.\n\n"
+        "# What is in this PC\n- Disk controller: %s\n- %s\n\n"
+        "# What you can do\n- %s\n%s%s",
+        k ? nm : "none", stor_diag_what(k), stor_diag_todo(k),
+        k == STOR_RAID ? "- Or connect another disk that HavenDOS can use, and restart.\n" : "",
+        from_system() ? "" : "- To use HavenDOS without installing it, restart and choose the first entry of the boot menu.\n");
+    pi_doc("files", "No disk to install on", "Nothing was changed on this PC.", 0, txt, "Back", 0);
+}
+
+/* why the chosen disk can't be used */
+static void pi_whynot(int i)
+{
+    static char txt[900];
+    int rc = g_dmode[i] == DMODE_SELF ? INSTADD_E_SELF : g_dplan_rc[i];
+    const char *esp = g_dmode[i] == DMODE_NOROOM && rc == INSTADD_E_ESP ? esp_strerror(g_dplan[i].esp_rc) : 0;
+    if (g_dmode[i] == DMODE_SMALL)
+        strcpy(txt, "# Why\n- This disk is too small. HavenDOS needs 15 MB.\n\n# What you can do\n- Use another disk.\n");
+    else
+        klog_snprintf(txt, sizeof txt, "# Why\n- %c%s.\n%s%s%s\n# What you can do\n- %s\n",
+                      pi_up(havendos_install_add_strerror(rc)[0]), havendos_install_add_strerror(rc) + 1,
+                      esp ? "- " : "", esp ? esp : "", esp ? "\n" : "", havendos_install_add_todo(rc));
+    char ti[48]; klog_snprintf(ti, sizeof ti, "Disk %d can't be used", i);
+    if (g_dmode[i] == DMODE_WIPE) strcpy(ti, "Installing beside isn't possible");
+    pi_doc("files", ti, "Nothing was written to this disk.", 1, txt, "Back", 0);
 }
 
 /* what this disk's row says, and in which colour (0 good, 1 warn, 2 no) */
@@ -110,7 +151,9 @@ static int pi_note(int i, char *o, int cap)
         else klog_snprintf(o, cap, "Everything on it stays. HavenDOS uses %s of free space.", sz);
         return 0;
     case DMODE_WIPE:
-        klog_snprintf(o, cap, g_dmbr[i] ? "Has old-style (MBR) partitions. ERASES the whole disk." : "Has no partitions. The whole disk is ERASED and used.");
+        if (!g_dmbr[i]) klog_snprintf(o, cap, "Has no partitions. The whole disk is ERASED and used.");
+        else if (g_dplan_rc[i] == INSTADD_E_ALREADY) klog_snprintf(o, cap, "HavenDOS is on it. Installing again ERASES the whole disk.");
+        else klog_snprintf(o, cap, "Can only be ERASED: %s.", havendos_install_add_shortstr(g_dplan_rc[i]));
         return 1;
     case DMODE_PREVIEW: klog_snprintf(o, cap, "Preview only: HavenDOS cannot write to this disk."); return 1;
     case DMODE_DONE:    klog_snprintf(o, cap, "HavenDOS is already installed on it."); return 0;
@@ -143,6 +186,10 @@ static int pi_row(prect_t r, int on, const char *a, const char *b2, const char *
 static void pi_already(int drive)
 {
     static char txt[900];
+    if (g_dplan[drive].mbr) {
+        pi_doc("install", "Already installed", "This disk has HavenDOS on it.", 1, S_ALREADY_MBR, "Back", 0);
+        return;
+    }
     klog_snprintf(txt, sizeof txt,
         "HavenDOS is already on disk %d, and nothing is wrong with it. The free space this installer would have used is now the HavenDOS partition.\n\n"
         "# What you can do\n"
@@ -164,7 +211,8 @@ static int pi_pick(int ndisks)
         if (!stage_frame(&s)) return -1;
         prect_t c = stage_page(&s, "files", "Choose the disk", "Where HavenDOS goes. Nothing is written yet.", 1, PI_N, &b);
         const pxui_theme_t *t = pxui_theme();
-        int fp = s.fp, rh = fp * 4, gap = 8, foot = fp * 5, clicked = 0;
+        const char *rn; int raid = stor_diag(&rn) == STOR_RAID;     /* a disk may be missing here */
+        int fp = s.fp, rh = fp * 4, gap = 8, foot = fp * (raid ? 7 : 5), clicked = 0;
         int rows = (b.h - foot + gap) / (rh + gap); if (rows < 1) rows = 1;
         if (sel < top) top = sel;
         if (sel >= top + rows) top = sel - rows + 1;
@@ -184,19 +232,21 @@ static int pi_pick(int ndisks)
         }
         /* why this one cannot be used, and what would change that */
         int m = g_dmode[sel], ok = m == DMODE_ADD || m == DMODE_WIPE || m == DMODE_PREVIEW || m == DMODE_DONE;
+        if (raid) {
+            char l[96]; klog_snprintf(l, sizeof l, "Disks behind %s aren't in this list: HavenDOS can't read them.", rn);
+            px_text(b.x, b.y + b.h - px_text_h(fp, 0), l, fp, 0, pi_warn(), t->bg, b.w);
+        }
         const char *why = 0;
-        if (m == DMODE_NOROOM) {
-            int rc = g_dplan_rc[sel];
-            why = rc == INSTADD_E_NOSPACE || rc == INSTADD_E_TOOSMALL ? "Make a partition smaller in Windows' Disk Management to get free space, then come back. Nothing was written."
-                : rc == INSTADD_E_ESP ? esp_strerror(g_dplan[sel].esp_rc) : "Nothing was written to this disk.";
-        } else if (m == DMODE_SELF) why = havendos_install_add_strerror(INSTADD_E_SELF);
+        if (!ok) why = "This disk can't be used. Continue shows why.";
+        else if (g_dmbr[sel] && m != DMODE_DONE) why = "The next page asks whether to keep what is on it.";
         else if (m == DMODE_ADD) why = "The next page shows exactly what would be written.";
         else if (m == DMODE_WIPE) why = "Everything on this disk would be lost. The next page asks first.";
-        if (why) stage_wrap(b.x, y, b.w, why, fp, m == DMODE_NOROOM || m == DMODE_SELF ? pi_warn() : t->muted, t->bg, 1);
-        int k = stage_buttons(c, "Continue", "Back", ok, &in);
+        if (why) stage_wrap(b.x, y, b.w, why, fp, !ok ? pi_warn() : t->muted, t->bg, 1);
+        int k = stage_buttons(c, "Continue", "Back", 1, &in);
         stage_show();
         if (k == 2) return -1;
         if (k == 1) {
+            if (!ok) { pi_whynot(sel); pi_fresh(&in); continue; }
             if (m == DMODE_DONE) { pi_already(sel); pi_fresh(&in); continue; }
             return sel;
         }
@@ -213,7 +263,7 @@ static int pi_gap(int drive)
     static gpt_part_t parts[GPT_MAX_PARTS];
     int n = havendos_install_gaps(drive, g, 8), sel = 0;
     if (n <= 1) return 1;
-    int np = inst_disk_gpt_parts(drive, parts, GPT_MAX_PARTS);
+    int np = disk_parts(drive, parts, GPT_MAX_PARTS);
     if (np < 0) np = 0;
     for (int i = 1; i < n; i++) if (g[i].sectors < g[sel].sectors) sel = i;      /* the smallest, as before */
     pxui_in_t in; pi_fresh(&in);
@@ -258,6 +308,46 @@ static int pi_gap(int drive)
     }
 }
 
+/* v0.9.21.8: a disk with old-style (MBR) partitions: keep them, or erase it?
+   1 beside, 2 erase, 0 back. It never starts on erasing, and when beside isn't
+   possible Continue says why instead of doing the other thing. */
+static int pi_how(int drive)
+{
+    int can = g_dmode[drive] == DMODE_ADD, sel = 0;
+    char sub[64], sz[16], l1[120];
+    pxui_in_t in; pi_fresh(&in);
+    mb_or_gb(disk_sectors(drive), sz);
+    klog_snprintf(sub, sizeof sub, "Disk %d, %s, %s", drive, blk_bus_name(drive), sz);
+    mb_or_gb(g_dplan[drive].part_sectors, sz);
+    if (can) klog_snprintf(l1, sizeof l1, "Every partition stays as it is. HavenDOS uses %s.", sz);
+    else klog_snprintf(l1, sizeof l1, "Not possible: %s. Continue shows more.", havendos_install_add_shortstr(g_dplan_rc[drive]));
+    for (;;) {
+        stage_t s; prect_t b;
+        if (!stage_frame(&s)) return 0;
+        prect_t c = stage_page(&s, "files", "Keep what is on this disk?", sub, 1, PI_N, &b);
+        const pxui_theme_t *t = pxui_theme();
+        int fp = s.fp, rh = fp * 5, clicked = 0, y = b.y;
+        prect_t r1 = { b.x, y, b.w, rh }, r2 = { b.x, y + rh + 10, b.w, rh };
+        if (pi_row(r1, sel == 0, "Keep everything, install in the free space", l1, 0, can ? pi_good() : pi_warn(), &in)) { sel = 0; clicked = 1; }
+        if (pi_row(r2, sel == 1, "Erase the whole disk", g_dplan[drive].mbr_windows ? "Windows and every file on this disk are lost for good."
+                                                                                   : "Every partition and every file on it are lost for good.", 0, pi_bad(), &in)) { sel = 1; clicked = 1; }
+        if (clicked) { pi_fresh(&in); stage_show(); continue; }
+        stage_wrap(b.x, r2.y + rh + fp, b.w, sel ? "The next page asks once more before anything is erased." : can ? "The next page shows exactly what would be written." : "Nothing is written to this disk.",
+                   fp, t->muted, t->bg, 1);
+        int k = stage_buttons(c, "Continue", "Back", 1, &in);
+        stage_show();
+        if (k == 2) return 0;
+        if (k == 1) {
+            if (sel) return 2;
+            if (can) return 1;
+            pi_whynot(drive); pi_fresh(&in); continue;
+        }
+        stage_wait(&in, 0);
+        if (in.key == KEY_UP) sel = 0;
+        if (in.key == KEY_DOWN) sel = 1;
+    }
+}
+
 /* the plan of an install beside what is there, in the numbers of the dry
    run: 1 go on, 0 back */
 static int pi_plan(int drive, int writable)
@@ -268,10 +358,37 @@ static int pi_plan(int drive, int writable)
 #define PUT(...) do { klog_snprintf(l, sizeof l, __VA_ARGS__); strcat(t, l); } while (0)
     if (!writable) PUT("This is a preview only: HavenDOS cannot write to this disk yet, so nothing below will happen.\n\n");
     PUT("Disk %d (%s) keeps its partition table and every partition on it.\n\n", drive, blk_bus_name(drive));
+    if (pl->mbr) {
+        static gpt_part_t parts[4];
+        int n = disk_parts(drive, parts, 4);
+        if (pl->mbr_windows) {                  /* first: the page scrolls */
+            PUT("# Before you go on\n");
+            PUT("- Did you use Shut down in Windows? Go back, start Windows once more and choose Restart, then come here again. After Shut down, Windows may not have saved everything to the disk.\n\n");
+        }
+        PUT("# These stay exactly as they are\n");
+        for (int i = 0; i < n; i++) PUT("- %c%s\n", pi_up(parts[i].name[0]), parts[i].name + 1);
+        PUT("\n");
+    }
     PUT("# A new partition, in free space\n");
     mb_or_gb(pl->part_sectors, sz); lba_str(pl->part_first, a); lba_str(pl->part_last, z);
     PUT("- %s, FAT%d, named HAVENDOS\n", sz, pl->fs_type == 32 ? 32 : 16);
-    PUT("- sectors %s to %s\n\n", a, z);
+    PUT("- sectors %s to %s\n", a, z);
+    if (pl->mbr) {
+        PUT("- hidden from Windows, which gives it no drive letter\n\n");
+        PUT("# Outside the new partition\n");
+        PUT("- sector 0: the start code and one entry in the partition table\n");
+        PUT("- sectors %d to %d: the boot loader, in unused space before the first partition\n", (int)pl->area_first, (int)pl->area_last);
+        PUT("- no other sector is touched\n\n");
+        PUT("# How the computer starts afterwards\n");
+        if (pl->mbr_starts) {
+            const char *w = pl->mbr_windows ? "Windows" : "the system that was here before";
+            PUT("- with a menu: HavenDOS, or %s\n", w);
+            if (pl->mbr_windows) PUT("- if you choose nothing, Windows starts after 8 seconds\n");
+            PUT("- the way it starts now is saved, and comes back when you remove HavenDOS\n");
+        } else PUT("- only in the BIOS's Legacy (CSM) mode. A PC without that mode can't start HavenDOS from this disk\n");
+        goto show;
+    }
+    PUT("\n");
     if (pl->esp_new_sectors) {
         mb_or_gb(pl->esp_new_sectors, sz);
         PUT("# An EFI partition, because this disk has none\n");
@@ -291,6 +408,7 @@ static int pi_plan(int drive, int writable)
     PUT("Four sectors of the partition table are written: ");
     for (int i = 0; i < pl->n_outside && i < 4; i++) { lba_str(pl->outside[i], a); PUT("%s%s", i ? ", " : "", a); }
     PUT(". No other sector is touched.\n");
+show:;
 #undef PUT
     int k = pi_doc("legal", writable ? "What will be written" : "What would be written", "Nothing has been written yet.", 2, t,
                    writable ? "Continue" : "Back", writable ? "Back" : 0);
@@ -300,9 +418,10 @@ static int pi_plan(int drive, int writable)
 /* YES typed out: 1 */
 static int pi_confirm(int drive, int wipe)
 {
-    char conf[8] = ""; int ci = 0;
+    char conf[8] = ""; int ci = 0, told = 0;
     pxui_in_t in; pi_fresh(&in);
     char sub[64], sz[16];
+    const inst_add_t *pl = &g_dplan[drive];
     mb_or_gb(disk_sectors(drive), sz);
     klog_snprintf(sub, sizeof sub, "Disk %d, %s, %s", drive, blk_bus_name(drive), sz);
     for (;;) {
@@ -323,10 +442,10 @@ static int pi_confirm(int drive, int wipe)
             uint32_t col = wipe ? (i < 2 ? pi_bad() : t->text) : (i < 3 ? pi_good() : pi_warn());
             int d = fp / 2;
             px_round(b.x + 2, y + (px_text_h(fp + 1, 0) - d) / 2, d, d, d / 2, col, t->bg);
-            y += stage_wrap(b.x + fp + 6, y, b.w - fp - 6, wipe ? wl[i] : keep[i], fp + 1, wipe && i < 2 ? pi_bad() : t->text, t->bg, 1) + fp / 2;
+            y += stage_wrap(b.x + fp + 6, y, b.w - fp - 6, wipe ? wl[i] : i == 2 && pl->mbr ? pl->mbr_windows ? "The way Windows starts now is saved, and stays in the menu." : "The way this disk starts now is saved." : keep[i], fp + 1, wipe && i < 2 ? pi_bad() : t->text, t->bg, 1) + fp / 2;
         }
         y += fp;
-        px_text(b.x, y, "Type YES to go on", fp, 0, t->muted, t->bg, 0);
+        px_text(b.x, y, told ? "Type the word YES here first, with the keyboard" : "Type YES to go on", fp, told, told ? pi_warn() : t->muted, t->bg, 0);
         y += px_text_h(fp, 0) + 4;
         int h = px_text_h(fp + 1, 1) + 16;
         px_round(b.x - 1, y - 1, fp * 14 + 2, h + 2, 10, t->accent, t->bg);
@@ -334,10 +453,11 @@ static int pi_confirm(int drive, int wipe)
         int cx = b.x + 12 + px_text(b.x + 12, y + 8, conf, fp + 1, 1, t->text, t->field, 0);
         px_fill(cx + 1, y + 7, 2, h - 14, t->accent);
         int yes = !strcmp(conf, "YES");
-        int k = stage_buttons(c, wipe ? "Erase and install" : "Install", "Back", yes, &in);
+        int k = stage_buttons(c, wipe ? "Erase and install" : "Install", "Back", 1, &in);
         stage_show();
         if (k == 2) return 0;
         if (k == 1 && yes) return 1;
+        if (k == 1) { told = 1; pi_fresh(&in); continue; }
         stage_wait(&in, 0);
         int q = in.key;
         if ((q == '\b' || q == 127) && ci) conf[--ci] = 0;
@@ -394,12 +514,12 @@ static void pi_done(void)
     if (!sys) machine_reset();
 }
 
-static void pi_failed(const char *why, const char *more, int beside)
+static void pi_failed(const char *why, const char *more, const char *beside)
 {
     static char t[700];
     klog_snprintf(t, sizeof t, "%s\n%s\n\n# What this means\n- %s\n- The Boot Log has the details: start the live desktop to read it.\n",
                   why, more ? more : "",
-                  beside ? "Windows and every partition that was there are unchanged." : "The disk may be half written. Installing again starts from the beginning.");
+                  beside ? beside : "The disk may be half written. Installing again starts from the beginning.");
     pi_doc("install", "The installation failed", "Nothing more is written.", 4, t, "Back to the disks", 0);
 }
 
@@ -418,7 +538,9 @@ static int wizard_px(void)
         while ((drive = pi_pick(ndisks)) >= 0) {
             g_pi_drive = drive;
             if (g_dmode[drive] == DMODE_PREVIEW) { pi_plan(drive, 0); continue; }
-            if (g_dmode[drive] == DMODE_ADD) {
+            int how = g_dmode[drive] == DMODE_ADD ? 1 : 2;
+            if (g_dmbr[drive] && !(how = pi_how(drive))) continue;
+            if (how == 1) {
                 inst_add_t rep;
                 havendos_install_set_gap(0);
                 g_dplan_rc[drive] = havendos_install_additive(drive, 1, &g_dplan[drive], 0);
@@ -428,7 +550,7 @@ static int wizard_px(void)
                 int ret = havendos_install_additive(drive, 0, &rep, pi_progress);
                 plan_disks();
                 if (ret != INSTADD_OK) {
-                    pi_failed(havendos_install_add_strerror(ret), ret == INSTADD_E_ESP ? esp_strerror(rep.esp_rc) : 0, 1);
+                    pi_failed(havendos_install_add_strerror(ret), ret == INSTADD_E_ESP ? esp_strerror(rep.esp_rc) : 0, beside_failed(ret));
                     continue;
                 }
             } else {

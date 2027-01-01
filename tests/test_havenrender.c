@@ -3,6 +3,7 @@
 #include "../apps/havenweb/src/html_parser.h"
 #include "../apps/havenweb/src/renderer.h"
 #include "../apps/havenweb/src/images.h"
+#include "../apps/havenweb/src/text.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -11,6 +12,7 @@ static hb_css css;
 static hb_layout layout;
 static hb_forms forms;
 static int passed,total,draws,escaped;
+static char drawn[4096];
 #define CHECK(x) do { ++total;if(x)++passed;else printf("FAIL line %d: %s\n",__LINE__,#x); } while(0)
 static int node(const char *tag,int occurrence) {
     for(int i=0;i<dom.count;++i)if(!strcmp(dom.nodes[i].tag,tag) && !occurrence--)return i;
@@ -33,7 +35,8 @@ static void round_rect(int32_t x,int32_t y,int32_t w,int32_t h,int32_t r,uint32_
     (void)r;(void)c;bounds(x,y,w,h);
 }
 static void text(int32_t x,int32_t y,const char *s,int32_t size,int32_t bold,uint32_t fg,uint32_t bg,int32_t maxw) {
-    (void)s;(void)bold;(void)fg;(void)bg;bounds(x,y,maxw,size+5);
+    (void)bold;(void)fg;(void)bg;bounds(x,y,maxw,size+5);
+    if(strlen(drawn)+strlen(s)+2<sizeof drawn){strcat(drawn,s);strcat(drawn,"|");}
 }
 static const haven_abi_t sdk={.abi=HAVEN_ABI,.size=sizeof(haven_abi_t),.fill=fill,.round=round_rect,.text=text};
 const haven_abi_t *hv_sys=&sdk;
@@ -55,6 +58,17 @@ int main(void) {
     CHECK(td>=0 && td2>=0 && dom.nodes[td].parent==dom.nodes[td2].parent);
     CHECK(node("h6",0)>=0);
     hb_dom_text_content(&dom,p,out,5);CHECK(!strcmp(out,"One "));
+    /* a brace in a string or a comment of a rule that is passed over */
+    parse("<style>@font-face{font-family:'{';/* { */src:url(\"a\\\"{\")}p{color:#ff0000}</style><p>red");
+    CHECK(hb_css_style(&css,&dom.nodes[node("p",0)],(hb_style){0}).fg==0xff0000);
+    /* not UTF-8, however much it looks like it: too long, half a pair */
+    hb_fold_string("\xe0\x80\xaf \xed\xa0\x80",out,sizeof out);CHECK(!strchr(out,'/') && strlen(out)>3);
+    hb_fold_string("\xe2\x82\xac",out,sizeof out);CHECK(!strcmp(out,"EUR "));
+    parse("<div><svg></div><p>after</p><svg><p>in</p></svg><p>last</p>");
+    CHECK(node("p",0)>=0);
+    parse("<input type=password value=sample disabled>");layout_at(400);hb_forms_init(&forms,&dom);
+    drawn[0]=0;hb_render(&layout,0,0,400,200,0,(hv_theme){0},&dom,&forms);draws=escaped=0;
+    CHECK(!strstr(drawn,"sample") && strstr(drawn,"******"));
     parse("<p>one<div>two</div><p>three");
     CHECK(dom.nodes[node("p",0)].parent==dom.nodes[node("div",0)].parent);
     parse("<p>2 < 3 &lt; 4 &unknown; &#0;</p>");
@@ -147,6 +161,33 @@ int main(void) {
     parse("<div style='width:50%;height:40px;background:blue'>x</div>");
     layout_at(200);
     CHECK(layout.count>0 && layout.runs[0].box && layout.runs[0].w==100 && layout.runs[0].h==40);
+    /* letters and signs the font does not have */
+    char shown[64];
+    hb_fold_string("\xe2\x80\x9cIt\xe2\x80\x99s\xe2\x80\x9d \xc3\xa6\xc3\xb8\xc3\xa5 \xe2\x82\xac""5 \xe2\x80\xa6\xef\xb8\x8f",shown,sizeof shown);
+    CHECK(!strcmp(shown,"\"It's\" aeoa EUR 5 ..."));
+    hb_fold_string("caf\xe9 \x93hi\x94 \xc3",shown,sizeof shown);CHECK(!strcmp(shown,"cafe \"hi\" A"));
+    hb_fold_string("\xe2\x80\xa6",shown,3);CHECK(!shown[0]);
+    parse("<p>It&rsquo;s &ldquo;r&eacute;sum&eacute;&rdquo;&nbsp;&raquo; &notanentity;</p>");layout_at(600);
+    CHECK(run("It's")>=0 && run("\"resume\" >>")>=0 && run("&notanentity;")>=0);
+    /* blocks in a sheet that are not for this browser, and what comes after them */
+    parse("<style>@import url(x.css);@media (max-width:600px){p{color:red}.a{color:red}}@media screen{b{color:#00f}}"
+          "@font-face{font-family:x}}p{color:#123}</style><p>one</p><b>two</b>");layout_at(300);
+    CHECK(run("one")>=0 && layout.runs[run("one")].style.fg==0x112233);
+    CHECK(run("two")>=0 && layout.runs[run("two")].style.fg==0x0000ff);
+    parse("<ul style='list-style:none'><li style='display:inline-block'>a</li> <li style='display:inline-block'>b</li></ul>"
+          "<div hidden>no</div><svg><title>no</title><path d='M0'/></svg><template><p>no</p></template><p>yes</p>");layout_at(300);
+    CHECK(run("*")<0 && run("no")<0 && run("yes")>=0);
+    CHECK(run("a")>=0 && run("b")>=0 && layout.runs[run("a")].y==layout.runs[run("b")].y);
+    parse("<svg>never closed<p>still here</p>");layout_at(300);CHECK(run("still")>=0);
+    /* spaces between blocks are no nodes, spaces between words are */
+    parse("<div>\n <div>a</div>\n <div><b>b</b> <i>c</i></div>\n</div>");CHECK(dom.count==10);
+    /* a page that sets one colour and counts on the other */
+    CHECK(hb_readable(0x222222,0x1e1e1e)==0xe8eaed && hb_readable(0xeeeeee,0xffffff)==0x202124);
+    CHECK(hb_readable(0x4285dd,0xffffff)==0x4285dd);
+    parse("<form><select name=c><option value=1>One</option><option value=2 selected>Two\n  three</select><button type=button>x</button></form>");
+    hb_forms_init(&forms,&dom);
+    CHECK(hb_form_option_text(&dom,node("select",0),1,shown,sizeof shown) && !strcmp(shown,"Two three"));
+    CHECK(!strcmp(forms.fields[0].value,"2") && hb_form_kind(&dom,node("button",0))==HB_FIELD_DISABLED);
     static char deep[1024];int at=0;
     for(int i=0;i<130;++i){memcpy(deep+at,"<div>",5);at+=5;}
     CHECK(!hb_html_parse(&dom,deep,at) && dom.truncated);

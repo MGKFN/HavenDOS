@@ -97,12 +97,38 @@ int main(void) {
     static char large[HB_TEXT+100];
     memset(large,'x',sizeof large-1);large[sizeof large-1]=0;
     CHECK(!hb_html_parse(&dom,large,(int)strlen(large)) && dom.truncated);
+    static char raw_large[600*1024];
+    const char prefix[]="<html><head><script>";
+    const char suffix[]="</script></head><body><p id='after'>Still here</p></body></html>";
+    memcpy(raw_large,prefix,sizeof prefix-1);
+    memset(raw_large+sizeof prefix-1,'x',sizeof raw_large-sizeof prefix-sizeof suffix+1);
+    memcpy(raw_large+sizeof raw_large-sizeof suffix,suffix,sizeof suffix);
+    CHECK(hb_html_parse(&dom,raw_large,sizeof raw_large-1) && !dom.truncated);
+    int after=-1,script=-1;
+    for(int i=0;i<dom.count;++i){if(!strcmp(dom.nodes[i].id,"after"))after=i;if(!strcmp(dom.nodes[i].tag,"script"))script=i;}
+    CHECK(after>=0 && script>=0 && !dom.nodes[script].text);
     CHECK(hb_bookmark_add(&marks,"https://example.com/","Example"));
     CHECK(!hb_bookmark_add(&marks,"https://example.com/","Duplicate"));
     CHECK(hb_bookmark_remove(&marks,0) && marks.count==0);
     hb_history_visit(&history,"https://example.com/",20261230);
     CHECK(history.count==1);
     hb_history_delete(&history,0);CHECK(history.count==0);
+    /* addresses as they stand in real pages */
+    CHECK(hb_url_escape(" /wiki/K\xc3\xb6ln a\n",16,out,sizeof out)>0 && !strcmp(out,"/wiki/K%C3%B6ln%20a"));
+    CHECK(hb_url_escape("abcdef",6,out,7)==6 && hb_url_escape("abcdef",6,out,6)==-1);
+    CHECK(hb_url_escape("abc ",4,out,7)==3 && hb_url_escape("ab c",4,out,6)==-1 && hb_url_escape("ab c",4,out,7)==6);
+    const char *links="<a href='/wiki/K\xc3\xb6ln'>K</a><a href=' /a b '>x</a>";
+    CHECK(hb_html_parse(&dom,links,(int)strlen(links)));
+    CHECK(!strcmp(dom.text+dom.nodes[1].href,"/wiki/K%C3%B6ln") && !strcmp(dom.text+dom.nodes[3].href,"/a%20b"));
+    /* a search engine's counting links go to the page itself */
+    hb_url wrapped;
+    CHECK(hb_url_parse("https://duckduckgo.com/l/?uddg=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FOS%3Fa%3D1&rut=9",&wrapped));
+    CHECK(hb_url_unwrap(&wrapped,out,sizeof out) && !strcmp(out,"https://en.wikipedia.org/wiki/OS?a=1"));
+    CHECK(hb_url_parse("https://duckduckgo.com/l/?uddg=javascript%3Aalert(1)",&wrapped) && !hb_url_unwrap(&wrapped,out,sizeof out));
+    CHECK(hb_url_parse("https://notduckduckgo.com/l/?uddg=https%3A%2F%2Fa.com",&wrapped) && !hb_url_unwrap(&wrapped,out,sizeof out));
+    CHECK(hb_url_parse("https://duckduckgo.com/l/?uddg=https%3A%2F%2Fa.com%",&wrapped) && !hb_url_unwrap(&wrapped,out,sizeof out));
+    CHECK(hb_url_parse("https://www.google.com/url?x=1#part&q=https%3A%2F%2Fa.com",&wrapped) && !hb_url_unwrap(&wrapped,out,sizeof out));
+    CHECK(hb_address("haven os",0,out,sizeof out) && !strcmp(out,"https://html.duckduckgo.com/html/?q=haven%20os"));
     printf("%d/%d passed\n",passed,total);
     return passed==total?0:1;
 }

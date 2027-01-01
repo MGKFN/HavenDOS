@@ -43,7 +43,7 @@ all: havendos.iso
 
 # The 64-bit beta (Makefile.x64), separate from the release build.
 .PHONY: x64
-x64: include/font8x8_ext.h include/grub_embed.h include/grub_disk_embed.h include/grub_efi_embed.h include/grub_efi32_embed.h include/grub_gpt_embed.h
+x64: include/font8x8_ext.h include/grub_embed.h include/grub_disk_embed.h include/grub_efi_embed.h include/grub_efi32_embed.h include/grub_gpt_embed.h include/grub_beside_embed.h
 	$(MAKE) -f Makefile.x64
 
 # ── grub_embed.h: pre-generated, rebuild manually if GRUB changes ──────────
@@ -118,8 +118,27 @@ include/grub_gpt_embed.h:
 	  /usr/lib/grub/i386-pc/boot.img /tmp/havendos_core_gpt.img \
 	  include/grub_gpt_embed.h grub_gpt_core_img
 
+# v0.9.21.8: core.img for HavenDOS beside another system on an MBR disk
+# (fs/mbr_add.c). Its first steps are inside it (boot/beside/): find our
+# partition on the disk the BIOS started from, or else start the system that
+# was there before. tar's options keep it the same bytes every time.
+# -p comes AFTER -m: -m sets the prefix to (memdisk) itself, and then $$root is
+# "memdisk" and no longer the disk the BIOS started from.
+include/grub_beside_embed.h: boot/beside/early.cfg boot/beside/grub.cfg
+	rm -rf /tmp/havendos_beside && mkdir -p /tmp/havendos_beside/boot/grub
+	cp boot/beside/grub.cfg /tmp/havendos_beside/boot/grub/grub.cfg
+	tar -C /tmp/havendos_beside --sort=name --mtime=@0 --owner=0 --group=0 \
+	  --numeric-owner --mode=u=rwX,go=rX --format=ustar -cf /tmp/havendos_beside.tar boot
+	grub-mkimage -O i386-pc -o /tmp/havendos_core_beside.img \
+	  -m /tmp/havendos_beside.tar -p '/boot/grub' -c boot/beside/early.cfg \
+	  biosdisk part_msdos fat multiboot search search_label chain memdisk tar \
+	  normal configfile test echo ls reboot halt
+	python3 tools/make_grub_embed.py \
+	  /usr/lib/grub/i386-pc/boot.img /tmp/havendos_core_beside.img \
+	  include/grub_beside_embed.h grub_beside_core_img
+
 fs/esp.o fs/esp.pass1.o: include/grub_efi32_embed.h
-fs/install.o fs/install.pass1.o: include/grub_gpt_embed.h
+fs/install.o fs/install.pass1.o: include/grub_gpt_embed.h include/grub_beside_embed.h
 
 # ── Two-pass build for kernel ELF embedding ─────────────────────────────────
 #
@@ -176,6 +195,12 @@ drivers/qca9377.o drivers/qca9377.pass1.o: $(QCA_FW)
 defender/defs.bin: defender/malware.txt defender/rules.txt defender/SERIAL tools/defender/build_defs.py
 	python3 tools/defender/build_defs.py
 shell/defender.o shell/defender.pass1.o: defender/defs.bin
+
+# Haven Browser comes with HavenDOS: its package, for both SDK targets, goes into the kernel (shell/applib.c).
+HAVENWEB_INPUTS := $(shell find apps/havenweb/src sdk/include sdk/lib third_party/duktape third_party/stb/stb_image.h -type f) apps/havenweb/app.json apps/havenweb/icon.png apps/havenweb/readme.md sdk/hvbuild.py
+apps/havenweb/build/havenweb.hap: $(HAVENWEB_INPUTS)
+	python3 sdk/hvbuild.py apps/havenweb
+shell/applib.o shell/applib.pass1.o: apps/havenweb/build/havenweb.hap
 
 # 3D for apps in ring 3 (ring3/glwire.h): a small program of its own, linked
 # for its place in an app's memory and carried in the kernel as bytes. The
@@ -361,7 +386,7 @@ tests/update_esp.img tests/update_fixture.inc: tools/make_update_fixture.py
 	python3 tools/make_update_fixture.py tests
 
 TESTCC = gcc -std=gnu99
-HB_TEST_CORE = $(addprefix apps/havenweb/src/,$(addsuffix .c,url adblock navigation dom html_parser css_parser layout forms bookmarks history addressbar geometry))
+HB_TEST_CORE = $(addprefix apps/havenweb/src/,$(addsuffix .c,url text adblock navigation dom html_parser css_parser layout forms bookmarks history addressbar geometry))
 
 .PHONY: test
 # v0.8.5.6: the .img files are prerequisites too, and that is the whole
@@ -459,7 +484,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@$(TESTCC) -no-pie -Wno-unused-function -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tuhci tests/test_uhci.c drivers/pci_bar.c \
 	           && \
-	  python3 tools/run_suite.py --name test_uhci --min 115 -- /tmp/hd_tuhci
+	  python3 tools/run_suite.py --name test_uhci --min 125 -- /tmp/hd_tuhci
 	@echo "── test_pmm ───────────────────────────────"
 	@$(TESTCC) -Wno-builtin-declaration-mismatch -Wno-int-to-pointer-cast \
 	           -Wno-pointer-to-int-cast \
@@ -669,7 +694,17 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tia tests/test_installadd.c && \
-	  python3 tools/run_suite.py --name test_installadd --min 340 -- /tmp/hd_tia
+	  python3 tools/run_suite.py --name test_installadd --min 455 -- /tmp/hd_tia
+	@echo "── test_mbradd ────────────────────────────"
+	@echo "  beside Windows on an MBR disk, with every write failing once"
+	@$(TESTCC) -O1 -fno-builtin -Iinclude \
+	           -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tma tests/test_mbradd.c && \
+	  python3 tools/run_suite.py --name test_mbradd --min 80 -- /tmp/hd_tma
+	@echo "── test_stordiag ──────────────────────────"
+	@echo "  the disk controller HavenDOS can't read gets its name"
+	@$(TESTCC) -fno-builtin -Wno-builtin-declaration-mismatch -Iinclude -o /tmp/hd_tsd tests/test_stordiag.c && \
+	  python3 tools/run_suite.py --name test_stordiag --min 18 -- /tmp/hd_tsd
 	@echo "── test_xhci ──────────────────────────────"
 	@echo "  xHCI against a controller that executes its commands"
 	@# -no-pie so a static ring's address still fits the uint32_t a
@@ -708,7 +743,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@echo "  the system volume on FAT32: parked, borrowed, found, renamed"
 	@$(TESTCC) -Iinclude -Itests -Wno-builtin-declaration-mismatch \
 	           -Wno-unused-function -o /tmp/hd_tf32s tests/test_fat32sys.c && \
-	  python3 tools/run_suite.py --name test_fat32sys --min 143 -- /tmp/hd_tf32s
+	  python3 tools/run_suite.py --name test_fat32sys --min 155 -- /tmp/hd_tf32s
 	@echo "── test_migrate ───────────────────────────"
 	@echo "  migrate: the names it carries, what counts as empty, the menus"
 	@$(TESTCC) -O1 -Wall -Iinclude -Itests -Wno-builtin-declaration-mismatch \
@@ -738,7 +773,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@echo "  one block layer, and the two orders it holds"
 	@$(TESTCC) -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tblk tests/test_blkdev.c && \
-	  python3 tools/run_suite.py --name test_blkdev --min 92 -- /tmp/hd_tblk
+	  python3 tools/run_suite.py --name test_blkdev --min 96 -- /tmp/hd_tblk
 	@echo "── test_exfat ─────────────────────────────"
 	@echo "  exFAT, against a volume mkfs.exfat wrote and fsck.exfat passed"
 	@# fs/exfat.c is LINKED, and the suite carries its own CRC-32
@@ -973,7 +1008,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tkp tests/test_kpoll.c && \
-	  python3 tools/run_suite.py --name test_kpoll --min 187 -- /tmp/hd_tkp
+	  python3 tools/run_suite.py --name test_kpoll --min 198 -- /tmp/hd_tkp
 	@echo "── test_task ──────────────────────────────"
 	@echo "  cooperative tasks, switched for real on real stacks"
 	@# v0.9.6. Built -m32 so kernel/task.c's switch -- eight instructions,
@@ -1055,6 +1090,10 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@$(TESTCC) -Isdk/include -o /tmp/hd_hbi tests/test_havenimages.c \
 	  apps/havenweb/src/images.c apps/havenweb/src/network.c $(HB_TEST_CORE) -lm && \
 	  python3 tools/run_suite.py --name test_havenimages --min 8 -- /tmp/hd_hbi
+	@$(TESTCC) -Wno-builtin-declaration-mismatch -ffunction-sections -fdata-sections -iquote include -o /tmp/hd_hbdns tests/test_browser_dns.c net/dns.c -Wl,--gc-sections && \
+	  python3 tools/run_suite.py --name test_browser_dns --min 11 -- /tmp/hd_hbdns
+	@$(TESTCC) -Wno-builtin-declaration-mismatch -ffunction-sections -fdata-sections -iquote include -o /tmp/hd_hbhttp tests/test_browser_http.c net/http.c -Wl,--gc-sections && \
+	  python3 tools/run_suite.py --name test_browser_http --min 7 -- /tmp/hd_hbhttp
 	@echo "── test_apploader ─────────────────────────"
 	@echo "  native apps: the loader, and an app built with the SDK, 32 and 64-bit"
 	@python3 sdk/hvbuild.py tests/sdkapp > /tmp/hd_sdkapp.log || { cat /tmp/hd_sdkapp.log; exit 1; }
@@ -1132,6 +1171,13 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_thub tests/test_hub.c && \
 	  python3 tools/run_suite.py --name test_hub --min 103 -- /tmp/hd_thub
+	@echo "── test_ehci ──────────────────────────────"
+	@echo "  a USB 2 controller that walks its lists, and a mouse behind a high speed hub"
+	@# v0.9.21.9. -no-pie: the queue heads hold 32-bit addresses.
+	@$(TESTCC) -no-pie -fno-builtin -Iinclude -Itests \
+	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
+	           -o /tmp/hd_tehci tests/test_ehci.c && \
+	  python3 tools/run_suite.py --name test_ehci --min 47 -- /tmp/hd_tehci
 	@echo "── test_machine ───────────────────────────"
 	@echo "  reset and power off, against a machine that refuses to die"
 	@# kernel/machine.c is INCLUDED by the suite, not linked: the two

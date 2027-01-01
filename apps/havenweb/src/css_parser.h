@@ -10,7 +10,7 @@ typedef struct {
     int width, width_percent, height, has_bg, has_paint_bg;
     int size_value, size_unit, width_unit, height_unit;
     int min_width, max_width, min_height, max_height;
-    int line_height, line_value, line_unit, white_space, underline;
+    int line_height, line_value, line_unit, white_space, underline, no_marker;
 } hb_style;
 typedef struct {
     char selector[64];

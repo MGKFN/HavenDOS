@@ -1,7 +1,8 @@
 #ifndef HB_NETWORK_H
 #define HB_NETWORK_H
 #include "adblock.h"
-#define HB_BODY (512 * 1024)
+#include <haven_abi.h>
+#define HB_BODY HV_HTTP_MAX_BODY
 typedef struct {
     char body[HB_BODY + 1], url[HB_URL_CAP], type[96], error[192], title[64];
     int length, status;

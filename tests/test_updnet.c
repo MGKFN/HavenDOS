@@ -28,14 +28,7 @@ uint32_t net_get_ip(void) { return 1; }
 int http_last_resumes(void) { return 0; }
 const char *http_strerror(int e) { (void)e; return "error"; }
 void utoa(uint32_t v, char *b, int base) { (void)base; sprintf(b, "%u", (unsigned)v); }
-int ver_cmp(const char *a, const char *b)
-{
-    int x[4] = {0}, y[4] = {0};
-    sscanf(a, "%d.%d.%d.%d", x, x + 1, x + 2, x + 3);
-    sscanf(b, "%d.%d.%d.%d", y, y + 1, y + 2, y + 3);
-    for (int i = 0; i < 4; i++) if (x[i] != y[i]) return x[i] > y[i] ? 1 : -1;
-    return 0;
-}
+#include "vercmp.inc"  /* the real installed version comparison */
 int upd_manifest_parse(const char *t, uint32_t n, upd_manifest_t *m) { (void)t; (void)n; (void)m; return UPDM_OK; }
 
 /* GitHub: the list, "latest", and which tags have an update.inf */
@@ -110,6 +103,19 @@ int main(void)
     g_have = " v0.9.21 x64-0.9.21 v0.9.21%2Bbeta x64-0.9.21%2Bbeta ";
     ck("the same number: Stable before Beta", !strcmp(pick(0, 20), "v0.9.21"));
     ck("  ... and on 64-bit", !strcmp(pick(1, 20), "x64-0.9.21"));
+
+    /* Browser Beta: the previous Stable and Beta share the same number;
+       only the next fourth component is a newer update. */
+    g_latest = T("v0.9.21.7");
+    g_list = "[" T("x64-0.9.21.8+beta") "," T("v0.9.21.8+beta") ","
+             T("v0.9.21.7+beta") "," T("x64-0.9.21.7+beta") "," T("v0.9.21.7") "]";
+    g_have = " v0.9.21.8%2Bbeta x64-0.9.21.8%2Bbeta v0.9.21.7 x64-0.9.21.7 ";
+    ck("Browser Beta 32-bit upgrades from 0.9.21.7",
+       !strcmp(pick(0, 20), "v0.9.21.8+beta") && ver_cmp(tag_ver(g_tag), "0.9.21.7") > 0);
+    ck("Browser Beta 64-bit upgrades from 0.9.21.7",
+       !strcmp(pick(1, 20), "x64-0.9.21.8+beta") && ver_cmp(tag_ver(g_tag), "0.9.21.7") > 0);
+    ck("Browser Beta leaves Stable 32-bit on 0.9.21.7", !strcmp(pick(0, 50), "v0.9.21.7"));
+    ck("Browser Beta leaves Stable 64-bit on 0.9.21.7", !strcmp(pick(1, 50), "x64-0.9.21.7"));
 
     /* the 64-bit build comes minutes later */
     g_latest = T("v0.9.20.5");

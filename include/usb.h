@@ -63,6 +63,9 @@
 #define USB_EPARAM    (-5)
 #define USB_ENOMEM    (-6)   /* more descriptors than the pool holds      */
 #define USB_ECMD      (-7)   /* a controller command was refused (xHCI)   */
+#define USB_EMOVED    (-8)   /* attach(): the port now belongs to another
+                                controller, and the device is found there
+                                (v0.9.21.9, EHCI and its companions)      */
 
 /* ── standard requests and descriptor types ───────────────────────────
  * These are the USB specification's, not ours, and drivers/uhci.c already
@@ -109,7 +112,7 @@
 
 #define USB_MAX_EP      8    /* per device, beyond the default pipe       */
 #define USB_MAX_DEV    16
-#define USB_MAX_HC      8
+#define USB_MAX_HC     14    /* v0.9.21.9: an ICH10 has two EHCI and six UHCI */
 
 typedef struct {
     uint8_t  addr;       /* bEndpointAddress, direction bit included     */
@@ -202,7 +205,8 @@ typedef struct usb_dev {
        controller has to know which hub and which of its ports, or the
        device never answers. Zero when the device's own speed is high or
        super, or when it is on a root port. */
-    uint32_t tt_slot;    /* the hub's slot id (xHCI), 0 if none          */
+    uint32_t tt_slot;    /* the hub's `slot`: its slot id (xHCI) or its
+                            USB address (EHCI). 0 if none             */
     uint8_t  tt_port;    /* its port, one-based, 0 if none               */
 
     /* ── v0.9.15.23: WHICH PLUG-IN THIS IS ─────────────────────────
@@ -240,6 +244,11 @@ typedef struct {
        *out and nothing else: the configuration walk belongs to the core
        and must not be duplicated here. */
     int  (*attach)(struct usb_hc *, int port, usb_dev_t *out);
+
+    /* v0.9.21.9, optional: give a root port to the controller that shares
+       it, for a device this one could not bring up. 1 if that was done.
+       An EHCI does it by itself for a slow device, and says USB_EMOVED. */
+    int  (*give_away)(struct usb_hc *, int port);
 
     int  (*control)(struct usb_hc *, const usb_dev_t *, uint8_t rtype,
                     uint8_t req, uint16_t value, uint16_t index,
@@ -377,6 +386,8 @@ typedef struct usb_hc {
 #define USB_HC_NONE  0
 #define USB_HC_UHCI  1
 #define USB_HC_XHCI  2
+#define USB_HC_EHCI  3
+#define USB_HC_OHCI  4
 
 /* ── the core ─────────────────────────────────────────────────────────  */
 
@@ -427,6 +438,26 @@ const usb_dev_t   *usb_device(int i);
  * USB_E* value. The device is added to the table and configured, so a
  * hub found behind a hub is immediately scannable in turn. */
 int usb_attach_behind(int hub, int port, uint8_t speed);
+
+/* ── first contact, v0.9.21.9 ─────────────────────────────────────────
+ * What attach() and attach_path() of a back-end WITHOUT a mind of its own
+ * (EHCI, OHCI) still have to do once the port is reset: read the start of
+ * the device descriptor at address 0, give the device an address from the
+ * core's counter, and read the rest. out->hc and out->rootport are the
+ * core's and must be filled in already, as they are when it calls. */
+int usb_first_contact(usb_hc_t *h, uint8_t speed, uint32_t tt_slot,
+                      uint8_t tt_port, usb_dev_t *out);
+
+/* v0.9.21.9: ports an EHCI has handed to the controller beside it. */
+uint32_t usb_ports_moved(void);
+/* v0.9.21.9: give back what was on a hub's port; a bit per table entry. */
+uint32_t usb_detach_behind(int hub, int port);
+/* v0.9.21.9, usb/hub.c: which hub says that a port changed (its index in the
+   table, or -1), and the walk of just those ports. *removed gets a bit per
+   entry given back; returns how many devices came up, or USB_ENODEV when
+   something was plugged in and nothing on it answered. */
+int usb_hub_changed(uint32_t *ports);
+int usb_hub_rescan(int hub, uint32_t ports, uint32_t *removed);
 
 /* How many tiers of hub the route string can express: five nibbles, so
  * five tiers below the root. USB's own limit is the same number for the

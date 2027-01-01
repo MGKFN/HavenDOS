@@ -85,6 +85,11 @@ int main(void)
     cmp_is("0.5.9.13", "0.5.9.14", -1);
     cmp_is("0.7.19",   "0.5.9.14", 1);   /* the jump that broke update.c once */
 
+    head("Browser Beta maintenance version");
+    cmp_is("0.9.21.7.1", "0.9.21.7", 0); /* old installed updater ignores a fifth component */
+    cmp_is("0.9.21.8", "0.9.21.7", 1);
+    cmp_is("0.9.21.8+beta", "0.9.21.7", 1);
+
     head("missing components count as zero");
     cmp_is("0.7",     "0.7.0",   0);
     cmp_is("0.7.1",   "0.7",     1);

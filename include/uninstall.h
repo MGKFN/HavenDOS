@@ -59,6 +59,9 @@
 #define UNINST_E_PART      (-8)   /* could not clear the table entry     */
 #define UNINST_E_PARAM     (-9)
 #define UNINST_E_TWO      (-10)   /* v0.9.6: a `migrate` is half done      */
+#define UNINST_E_BOOTAREA (-11)   /* v0.9.21.8: the old start is back, GRUB is
+                                     not all gone from the first megabyte    */
+#define UNINST_E_READ     (-12)   /* v0.9.21.9: the disk would not be read   */
 
 typedef struct {
     /* ── what the survey found ──────────────────────────────────── */
@@ -77,6 +80,10 @@ typedef struct {
 
     int      esp_is_ours;        /* label HAVENBOOT and no \EFI\Microsoft */
     int      esp_index;          /* its GPT slot, -1 if not ours          */
+    /* v0.9.21.8: beside another system on an MBR disk (include/mbr_add.h).
+       No EFI partition is involved; did_restore_loader says that the old
+       start code goes back into sector 0. */
+    int      mbr;
 
     /* ── what the run actually did ──────────────────────────────── */
     int      did_restore_loader;

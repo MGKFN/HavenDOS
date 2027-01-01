@@ -384,6 +384,15 @@
 #define DUK_F_MINT
 #endif
 
+/* The Haven SDK GCC fallback targets freestanding x86 but GCC still
+ * defines __linux__ and __unix__.  Do not pull in the host Linux headers
+ * in that case. Hosted unit tests keep the normal platform detection. */
+#if defined(__STDC_HOSTED__) && (__STDC_HOSTED__ == 0)
+#undef DUK_F_LINUX
+#undef DUK_F_UNIX
+#undef DUK_F_POSIX
+#endif
+
 /*
  *  Platform autodetection
  */

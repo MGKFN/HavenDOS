@@ -262,7 +262,20 @@ void blk_set_sysvol_serial(uint32_t s){ g_want_serial = s; g_want_set = 1; }
 void blk_clear_sysvol_serial(void)   { g_want_set = 0; }
 int  blk_sysvol_serial(uint32_t *s)  { if(g_want_set && s) *s = g_want_serial; return g_want_set; }
 
+/* v0.9.21.8: the disk that volume was found on, when that is not the one the
+   order below gives. By bus and unit, because an index can move. */
+static uint8_t g_found_kind;
+static int     g_found_unit;
+void blk_set_boot_dev(int i){
+    g_found_kind = i >= 0 && i < g_ndev ? g_dev[i].kind : 0;
+    g_found_unit = g_found_kind ? g_dev[i].unit : 0;
+}
+
 int blk_boot_dev(void){
+    if(g_found_kind){
+        int i = blk_find(g_found_kind, g_found_unit);
+        if(i >= 0) return i;
+    }
     static const uint8_t pref[] = {
         BLK_BUS_VIRTIO, BLK_BUS_ATA, BLK_BUS_AHCI, BLK_BUS_NVME, BLK_BUS_USB
     };

@@ -89,6 +89,7 @@ static void ck(const char *what, int ok, long got){
    against something that is not the code that runs. */
 #include "../fs/fat32fmt.c"
 #include "../fs/espmake.c"
+#include "../fs/mbr_add.c"
 #include "../fs/uninstall.c"
 
 /* ── the installer's disk API, onto the model above ─────────────────── */
@@ -1894,6 +1895,138 @@ int main(void)
         ck("an MBR, FAT32 at 1 MB, no GPT",
            s[446+4] == 0x0C && s[446+9] == 8 && !inst_disk_has_gpt(MODEL_DISK), s[446+4]);
         ck("and GRUB loads sector 1", s[0x5C] == 1, s[0x5C]);
+    }
+
+    head("v0.9.21.8: beside Windows on an MBR disk");
+    {
+        /* System Reserved, C:, free space, Recovery: Code_viberzz's PC. Every
+           sector Windows' side has, and every write the install makes. */
+        const uint64_t N = 976773168ull, FR = 104448ull + 908421120ull, FN = 67108864ull;
+        const uint64_t sizes[2] = { FN, 2048ull * 1024 };          /* 32 GB, 1 GB */
+        for(int z = 0; z < 2; z++){
+            uint8_t s[512], old0[512];
+            inst_add_t a; uninst_report_t u;
+            gpt_gap_t gg[8];
+            int r, k, out, n;
+            empty_disk(N);
+            memset(s, 0, 512);
+            for(k = 0; k < 440; k++) s[k] = (uint8_t)(k * 7 + 3);
+            memcpy(s + 0x163, "Invalid partition table", 23); memcpy(s + 0x19A, "Missing operating system", 24);
+            memcpy(s + 440, "\x11\x22\x33\x44", 4);
+#define ENT(i, act, ty, f, c) do { uint8_t *e = s + 446 + (i) * 16; e[0] = act; e[4] = ty; \
+            for(k = 0; k < 4; k++){ e[8+k] = (uint8_t)((uint32_t)(f) >> (8*k)); e[12+k] = (uint8_t)((uint32_t)(c) >> (8*k)); } } while(0)
+            ENT(0, 0x80, 0x07, 2048, 102400);
+            ENT(1, 0, 0x07, 104448, 908421120u + FN - sizes[z]);
+            ENT(2, 0, 0x27, FR + FN, 1118208);
+            s[510] = 0x55; s[511] = 0xAA;
+            d_write(0, 0, s); memcpy(old0, s, 512);
+            const uint64_t at[] = { 1, 63, 2048, 2049, 104448, 104449, FR + FN - sizes[z] - 1, FR + FN, FR + FN + 1118207, N - 1 };
+            for(k = 0; k < 10; k++){
+                memset(s, 0x40 + k, 512); memcpy(s + 3, "NTFS    ", 8); s[510] = 0x55; s[511] = 0xAA;
+                d_write(0, at[k], s);
+            }
+            snapshot();
+            n = havendos_install_gaps(MODEL_DISK, gg, 8);
+            ck("one free space is offered", n == 1 && gg[0].sectors + 4096 > sizes[z], n);
+
+            havendos_install_set_gap(0);
+            g_logging = 1; g_nwlog = 0;
+            r = havendos_install_additive(MODEL_DISK, 1, &a, 0);
+            ck("the plan says yes", r == INSTADD_OK && a.mbr && a.mbr_windows && a.mbr_starts, r);
+            ck("and names three partitions of others", a.mbr_others == 3, a.mbr_others);
+            ck("a FAT32 volume inside the free space", a.fs_type == 32 && a.part_first >= FR + FN - sizes[z] && a.part_last < FR + FN, 0);
+            ck("planning wrote nothing", g_nwlog == 0, g_nwlog);
+
+            r = havendos_install_additive(MODEL_DISK, 0, &a, 0);
+            g_logging = 0;
+            ck("the install succeeds", r == INSTADD_OK, r);
+            for(k = 0, out = 0; k < g_nwlog && k < MAXWLOG; k++){
+                uint64_t l = g_wlog[k];
+                if(l != 0 && !(l >= 1024 && l <= 2047) && !(l >= a.part_first && l <= a.part_last)) out++;
+            }
+            ck("no write outside the plan", out == 0, out);
+            ck("sector 0 is written once, and last", g_nwlog > 0 && (g_nwlog > MAXWLOG || g_wlog[g_nwlog - 1] == 0), g_nwlog);
+            for(k = 0, out = 0; k < g_nwlog && k < MAXWLOG; k++) if(!g_wlog[k]) out++;
+            ck("once", g_nwlog > MAXWLOG || out == 1, out);
+            for(k = 0, out = 0; k < g_nsnap; k++){
+                sec_t *now = find(g_snap[k].lba);
+                if(g_snap[k].lba && (!now || memcmp(now->b, g_snap[k].b, 512))) out++;
+            }
+            ck("every sector of Windows is what it was", out == 0, out);
+            d_read(0, 2046, s);
+            ck("the old sector 0 is saved", !memcmp(s, old0, 512), 0);
+            d_read(0, 0, s);
+            ck("the Windows disk signature and its three entries stay", !memcmp(s + 440, old0 + 440, 6 + 48), 0);
+            ck("the start code is GRUB's, its core at 1024", s[0x5C] == 0 && s[0x5D] == 4, s[0x5D]);
+            ck("ours is hidden from Windows", s[446 + 48 + 4] == 0x1C, s[446 + 48 + 4]);
+
+            ck("extract the new volume", extract_sparse(a.part_first, a.part_sectors, "/tmp/hd_ia_mbr.img"), 0);
+            ck("fsck.fat accepts it", system("fsck.fat -n /tmp/hd_ia_mbr.img > /dev/null 2>&1") == 0, 0);
+            ck("the kernel is in it", system("mcopy -n -i /tmp/hd_ia_mbr.img ::/BOOT/HAVENDOS.ELF /tmp/hd_ia_mbr.elf 2>/dev/null"
+                                             " && test $(stat -c %s /tmp/hd_ia_mbr.elf) = 307200; r=$?; rm -f /tmp/hd_ia_mbr.elf; exit $r") == 0, 0);
+            ck("its menu starts Windows from the saved sector",
+               system("mtype -i /tmp/hd_ia_mbr.img ::/BOOT/GRUB/GRUB.CFG 2>/dev/null | tr -d '\\r' > /tmp/hd_ia_mbr.cfg;"
+                      "grep -q 'menuentry \"Windows\"' /tmp/hd_ia_mbr.cfg && grep -q '(.disk)2046+1' /tmp/hd_ia_mbr.cfg && grep -q 'default=1' /tmp/hd_ia_mbr.cfg") == 0, 0);
+            ck("no @ is left in it, and vol= is there four times",
+               system("! grep -q @ /tmp/hd_ia_mbr.cfg && test $(grep -c 'vol=[0-9A-F]*-[0-9A-F]* *' /tmp/hd_ia_mbr.cfg) = 5") == 0, 0);
+            system("rm -f /tmp/hd_ia_mbr.img /tmp/hd_ia_mbr.cfg");
+
+            r = havendos_install_additive(MODEL_DISK, 1, &a, 0);
+            ck("a second install is refused as 'already'", r == INSTADD_E_ALREADY && a.mbr && a.mbr_others == 3, r);
+
+            memset(&u, 0, sizeof u);
+            r = uninst_run(MODEL_DISK, 1, &u);
+            ck("uninstall has a plan for it", r == UNINST_OK && u.mbr, r);
+            r = uninst_run(MODEL_DISK, 0, &u);
+            ck("uninstall works", r == UNINST_OK, r);
+            d_read(0, 0, s);
+            ck("sector 0 is Windows' again, byte for byte", !memcmp(s, old0, 512), 0);
+            for(k = 1024, out = 0; k <= 2047; k++){ d_read(0, k, s); for(int q = 0; q < 512; q++) out += s[q] != 0; }
+            ck("and the first megabyte is clean", out == 0, out);
+            for(k = 0, out = 0; k < g_nsnap; k++){
+                sec_t *now = find(g_snap[k].lba);
+                if(!now || memcmp(now->b, g_snap[k].b, 512)) out++;
+            }
+            ck("every sector of Windows is what it was", out == 0, out);
+
+            if(z == 1){
+                int total_w, bad = 0, chg = 0;
+                /* one write lost while the boot area is emptied */
+                r = havendos_install_additive(MODEL_DISK, 0, &a, 0);
+                g_wcount = 0; g_wfail_once = 1;
+                r = uninst_run(MODEL_DISK, 0, &u);
+                g_wfail_once = -1; d_read(0, 0, s);
+                ck("uninstall says that the old start is back but not all is gone", r == UNINST_E_BOOTAREA && !memcmp(s, old0, 512), r);
+                ck("and its words say so too", strstr(uninst_strerror(r), "starts the way it did") != 0, 0);
+                ck("run again, it finds the rest", uninst_survey(MODEL_DISK, &u) == UNINST_OK && u.mbr && u.part_index < 0, 0);
+                r = uninst_run(MODEL_DISK, 0, &u);
+                ck("and finishes", r == UNINST_OK && uninst_survey(MODEL_DISK, &u) == UNINST_E_NOTHING, r);
+                g_wcount = 0; g_wfail_once = -1;
+                r = havendos_install_additive(MODEL_DISK, 0, &a, 0);
+                total_w = g_wcount;
+                ck("installing again after that works", r == INSTADD_OK, r);
+                uninst_run(MODEL_DISK, 0, &u);
+                for(int w = 0; w < total_w; w += w > total_w - 330 ? 29 : total_w / 23 + 1){
+                    g_wcount = 0; g_wfail_once = w;
+                    r = havendos_install_additive(MODEL_DISK, 0, &a, 0);
+                    g_wfail_once = -1;
+                    d_read(0, 0, s);
+                    if(r == INSTADD_OK) bad++;
+                    if(memcmp(s, old0, 512)) chg++;
+                }
+                ck("one refused write is a failure", bad == 0, bad);
+                ck("after which Windows starts as before", chg == 0, chg);
+                g_live = 1; r = havendos_install_additive(MODEL_DISK, 0, &a, 0); g_live = 0;
+                ck("a live session may not write", r == INSTADD_E_LIVE, r);
+                g_ro = 1; r = havendos_install_additive(MODEL_DISK, 0, &a, 0); g_ro = 0;
+                ck("nor anybody on a read-only disk", r == INSTADD_E_READONLY, r);
+            }
+        }
+        for(int c = -25; c < 0; c++){
+            const char *a = havendos_install_add_strerror(c), *b = havendos_install_add_shortstr(c), *d = havendos_install_add_todo(c);
+            if(c > INSTADD_E_MBR_ODD) continue;
+            ck("every new refusal has its own words", strcmp(a, "unknown error") && strcmp(b, "unknown error") && strlen(b) <= 30 && strlen(d) > 10, c);
+        }
     }
 
     head("a failed install of an empty disk leaves it empty");

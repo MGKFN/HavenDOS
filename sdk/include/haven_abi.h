@@ -34,7 +34,7 @@ typedef struct {
 typedef struct { int32_t year, month, day, hour, minute, second; } haven_date_t;
 
 /* A single GET, with redirects returned to the caller for policy checks. */
-#define HV_HTTP_MAX_BODY (512u * 1024u)
+#define HV_HTTP_MAX_BODY (2u * 1024u * 1024u)
 typedef struct {
     int32_t status, length;
     char content_type[96], location[2048];

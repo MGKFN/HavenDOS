@@ -142,6 +142,16 @@ typedef struct {
 
     uint32_t kernel_bytes;
     int      image_from_system;   /* v0.9.4: copied from /boot, not embedded */
+
+    /* v0.9.21.8: an old-style (MBR) disk, see include/mbr_add.h. There is
+       no EFI partition in this, so everything about one stays 0. `outside`
+       is sector 0; the boot area is in area_first and area_last. */
+    int      mbr;
+    int      mbr_slot;            /* 0 to 3                               */
+    int      mbr_windows;         /* Windows starts from this disk        */
+    int      mbr_starts;          /* something does                       */
+    int      mbr_others;          /* partitions that are not HavenDOS's   */
+    uint32_t area_first, area_last;
 } inst_add_t;
 
 #define INSTADD_OK            0
@@ -176,6 +186,14 @@ typedef struct {
 #define INSTADD_E_ESPMAKE  (-17)
 /* v0.9.4: an installed system is installing, and this is its own disk. */
 #define INSTADD_E_SELF     (-18)
+/* v0.9.21.8: an MBR disk HavenDOS can't be added to, and why */
+#define INSTADD_E_MBR_ODD       (-19)   /* a table we don't understand     */
+#define INSTADD_E_MBR_SLOTS     (-20)   /* four partitions already         */
+#define INSTADD_E_MBR_AREA      (-21)   /* no room before the first one    */
+#define INSTADD_E_MBR_DYNAMIC   (-22)   /* a Windows dynamic disk          */
+#define INSTADD_E_MBR_BITLOCKER (-23)
+#define INSTADD_E_MBR_WRITE     (-24)   /* failed; sector 0 is as it was   */
+#define INSTADD_E_MBR_BROKEN    (-25)   /* failed; sector 0 may not be     */
 
 /* v0.9.4 "Prometheus": where the kernel an install writes comes from.
    EMBEDDED is the image the ISO's kernel carries; SYSTEM is the running
@@ -219,6 +237,8 @@ uint32_t havendos_blankdisk_sectors(uint64_t disk_sectors);
    last megabyte, so ask once, not on every redraw. */
 int      havendos_install_blank(int disk);
 
+/* v0.9.21.8: also takes a disk with an MBR and partitions on it, and says so
+   in rep->mbr. INSTADD_E_NOGPT is left for a disk with no table at all. */
 int havendos_install_additive(int disk, int dry_run, inst_add_t *rep,
                               void (*cb)(int,int,const char*));
 
@@ -240,6 +260,8 @@ const char *havendos_install_add_strerror(int code);
    tools/check_screen_width.py is what noticed. */
 #define INSTADD_SHORT_MAX 30
 const char *havendos_install_add_shortstr(int code);
+/* v0.9.21.8: and what the person can do about it, in one or two sentences */
+const char *havendos_install_add_todo(int code);
 
 /* v0.9.6, for fs/migrate.c: the serial an install at `first` gets, and a
    FAT32 HavenDOS volume (kernel, menu, marker) formatted at a range that

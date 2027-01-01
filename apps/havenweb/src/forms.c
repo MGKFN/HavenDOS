@@ -6,9 +6,10 @@ int hb_form_kind(const hb_dom *d,int node) {
     if(n->flags&HB_DISABLED)return HB_FIELD_DISABLED;
     if(!strcmp(n->tag,"textarea"))return HB_FIELD_TEXTAREA;
     if(!strcmp(n->tag,"select"))return HB_FIELD_SELECT;
-    if(!strcmp(n->tag,"button"))return HB_FIELD_SUBMIT;
+    if(!strcmp(n->type,"button"))return HB_FIELD_DISABLED;          /* it only does something with a script */
+    if(!strcmp(n->tag,"button"))return !strcmp(n->type,"reset")?HB_FIELD_DISABLED:HB_FIELD_SUBMIT;
     if(!strcmp(n->type,"password"))return HB_FIELD_PASSWORD;
-    if(!strcmp(n->type,"submit"))return HB_FIELD_SUBMIT;
+    if(!strcmp(n->type,"submit") || !strcmp(n->type,"image"))return HB_FIELD_SUBMIT;
     if(!strcmp(n->type,"checkbox"))return HB_FIELD_CHECK;
     if(!strcmp(n->type,"radio"))return HB_FIELD_RADIO;
     if(!strcmp(n->type,"hidden"))return HB_FIELD_HIDDEN;
@@ -33,6 +34,19 @@ int hb_form_option(const hb_dom *d,int select,int ordinal,char *out,int cap) {
     if(n->value) {strncpy(out,d->text+n->value,(size_t)cap-1);out[cap-1]=0;}
     else hb_dom_text_content(d,i,out,cap);
     return 1;
+}
+int hb_form_option_text(const hb_dom *d,int select,int ordinal,char *out,int cap) {
+    int i=option_node(d,select,ordinal);char raw[256];
+    if(i<0 || cap<=0)return 0;
+    hb_dom_text_content(d,i,raw,sizeof raw);
+    int k=0,gap=0;
+    for(const char *p=raw;*p && k<cap-2;++p) {
+        if((unsigned char)*p<=32){gap=k>0;continue;}
+        if(gap){out[k++]=' ';gap=0;}
+        out[k++]=*p;
+    }
+    out[k]=0;
+    return k?1:hb_form_option(d,select,ordinal,out,cap);
 }
 int hb_form_select(hb_forms *f,const hb_dom *d,int field,int ordinal) {
     if(field<0 || field>=f->count)return 0;

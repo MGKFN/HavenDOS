@@ -76,7 +76,7 @@ jobs:
           # the headers both kernels share come from the main Makefile
           make include/font8x8_ext.h include/grub_embed.h \
                include/grub_disk_embed.h include/grub_efi_embed.h \
-               include/grub_efi32_embed.h include/grub_gpt_embed.h
+               include/grub_efi32_embed.h include/grub_gpt_embed.h include/grub_beside_embed.h
           make -f Makefile.x64 -j"$(nproc)" kernel
           make -f Makefile.x64 iso
 

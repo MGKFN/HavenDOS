@@ -99,6 +99,7 @@ GENERATED = {
     "include/kernel_elf.h", "include/grub_embed.h",
     "include/grub_disk_embed.h", "include/grub_efi_embed.h",
     "include/grub_efi32_embed.h", "include/grub_gpt_embed.h",
+    "include/grub_beside_embed.h",
     "include/font8x8.h", "include/font8x8_ext.h",
 }
 

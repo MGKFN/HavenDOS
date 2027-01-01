@@ -12,6 +12,10 @@ HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page 
 
 **Haven Browser comes with HavenDOS**: a web browser of its own for simple pages, with tabs, bookmarks, downloads and a tracker blocker, in Start from the first start. See [the changelog](changelogs/CHANGELOG-v0.9.21.8.md).
 
+**The installer can add HavenDOS beside Windows on an old-style (MBR) disk**, in free space, with everything on it kept; until now it could only erase such a disk. When it finds no disk, it names the disk controller that it can't read, such as Intel RST. See [the changelog](changelogs/CHANGELOG-v0.9.21.8.md).
+
+In 0.9.21.7 **Retro PC became an app**, in the App Library, and it does graphics: BOOT OS shows its mode 13h desktop, and FreeDOS with five games, ELKS (a tiny Linux) and MikeOS are new in it. It gets its updates without a new HavenDOS. See [its changelog](changelogs/CHANGELOG-v0.9.21.7.md).
+
 In 0.9.21.6 came **HavenDefender**, virus protection that is built in. It checks files as they are written and opened, scans USB sticks, puts what it finds in quarantine, and stops a program that starts to scramble your files, then puts them back. It knows 6,234 real malware files by their fingerprint, from ESET's published research, and it can't catch everything. See [the changelog](changelogs/CHANGELOG-v0.9.21.6.md).
 
 In 0.9.21.5 there is a new Wi-Fi driver, for laptops with the **Qualcomm Atheros QCA9377** card. Its firmware is built in. It is new and has only run against a simulated card so far. See [its changelog](changelogs/CHANGELOG-v0.9.21.5.md).

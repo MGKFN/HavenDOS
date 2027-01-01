@@ -43,7 +43,7 @@ all: havendos.iso
 
 # The 64-bit beta (Makefile.x64), separate from the release build.
 .PHONY: x64
-x64: include/font8x8_ext.h include/grub_embed.h include/grub_disk_embed.h include/grub_efi_embed.h include/grub_efi32_embed.h include/grub_gpt_embed.h
+x64: include/font8x8_ext.h include/grub_embed.h include/grub_disk_embed.h include/grub_efi_embed.h include/grub_efi32_embed.h include/grub_gpt_embed.h include/grub_beside_embed.h
 	$(MAKE) -f Makefile.x64
 
 # ── grub_embed.h: pre-generated, rebuild manually if GRUB changes ──────────
@@ -118,8 +118,27 @@ include/grub_gpt_embed.h:
 	  /usr/lib/grub/i386-pc/boot.img /tmp/havendos_core_gpt.img \
 	  include/grub_gpt_embed.h grub_gpt_core_img
 
+# v0.9.21.8: core.img for HavenDOS beside another system on an MBR disk
+# (fs/mbr_add.c). Its first steps are inside it (boot/beside/): find our
+# partition on the disk the BIOS started from, or else start the system that
+# was there before. tar's options keep it the same bytes every time.
+# -p comes AFTER -m: -m sets the prefix to (memdisk) itself, and then $$root is
+# "memdisk" and no longer the disk the BIOS started from.
+include/grub_beside_embed.h: boot/beside/early.cfg boot/beside/grub.cfg
+	rm -rf /tmp/havendos_beside && mkdir -p /tmp/havendos_beside/boot/grub
+	cp boot/beside/grub.cfg /tmp/havendos_beside/boot/grub/grub.cfg
+	tar -C /tmp/havendos_beside --sort=name --mtime=@0 --owner=0 --group=0 \
+	  --numeric-owner --mode=u=rwX,go=rX --format=ustar -cf /tmp/havendos_beside.tar boot
+	grub-mkimage -O i386-pc -o /tmp/havendos_core_beside.img \
+	  -m /tmp/havendos_beside.tar -p '/boot/grub' -c boot/beside/early.cfg \
+	  biosdisk part_msdos fat multiboot search search_label chain memdisk tar \
+	  normal configfile test echo ls reboot halt
+	python3 tools/make_grub_embed.py \
+	  /usr/lib/grub/i386-pc/boot.img /tmp/havendos_core_beside.img \
+	  include/grub_beside_embed.h grub_beside_core_img
+
 fs/esp.o fs/esp.pass1.o: include/grub_efi32_embed.h
-fs/install.o fs/install.pass1.o: include/grub_gpt_embed.h
+fs/install.o fs/install.pass1.o: include/grub_gpt_embed.h include/grub_beside_embed.h
 
 # ── Two-pass build for kernel ELF embedding ─────────────────────────────────
 #
@@ -675,7 +694,17 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tia tests/test_installadd.c && \
-	  python3 tools/run_suite.py --name test_installadd --min 340 -- /tmp/hd_tia
+	  python3 tools/run_suite.py --name test_installadd --min 455 -- /tmp/hd_tia
+	@echo "── test_mbradd ────────────────────────────"
+	@echo "  beside Windows on an MBR disk, with every write failing once"
+	@$(TESTCC) -O1 -fno-builtin -Iinclude \
+	           -Wno-builtin-declaration-mismatch \
+	           -o /tmp/hd_tma tests/test_mbradd.c && \
+	  python3 tools/run_suite.py --name test_mbradd --min 80 -- /tmp/hd_tma
+	@echo "── test_stordiag ──────────────────────────"
+	@echo "  the disk controller HavenDOS can't read gets its name"
+	@$(TESTCC) -fno-builtin -Wno-builtin-declaration-mismatch -Iinclude -o /tmp/hd_tsd tests/test_stordiag.c && \
+	  python3 tools/run_suite.py --name test_stordiag --min 18 -- /tmp/hd_tsd
 	@echo "── test_xhci ──────────────────────────────"
 	@echo "  xHCI against a controller that executes its commands"
 	@# -no-pie so a static ring's address still fits the uint32_t a
@@ -714,7 +743,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@echo "  the system volume on FAT32: parked, borrowed, found, renamed"
 	@$(TESTCC) -Iinclude -Itests -Wno-builtin-declaration-mismatch \
 	           -Wno-unused-function -o /tmp/hd_tf32s tests/test_fat32sys.c && \
-	  python3 tools/run_suite.py --name test_fat32sys --min 143 -- /tmp/hd_tf32s
+	  python3 tools/run_suite.py --name test_fat32sys --min 155 -- /tmp/hd_tf32s
 	@echo "── test_migrate ───────────────────────────"
 	@echo "  migrate: the names it carries, what counts as empty, the menus"
 	@$(TESTCC) -O1 -Wall -Iinclude -Itests -Wno-builtin-declaration-mismatch \
@@ -744,7 +773,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@echo "  one block layer, and the two orders it holds"
 	@$(TESTCC) -Iinclude -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tblk tests/test_blkdev.c && \
-	  python3 tools/run_suite.py --name test_blkdev --min 92 -- /tmp/hd_tblk
+	  python3 tools/run_suite.py --name test_blkdev --min 96 -- /tmp/hd_tblk
 	@echo "── test_exfat ─────────────────────────────"
 	@echo "  exFAT, against a volume mkfs.exfat wrote and fsck.exfat passed"
 	@# fs/exfat.c is LINKED, and the suite carries its own CRC-32

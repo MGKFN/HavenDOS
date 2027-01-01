@@ -33,6 +33,45 @@ v0.9.21.8+beta (31 Dec), from release/0.9.21.8-browser-beta.
 - **Test:** `python3 harness/browser_default_09218.py <kernel.elf> <installed.img>`.
 - Limits of the browser itself: docs/haven-browser/compatibility.md.
 
+## v0.9.21.8: beside Windows on an MBR disk (30 Dec 2026)
+
+Code_viberzz, a friend of Kyan's, tried to install on their own PC: an old-style
+(MBR) disk with Windows and 32 GB made free, and a BIOS on RAID. The installer
+found no disk and Continue did nothing; with AHCI it would have offered only to
+erase the disk.
+
+- **fs/mbr_add.c** (include/mbr_add.h says what is written and why there): GRUB
+  in sectors 1024 on, the old sector 0 in 2046, a note of ours in 2047, and
+  sector 0 last, in one write. The Windows disk signature, the other three
+  entries and the active flag stay. Refused: four partitions, BitLocker,
+  dynamic disks, tables we don't understand, a boot area that is in use.
+- **The menu** chainloads sector 2046, the very start code that ran before.
+  GRUB's core has a small menu of its own inside (boot/beside/grub.cfg) that
+  does the same when the HavenDOS partition is gone.
+- **fs/install.c, beside_mbr()** is reached through havendos_install_additive()
+  when a disk has no GPT; `rep->mbr` says so. The partition has type 0x1C, so
+  Windows doesn't mount it. The kernel gets `vol=XXXX-XXXX` and mounts only the
+  volume with that serial number (fs/fat32.c).
+- **uninstall** does it backwards (mbra_undo), and a second run finishes one
+  that stopped halfway.
+- **The copy in 2046 keeps the partition table of the install.** Windows' start
+  code reads the active partition from its own copy, so after System Reserved
+  is moved or another partition is made active, the menu's Windows entry looks
+  in the old place. `uninstall` first (it keeps today's table). Never refresh
+  2046 while our entry is in the table.
+- **drivers/stordiag.c** names the controller when there is no disk, from the
+  PCI table. Intel RST in RAID mode speaks AHCI underneath, so support is
+  possible, but a disk in a real RAID set or with Optane must then be refused.
+  Not done.
+- **Tests:** tests/test_mbradd.c (every write fails once, in three ways),
+  test_installadd.c (the whole install, Windows' sectors compared),
+  test_stordiag.c, harness/beside_mbr_09218.py (QEMU, with small programs that
+  play the part of Windows). NOT tried with a real Windows or on a real PC.
+- **On another disk than the first one** the volume is found by `vol=`
+  (fat32_init), and blk_boot_dev() answers with that disk from then on. Known
+  limit, older than this: the whole-disk and GPT installs write no `vol=`, so on
+  a second disk those may still not be found.
+
 ## v0.9.21.7: Retro PC is an app (30 Dec 2026)
 
 Kyan sent a photo of BOOT OS's mode 13h entry ("a graphics mode Retro PC cannot

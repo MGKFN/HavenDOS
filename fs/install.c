@@ -68,6 +68,7 @@ extern uint64_t inst_disk_sectors(int idx);
 #include "fat16fmt.h"
 #include "gpt_write.h"
 #include "gpt_new.h"
+#include "mbr_add.h"
 #include "esp.h"
 #include "espmake.h"
 #include "install_add.h"
@@ -89,10 +90,14 @@ extern uint64_t inst_disk_sectors(int idx);
 #include "../include/grub_disk_embed.h"
 /* v0.9.20.3: the same for a GPT disk, prefix (,gpt3) -- see install_blank() */
 #include "../include/grub_gpt_embed.h"
+/* v0.9.21.8: and for an MBR disk shared with another system */
+#include "../include/grub_beside_embed.h"
 #define GRUB_AVAILABLE 1
 #else
 static const uint8_t  grub_gpt_core_img[]    = {0};
 static const uint32_t grub_gpt_core_img_size = 0;
+static const uint8_t  grub_beside_core_img[]    = {0};
+static const uint32_t grub_beside_core_img_size = 0;
 #define GRUB_AVAILABLE 0
 static const uint8_t  grub_boot_img[]    = {0};
 static const uint32_t grub_boot_img_size = 0;
@@ -1141,6 +1146,19 @@ const char *havendos_install_add_strerror(int code)
                                     "`update` to upgrade it";
     case INSTADD_E_SELF:     return "this is the disk HavenDOS is running "
                                     "from -- install onto another disk";
+    case INSTADD_E_MBR_ODD:  return "this disk's old-style (MBR) partition table "
+                                    "is unusual, so it is left alone";
+    case INSTADD_E_MBR_SLOTS: return "this old-style (MBR) disk has four "
+                                    "partitions, and more do not fit";
+    case INSTADD_E_MBR_AREA: return "the space before the first partition is "
+                                    "too small or in use";
+    case INSTADD_E_MBR_DYNAMIC: return "this is a Windows dynamic disk";
+    case INSTADD_E_MBR_BITLOCKER: return "BitLocker is on: Windows would ask "
+                                    "for its recovery key";
+    case INSTADD_E_MBR_WRITE: return "the disk refused a write; it starts as "
+                                    "it did before";
+    case INSTADD_E_MBR_BROKEN: return "the disk refused a write in its first "
+                                    "sector";
     default:                 return "unknown error";
     }
 }
@@ -1168,7 +1186,49 @@ const char *havendos_install_add_shortstr(int code)
     case INSTADD_E_VOLSPACE: return "too small for the kernel";
     case INSTADD_E_ALREADY:  return "HavenDOS already installed";
     case INSTADD_E_SELF:     return "running from this disk";
+    case INSTADD_E_MBR_ODD:  return "unusual partition table";
+    case INSTADD_E_MBR_SLOTS: return "all 4 partitions are in use";
+    case INSTADD_E_MBR_AREA: return "no room for the boot loader";
+    case INSTADD_E_MBR_DYNAMIC: return "Windows dynamic disk";
+    case INSTADD_E_MBR_BITLOCKER: return "BitLocker is on";
+    case INSTADD_E_MBR_WRITE: return "write failed, disk unchanged";
+    case INSTADD_E_MBR_BROKEN: return "write to sector 0 failed";
     default:                 return "unknown error";
+    }
+}
+
+const char *havendos_install_add_todo(int code)
+{
+    switch(code){
+    case INSTADD_E_NOSPACE:
+    case INSTADD_E_TOOSMALL:
+    case INSTADD_E_VOLSPACE:
+        return "In Windows, open Disk Management, right-click a big partition and choose "
+               "Shrink Volume. 1 GB or more is a good size. Leave the new space unallocated "
+               "and come back.";
+    case INSTADD_E_MBR_SLOTS:
+        return "An old-style disk holds four partitions at most. Only if one of them is "
+               "yours and you don't need it any more: delete it in Windows' Disk Management "
+               "and come back. Don't delete System Reserved, C: or Recovery. Or use another disk.";
+    case INSTADD_E_MBR_AREA:
+        return "HavenDOS's boot loader needs the first megabyte of the disk, and something "
+               "else is there or a partition starts too early. Use another disk.";
+    case INSTADD_E_MBR_DYNAMIC:
+        return "HavenDOS can't add a partition to a dynamic disk without risking what is on "
+               "it. Use another disk.";
+    case INSTADD_E_MBR_BITLOCKER:
+        return "Turn BitLocker off in Windows, wait until it has decrypted the drive, and "
+               "come back. Or use another disk.";
+    case INSTADD_E_MBR_ODD:
+        return "HavenDOS doesn't change a partition table it doesn't fully understand. Use "
+               "another disk.";
+    case INSTADD_E_SELF:
+        return "Choose another disk, or start from the install stick to install on this one.";
+    case INSTADD_E_READONLY:
+        return "Use another disk.";
+    default:
+        return "Use another disk, or start the live desktop and read the Boot Log for the "
+               "details.";
     }
 }
 
@@ -1224,12 +1284,26 @@ static uint64_t s_want_gap;              /* first LBA of the chosen gap, 0 = cho
 void havendos_install_set_gap(uint64_t first_lba){ s_want_gap = first_lba; }
 uint64_t havendos_install_get_gap(void){ return s_want_gap; }
 
+/* v0.9.21.8: the same on an MBR disk. 64 MB at least: always FAT32. */
+static int mbr_gaps_fit(int disk, gpt_gap_t *out, int max)
+{
+    mbra_t t; gpt_gap_t all[8];
+    int n, i, k = 0;
+    if(mbra_scan(add_disk_rd, (void *)(long)disk, inst_disk_sectors(disk), &t) != MBRA_OK) return 0;
+    n = mbra_gaps(&t, inst_disk_sectors(disk), all, 8);
+    for(i = 0; i < n && k < max; i++)
+        if(all[i].sectors >= INSTADD_FAT32_MIN_SECTORS) out[k++] = all[i];
+    return k;
+}
+
 /* The free spaces on `disk` an install could use, in disk order. */
 int havendos_install_gaps(int disk, gpt_gap_t *out, int max)
 {
     gpt_gap_t all[16];
     int n, i, k = 0;
     if(!out || max <= 0) return 0;
+    { extern int inst_disk_has_gpt(int);
+      if(!inst_disk_has_gpt(disk)) return mbr_gaps_fit(disk, out, max); }
     n = gpt_find_gaps(add_disk_rd, (void *)(long)disk, all, 16);
     if(n < 0) return n;
     for(i = 0; i < n && k < max; i++)
@@ -1257,6 +1331,198 @@ static int pick_gap(int disk, uint64_t need, gpt_gap_t *out)
     if(best < 0) return GPTW_E_NOSPACE;
     *out = g[best];
     return GPTW_OK;
+}
+
+/* ── v0.9.21.8: BESIDE ANOTHER SYSTEM ON AN MBR DISK ─────────────────────
+   include/mbr_add.h says what is written outside the new partition. The
+   order is the additive installer's: the partition is formatted and filled
+   first, in space that no table names yet, and only then does the disk learn
+   that it exists, in one write. Whatever goes wrong before that write, the
+   disk starts what it started before.
+
+   @ is the volume's serial number: the kernel mounts that volume and no
+   other as its own (`vol=`). The Windows entry is taken out where nothing
+   else starts from the disk. $disk and $hav come from boot/beside/grub.cfg. */
+static const char s_mbr_cfg1[] =
+    "set timeout=8\n"
+    "set default=0\n"
+    "set menu_color_normal=light-gray/black\n"
+    "set menu_color_highlight=white/red\n"
+    "set color_normal=light-gray/black\n"
+    "if [ -z \"$hav\" ]; then search --no-floppy --set=hav --label HAVENDOS; export hav; fi\n"
+    "\n"
+    "menuentry \"HavenDOS\" {\n"
+    "    set root=$hav\n"
+    "    if [ -f /boot/try3 -a -f /boot/havendos.bak ]; then\n"
+    "        multiboot /boot/havendos.bak mode=desktop gfx=text vol=@ rollback=auto\n"
+    "    else\n"
+    "        multiboot /boot/havendos.elf mode=desktop gfx=text vol=@\n"
+    "    fi\n"
+    "    boot\n"
+    "}\n"
+    "\n";
+/* Entry 1. With Windows on the disk it is what starts by itself after eight
+   seconds, as in the menu for UEFI. */
+static const char s_mbr_cfg_win[] =
+    "set default=1\n"
+    "menuentry \"Windows\" {\n"
+    "    set root=$disk\n"
+    "    chainloader ($disk)2046+1\n"
+    "    boot\n"
+    "}\n"
+    "\n";
+static const char s_mbr_cfg_old[] =
+    "menuentry \"The system that was here before\" {\n"
+    "    set root=$disk\n"
+    "    chainloader ($disk)2046+1\n"
+    "    boot\n"
+    "}\n"
+    "\n";
+static const char s_mbr_cfg2[] =
+    "menuentry \"HavenDOS (previous version)\" {\n"
+    "    set root=$hav\n"
+    "    multiboot /boot/havendos.bak mode=desktop gfx=text vol=@\n"
+    "    boot\n"
+    "}\n"
+    "\n"
+    "menuentry \"HavenDOS (Classic look)\" {\n"
+    "    set root=$hav\n"
+    "    multiboot /boot/havendos.elf mode=desktop gfx=text style=classic vol=@\n"
+    "    boot\n"
+    "}\n"
+    "\n"
+    "menuentry \"HavenDOS (Shell only)\" {\n"
+    "    set root=$hav\n"
+    "    multiboot /boot/havendos.elf mode=shell gfx=text vol=@\n"
+    "    boot\n"
+    "}\n";
+
+static int mbr_code(int r)
+{
+    switch(r){
+    case MBRA_OK:          return INSTADD_OK;
+    case MBRA_E_READ:      return INSTADD_E_DISK;
+    case MBRA_E_NOTMBR:    return INSTADD_E_NOGPT;
+    case MBRA_E_NOSLOT:    return INSTADD_E_MBR_SLOTS;
+    case MBRA_E_BOOTAREA:  return INSTADD_E_MBR_AREA;
+    case MBRA_E_DYNAMIC:   return INSTADD_E_MBR_DYNAMIC;
+    case MBRA_E_BITLOCKER: return INSTADD_E_MBR_BITLOCKER;
+    case MBRA_E_WRITE:
+    case MBRA_E_CHANGED:   return INSTADD_E_MBR_WRITE;
+    case MBRA_E_BROKEN:    return INSTADD_E_MBR_BROKEN;
+    default:               return INSTADD_E_MBR_ODD;
+    }
+}
+
+/* A HavenDOS partition of any kind on an MBR disk: its slot, or -1. */
+static int mbr_find_ours(int disk, const mbra_t *t)
+{
+    uint8_t s[512];
+    for(int i = 0; i < 4; i++){
+        if(!t->p[i].type) continue;
+        if(i == t->ours_slot) return i;
+        if(!inst_disk_read(disk, t->p[i].first, s)) continue;
+        if(s[510] == 0x55 && s[511] == 0xAA
+           && (memcmp(s + 71, "HAVENDOS   ", 11) == 0 || memcmp(s + 43, "HAVENDOS   ", 11) == 0
+               || memcmp(s + 3, "HAVEN", 5) == 0)) return i;
+    }
+    return -1;
+}
+
+static int mbr_cfg_add(char *o, int n, const char *t, uint32_t serial)
+{
+    static const char hx[] = "0123456789ABCDEF";
+    for(; *t; t++){
+        if(*t != '@'){ o[n++] = *t; continue; }
+        for(int i = 0; i < 8; i++){
+            if(i == 4) o[n++] = '-';
+            o[n++] = hx[(serial >> (28 - 4 * i)) & 15u];
+        }
+    }
+    o[n] = 0;
+    return n;
+}
+
+static int beside_mbr(int disk, int dry_run, inst_add_t *rep,
+                      void (*cb)(int,int,const char*))
+{
+    static char cfg[sizeof s_mbr_cfg1 + sizeof s_mbr_cfg_old + sizeof s_mbr_cfg_win + sizeof s_mbr_cfg2 + 64];
+    void    *ctx = (void *)(long)disk;
+    uint64_t dsects = inst_disk_sectors(disk), want;
+    gpt_gap_t g[8];
+    mbra_t   t;
+    uint32_t serial;
+    int      r, n, i, best = -1;
+
+    r = mbra_scan(add_disk_rd, ctx, dsects, &t);
+    if(r == MBRA_E_NOTMBR)                      return INSTADD_E_NOGPT;
+    /* the guard of a GPT whose own sectors are gone: not an MBR disk */
+    for(i = 0; i < 4; i++) if(t.s0[446 + i * 16 + 4] == 0xEE) return INSTADD_E_NOGPT;
+    rep->mbr = 1;
+    if(r != MBRA_OK)                            return mbr_code(r);
+    i = mbr_find_ours(disk, &t);
+    rep->mbr_others = t.n - (i >= 0);
+    if(i >= 0)                                  return INSTADD_E_ALREADY;
+    if(!GRUB_AVAILABLE || grub_boot_img_size != 512 || grub_beside_core_img_size <= 512
+       || (grub_beside_core_img_size + 511u) / 512u > MBRA_CORE_MAX)
+                                                return INSTADD_E_NOIMAGE;
+    rep->mbr_slot    = t.free_slot;
+    rep->mbr_windows = rep->disk_has_windows = t.windows;
+    rep->mbr_starts  = t.starts;
+    rep->area_first  = MBRA_CORE_LBA;
+    rep->area_last   = MBRA_MARK_LBA;
+    r = mbra_check(add_disk_rd, ctx, &t);
+    if(r != MBRA_OK)                            return mbr_code(r);
+
+    /* which free space: the chosen one, else the smallest that fits */
+    n = mbr_gaps_fit(disk, g, 8);
+    for(i = 0; i < n; i++) if(s_want_gap && g[i].first_lba == s_want_gap) best = i;
+    if(best < 0)
+        for(i = 0; i < n; i++) if(best < 0 || g[i].sectors < g[best].sectors) best = i;
+    if(best < 0)                                return INSTADD_E_NOSPACE;
+    want = g[best].sectors;
+    if(want > INSTADD_MAX_SECTORS) want = INSTADD_MAX_SECTORS;
+    rep->gap_first    = g[best].first_lba;
+    rep->gap_last     = g[best].last_lba;
+    rep->gap_sectors  = g[best].sectors;
+    rep->part_first   = g[best].first_lba;
+    rep->part_sectors = want;
+    rep->part_last    = rep->part_first + want - 1;
+    if(!vol_plan((uint32_t)want) || !s_fs32)    return INSTADD_E_GEOM;
+    rep->fs_type = 32;
+    rep->geom32  = s_geom32;
+    rep->vol_cluster_bytes = (uint32_t)vol_cluster_bytes();
+    rep->vol_free_bytes    = (vol_data_clusters() - 1u) * vol_cluster_bytes();
+    rep->vol_need_bytes    = (uint64_t)rep->kernel_bytes + 6ull * rep->vol_cluster_bytes;
+    if(rep->vol_need_bytes > rep->vol_free_bytes) return INSTADD_E_VOLSPACE;
+    rep->outside[0] = 0;
+    rep->n_outside  = 1;
+    rep->plan_ok    = 1;
+    if(dry_run){
+        if(cb) cb(7, 7, "Preview complete -- nothing was written.");
+        return INSTADD_OK;
+    }
+
+    serial = vol_serial(rep->part_first);
+    n = mbr_cfg_add(cfg, 0, s_mbr_cfg1, serial);
+    if(t.starts) n = mbr_cfg_add(cfg, n, t.windows ? s_mbr_cfg_win : s_mbr_cfg_old, serial);
+    mbr_cfg_add(cfg, n, s_mbr_cfg2, serial);
+
+    if(cb) cb(1, 7, "Formatting and filling the new partition...");
+    r = havendos_install_volume32(disk, rep->part_first, want, serial, cfg);
+    if(r != INSTADD_OK)                         return r;
+    /* the old sector 0 in a file too, for somebody with a rescue disk */
+    if(!v32_open())                             return INSTADD_E_FILES;
+    r = v32_put("/BOOT/OLDMBR.BIN", t.s0, 512);
+    v32_close();
+    if(!r)                                      return INSTADD_E_FILES;
+
+    if(cb) cb(6, 7, "Adding HavenDOS to the start of the disk...");
+    r = mbra_commit(add_disk_rd, add_disk_wr, ctx, &t, (uint32_t)rep->part_first, (uint32_t)want,
+                    grub_boot_img, grub_beside_core_img, grub_beside_core_img_size);
+    if(r != MBRA_OK)                            return mbr_code(r);
+    if(cb) cb(7, 7, "Install complete.");
+    return INSTADD_OK;
 }
 
 int havendos_install_additive(int disk, int dry_run, inst_add_t *rep,
@@ -1298,7 +1564,7 @@ int havendos_install_additive(int disk, int dry_run, inst_add_t *rep,
     if(cb) cb(step, total, "Reading the partition table...");
     {
         extern int inst_disk_has_gpt(int);
-        if(!inst_disk_has_gpt(disk))            return INSTADD_E_NOGPT;
+        if(!inst_disk_has_gpt(disk))            return beside_mbr(disk, dry_run, rep, cb);
     }
     /* Before looking for a gap, because after a successful install there is
        no gap -- and "no free space" is then a true answer to the wrong

@@ -547,6 +547,12 @@ typedef struct {
     int      r;
 } web_t;
 static web_t *g_web;
+static void web_free(void)
+{
+    if (g_web) pmm_free_contig(g_web, g_web->pages);
+    g_web = 0;
+}
+static int web_waits(void) { return g_web->owner && task_find_id(g_web->owner - 1u) >= 0; }
 static int web_job(void *a)
 {
     web_t *w = (web_t *)a;
@@ -555,14 +561,10 @@ static int web_job(void *a)
                             w->info.location, sizeof w->info.location, &n);
     w->info.status = w->r > 0 ? w->r : 0;
     w->info.length = n;
+    if (!web_waits()) web_free();                /* its app was closed meanwhile */
     return 0;
 }
-static void web_free(void)
-{
-    if (g_web) pmm_free_contig(g_web, g_web->pages);
-    g_web = 0;
-}
-static int web_taken(void) { return g_web && (bg_busy(BG_WEB) || (g_web->owner && task_find_id(g_web->owner - 1u) >= 0)); }
+static int web_taken(void) { return bg_busy(BG_WEB) || (g_web && web_waits()); }
 static int32_t a_http_once(const char *url, void *buf, uint32_t cap, haven_http_info_t *info)
 {
     inst_t *m = me();
@@ -591,8 +593,8 @@ static int32_t a_http_once(const char *url, void *buf, uint32_t cap, haven_http_
                     if (info->length > 0 && (uint32_t)info->length <= cap) memcpy(buf, g_web->body, (size_t)info->length);
                 }
             }
-            /* closed: the job ends by itself, and the next one clears up */
-            if (left) g_web->owner = 0; else web_free();
+            /* closed: the job ends by itself, and clears up */
+            if (left && bg_busy(BG_WEB)) { if (g_web) g_web->owner = 0; } else web_free();
         }
     }
     bg_follow_end(&f);

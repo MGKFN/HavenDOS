@@ -397,9 +397,10 @@ static int is_hub(const usb_dev_t *d)
 
 int usb_hub_changed(uint32_t *ports)
 {
-    int i, k;
-    for (i = 0; i < usb_device_count(); i++) {
-        const usb_dev_t *d = usb_device(i);
+    static int last;                        /* a hub that fails must not keep the others waiting */
+    int i, k, t, n_dev = usb_device_count();
+    for (t = 1; t <= n_dev; t++) {
+        const usb_dev_t *d = usb_device(i = (last + t) % n_dev);
         if (!is_hub(d) || !usb_hc(d->hc) || usb_hc(d->hc)->kind == USB_HC_XHCI) continue;
         for (k = 0; k < d->nep; k++) {
             uint8_t b[8];
@@ -411,7 +412,7 @@ int usb_hub_changed(uint32_t *ports)
             if (r > 0) {
                 /* bit 0 is the hub itself, bit 1 its first port */
                 uint32_t m = ((uint32_t)b[0] | ((uint32_t)b[1] << 8)) >> 1;
-                if (m) { *ports = m; return i; }
+                if (m) { *ports = m; last = i; return i; }
             }
             break;
         }
@@ -419,17 +420,29 @@ int usb_hub_changed(uint32_t *ports)
     return -1;
 }
 
+/* what `usb` shows, after something came or went */
+static void count_hubs(void)
+{
+    g_hubs_seen = g_found = 0;
+    for (int i = 0; i < usb_device_count(); i++) {
+        const usb_dev_t *d = usb_device(i);
+        if (is_hub(d)) g_hubs_seen++;
+        if (d && d->valid && d->parent >= 0) g_found++;
+    }
+}
+
 int usb_hub_rescan(int hub, uint32_t ports, uint32_t *removed)
 {
     const usb_dev_t *h = usb_device(hub);
     uint32_t moved = 0;
-    int p, got, i;
+    int p, got, i, failed = 0;
 
     *removed = 0;
     if (!is_hub(h)) return 0;
     for (p = 0; p < HUB_MAX_PORTS; p++) {
         uint16_t st = 0, ch = 0;
-        if (!((ports >> p) & 1u) || port_status(h, p, &st, &ch) != USB_OK) continue;
+        if (!((ports >> p) & 1u)) continue;
+        if (port_status(h, p, &st, &ch) != USB_OK) { failed = 1; continue; }
         /* Every change must be taken note of, or the hub goes on reporting
            it. Only a connection that came or went is one to act on. */
         for (i = 0; i < 5; i++)
@@ -440,7 +453,8 @@ int usb_hub_rescan(int hub, uint32_t ports, uint32_t *removed)
         *removed |= usb_detach_behind(hub, p);
         if (st & PORT_CONNECTION) moved |= 1u << p;
     }
-    if (!moved) return 0;
+    /* not read, so the hub says it again: an error, which counts for a storm */
+    if (!moved) { count_hubs(); return failed ? USB_ENODEV : 0; }
     sleep_ms(100);                          /* until the plug sits still */
     got = scan_ports(hub, moved);
     /* A hub that was plugged into this one. The table is parents-first, so
@@ -451,9 +465,9 @@ int usb_hub_rescan(int hub, uint32_t ports, uint32_t *removed)
         if (!is_hub(d)) continue;
         while (up > hub && usb_device(up)->parent != hub) up = usb_device(up)->parent;
         if (up <= hub || !((moved >> usb_device(up)->parent_port) & 1u)) continue;
-        g_hubs_seen++;
         got += scan_one(i);
     }
+    count_hubs();
     return got ? got : USB_ENODEV;
 }
 

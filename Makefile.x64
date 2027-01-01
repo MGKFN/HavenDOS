@@ -59,6 +59,7 @@ ISO64 := HavenDOS-$(VER)-x64.iso
 all: iso
 kernel: $(B)/havendos64.elf
 
+include/grub_beside_embed.h: boot/beside/early.cfg boot/beside/grub.cfg
 $(SHARED_HDRS):
 	$(MAKE) -f Makefile $@
 
@@ -77,7 +78,7 @@ defender/defs.bin: defender/malware.txt defender/rules.txt defender/SERIAL tools
 $(B)/shell/defender.o $(B)/shell/defender.pass1.o: defender/defs.bin
 
 # Haven Browser comes with HavenDOS, see Makefile
-apps/havenweb/build/havenweb.hap: $(shell find apps/havenweb/src sdk/include sdk/lib third_party/duktape -type f) apps/havenweb/app.json apps/havenweb/icon.png apps/havenweb/readme.md sdk/hvbuild.py
+apps/havenweb/build/havenweb.hap: $(shell find apps/havenweb/src sdk/include sdk/lib third_party/duktape third_party/stb/stb_image.h -type f) apps/havenweb/app.json apps/havenweb/icon.png apps/havenweb/readme.md sdk/hvbuild.py
 	$(MAKE) -f Makefile $@
 $(B)/shell/applib.o $(B)/shell/applib.pass1.o: apps/havenweb/build/havenweb.hap
 

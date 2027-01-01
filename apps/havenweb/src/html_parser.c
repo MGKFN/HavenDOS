@@ -158,7 +158,7 @@ static int raw_end(const char *s,int n,int at,const char *tag) {
 }
 /* Elements whose inside is never shown here: drawings, frames and templates. */
 static int skipped(const char *s) {
-    return eq(s,"svg") || eq(s,"template") || eq(s,"iframe") || eq(s,"math") || eq(s,"object");
+    return eq(s,"svg")?1:eq(s,"template")?2:eq(s,"iframe")?4:eq(s,"math")?8:eq(s,"object")?16:0;
 }
 /* Line breaks and indents between blocks show nothing, and on a big page they
    are half of all nodes. */
@@ -179,7 +179,7 @@ static int layout_space(const hb_dom *d,int parent,const char *s,int n) {
 int hb_html_parse(hb_dom *d,const char *s,int len) {
     hb_dom_init(d);
     if(!s || len<0)return 0;
-    int stack[DEPTH],depth=1,i=0;stack[0]=0;
+    int stack[DEPTH],depth=1,i=0,unclosed=0;stack[0]=0;
     while(i<len && s[i] && !d->truncated) {
         if(s[i]!='<' || (i+1<len && !alpha(s[i+1]) && s[i+1]!='/' && s[i+1]!='!' && s[i+1]!='?')) {
             int a=i++;
@@ -246,8 +246,10 @@ int hb_html_parse(hb_dom *d,const char *s,int len) {
         }
         if(i<len)++i;
         if(!self && skipped(tag)) {
-            int end=raw_end(s,len,i,tag);
-            if(end<len){i=end;while(i<len && s[i]!='>')++i;if(i<len)++i;}
+            /* no end from here on: none later either, so look once */
+            int end=unclosed&skipped(tag)?len:raw_end(s,len,i,tag);
+            if(end>=len)unclosed|=skipped(tag);
+            else {i=end;while(i<len && s[i]!='>')++i;if(i<len)++i;}
         } else if(eq(tag,"script") || eq(tag,"style")) {
             int end=raw_end(s,len,i,tag);
             /* Oversized inline scripts are not executable (32 KiB limit).

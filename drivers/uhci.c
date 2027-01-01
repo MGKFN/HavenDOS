@@ -193,7 +193,7 @@ static uhci_td_t td_pool[MAX_TD]          __attribute__((aligned(16)));
    both lead to 8 and 9, which are met in every frame. */
 #define INT_QH    10
 #define INT_PIPES 12
-#define INT_TD    20
+#define INT_TD    32        /* 2048 bytes in packets of 64: the most a network card or an iPhone is read with */
 static uhci_qh_t qh_int[MAX_HC][INT_QH]    __attribute__((aligned(16)));
 static uhci_td_t int_td[INT_PIPES][INT_TD] __attribute__((aligned(16)));
 static uint8_t   int_buf[INT_PIPES][INT_TD * 64] __attribute__((aligned(16)));

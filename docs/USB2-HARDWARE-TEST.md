@@ -10,8 +10,8 @@ never run on a real one, so every answer helps. About five minutes.
 3. Pull the mouse out, wait three seconds, put it in another socket.
    **Does it move again?**
 4. Open the Terminal and type `usb`. Take a photo.
-5. Type `save dmesg` with a second USB stick in the PC. It writes the log to
-   that stick. Send that file. Without a second stick: `dmesg` and photos.
+5. Type `save dmesg` with a second USB stick in the PC, formatted as FAT32.
+   It writes the log to that stick. Send that file. Without a second stick: `dmesg` and photos.
 
 ## If the keyboard does nothing
 

@@ -84,7 +84,9 @@ int mbra_check(gpt_rd_fn rd, void *ctx, const mbra_t *t);
 
 /* Put GRUB in the boot area and then the entry and the start code in sector
    0. `core` goes in with its block list set, `boot` is GRUB's boot.img.
-   When anything fails, sector 0 is what it was (or MBRA_E_BROKEN). */
+   When anything fails, sector 0 is what it was (or MBRA_E_BROKEN), or, when
+   GRUB was still there from an install whose partition is gone, the start
+   code from before that one: the old system starts either way. */
 int mbra_commit(gpt_rd_fn rd, gpt_wr_fn wr, void *ctx, const mbra_t *t,
                 uint32_t first, uint32_t count,
                 const uint8_t *boot, const uint8_t *core, uint32_t core_len);

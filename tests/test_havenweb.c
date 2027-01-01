@@ -115,7 +115,8 @@ int main(void) {
     hb_history_delete(&history,0);CHECK(history.count==0);
     /* addresses as they stand in real pages */
     CHECK(hb_url_escape(" /wiki/K\xc3\xb6ln a\n",16,out,sizeof out)>0 && !strcmp(out,"/wiki/K%C3%B6ln%20a"));
-    CHECK(hb_url_escape("abcdef",6,out,8)==-1);
+    CHECK(hb_url_escape("abcdef",6,out,7)==6 && hb_url_escape("abcdef",6,out,6)==-1);
+    CHECK(hb_url_escape("abc ",4,out,7)==3 && hb_url_escape("ab c",4,out,6)==-1 && hb_url_escape("ab c",4,out,7)==6);
     const char *links="<a href='/wiki/K\xc3\xb6ln'>K</a><a href=' /a b '>x</a>";
     CHECK(hb_html_parse(&dom,links,(int)strlen(links)));
     CHECK(!strcmp(dom.text+dom.nodes[1].href,"/wiki/K%C3%B6ln") && !strcmp(dom.text+dom.nodes[3].href,"/a%20b"));
@@ -126,6 +127,7 @@ int main(void) {
     CHECK(hb_url_parse("https://duckduckgo.com/l/?uddg=javascript%3Aalert(1)",&wrapped) && !hb_url_unwrap(&wrapped,out,sizeof out));
     CHECK(hb_url_parse("https://notduckduckgo.com/l/?uddg=https%3A%2F%2Fa.com",&wrapped) && !hb_url_unwrap(&wrapped,out,sizeof out));
     CHECK(hb_url_parse("https://duckduckgo.com/l/?uddg=https%3A%2F%2Fa.com%",&wrapped) && !hb_url_unwrap(&wrapped,out,sizeof out));
+    CHECK(hb_url_parse("https://www.google.com/url?x=1#part&q=https%3A%2F%2Fa.com",&wrapped) && !hb_url_unwrap(&wrapped,out,sizeof out));
     CHECK(hb_address("haven os",0,out,sizeof out) && !strcmp(out,"https://html.duckduckgo.com/html/?q=haven%20os"));
     printf("%d/%d passed\n",passed,total);
     return passed==total?0:1;

@@ -197,7 +197,7 @@ defender/defs.bin: defender/malware.txt defender/rules.txt defender/SERIAL tools
 shell/defender.o shell/defender.pass1.o: defender/defs.bin
 
 # Haven Browser comes with HavenDOS: its package, for both SDK targets, goes into the kernel (shell/applib.c).
-HAVENWEB_INPUTS := $(shell find apps/havenweb/src sdk/include sdk/lib third_party/duktape -type f) apps/havenweb/app.json apps/havenweb/icon.png apps/havenweb/readme.md sdk/hvbuild.py
+HAVENWEB_INPUTS := $(shell find apps/havenweb/src sdk/include sdk/lib third_party/duktape third_party/stb/stb_image.h -type f) apps/havenweb/app.json apps/havenweb/icon.png apps/havenweb/readme.md sdk/hvbuild.py
 apps/havenweb/build/havenweb.hap: $(HAVENWEB_INPUTS)
 	python3 sdk/hvbuild.py apps/havenweb
 shell/applib.o shell/applib.pass1.o: apps/havenweb/build/havenweb.hap

@@ -124,8 +124,8 @@ int hb_url_escape(const char *s, int n, char *out, int cap) {
     for (int i = 0; i < n; ++i) {
         unsigned char c = (unsigned char)s[i];
         if (c < 32) continue;
-        if (k + 3 >= cap) return -1;
         if (c == '\\') c = '/';
+        if (k + (c > 32 && c < 127 ? 1 : 3) >= cap) return -1;
         if (c > 32 && c < 127) out[k++] = (char)c;
         else { out[k++] = '%'; out[k++] = hex[c >> 4]; out[k++] = hex[c & 15]; }
     }
@@ -144,8 +144,9 @@ int hb_url_unwrap(const hb_url *u, char *out, int cap) {
     for (unsigned i = 0; path && i < sizeof links / sizeof links[0]; ++i) {
         if (!hb_domain_match(u->host, links[i].domain) || strncmp(path, links[i].path, strlen(links[i].path))) continue;
         const char *p = strchr(path, '?');
+        const char *stop = strchr(path, '#');
         while (p && strncmp(p + 1, links[i].key, strlen(links[i].key))) p = strchr(p + 1, '&');
-        if (!p) return 0;
+        if (!p || (stop && p > stop)) return 0;
         p += 1 + strlen(links[i].key);
         char raw[HB_URL_CAP], tmp[HB_URL_CAP]; hb_url target; int k = 0;
         while (*p && *p != '&' && *p != '#' && k < (int)sizeof raw - 1) {

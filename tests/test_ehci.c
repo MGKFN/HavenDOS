@@ -470,6 +470,13 @@ int main(void)
         ck("and the other one never stopped", usb_intr_poll(o, 0x81, 1, rep, 4, 4) == 4 && rep[1] == 33, rep[1]);
         ck("still no packet wrong", clean(), bad_tog * 100 + bad_split * 10 + bad_len);
 
+        /* the hub itself fails: an error, not "nothing changed" */
+        D[0].dead = 1; gone = 0;
+        r = usb_hub_rescan(h, 2, &gone);
+        ck("a hub that can't be asked is an error", r < 0 && !gone, r);
+        D[0].dead = 0;
+        ck("the hub is counted once, and what is behind it", usb_hub_count() == 1 && usb_hub_devices() == 3, usb_hub_count() * 10 + usb_hub_devices());
+
         head("a device that stops answering");
         D[1].dead = 1;
         uint32_t t0 = now_ms;

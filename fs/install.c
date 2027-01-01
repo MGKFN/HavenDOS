@@ -1429,6 +1429,7 @@ static int mbr_find_ours(int disk, const mbra_t *t)
     return -1;
 }
 
+extern uint32_t entropy_u32(void);           /* kernel/entropy.c */
 static int mbr_cfg_add(char *o, int n, const char *t, uint32_t serial)
 {
     static const char hx[] = "0123456789ABCDEF";
@@ -1503,7 +1504,9 @@ static int beside_mbr(int disk, int dry_run, inst_add_t *rep,
         return INSTADD_OK;
     }
 
-    serial = vol_serial(rep->part_first);
+    /* never the same twice: two disks can have the same free space, and the
+       menu of one must not find the volume of the other */
+    serial = vol_serial(rep->part_first) ^ entropy_u32();
     n = mbr_cfg_add(cfg, 0, s_mbr_cfg1, serial);
     if(t.starts) n = mbr_cfg_add(cfg, n, t.windows ? s_mbr_cfg_win : s_mbr_cfg_old, serial);
     mbr_cfg_add(cfg, n, s_mbr_cfg2, serial);

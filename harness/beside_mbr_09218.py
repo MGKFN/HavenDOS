@@ -22,6 +22,7 @@ put together while it runs, so a kernel that is only loaded doesn't have them.
 Run:  python3 harness/beside_mbr_09218.py [iso] [--uefi] [--keep] [--x64]
 Pictures: /tmp/hd_mbr/*.png. LOOK at them.
 """
+import errno
 import hashlib
 import os
 import re
@@ -169,7 +170,9 @@ def windows_hash():
             while pos < end:
                 try:
                     pos = os.lseek(fd, pos, os.SEEK_DATA)
-                except OSError:
+                except OSError as e:
+                    if e.errno != errno.ENXIO:         # ENXIO: only a hole from here on
+                        raise
                     break
                 if pos >= end:
                     break
@@ -238,7 +241,16 @@ def serial(name):
 logs = {}
 
 
-def start(name, keys, secs, img, before=5, first=None):
+def start(*a):
+    try:
+        start_(*a)
+    except Exception as e:                             # a thread's own error is seen by nobody
+        check("the PC of %s ran" % a[0], False, repr(e))
+
+
+def start_(name, keys, secs, img, before=5, first=None):
+    if os.path.exists("%s/%s.txt" % (W, name)):
+        os.unlink("%s/%s.txt" % (W, name))             # of a run before this one
     with machine(name, img, first=first) as q:
         time.sleep(before)
         shot(q, name + "-menu")

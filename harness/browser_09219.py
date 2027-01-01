@@ -218,11 +218,11 @@ class Browser:
         self.q.type(url + "\n", settle=0.06)
         return self.asked(seen, want, limit) if seen is not None else None
 
-    def asked(self, seen, want, limit=25):
+    def asked(self, seen, want, limit=25, since=0):
         """wait until the server was asked for this, and the page had time to come"""
         t = time.time()
         while time.time() - t < limit:
-            if want in seen:
+            if want in seen[since:]:
                 time.sleep(2.5)
                 return True
             time.sleep(0.2)
@@ -272,7 +272,7 @@ def use():
         r.shot("use-7-save")
         b.q.key("ret"); time.sleep(6)
         r.shot("use-8-saved")
-        b.go(at + "/hang", seen, "/hang")
+        check("a server that does not answer is asked", b.go(at + "/hang", seen, "/hang"), seen)
         was = r.shot()
         r.q.key("meta_l"); time.sleep(1.5)
         now = r.shot("use-9-hang")
@@ -289,7 +289,7 @@ def use():
         r.shot("use-10-start")
         n = len(seen)
         b.click(300, 343)
-        check("the bookmark is there after a restart, and opens", b.asked(seen[n:] or seen, "/") and len(seen) > n, seen[n:])
+        check("the bookmark is there after a restart, and opens", b.asked(seen, "/", since=n), seen[n:])
         r.shot("use-11-bookmark")
 
 

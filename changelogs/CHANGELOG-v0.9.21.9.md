@@ -83,7 +83,9 @@ Good to know:
 - Before you change partitions later (moving or deleting System Reserved,
   making another one active), run `uninstall` in HavenDOS first. The Windows
   entry in the menu uses the partition table from the day you installed. If
-  Windows doesn't start any more after such a change, `uninstall` repairs that.
+  Windows doesn't start any more after such a change, `uninstall` puts back the
+  way the disk started before HavenDOS. It can't bring back a partition that
+  was deleted; for that you need the repair tools of Windows.
 - The installer leaves the disk alone when BitLocker is on, when it is a
   "dynamic disk", or when something else is in the space it needs.
 

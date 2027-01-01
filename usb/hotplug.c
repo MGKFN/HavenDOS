@@ -346,13 +346,14 @@ static void note_rescan(uint32_t now)
    device did NOT answer (the HP's port 12 says "no answer (-4)" every
    boot) can drop and reconnect as a consequence of being reset, which
    sets its change bit again; acting on that would walk the bus every
-   second, for ever. Only a port that had a working device counts. */
+   second, for ever. Only a port that had a working device counts, and one
+   that was pulled out (its entry can stay, not valid) is no device. */
 static int port_had_device(int hc, int port)
 {
     int n = usb_device_count();
     for(int i = 0; i < n; i++){
         const usb_dev_t *d = usb_device(i);
-        if(d && d->hc == hc && (d->parent < 0 ? d->port == port : d->rootport == port)) return 1;
+        if(d && d->valid && d->hc == hc && (d->parent < 0 ? d->port == port : d->rootport == port)) return 1;
     }
     return 0;
 }

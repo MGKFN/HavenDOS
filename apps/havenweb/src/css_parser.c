@@ -340,6 +340,19 @@ static int at_rule(const char *p,int n) {
     s[k]=0;
     return eq(s,"@media screen") || eq(s,"@media all") || (!strncmp(s,"@layer",6) && (!s[6] || s[6]==' '));
 }
+/* One character on, or past a whole string or comment: a brace in there is text. */
+static const char *css_next(const char *p) {
+    if(*p=='"' || *p=='\'') {
+        char q=*p++;
+        while(*p && *p!=q && *p!='\n'){if(*p=='\\' && p[1])++p;++p;}
+        return *p?p+1:p;
+    }
+    if(*p=='/' && p[1]=='*') {
+        p+=2;while(*p && !(*p=='*' && p[1]=='/'))++p;
+        return *p?p+2:p;
+    }
+    return *p=='\\' && p[1]?p+2:p+1;
+}
 static void add_sheet(hb_css *c,const char *p) {
         while(*p && c->count<256) {
             while(ws(*p))++p;
@@ -351,13 +364,13 @@ static void add_sheet(hb_css *c,const char *p) {
             if(*p=='}'){++p;continue;}
             if(*p=='@') {
                 const char *at=p;
-                while(*p && *p!='{' && *p!=';' && *p!='}')++p;
+                while(*p && *p!='{' && *p!=';' && *p!='}')p=css_next(p);
                 if(*p!='{'){if(*p==';')++p;continue;}
                 int open=at_rule(at,(int)(p-at));
                 ++p;
                 if(open)continue;          /* its end is skipped as a lone brace */
                 int level=1;
-                while(*p && level){if(*p=='{')++level;else if(*p=='}')--level;++p;}
+                while(*p && level){if(*p=='{')++level;else if(*p=='}')--level;p=css_next(p);}
                 continue;
             }
             const char *a=p;while(*p && *p!='{' && *p!='}')++p;

@@ -42,7 +42,7 @@ static void mb(uint64_t sectors){ num(sectors / 2048ull); vga_puts(" MB"); }
 void cmd_uninstall(void)
 {
     uninst_report_t u;
-    int n, i, target = -1, found = 0, rc;
+    int n, i, target = -1, found = 0, unread = 0, rc;
     char typed[16];
 
     vga_set_color(VGA_WHITE, VGA_BLACK);
@@ -57,6 +57,11 @@ void cmd_uninstall(void)
     /* ── which disks have HavenDOS on them ──────────────────────── */
     for(i = 0; i < n; i++){
         rc = uninst_survey(i, &u);
+        if(rc == UNINST_E_READ){
+            unread++;
+            vga_set_color(VGA_YELLOW, VGA_BLACK);
+            vga_puts("  disk "); num((uint64_t)i); vga_puts(" could not be read.\n");
+        }
         if(rc != UNINST_OK) continue;
         found++;
         if(target < 0) target = i;
@@ -67,7 +72,8 @@ void cmd_uninstall(void)
     }
 
     if(!found){
-        line("  HavenDOS is not installed on any disk in this machine.",
+        line(unread ? "  HavenDOS was not found on the disks that could be read."
+                    : "  HavenDOS is not installed on any disk in this machine.",
              VGA_LIGHT_GREY);
         line("  Nothing to do.", VGA_DARK_GREY);
         return;

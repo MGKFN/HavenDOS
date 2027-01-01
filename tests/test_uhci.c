@@ -219,7 +219,7 @@ typedef struct {
     int     nak_left;
     int     short_by;
 
-    uint8_t in_data[1024];
+    uint8_t in_data[2048];
     int     in_len, in_pos;
     uint8_t out_data[1024];
     int     out_len;
@@ -1285,6 +1285,34 @@ int main(void)
         uhci_poll_stop(0, d.addr, -1);
         { int c0 = m->in_count; sleep_ms(8);
           ck("after a stop nothing is asked any more", m->in_count == c0, "the address may be somebody else's next"); }
+    }
+
+    head("a network card's frame is read whole by asking (v0.9.21.9)");
+    {
+        build_bus(1, 0, 1);
+        detach_all();
+        sim_attach(0, 0, 0, 0x0781, 0x5567, 8, 0);
+        sim_power_on();
+        pci_init();
+        uhci_init();
+        uhci_dev_t d;
+        static uint8_t big[2048];
+        ck("the device is found", uhci_probe_port(0, 0, &d) == UHCI_OK, "");
+        uhci_bulk_reset_toggle(&d, EP_BULK_IN, 1);
+        sim_dev_t *s = &sim[0];
+        dev_reset_eps(s);
+        s->tog_errors = 0;
+        static const int want[] = { 1000, 1516, 2048 };
+        for (int k = 0; k < 3; k++) {
+            int r = 0, same = 1;
+            for (int i = 0; i < want[k]; i++) s->in_data[i] = (uint8_t)(i * 7 + k);
+            s->in_len = want[k]; s->in_pos = 0; s->nak_left = 0;
+            for (int i = 0; i < 200 && !r; i++) { r = uhci_poll(&d, EP_BULK_IN, big, 2048, 64, 1); sleep_ms(1); if (s->in_pos >= s->in_len) s->nak_left = 1 << 30; }
+            for (int i = 0; i < want[k]; i++) if (big[i] != (uint8_t)(i * 7 + k)) same = 0;
+            ck(k == 0 ? "1000 bytes" : k == 1 ? "1516 bytes" : "2048 bytes", r == want[k] && same, "cut off after 20 packets, and taken for a whole frame");
+        }
+        ck("with the data toggle right", s->tog_errors == 0, "");
+        uhci_poll_stop(0, d.addr, -1);
     }
 
     /* ── the machine the music player may actually run on ─────────────── */

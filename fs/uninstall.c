@@ -151,7 +151,8 @@ static int mbr_survey(int disk, uninst_report_t *r)
     extern uint64_t inst_disk_sectors(int);
     mbra_t t;
     s_un_disk = disk;
-    if(mbra_scan(gw_rd, 0, inst_disk_sectors(disk), &t) != MBRA_OK) return UNINST_E_NOGPT;
+    int rc = mbra_scan(gw_rd, 0, inst_disk_sectors(disk), &t);
+    if(rc != MBRA_OK) return rc == MBRA_E_READ ? UNINST_E_READ : UNINST_E_NOGPT;
     if(!t.ours && t.ours_slot < 0 && !t.left) return UNINST_E_NOTHING;
     r->mbr = 1;
     r->did_restore_loader = t.ours;
@@ -402,6 +403,7 @@ const char *uninst_strerror(int code)
     case UNINST_E_TWO:      return "this disk has two HavenDOS partitions -- a move "
                                    "is in progress: finish it with 'migrate finish'";
     case UNINST_E_NOGPT:    return "this disk has no GPT";
+    case UNINST_E_READ:     return "this disk could not be read";
     case UNINST_E_NOESP:    return "no EFI System Partition on this disk";
     case UNINST_E_MOUNT:    return "the EFI System Partition would not mount";
     case UNINST_E_NOTHING:  return "there is no HavenDOS on this disk";

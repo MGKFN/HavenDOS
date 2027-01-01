@@ -12,6 +12,7 @@ static hb_css css;
 static hb_layout layout;
 static hb_forms forms;
 static int passed,total,draws,escaped;
+static char drawn[4096];
 #define CHECK(x) do { ++total;if(x)++passed;else printf("FAIL line %d: %s\n",__LINE__,#x); } while(0)
 static int node(const char *tag,int occurrence) {
     for(int i=0;i<dom.count;++i)if(!strcmp(dom.nodes[i].tag,tag) && !occurrence--)return i;
@@ -34,7 +35,8 @@ static void round_rect(int32_t x,int32_t y,int32_t w,int32_t h,int32_t r,uint32_
     (void)r;(void)c;bounds(x,y,w,h);
 }
 static void text(int32_t x,int32_t y,const char *s,int32_t size,int32_t bold,uint32_t fg,uint32_t bg,int32_t maxw) {
-    (void)s;(void)bold;(void)fg;(void)bg;bounds(x,y,maxw,size+5);
+    (void)bold;(void)fg;(void)bg;bounds(x,y,maxw,size+5);
+    if(strlen(drawn)+strlen(s)+2<sizeof drawn){strcat(drawn,s);strcat(drawn,"|");}
 }
 static const haven_abi_t sdk={.abi=HAVEN_ABI,.size=sizeof(haven_abi_t),.fill=fill,.round=round_rect,.text=text};
 const haven_abi_t *hv_sys=&sdk;
@@ -56,6 +58,17 @@ int main(void) {
     CHECK(td>=0 && td2>=0 && dom.nodes[td].parent==dom.nodes[td2].parent);
     CHECK(node("h6",0)>=0);
     hb_dom_text_content(&dom,p,out,5);CHECK(!strcmp(out,"One "));
+    /* a brace in a string or a comment of a rule that is passed over */
+    parse("<style>@font-face{font-family:'{';/* { */src:url(\"a\\\"{\")}p{color:#ff0000}</style><p>red");
+    CHECK(hb_css_style(&css,&dom.nodes[node("p",0)],(hb_style){0}).fg==0xff0000);
+    /* not UTF-8, however much it looks like it: too long, half a pair */
+    hb_fold_string("\xe0\x80\xaf \xed\xa0\x80",out,sizeof out);CHECK(!strchr(out,'/') && strlen(out)>3);
+    hb_fold_string("\xe2\x82\xac",out,sizeof out);CHECK(!strcmp(out,"EUR "));
+    parse("<div><svg></div><p>after</p><svg><p>in</p></svg><p>last</p>");
+    CHECK(node("p",0)>=0);
+    parse("<input type=password value=sample disabled>");layout_at(400);hb_forms_init(&forms,&dom);
+    drawn[0]=0;hb_render(&layout,0,0,400,200,0,(hv_theme){0},&dom,&forms);draws=escaped=0;
+    CHECK(!strstr(drawn,"sample") && strstr(drawn,"******"));
     parse("<p>one<div>two</div><p>three");
     CHECK(dom.nodes[node("p",0)].parent==dom.nodes[node("div",0)].parent);
     parse("<p>2 < 3 &lt; 4 &unknown; &#0;</p>");

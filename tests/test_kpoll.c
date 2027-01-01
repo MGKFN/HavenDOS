@@ -730,7 +730,7 @@ int  usb_enumerate(void){
                 if(((sim_ports[c] & ~sim_dead[c]) >> p) & 1u){
                     memset(&sim_devs[sim_ndev], 0, sizeof sim_devs[0]);
                     sim_devs[sim_ndev].hc = (uint8_t)c; sim_devs[sim_ndev].port = (uint8_t)p;
-                    sim_devs[sim_ndev].parent = -1; sim_ndev++;
+                    sim_devs[sim_ndev].parent = -1; sim_devs[sim_ndev].valid = 1; sim_ndev++;
                 }
     return sim_enum_result;
 }
@@ -739,7 +739,7 @@ int  usb_enumerate(void){
    older check keeps its meaning) and also says which entries were on
    those ports -- the ones the client must drop class state for. */
 static long     port_walks;
-static int      sim_hand;
+static int      sim_hand, sim_stale;    /* an entry of a device that was pulled out of there */
 static uint32_t sim_moved;
 static uint32_t sim_last_mask[2];
 static int      sim_nic_dev = -1, sim_mux_dev = -1;
@@ -752,6 +752,10 @@ int usb_enumerate_ports(int c, uint32_t mask, uint32_t *removed){
     if(removed) *removed = rm;
     (void)usb_enumerate();
     if(sim_hand && c == 0){ sim_moved++; sim_ports[0] &= ~2u; sim_ports[1] |= 4; }   /* v0.9.21.9: it was a mouse */
+    if(sim_stale && c == 0){
+        memset(&sim_devs[sim_ndev], 0, sizeof sim_devs[0]);
+        sim_devs[sim_ndev].hc = 1; sim_devs[sim_ndev].port = 2; sim_devs[sim_ndev].parent = -1; sim_ndev++;
+    }
     return sim_enum_result;
 }
 int  usb_device_live(void){ return sim_enum_result; }
@@ -1063,7 +1067,13 @@ static void clients_main(void)
         sim_ports[0] = 0x3; sim_hand = 1; ticks(100); kernel_poll();
         ck("both are walked in the same pass, not a second later", port_walks == w + 2, port_walks - w);
         ck("  ... the second only where the mouse went", sim_last_mask[1] == 4, sim_last_mask[1]);
-        sim_hand = 0;
+        /* pulled out and put back: its old entry is still there, not valid */
+        sim_hand = 0; sim_ports[1] = 0;
+        for(int i = 0; i < 6; i++){ ticks(100); kernel_poll(); }
+        w = port_walks; sim_last_mask[1] = 0; sim_stale = 1;
+        sim_ports[0] = 0x3; sim_hand = 1; ticks(100); kernel_poll();
+        ck("put back in, it is brought up again", port_walks == w + 2 && sim_last_mask[1] == 4, sim_last_mask[1]);
+        sim_hand = sim_stale = 0;
     }
     sim_nhc = 1; sim_ports[1] = 0;
     usb_enumerate();
@@ -1143,8 +1153,8 @@ static void clients_main(void)
     sim_ports[0] = 0x3; sim_changed[0] = 0;
     sim_ndev = 2;
     memset(sim_devs, 0, sizeof sim_devs);
-    sim_devs[0].hc = 0; sim_devs[0].port = 0; sim_devs[0].parent = -1;
-    sim_devs[1].hc = 0; sim_devs[1].port = 1; sim_devs[1].parent = -1;
+    sim_devs[0].hc = 0; sim_devs[0].port = 0; sim_devs[0].parent = -1; sim_devs[0].valid = 1;
+    sim_devs[1].hc = 0; sim_devs[1].port = 1; sim_devs[1].parent = -1; sim_devs[1].valid = 1;
     kpoll_init();
     usb_kpoll_register();
     for(int i = 0; i < 70; i++){ ticks(100); kernel_poll(); }   /* out of any storm hold */

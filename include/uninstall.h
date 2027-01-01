@@ -61,6 +61,7 @@
 #define UNINST_E_TWO      (-10)   /* v0.9.6: a `migrate` is half done      */
 #define UNINST_E_BOOTAREA (-11)   /* v0.9.21.8: the old start is back, GRUB is
                                      not all gone from the first megabyte    */
+#define UNINST_E_READ     (-12)   /* v0.9.21.9: the disk would not be read   */
 
 typedef struct {
     /* ── what the survey found ──────────────────────────────────── */

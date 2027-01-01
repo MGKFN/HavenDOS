@@ -43,16 +43,16 @@ void hb_render(const hb_layout *l,int x,int y,int w,int h,int scroll,hv_theme t,
             int node=r->control-1,field=hb_form_index(f,node);
             if(field<0)continue;
             int kind=hb_form_kind(d,node);
-            int submit=kind==HB_FIELD_SUBMIT;
+            int submit=kind==HB_FIELD_SUBMIT,secret=!strcmp(d->nodes[node].type,"password");
             unsigned bg=submit?t.raised:t.field;
             hv_round(x+r->x,y+yy,r->w,r->h,6,f->focus==field?t.accent:t.border);
             hv_round(x+r->x+1,y+yy+1,r->w-2,r->h-2,5,bg);
             char mask[256],shown[256];int m=0;
-            if(kind==HB_FIELD_PASSWORD) {
+            if(secret) {
                 while(f->fields[field].value[m] && m<(int)sizeof mask-1){mask[m]='*';++m;}
                 mask[m]=0;
             }
-            const char *s=kind==HB_FIELD_PASSWORD?mask:
+            const char *s=secret && (m || kind==HB_FIELD_PASSWORD)?mask:
                 kind==HB_FIELD_DISABLED?(f->fields[field].value[0]?f->fields[field].value:"Disabled"):
                 kind==HB_FIELD_CHECK?(f->fields[field].checked?"[x]":"[ ]"):
                 kind==HB_FIELD_RADIO?(f->fields[field].checked?"(o)":"( )"):

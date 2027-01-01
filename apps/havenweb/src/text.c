@@ -36,7 +36,7 @@ static unsigned decode(const char **p) {
     if(c>=128 && more) {
         unsigned v=c&(0x3fu>>more);int i=1;
         for(;i<=more && (s[i]&0xc0)==0x80;++i)v=v<<6|(s[i]&63u);
-        if(i>more){*p+=more+1;return v;}
+        if(i>more && (more<2 || (v>=(more==2?0x800u:0x10000u) && v<=0x10ffff && (v<0xd800 || v>0xdfff)))){*p+=more+1;return v;}
     }
     ++*p;
     return c>=0x80 && c<0xa0?windows[c-0x80]:c;

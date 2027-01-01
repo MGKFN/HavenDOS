@@ -109,6 +109,28 @@ static const char *class_name(uint8_t c)
    there are. */
 
 extern uint32_t xhci_portsc_raw(int idx, int port);
+extern uint32_t ehci_portsc_raw(int idx, int port);      /* v0.9.21.9 */
+extern uint32_t ohci_portsc_raw(int idx, int port);
+
+/* Every kind has a port register, and no two have the same bits. */
+static uint32_t portsc_of(const usb_hc_t *h, int p)
+{
+    switch (h->kind) {
+    case USB_HC_UHCI: return uhci_portsc(h->index, p);
+    case USB_HC_EHCI: return ehci_portsc_raw(h->index, p);
+    case USB_HC_OHCI: return ohci_portsc_raw(h->index, p);
+    default:          return xhci_portsc_raw(h->index, p);
+    }
+}
+static int port_powered(const usb_hc_t *h, uint32_t v)
+{
+    if (h->kind == USB_HC_UHCI) return 1;
+    return (v >> (h->kind == USB_HC_EHCI ? 12 : h->kind == USB_HC_OHCI ? 8 : 9)) & 1u;
+}
+static int port_enabled(const usb_hc_t *h, uint32_t v)
+{
+    return (v >> (h->kind == USB_HC_UHCI || h->kind == USB_HC_EHCI ? 2 : 1)) & 1u;
+}
 
 /* ── printing one device, at a depth ──────────────────────────────────
  *
@@ -255,9 +277,10 @@ static void no_controller(void)
             up("xHCI is driven from v0.8.5, so this one was found and\n");
             up("did not come up. 'dmesg' has the reason it gave.\n");
         } else {
-            up("UHCI and xHCI are driven. EHCI and OHCI are not yet.\n");
-            up("The transfer and enumeration layers above the\n");
-            up("controller are the same either way.\n");
+            up("All four kinds are driven from v0.9.21.9, so either it\n");
+            up("did not come up ('dmesg' has the reason), or it was left\n");
+            up("to the BIOS: the start menu's \"firmware keyboard\"\n");
+            up("entry does that, and so does the option noehci.\n");
         }
     } else {
         up("No USB controller found.\n");
@@ -681,7 +704,7 @@ static void put_pls(uint32_t pls)
 
 static void put_portsc_words(uint32_t v, int is_xhci)
 {
-    if (!is_xhci) return;       /* UHCI's bits are a different register */
+    if (!is_xhci) return;       /* the others' bits are a different register */
 
     up("        ");
     up((v & 1u) ? "connected" : "not connected");
@@ -1017,9 +1040,7 @@ void cmd_usb(const char *arg1)
             up("hc"); put_dec((uint32_t)c);
             up(" port "); put_dec((uint32_t)p);
             {
-                uint32_t psc = (h->kind == USB_HC_UHCI)
-                             ? (uint32_t)uhci_portsc(h->index, p)
-                             : xhci_portsc_raw(h->index, p);
+                uint32_t psc = portsc_of(h, p);
                 if (verbose) {
                     up("  PORTSC 0x");
                     put_hex(psc, 8);
@@ -1029,7 +1050,7 @@ void cmd_usb(const char *arg1)
                    something on it that did not come up is the case
                    somebody is staring at, and the hex alone has never
                    helped anyone. */
-                put_portsc_words(psc, h->kind != USB_HC_UHCI);
+                put_portsc_words(psc, h->kind == USB_HC_XHCI);
             }
 
             for (i = 0; i < usb_device_count(); i++) {
@@ -1044,15 +1065,13 @@ void cmd_usb(const char *arg1)
                 }
             }
             if (!d) {
-                uint32_t psc = (h->kind == USB_HC_UHCI)
-                             ? (uint32_t)uhci_portsc(h->index, p)
-                             : xhci_portsc_raw(h->index, p);
+                uint32_t psc = portsc_of(h, p);
                 up("        attached, but it did not answer.\n");
                 /* Which of the three it is, said rather than implied. */
-                if (h->kind != USB_HC_UHCI && !(psc & (1u << 9)))
+                if (!port_powered(h, psc))
                     up("        the port is NOT POWERED -- nothing can "
                        "answer from it.\n");
-                else if (h->kind != USB_HC_UHCI && !(psc & 2u))
+                else if (!port_enabled(h, psc))
                     up("        it never finished training, so no "
                        "request was ever sent.\n");
                 else

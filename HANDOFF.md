@@ -1,16 +1,17 @@
 # HavenDOS — handoff, 1 January 2027
 
-Current release: **v0.9.21.8** (Stable, GitHub's Latest) (codename "Dionysus"),
+Current release: **v0.9.21.9** (Stable, GitHub's Latest) (codename "Dionysus"),
 on main of MGKFN/HavenDOS, published by the Release workflow; the 64-bit
-update x64-0.9.21.8 (Stable too) by beta-x64.yml. Paste this file into a new
+update x64-0.9.21.9 (Stable too) by beta-x64.yml. Paste this file into a new
 chat, with the bundle zip, to pick up where this left off.
 
 0.9.21 was the first Beta (v0.9.21+beta, 24 Dec); Kyan made it Stable on
 25 Dec. The plan to 1.0 uses 0.9.22 for "Online and everywhere", so what came
 after 0.9.21 is 0.9.21.1, 0.9.21.2, 0.9.21.3, 0.9.21.4,
-0.9.21.5, 0.9.21.6, 0.9.21.7 and 0.9.21.8.
+0.9.21.5, 0.9.21.6, 0.9.21.7 and 0.9.21.9. There is no Stable 0.9.21.8: it was a
+Beta of the browser. What PR 80 and 84 called 0.9.21.8 came out in 0.9.21.9.
 
-## v0.9.21.8: Haven Browser comes with HavenDOS (1 Jan 2027)
+## v0.9.21.9: Haven Browser comes with HavenDOS (1 Jan 2027)
 
 Haven Browser (apps/havenweb) is sathvik-coder's, PR 82 and 83. Kyan asked for
 it as a default app. Two Betas had it first: v0.9.21.7+beta (30 Dec) and
@@ -25,15 +26,29 @@ v0.9.21.8+beta (31 Dec), from release/0.9.21.8-browser-beta.
   that remove apps remove the note too (shell/sysreset.c).
 - **A change in apps/havenweb needs a higher version in its app.json**, or
   nobody who has it gets it: neither the App Library nor a new HavenDOS replaces
-  the same number. The Betas changed it and both said 0.1.0; this is 0.1.1.
+  the same number. The Betas changed it and both said 0.1.0; this is 0.1.2.
 - **min_havendos is 0.9.21.8**: it asks for call table 5 and pages up to 2 MB.
   0.1.0 said 0.9.21, so the App Library offered it to 0.9.21.7, where it only
   says "This app needs a newer HavenDOS".
 - The browser does not run in ring 0, whatever Settings > Security says.
-- **Test:** `python3 harness/browser_default_09218.py <kernel.elf> <installed.img>`.
+- **A page loads in a job** (BG_WEB, a_http_once() in shell/nativeapp.c). It was
+  loaded in the app's own task, and a slow server held the desktop for up to
+  30 s. That may be the freeze a tester of the Beta had in QEMU; nobody has
+  confirmed it. The job has its own copy of everything, so an app that is ended
+  meanwhile is no problem. a_http(), which other apps use, still waits in front.
+- **No thread-local variables in apps.** stb_image had one, and every page with
+  a picture ended the browser at address 0. sdk/hvbuild.py refuses them now
+  (PT_TLS); the host tests can't see it, because Linux has them.
+- **What is drawn is ASCII** (src/text.c folds the rest: quotes, dashes,
+  accents). The page itself stays UTF-8.
+- **Search** uses html.duckduckgo.com, which needs no JavaScript, and
+  hb_url_unwrap() opens the page behind its counting links.
+- **Test:** `python3 harness/browser_09219.py <kernel.elf> <installed.img>`; with
+  `--only=https` a kernel that trusts the test authority (https_0912.py).
+  Real websites were not reached from the machine that tested this.
 - Limits of the browser itself: docs/haven-browser/compatibility.md.
 
-## v0.9.21.8: beside Windows on an MBR disk (30 Dec 2026)
+## v0.9.21.9: beside Windows on an MBR disk (30 Dec 2026)
 
 Code_viberzz, a friend of Kyan's, tried to install on their own PC: an old-style
 (MBR) disk with Windows and 32 GB made free, and a BIOS on RAID. The installer
@@ -71,6 +86,36 @@ erase the disk.
   (fat32_init), and blk_boot_dev() answers with that disk from then on. Known
   limit, older than this: the whole-disk and GPT installs write no `vol=`, so on
   a second disk those may still not be found.
+
+## v0.9.21.9: USB 2 controllers (30 Dec 2026)
+
+Code_viberzz, a friend of Kyan's, started 0.9.21.3 on a PC with an EHCI: the
+keyboard worked, a wired mouse did not. The keyboard was the BIOS pretending to
+be a PS/2 one. Kyan: "His pc has echi but how his keyboard works then".
+
+- **usb/ehci_hc.c** drives the EHCI: control, bulk, interrupt, split
+  transactions for slow devices behind a high speed hub (every Intel board of
+  2009 to 2013 has one inside the chipset), and the handover of a slow device to
+  a companion controller. **usb/ohci_hc.c** drives the OHCI companions of AMD,
+  NVIDIA and SiS boards. `usb_first_contact()` in usb/core.c is what they share.
+- **Order matters:** `usb_init()` registers EHCI, OHCI, UHCI, xHCI. The EHCI
+  decides for every shared port. `USB_EMOVED` from attach() means "it is on the
+  companion now", and is not an error.
+- **The BIOS keyboard ends when these drivers start**, so usb/hid.c has to have
+  it. `nousbkbd` (the "firmware keyboard" entries in GRUB) and the new `noehci`
+  leave EHCI and OHCI untouched. Port 0x64 then reads 0xFF: drivers/keyboard.c
+  stops there, or the pointer would jump.
+- **UHCI never polled without waiting.** `uhci_bulk()` waits 2 s for a mouse
+  that lies still, and `usb_intr_poll()` fell back to it: with a mouse on a UHCI
+  the whole system crawled. `uhci_poll()` has queue heads of its own.
+- **Hot-plug behind hubs** (usb_hub_changed / usb_hub_rescan), not for hubs on
+  an xHCI: untried there.
+- usb/hid.c only lets devices on the xHCI wait for the xHCI's interrupt.
+- **Tests:** tests/test_ehci.c has the Intel hub, which QEMU can't imitate (its
+  hub is full speed). harness/ehci_09219.py starts 10 PCs without PS/2.
+  `ELF=<old kernel>` shows the bug.
+- **Not run on a real PC.** docs/USB2-HARDWARE-TEST.md is the list for it.
+- Not in it: isochronous transfers (webcam, USB sound) on EHCI and OHCI.
 
 ## v0.9.21.7: Retro PC is an app (30 Dec 2026)
 

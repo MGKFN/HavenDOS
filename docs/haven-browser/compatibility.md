@@ -10,8 +10,11 @@ tokenizer or tree construction algorithm. Scripts and styles are read as
 raw text. Unknown elements generally render as inline containers.
 
 Blocks flow vertically and inline text wraps using SDK text measurements.
-Tables use equal-width cells. Lists have simple markers. Text outside the
-SDK's ASCII font is displayed with fallback glyphs. Partially visible text
+Tables use equal-width cells. Lists have simple markers. The SDK's font is
+ASCII: quotes, dashes, accented Latin letters and common signs are shown as the
+nearest ASCII, other characters as a question mark. A page over the limits
+(8,192 nodes, 512 KB of text) is shown as far as it goes, and the status line
+says so. A text colour too close to its background is replaced by a readable one. Partially visible text
 and images are skipped when they cannot be clipped safely. Font families,
 custom fonts, table spans and sophisticated inline formatting are unsupported.
 
@@ -22,6 +25,9 @@ descendant, child and comma-separated selectors. Rules use specificity and
 source order. Inline declarations take precedence. Inherited text properties
 include color, size, weight, alignment, whitespace and underline.
 
+Blocks inside `@media screen`, `@media all` and `@layer` are used; other at-rules
+are skipped. Flex, grid and list items are laid out as blocks.
+
 The subset includes colors, background colors, font size and weight,
 text alignment and underline, line height, whitespace, block/inline/none
 display, margins, padding, simple borders, width and height, and pixel
@@ -29,7 +35,7 @@ minimum and maximum dimensions. Width and font size support percentages.
 Font size and dimensions also accept px, em and rem. The root size is 16 px.
 Margins, padding and borders currently accept bounded integral pixel values.
 The pre and pre-wrap modes preserve whitespace and both wrap long content
-to the viewport. CSS positioning, flexbox, grid, floats, pseudo-selectors,
+to the viewport. CSS positioning, real flexbox and grid, floats, pseudo-selectors,
 vertical alignment and important declarations are unsupported.
 
 Examples

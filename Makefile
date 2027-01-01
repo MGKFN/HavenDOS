@@ -484,7 +484,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@$(TESTCC) -no-pie -Wno-unused-function -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_tuhci tests/test_uhci.c drivers/pci_bar.c \
 	           && \
-	  python3 tools/run_suite.py --name test_uhci --min 115 -- /tmp/hd_tuhci
+	  python3 tools/run_suite.py --name test_uhci --min 125 -- /tmp/hd_tuhci
 	@echo "── test_pmm ───────────────────────────────"
 	@$(TESTCC) -Wno-builtin-declaration-mismatch -Wno-int-to-pointer-cast \
 	           -Wno-pointer-to-int-cast \
@@ -1008,7 +1008,7 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	@$(TESTCC) -fno-builtin -Iinclude -Itests \
 	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
 	           -o /tmp/hd_tkp tests/test_kpoll.c && \
-	  python3 tools/run_suite.py --name test_kpoll --min 187 -- /tmp/hd_tkp
+	  python3 tools/run_suite.py --name test_kpoll --min 198 -- /tmp/hd_tkp
 	@echo "── test_task ──────────────────────────────"
 	@echo "  cooperative tasks, switched for real on real stacks"
 	@# v0.9.6. Built -m32 so kernel/task.c's switch -- eight instructions,
@@ -1171,6 +1171,13 @@ test: tests/bars.inc tests/vercmp.inc tests/appreg.inc \
 	           -Wno-builtin-declaration-mismatch \
 	           -o /tmp/hd_thub tests/test_hub.c && \
 	  python3 tools/run_suite.py --name test_hub --min 103 -- /tmp/hd_thub
+	@echo "── test_ehci ──────────────────────────────"
+	@echo "  a USB 2 controller that walks its lists, and a mouse behind a high speed hub"
+	@# v0.9.21.9. -no-pie: the queue heads hold 32-bit addresses.
+	@$(TESTCC) -no-pie -fno-builtin -Iinclude -Itests \
+	           -Wno-builtin-declaration-mismatch -Wno-unused-function \
+	           -o /tmp/hd_tehci tests/test_ehci.c && \
+	  python3 tools/run_suite.py --name test_ehci --min 47 -- /tmp/hd_tehci
 	@echo "── test_machine ───────────────────────────"
 	@echo "  reset and power off, against a machine that refuses to die"
 	@# kernel/machine.c is INCLUDED by the suite, not linked: the two

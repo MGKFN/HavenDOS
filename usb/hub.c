@@ -41,20 +41,21 @@
    a device is addressed, and a class driver doing that arithmetic itself
    would be the second place that knows it.
 
-   ── WHAT IS NOT HERE ─────────────────────────────────────────────────
+   ── A DEVICE PLUGGED IN LATER, v0.9.21.9 ─────────────────────────────
 
-   No hot-plug interrupt. A hub reports port changes on an interrupt IN
-   endpoint, and THAT is still not polled -- v0.8.8 added a periodic
-   check of the ROOT ports only (usb/hotplug.c), because a hub's change
-   endpoint is a control transfer per hub per interval and the one
-   laptop this tree is tested on appears to have no hub: two boots on
-   25 October had the stick on root port 0 directly and `usb -vv`
-   showed no hub anywhere.
+   This used to say that nobody listens to a hub after boot, because the
+   one laptop this tree is tested on has none. A desktop PC with an Intel
+   chipset from 2009 to 2013 has: EVERY socket is behind a hub inside the
+   chipset, on an EHCI with one or two root ports. There, "not behind a
+   hub" is "not at all".
 
-   So a device plugged into a root port after boot is noticed within a
-   second; one plugged in BEHIND A HUB is not, and `usb rescan` is the
-   answer for it. Stated plainly rather than left for somebody to
-   discover.
+   A hub reports changes on its interrupt endpoint, a bit per port, and
+   usb_intr_poll() asks for it without waiting: no transfer per look.
+   usb_hub_changed() is that look, usb_hub_rescan() walks only the ports
+   that moved, and usb/hotplug.c calls both once a second.
+
+   Not for hubs on an xHCI, which this was never tried with: `usb rescan`
+   is still the answer there.
    ════════════════════════════════════════════════════════════════════ */
 
 #include "../include/types.h"
@@ -217,13 +218,15 @@ static int port_reset_wait(const usb_dev_t *h, int port, uint16_t *status)
     return (st & PORT_ENABLE) ? USB_OK : USB_ENODEV;
 }
 
+static int scan_ports(int hubidx, uint32_t mask);
+
 /* ── one hub ──────────────────────────────────────────────────────────
    Walk its ports, bring up what is on them. Returns how many devices
    were attached. */
 static int scan_one(int hubidx)
 {
     const usb_dev_t *h = usb_device(hubidx);
-    int nports, p, got = 0, ttt, r0;
+    int nports, ttt, r0, p;
 
     if (!h) return 0;
 
@@ -264,12 +267,20 @@ static int scan_one(int hubidx)
         port_set(h, p, FEAT_PORT_POWER);
     }
     sleep_ms(100);
+    return scan_ports(hubidx, (1u << nports) - 1u);
+}
 
-    for (p = 0; p < nports; p++) {
+static int scan_ports(int hubidx, uint32_t mask)
+{
+    const usb_dev_t *h = usb_device(hubidx);
+    int p, got = 0;
+
+    for (p = 0; p < HUB_MAX_PORTS; p++) {
         uint16_t st = 0, ch = 0;
         uint8_t  speed;
-        int      r, idx;
+        int      r, idx, tries;
 
+        if (!((mask >> p) & 1u)) continue;
         if (port_status(h, p, &st, &ch) != USB_OK) continue;
         if (ch & PORT_CONNECTION) port_clear(h, p, FEAT_C_PORT_CONNECTION);
         if (!(st & PORT_CONNECTION)) continue;
@@ -285,15 +296,24 @@ static int scan_one(int hubidx)
             continue;
         }
 
-        r = port_reset_wait(h, p, &st);
+        /* v0.9.21.9: three tries, as on a root port: a device can need a
+           second reset, and there it always had one */
+        for (tries = 0, idx = USB_ENODEV; ; ) {
+            r = port_reset_wait(h, p, &st);
+            if (r != USB_OK) break;
+            speed = port_speed_of(st);
+            idx = usb_attach_behind(hubidx, p, speed);
+            if (idx >= 0 || idx == USB_EPARAM || idx == USB_ENOMEM || ++tries >= 3) break;
+            sleep_ms(100);
+        }
         if (r != USB_OK) {
             klog(KLOG_WARN, "USB hub addr %u port %u: reset failed (%d)",
                  (uint32_t)h->addr, (uint32_t)(p + 1), r);
             continue;
         }
-
-        speed = port_speed_of(st);
-        idx = usb_attach_behind(hubidx, p, speed);
+        /* what the reset itself did to the port is no plug event */
+        if (port_status(h, p, 0, &ch) == USB_OK && (ch & PORT_CONNECTION))
+            port_clear(h, p, FEAT_C_PORT_CONNECTION);
         if (idx < 0) {
             if (idx == USB_EPARAM) {
                 /* The back-end has no attach_path: see the header
@@ -368,6 +388,73 @@ int usb_hub_scan(void)
 
     g_found = added_total;
     return added_total;
+}
+
+/* ── after boot, v0.9.21.9 ───────────────────────────────────────────── */
+
+static int is_hub(const usb_dev_t *d)
+{ return d && d->valid && (d->if_class == HUB_CLASS || d->dev_class == HUB_CLASS); }
+
+int usb_hub_changed(uint32_t *ports)
+{
+    int i, k;
+    for (i = 0; i < usb_device_count(); i++) {
+        const usb_dev_t *d = usb_device(i);
+        if (!is_hub(d) || !usb_hc(d->hc) || usb_hc(d->hc)->kind == USB_HC_XHCI) continue;
+        for (k = 0; k < d->nep; k++) {
+            uint8_t b[8];
+            int n = d->ep[k].mps, r;
+            if (d->ep[k].attr != USB_EP_INTR || !(d->ep[k].addr & 0x80)) continue;
+            if (n > (int)sizeof b) n = (int)sizeof b;
+            memset(b, 0, sizeof b);
+            r = usb_intr_poll(d, d->ep[k].addr, 1, b, n, d->ep[k].mps);
+            if (r > 0) {
+                /* bit 0 is the hub itself, bit 1 its first port */
+                uint32_t m = ((uint32_t)b[0] | ((uint32_t)b[1] << 8)) >> 1;
+                if (m) { *ports = m; return i; }
+            }
+            break;
+        }
+    }
+    return -1;
+}
+
+int usb_hub_rescan(int hub, uint32_t ports, uint32_t *removed)
+{
+    const usb_dev_t *h = usb_device(hub);
+    uint32_t moved = 0;
+    int p, got, i;
+
+    *removed = 0;
+    if (!is_hub(h)) return 0;
+    for (p = 0; p < HUB_MAX_PORTS; p++) {
+        uint16_t st = 0, ch = 0;
+        if (!((ports >> p) & 1u) || port_status(h, p, &st, &ch) != USB_OK) continue;
+        /* Every change must be taken note of, or the hub goes on reporting
+           it. Only a connection that came or went is one to act on. */
+        for (i = 0; i < 5; i++)
+            if (ch & (1u << i)) port_clear(h, p, (uint16_t)(FEAT_C_PORT_CONNECTION + i));
+        if (!(ch & PORT_CONNECTION)) continue;
+        klog(KLOG_INFO, "USB hub addr %u port %u: device %s", (uint32_t)h->addr, (uint32_t)(p + 1),
+             (st & PORT_CONNECTION) ? "arrived" : "removed");
+        *removed |= usb_detach_behind(hub, p);
+        if (st & PORT_CONNECTION) moved |= 1u << p;
+    }
+    if (!moved) return 0;
+    sleep_ms(100);                          /* until the plug sits still */
+    got = scan_ports(hub, moved);
+    /* A hub that was plugged into this one. The table is parents-first, so
+       going up meets the hubs behind it too. */
+    for (i = hub + 1; got > 0 && i < usb_device_count(); i++) {
+        const usb_dev_t *d = usb_device(i);
+        int up = i;
+        if (!is_hub(d)) continue;
+        while (up > hub && usb_device(up)->parent != hub) up = usb_device(up)->parent;
+        if (up <= hub || !((moved >> usb_device(up)->parent_port) & 1u)) continue;
+        g_hubs_seen++;
+        got += scan_one(i);
+    }
+    return got ? got : USB_ENODEV;
 }
 
 int usb_hub_count(void)    { return g_hubs_seen; }

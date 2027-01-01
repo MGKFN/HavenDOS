@@ -832,6 +832,7 @@ static int attach_with_retries(usb_hc_t *h, int c, int p, usb_dev_t *d)
             d->port = (uint8_t)p;
         }
         r = h->ops->attach(h, p, d);
+        if (r == USB_EMOVED) return r;
         if (r == USB_OK) {
             if (t)
                 klog(KLOG_OK, "USB %s hc%u port %u: answered on try %d of %d",
@@ -839,9 +840,63 @@ static int attach_with_retries(usb_hc_t *h, int c, int p, usb_dev_t *d)
             return r;
         }
     }
+    /* v0.9.21.9: what does not work in high speed often does in full speed,
+       on the controller beside this one. */
+    if (h->ops->give_away && h->ops->give_away(h, p)) {
+        klog(KLOG_WARN, "USB %s hc%u port %u: %d tries, no answer; trying it as a USB 1 device",
+             usb_hc_name(h), (uint32_t)c, (uint32_t)p, ATTACH_TRIES);
+        return USB_EMOVED;
+    }
     klog(KLOG_WARN, "USB %s hc%u port %u: %d tries, no answer",
          usb_hc_name(h), (uint32_t)c, (uint32_t)p, ATTACH_TRIES);
     return r;
+}
+
+/* Ports handed to another controller since the kernel started. The device
+   shows up there a little later, as if it had just been plugged in. */
+static uint32_t g_moved;
+uint32_t usb_ports_moved(void) { return g_moved; }
+
+int usb_first_contact(usb_hc_t *h, uint8_t speed, uint32_t tt_slot,
+                      uint8_t tt_port, usb_dev_t *out)
+{
+    static uint8_t fc_desc[18];
+    usb_dev_t z;
+    uint8_t   addr;
+    int       r;
+
+    memset(&z, 0, sizeof z);
+    z.valid = 1; z.hc = out->hc; z.speed = speed;
+    z.tt_slot = tt_slot; z.tt_port = tt_port;
+    z.maxpacket0 = speed == USB_SPEED_HIGH ? 64 : 8;
+
+    memset(fc_desc, 0, sizeof fc_desc);
+    r = h->ops->control(h, &z, USB_DIR_IN, USB_REQ_GET_DESCRIPTOR, USB_DESC_DEVICE << 8, 0, fc_desc, 8);
+    if (r < 8) return r < 0 ? r : USB_EXFER;
+    if (fc_desc[7]) z.maxpacket0 = fc_desc[7];
+
+    addr = usb_core_next_address();
+    r = h->ops->control(h, &z, USB_DIR_OUT, USB_REQ_SET_ADDRESS, addr, 0, 0, 0);
+    if (r < 0) return r;
+    sleep_ms(5);                      /* it has 2 ms to take the address */
+    z.addr = addr;
+
+    memset(fc_desc, 0, sizeof fc_desc);
+    r = h->ops->control(h, &z, USB_DIR_IN, USB_REQ_GET_DESCRIPTOR, USB_DESC_DEVICE << 8, 0, fc_desc, 18);
+    if (r < 18) return r < 0 ? r : USB_EXFER;
+
+    out->addr         = addr;
+    out->speed        = speed;
+    out->maxpacket0   = fc_desc[7] ? fc_desc[7] : z.maxpacket0;
+    out->dev_class    = fc_desc[4];
+    out->dev_subclass = fc_desc[5];
+    out->dev_protocol = fc_desc[6];
+    out->vendor       = (uint16_t)(fc_desc[8]  | (fc_desc[9]  << 8));
+    out->product      = (uint16_t)(fc_desc[10] | (fc_desc[11] << 8));
+    out->release      = (uint16_t)(fc_desc[12] | (fc_desc[13] << 8));
+    out->nconfigs     = fc_desc[17];
+    out->slot         = 0;
+    return USB_OK;
 }
 
 /* Bring up the device on one root port into *d. Shared by the whole-bus
@@ -857,6 +912,7 @@ static int attach_root(usb_hc_t *h, int c, int p, usb_dev_t *d)
     d->port = (uint8_t)p;
 
     r = attach_with_retries(h, c, p, d);
+    if (r == USB_EMOVED) { g_moved++; return r; }
     if (r != USB_OK) {
         /* THE CODE ALONE IS NOT AN ANSWER. -4 can mean the
            controller is invalid, the command ring refused
@@ -916,6 +972,7 @@ static int attach_root(usb_hc_t *h, int c, int p, usb_dev_t *d)
 static int usb_enumerate_inner(void)
 {
     int c, p;
+    uint32_t moved = g_moved;
 
     /* Before the table is cleared, not after: once g_ndev is zero there
        is no record of what the controller is still holding. */
@@ -927,6 +984,10 @@ static int usb_enumerate_inner(void)
     for (c = 0; c < g_nhc && g_ndev < USB_MAX_DEV; c++) {
         usb_hc_t *h = &g_hc[c];
         int nports = h->ops->port_count ? h->ops->port_count(h) : 0;
+
+        /* v0.9.21.9: the EHCIs come first, and what they handed over needs
+           the 100 ms of a fresh connection before it is there. */
+        if (moved != g_moved && h->kind != USB_HC_EHCI) { sleep_ms(150); moved = g_moved; }
 
         for (p = 0; p < nports && g_ndev < USB_MAX_DEV; p++) {
             usb_dev_t d;
@@ -1108,11 +1169,15 @@ int usb_attach_behind(int hub, int port, uint8_t speed)
     usb_dev_t  parent;
     usb_hc_t  *h;
     uint32_t   route;
-    int        r;
+    int        r, slot;
 
     if (hub < 0 || hub >= g_ndev) return USB_EPARAM;
     if (port < 0 || port > 14)    return USB_EPARAM;
-    if (g_ndev >= USB_MAX_DEV)    return USB_ENOMEM;
+    /* v0.9.21.9: a free entry AFTER the hub's, so that the table stays
+       parents-first; usually that is the end. */
+    for (slot = hub + 1; slot < g_ndev; slot++)
+        if (!g_dev[slot].valid) break;
+    if (slot >= USB_MAX_DEV)      return USB_ENOMEM;
 
     /* A COPY of the parent, taken before anything is appended.
        g_dev[] is an array and usb_attach_behind() appends to it; holding
@@ -1206,14 +1271,37 @@ int usb_attach_behind(int hub, int port, uint8_t speed)
              (uint32_t)parent.addr, (uint32_t)(port + 1),
              (uint32_t)d.vendor, (uint32_t)d.product, r);
 
-    g_dev[g_ndev] = d;
+    g_dev[slot] = d;
+    if (slot == g_ndev) g_ndev++;
     klog(KLOG_OK, "USB %s hub %u port %u: %4x:%4x class %2x, address %u, "
                   "%u endpoint(s), route %5x",
          usb_hc_name(h), (uint32_t)parent.addr, (uint32_t)(port + 1),
          (uint32_t)d.vendor, (uint32_t)d.product,
          (uint32_t)(d.if_class ? d.if_class : d.dev_class),
          (uint32_t)d.addr, (uint32_t)d.nep, d.route);
-    return g_ndev++;
+    return slot;
+}
+
+/* v0.9.21.9: what was on one port of a hub is gone. Gives it back, and
+   whatever hung behind it, and returns a bit per table entry. */
+uint32_t usb_detach_behind(int hub, int port)
+{
+    uint32_t gone = 0;
+    int i;
+
+    for (i = 0; i < g_ndev; i++) {           /* parents first, so one pass finds them all */
+        const usb_dev_t *d = &g_dev[i];
+        if (!d->valid || d->parent < 0) continue;
+        if ((d->parent == hub && d->parent_port == (uint8_t)port) || ((gone >> d->parent) & 1u)) gone |= 1u << i;
+    }
+    for (i = g_ndev - 1; i >= 0; i--) {
+        usb_dev_t *d = &g_dev[i];
+        if (!((gone >> i) & 1u)) continue;
+        if (g_hc[d->hc].ops->detach) g_hc[d->hc].ops->detach(&g_hc[d->hc], d);
+        d->valid = 0;
+    }
+    while (g_ndev > 0 && !g_dev[g_ndev - 1].valid) g_ndev--;
+    return gone;
 }
 
 /* The back-ends. Declared here rather than in a header because this is
@@ -1221,11 +1309,11 @@ int usb_attach_behind(int hub, int port, uint8_t speed)
    the order devices appear in the listing. */
 extern int uhci_hc_register(void);
 extern int xhci_hc_register(void);
+/* v0.9.21.9. Weak: the suites that link this file bring one back-end. */
+extern int ehci_hc_register(void) __attribute__((weak));
+extern int ohci_hc_register(void) __attribute__((weak));
+extern int usb_ehci_wanted(void) __attribute__((weak));     /* kernel/main.c */
 
-/* One interrupt IN poll that does not block -- see usb_hc_ops_t::intr_poll.
-   A back-end without one gets the blocking path, which is what UHCI uses:
-   a UHCI transfer descriptor records a NAK as a status the driver can
-   read, so a poll there returns promptly on its own. */
 /* ── ONE non-blocking IN poll, with two blocking fallbacks, v0.8.7 ────
  *
  * usb_hc_ops_t::intr_poll is named for the endpoint type it was written
@@ -1242,9 +1330,9 @@ extern int xhci_hc_register(void);
  * per second, exactly, one endpoint type along.
  *
  * The only difference between the two names below is which blocking
- * call they fall back to on a back-end with no intr_poll -- UHCI, where
- * a NAK is a status bit the driver reads rather than a silent retry, so
- * both return promptly. One body, because two would be two. */
+ * call they fall back to on a back-end with no intr_poll. Since v0.9.21.9
+ * no real one is without: UHCI was, on the belief that it returns promptly
+ * by itself, and a mouse on it stopped the kernel for two seconds a look. */
 static int in_poll(const usb_dev_t *d, uint8_t ep, int in, void *data,
                    int len, int mps, int bulk)
 {
@@ -1274,10 +1362,15 @@ int usb_init(void)
     g_nhc  = 0;
     g_ndev = 0;
 
-    /* UHCI first: on a machine with an EHCI and its companions, the
-       companions are the bus this kernel can actually drive, and taking
-       them before xHCI registers keeps the numbering stable on the
-       machines that have had it since 0.8 Beta. */
+    /* EHCI first (v0.9.21.9): it decides for every socket it shares with a
+       UHCI or an OHCI which of the two gets the device, and usb_enumerate()
+       walks the controllers in this order. Left alone with `noehci`, and
+       with `nousbkbd`, where the BIOS is to go on driving the keyboard:
+       then the UHCIs ask for their sockets themselves, as they always did. */
+    if (!usb_ehci_wanted || usb_ehci_wanted()) {
+        if (ehci_hc_register) ehci_hc_register();
+        if (ohci_hc_register) ohci_hc_register();
+    }
     uhci_hc_register();
     xhci_hc_register();
 

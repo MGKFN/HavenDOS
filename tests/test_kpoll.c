@@ -739,6 +739,8 @@ int  usb_enumerate(void){
    older check keeps its meaning) and also says which entries were on
    those ports -- the ones the client must drop class state for. */
 static long     port_walks;
+static int      sim_hand;
+static uint32_t sim_moved;
 static uint32_t sim_last_mask[2];
 static int      sim_nic_dev = -1, sim_mux_dev = -1;
 int usb_enumerate_ports(int c, uint32_t mask, uint32_t *removed){
@@ -749,6 +751,7 @@ int usb_enumerate_ports(int c, uint32_t mask, uint32_t *removed){
         if(sim_devs[i].hc == c && ((mask >> sim_devs[i].port) & 1u)) rm |= 1u << i;
     if(removed) *removed = rm;
     (void)usb_enumerate();
+    if(sim_hand && c == 0){ sim_moved++; sim_ports[0] &= ~2u; sim_ports[1] |= 4; }   /* v0.9.21.9: it was a mouse */
     return sim_enum_result;
 }
 int  usb_device_live(void){ return sim_enum_result; }
@@ -759,6 +762,15 @@ int              usb_device_count(void){ return sim_ndev; }
 const usb_dev_t *usb_device(int i){ return (i >= 0 && i < sim_ndev) ? &sim_devs[i] : 0; }
 int  usb_hub_count(void){ return 0; }
 int  usb_hub_devices(void){ return 0; }
+/* v0.9.21.9: a hub that says a port of its changed, and ports an EHCI gives
+   to the controller beside it. The real ones: tests/test_hub.c, test_ehci.c */
+static int      sim_hub = -1, sim_hub_up;
+static uint32_t sim_hub_removed, sim_hub_asked;
+static long     hub_walks;
+int usb_hub_changed(uint32_t *ports){ if(sim_hub >= 0) *ports = 4; return sim_hub; }
+int usb_hub_rescan(int hub, uint32_t ports, uint32_t *removed)
+{ (void)hub; hub_walks++; sim_hub_asked = ports; *removed = sim_hub_removed; sim_hub = -1; return sim_hub_up; }
+uint32_t usb_ports_moved(void){ return sim_moved; }
 /* v0.9.6.6: keyboards and mice re-bound after the walk -- the step the
    sequence lacked, so a mouse plugged back in never moved on the HP */
 static long hid_inits;
@@ -1006,6 +1018,55 @@ static void clients_main(void)
     ck("three plugs seven seconds apart are three rescans",
        enumerates - e == 3, enumerates - e);
     ck("  ... and no hold", usb_hotplug_holds() == 1, usb_hotplug_holds());
+
+    head("hot-plug: a port of a hub (v0.9.21.9)");
+    kpoll_init();
+    sim_ports[0] = 0x1;
+    usb_kpoll_register();
+    e = enumerates;
+    {
+        long w = hub_walks, hi = hid_inits; uint32_t r0 = usb_hotplug_rescans(), h0 = usb_hotplug_holds(), s0 = usb_hotplug_settled();
+        for(int i = 0; i < 6; i++){ ticks(100); kernel_poll(); }
+        ck("a hub with nothing to say costs nothing", hub_walks == w && enumerates == e && hid_inits == hi, hub_walks - w);
+        sim_hub = 2; sim_hub_up = 1; sim_hub_removed = 0; ticks(100); kernel_poll();
+        ck("one that says a port changed is walked, and only that port", hub_walks == w + 1 && sim_hub_asked == 4, sim_hub_asked);
+        ck("  ... the rest of the bus is left alone", enumerates == e, enumerates - e);
+        ck("  ... and the mouse is bound", hid_inits == hi + 1, hid_inits - hi);
+        ck("  ... and it is counted, when it is finished", usb_hotplug_rescans() == r0 + 1 && usb_hotplug_settled() == s0 + 1, 0);
+        for(int i = 0; i < 6; i++){ ticks(100); kernel_poll(); }
+        long rel0 = releases;
+        sim_nic_dev = 3; sim_hub = 2; sim_hub_up = 0; sim_hub_removed = 1u << 5; ticks(100); kernel_poll();
+        ck("a mouse that goes does not take the network with it", releases == rel0, releases - rel0);
+        for(int i = 0; i < 6; i++){ ticks(100); kernel_poll(); }
+        sim_hub = 2; sim_hub_removed = 1u << 3; ticks(100); kernel_poll();
+        ck("a network adapter that goes does", releases == rel0 + 1, releases - rel0);
+        sim_nic_dev = -1;
+        for(int i = 0; i < 6; i++){ ticks(100); kernel_poll(); }
+        r0 = usb_hotplug_rescans(); hi = hid_inits;
+        sim_hub = 2; sim_hub_up = 0; sim_hub_removed = 0; ticks(100); kernel_poll();
+        ck("a change that is no plug event does nothing", usb_hotplug_rescans() == r0 && hid_inits == hi, 0);
+        for(int i = 0; i < 12; i++){ sim_hub = 2; sim_hub_up = USB_ENODEV; ticks(100); kernel_poll(); }
+        ck("one that flaps is held off, as on a root port", usb_hotplug_holds() == h0 + 1, usb_hotplug_holds() - h0);
+        sim_hub = -1; sim_hub_removed = 0;
+        ticks(1100); kernel_poll();
+    }
+
+    head("hot-plug: an EHCI hands a mouse to the controller beside it (v0.9.21.9)");
+    kpoll_init();
+    sim_nhc = 2; sim_hc[1] = (usb_hc_t){ .ops = &SIM_OPS, .index = 1, .kind = USB_HC_UHCI };
+    sim_ports[0] = 0x1; sim_ports[1] = 0; sim_ndev = 0;
+    usb_enumerate();
+    usb_kpoll_register();
+    for(int i = 0; i < 7; i++){ ticks(100); kernel_poll(); }
+    {
+        long w = port_walks;
+        sim_ports[0] = 0x3; sim_hand = 1; ticks(100); kernel_poll();
+        ck("both are walked in the same pass, not a second later", port_walks == w + 2, port_walks - w);
+        ck("  ... the second only where the mouse went", sim_last_mask[1] == 4, sim_last_mask[1]);
+        sim_hand = 0;
+    }
+    sim_nhc = 1; sim_ports[1] = 0;
+    usb_enumerate();
 
     head("hot-plug: a walk that finds nothing on an occupied bus is retried twice");
     kpoll_init();

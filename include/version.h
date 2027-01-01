@@ -242,15 +242,17 @@
 /* v0.9.21.5: Qualcomm Atheros QCA9377 Wi-Fi (drivers/qca9377.c), for JSplashh's laptop. */
 /* v0.9.21.6: HavenDefender, against malware (shell/defender.c, shell/hdengine.c). */
 /* v0.9.21.7: Retro PC is an app of the App Library (apps/retropc) and not in the kernel any more. */
-/* v0.9.21.8: Haven Browser comes with HavenDOS (apps/havenweb, shell/applib.c). A Beta of this number came first, on 31 Dec. */
-#define HAVENDOS_VER_BUILD  8
+/* v0.9.21.9: Haven Browser comes with HavenDOS (apps/havenweb, shell/applib.c);
+   the installer goes beside Windows on an old-style (MBR) disk; USB 2 (EHCI)
+   and OHCI. 0.9.21.8 was only a Beta, of the browser. */
+#define HAVENDOS_VER_BUILD  9
 
 /* VER_NUM stays plain dotted numbers because fs/update.c compares it with
    ver_cmp() to decide whether an ISO is newer.  The channel and codename are
    separate macros so they can appear on screen without ever reaching that
    comparison -- a version string with a word in it would make every update
    check unpredictable. */
-#define HAVENDOS_VER_NUM    "0.9.21.8"
+#define HAVENDOS_VER_NUM    "0.9.21.9"
 #define HAVENDOS_VER        "v" HAVENDOS_VER_NUM
 #define HAVENDOS_NAME       "HavenDOS"
 #define HAVENDOS_CHANNEL    "Stable"

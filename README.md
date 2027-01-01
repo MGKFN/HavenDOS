@@ -8,11 +8,14 @@ It boots on a 2022 HP laptop from its own partition beside Windows 11, drives th
 
 HavenDOS is heading for **1.0 on 13 March 2027**. "Latest" on the releases page is always the newest Stable release. From 0.9.21 on there can be Betas beside it; only systems set to Beta get those.
 
-## Current version: 0.9.21.8 "Dionysus"
+## Current version: 0.9.21.9 "Dionysus"
 
-**Haven Browser comes with HavenDOS**: a web browser of its own for simple pages, with tabs, bookmarks, downloads and a tracker blocker, in Start from the first start. See [the changelog](changelogs/CHANGELOG-v0.9.21.8.md).
+**Haven Browser comes with HavenDOS**: a web browser of its own for simple pages, with tabs, bookmarks, downloads and a tracker blocker, in Start from the first start. Also in it:
 
-**The installer can add HavenDOS beside Windows on an old-style (MBR) disk**, in free space, with everything on it kept; until now it could only erase such a disk. When it finds no disk, it names the disk controller that it can't read, such as Intel RST. See [the changelog](changelogs/CHANGELOG-v0.9.21.8.md).
+- **The installer can add HavenDOS beside Windows on an old-style (MBR) disk**, in free space, with everything on it kept; until now it could only erase such a disk. When it finds no disk, it names the disk controller that it can't read, such as Intel RST.
+- **USB mice and keyboards work on PCs from about 2002 to 2012.** Those have USB 2 controllers (EHCI), which HavenDOS did not drive until now: the keyboard worked through the BIOS and the mouse did not work at all. USB sticks on them are fast too.
+
+See [the changelog](changelogs/CHANGELOG-v0.9.21.9.md).
 
 In 0.9.21.7 **Retro PC became an app**, in the App Library, and it does graphics: BOOT OS shows its mode 13h desktop, and FreeDOS with five games, ELKS (a tiny Linux) and MikeOS are new in it. It gets its updates without a new HavenDOS. See [its changelog](changelogs/CHANGELOG-v0.9.21.7.md).
 
@@ -119,7 +122,7 @@ Every release has its full changelog in [`changelogs/`](changelogs/).
 - **Tasks:** several apps open at once, Alt+Tab, background jobs. Apps are windows with minimize, full screen and close, under a taskbar.
 - **Display:** the Iris Xe's HDMI port driven by HavenDOS itself: the monitor read over DDC, lit, scaled, and lit again when plugged back in.
 - **Storage:** NVMe, AHCI, ATA/IDE and VirtIO disks; USB mass storage; CD drives. FAT12, FAT16 and FAT32 read-write, exFAT read-only, ISO 9660 with Joliet, GPT and MBR.
-- **USB:** xHCI and UHCI, hubs, keyboards and mice, mass storage, audio, Wi-Fi and Bluetooth sticks, network adapters, and tethering from iPhones and Android phones.
+- **USB:** every kind of controller (xHCI, EHCI, OHCI and UHCI), hubs, keyboards and mice, mass storage, audio, Wi-Fi and Bluetooth sticks, network adapters, and tethering from iPhones and Android phones.
 - **Input:** PS/2 and USB keyboards and mice with the scroll wheel; an I2C-HID trackpad driver. The mouse works in every app.
 - **Network:** Wi-Fi with WPA2 on the MediaTek MT7902, the Qualcomm Atheros QCA9377 (new, not tested on a real card yet) and the Realtek RTL8821CU, wired cards from Intel and Realtek, the ones of VMware, VirtualBox and KVM, USB network adapters and tethering ([list](docs/ETHERNET.md)); DHCP, DNS, TCP with retransmission, HTTP, WebSocket, TLS 1.2.
 - **Sound:** Intel HD Audio and USB headsets, a mixer, MP3 and WAV, audio CDs, internet radio.
@@ -258,7 +261,7 @@ A release whose tests fail is not published. A Stable release is a full GitHub r
 | 0.9.18 | released 15 Dec, now 0.9.18.11 | **Power, speed and Bluetooth.** Battery, sleep and wake, interrupts, safe updates, Bluetooth |
 | 0.9.19 | released 21 Dec | **The desktop.** Dark mode, notification centre, search everywhere, multiple desktops, lock screen, second screen, zoom, night light, Task Manager |
 | 0.9.20 | released 23 Dec | **SDK, Store, games and a cleaner desktop.** The SDK (apps built on a PC), an app store with signed packages, DOOM, Solitaire, 2048, Chess, Snake, Pinball; a shorter Start menu, a new taskbar and icons; 64-bit on Stable |
-| 0.9.21 | released 25 Dec, now 0.9.21.8 | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
+| 0.9.21 | released 25 Dec, now 0.9.21.9 | **Haven Office and apps.** Writer and Sheets (out since 0.9.20.2), Slides; Video player (MP4), Clock, Weather, Camera, zip, photo edits, Terminal tabs |
 | 0.9.22 | 15–27 Feb | **Online and everywhere.** Five languages and keyboards, C on HavenDOS, Mail, a lite browser, Files and Settings finished. Feature freeze |
 | RC1–RC3 | 28 Feb – 10 Mar | Bug fixing only, with a week of daily use on the HP |
 | **1.0** | **13 Mar 2027** | **HavenDOS 1, 27H1 "Brandaris"**, Stable |
